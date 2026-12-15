@@ -55,7 +55,9 @@ export function isSettled(status: PaymentStatus): boolean {
  * checkout lets the customer retry on the same reference, so a decline can still be followed by a success.
  */
 export function isDeclined(attempt: AttemptVerdictState): boolean {
-  return attempt.status === PaymentStatus.FAILED && attempt.reviewReason === null && attempt.rawStatus === PROVIDER_FAILED;
+  return (
+    attempt.status === PaymentStatus.FAILED && attempt.reviewReason === null && attempt.rawStatus === PROVIDER_FAILED
+  );
 }
 
 /** Open attempts and declined ones are settled by asking the provider; any other attempt is final. */

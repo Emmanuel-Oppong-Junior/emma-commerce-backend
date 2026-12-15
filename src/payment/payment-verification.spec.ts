@@ -50,13 +50,13 @@ describe('decideVerification', () => {
 
     it('flags a later success for review when the order closed in between', () => {
       const expired = { ...declined, intentStatus: PaymentIntentStatus.CANCELLED };
-      expect(decideVerification({ ...expired, order: { status: OrderStatus.EXPIRED, deleted: false } }, success)).toEqual(
-        {
-          kind: 'review',
-          reason: PaymentReviewReason.ORDER_NOT_PAYABLE,
-          attemptStatus: PaymentStatus.CAPTURED,
-        },
-      );
+      expect(
+        decideVerification({ ...expired, order: { status: OrderStatus.EXPIRED, deleted: false } }, success),
+      ).toEqual({
+        kind: 'review',
+        reason: PaymentReviewReason.ORDER_NOT_PAYABLE,
+        attemptStatus: PaymentStatus.CAPTURED,
+      });
     });
 
     it.each(['failed', 'abandoned'])('changes nothing while the provider reports %s', (status) => {
