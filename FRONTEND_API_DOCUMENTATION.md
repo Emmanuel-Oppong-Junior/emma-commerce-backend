@@ -2028,18 +2028,19 @@ mutation {
 
 #### Shipments (P5-B.1)
 
-An order is fulfilled through one or more **shipments**, each carrying some units of its lines (`Shipment.items`: `{ id, orderItemId, quantity }`). Staff create them from the order's **unshipped** units (ordered units not in a non-cancelled shipment); the usual case is one shipment with everything (`createShipment` without `items`). Every shipment runs the shipment steps on its own; the order follows all of them:
+An order is fulfilled through one or more **shipments**, each carrying some units of its lines (`Shipment.items`: `{ id, orderItemId, quantity }`). Staff create them from the order's **unshipped** units (ordered units not in a shipment that is neither cancelled nor returned, and not refunded by a `refundOrder` refund that has not failed: a refunded unit never ships, UAT-058); the usual case is one shipment with everything (`createShipment` without `items`). Every shipment runs the shipment steps on its own; the order follows all of them:
 
 - the first step of **any** shipment moves a `CONFIRMED` order to `IN_FULFILMENT`;
-- an **online** order becomes `COMPLETED` once no shipment is still open and every ordered unit is in a `DELIVERED` shipment or was refunded (`refundOrder` line units). So a split order completes only when its last shipment is delivered;
+- an **online** order becomes `COMPLETED` once no shipment is still open and every ordered unit is in a `DELIVERED` shipment or was refunded (`PROCESSED` `refundOrder` line units; return refunds do not count, those units were delivered). So a split order completes only when its last shipment is delivered. This is checked at each final shipment step, at `cancelShipment` and whenever a refund is processed, so refunding the units that will not ship after the last delivery completes the order (UAT-078). On completion, units the order paid for that never left the shop (refunded instead of shipped) go back on hand (`RETURN_RESTOCK` movement, ref `Order`);
+- a shipment moved to **`RETURNED`** (after failed deliveries) gives its units back like a cancelled one: its serial units are back `IN_STOCK` at the order's location, and the units can be shipped again (`createShipment`) or refunded (`refundOrder`) (UAT-078);
 - a **cash-on-delivery** order is never split (its one shipment carries every unit, so the single cash collection, always the grand total, matches one delivery) and completes with `recordCodPayment` as before.
 
 Every change runs with the order row locked (two concurrent creates cannot over-allocate: the loser gets `CONFLICT` + `SHIPMENT_QUANTITY_EXCEEDED`; a database trigger backs the rule) and is audited (entity `Shipment`).
 
 #### `createShipment` (permission `order.fulfil`)
-- **Args**: `input: CreateShipmentInput!` — `{ orderId: ID!, items?: [{ orderItemId: ID!, quantity: Int! (>= 1) }] (1-200) }`; `items` omitted: every unshipped unit.
+- **Args**: `input: CreateShipmentInput!` — `{ orderId: ID!, items?: [{ orderItemId: ID!, quantity: Int! (>= 1) }] (1-200) }`; `items` omitted: every unshipped unit (refunded units left out).
 - **Response**: `Shipment!` (`PENDING`, with its items and first event). The order's status does not change.
-- **Errors**: `NOT_FOUND` (order); `CONFLICT` (order not `CONFIRMED`/`IN_FULFILMENT`; `reason: SHIPMENT_QUANTITY_EXCEEDED` for more units than are unshipped; `reason: NOTHING_TO_SHIP` when everything is already in a shipment); `BAD_REQUEST` (a line not on the order, named twice; `reason: COD_ORDER_NOT_SPLIT` for a cash-on-delivery order not shipped whole). Audited (`CREATE`, with the items).
+- **Errors**: `NOT_FOUND` (order); `CONFLICT` (order not `CONFIRMED`/`IN_FULFILMENT`; `reason: SHIPMENT_QUANTITY_EXCEEDED` for more units than are unshipped, refunded units included; `reason: NOTHING_TO_SHIP` when everything is already in a shipment or refunded); `BAD_REQUEST` (a line not on the order, named twice; `reason: COD_ORDER_NOT_SPLIT` for a cash-on-delivery order not shipped whole). Audited (`CREATE`, with the items).
 
 #### `cancelShipment` (permission `order.fulfil`)
 - **Args**: `input: CancelShipmentInput!` — `{ shipmentId: ID!, reason?: String (max 500) }`
@@ -4853,7 +4854,7 @@ Cancelling a paid online order records a `PENDING` refund (reason `ORDER_CANCELL
 | `PLACED` | `EXPIRED` | Hourly expiry of unpaid `ONLINE` orders | System |
 | `PLACED`, `CONFIRMED` | `CANCELLED` | `cancelOrder` / `adminCancelOrder` | Customer or staff (`order.manage`) |
 | `CONFIRMED` | `IN_FULFILMENT` | First `updateShipmentStatus` step | Staff (`order.fulfil`) |
-| `IN_FULFILMENT` | `COMPLETED` | `updateShipmentStatus(DELIVERED)` of the last shipment (every unit delivered or refunded; also `cancelShipment` of the last open one), or `recordCodPayment` for COD | Staff (`order.fulfil` / `payment.record`) |
+| `IN_FULFILMENT` | `COMPLETED` | `updateShipmentStatus(DELIVERED/RETURNED)` of the last shipment (every unit delivered or refunded; also `cancelShipment` of the last open one, or a processed refund of the last units), or `recordCodPayment` for COD | Staff (`order.fulfil` / `payment.record`) |
 | `IN_FULFILMENT` | `CANCELLED` | `adminCancelOrder` while every shipment is `PENDING`/`PICKING`/`PACKED`/`RETURNED`/`CANCELLED` | Staff (`order.manage`) |
 | `CANCELLED`, `EXPIRED` | `PAYMENT_REVIEW` | A payment captured after the order closed (refund queued) | System |
 | `PAYMENT_REVIEW` | `CANCELLED` | That payment's refund processed (`processPendingRefund`) | Staff (`order.refund`) |

@@ -468,6 +468,29 @@ describe('Serial units (P4-D.1, e2e)', () => {
       expect(await reconcile()).toEqual([]);
     });
 
+    it('puts the units of a returned shipment back on the shelf, ready to ship again (UAT-078)', async () => {
+      const { variantId, serials } = await stockedPhone(1);
+      const { orderId, orderItemId, grandTotal } = await placeOrder(variantId, 1, PaymentMethod.ONLINE);
+      await pay(orderId, Number(grandTotal));
+      await ship(orderId, 'PICKING');
+      expect((await assign(orderItemId, serials)).errors).toBeUndefined();
+      for (const status of ['OUT_FOR_DELIVERY', 'FAILED_DELIVERY', 'RETURNED']) {
+        expect((await ship(orderId, status)).errors).toBeUndefined();
+      }
+
+      expect(await unit(variantId, serials[0])).toMatchObject({
+        status: 'IN_STOCK',
+        orderItemId: null,
+        shipmentItemId: null,
+        locationId: mainId,
+        soldAt: null,
+      });
+      expect(await reconcile()).toEqual([]);
+      const again = await gql(`mutation { createShipment(input: { orderId: "${orderId}" }) { items { quantity } } }`);
+      expect(again.errors).toBeUndefined();
+      expect(again.data!.createShipment.items).toEqual([{ quantity: 1 }]);
+    });
+
     it('lets only one of two orders racing for the same unit take it', async () => {
       const { variantId, serials } = await stockedPhone(2);
       const first = await placeOrder(variantId, 1, PaymentMethod.CASH_ON_DELIVERY);

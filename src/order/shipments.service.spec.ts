@@ -17,14 +17,19 @@ const shipmentsRepository = {
   findOrderId: jest.fn(),
   findRiderId: jest.fn(),
   findShipment: jest.fn(),
-  findAllocation: jest.fn(),
   create: jest.fn(),
   findWithHistory: jest.fn(),
-  refundedUnits: jest.fn(),
 };
+const allocation = { findAllocation: jest.fn(), refundedUnits: jest.fn() };
+const completion = { completeIfDelivered: jest.fn() };
 const auditService = { log: jest.fn() };
 const stockLedger = { consumeOrder: jest.fn() };
-const serialUnits = { dispatchShipment: jest.fn(), releaseShipment: jest.fn(), startWarranty: jest.fn() };
+const serialUnits = {
+  dispatchShipment: jest.fn(),
+  releaseShipment: jest.fn(),
+  returnShipment: jest.fn(),
+  startWarranty: jest.fn(),
+};
 const outbox = { record: jest.fn() };
 
 const service = new ShipmentsService(
@@ -34,7 +39,8 @@ const service = new ShipmentsService(
   stockLedger as never,
   serialUnits as never,
   outbox as never,
-  { settleOrder: jest.fn() } as never,
+  allocation as never,
+  completion as never,
 );
 
 const confirmed = {
@@ -62,7 +68,7 @@ describe('ShipmentsService', () => {
     shipmentsRepository.runTransaction.mockImplementation(async (work: (tx: unknown) => unknown) => work(stubTx));
     shipmentsRepository.findOrderId.mockResolvedValue('order1');
     shipmentsRepository.findShipment.mockResolvedValue(shipment('PENDING'));
-    shipmentsRepository.refundedUnits.mockResolvedValue(new Map());
+    allocation.refundedUnits.mockResolvedValue(new Map());
     ordersRepository.lockForFulfilment.mockResolvedValue(confirmed);
     ordersRepository.transitionShipment.mockImplementation(async (_tx, _id, _from, to) => shipment(to));
     ordersRepository.transitionStatus.mockResolvedValue({ id: 'order1', status: OrderStatus.IN_FULFILMENT });
@@ -125,7 +131,7 @@ describe('ShipmentsService', () => {
       outbox.record.mockClear();
       ordersRepository.lockForFulfilment.mockResolvedValue({ ...confirmed, status: OrderStatus.IN_FULFILMENT });
       shipmentsRepository.findShipment.mockResolvedValue(shipment('OUT_FOR_DELIVERY'));
-      shipmentsRepository.findAllocation.mockResolvedValue({
+      allocation.findAllocation.mockResolvedValue({
         lines: [{ id: 'item1', quantity: 2 }],
         shipments: [{ id: 'ship1', status: 'DELIVERED', items }],
       });
@@ -133,14 +139,6 @@ describe('ShipmentsService', () => {
       await service.updateShipmentStatus('ship1', 'DELIVERED' as never, 'admin1');
 
       expect(serialUnits.startWarranty).toHaveBeenCalledWith(stubTx, 'ship1', new Date('2026-11-23T10:00:00Z'));
-      expect(ordersRepository.transitionStatus).toHaveBeenLastCalledWith(
-        stubTx,
-        'order1',
-        OrderStatus.COMPLETED,
-        [OrderStatus.IN_FULFILMENT],
-        { actorId: 'admin1', reason: undefined },
-      );
-      expect(outbox.record).toHaveBeenCalledTimes(2);
       expect(outbox.record).toHaveBeenCalledWith(
         stubTx,
         expect.objectContaining({
@@ -148,25 +146,33 @@ describe('ShipmentsService', () => {
           payload: expect.objectContaining({ status: 'DELIVERED' }),
         }),
       );
-      expect(outbox.record).toHaveBeenCalledWith(stubTx, {
-        type: 'order.status_changed.v2',
-        aggregateId: 'order1',
-        payload: { orderId: 'order1', from: OrderStatus.IN_FULFILMENT, to: OrderStatus.COMPLETED },
+      expect(completion.completeIfDelivered).toHaveBeenCalledWith(stubTx, 'order1', {
+        actorId: 'admin1',
+        reason: undefined,
       });
     });
 
-    it('keeps the order in fulfilment when a delivered shipment leaves units in another shipment or unshipped', async () => {
+    it('puts a returned shipment’s sold serials back on the shelf and checks completion (UAT-078)', async () => {
       ordersRepository.lockForFulfilment.mockResolvedValue({ ...confirmed, status: OrderStatus.IN_FULFILMENT });
-      shipmentsRepository.findShipment.mockResolvedValue(shipment('OUT_FOR_DELIVERY'));
-      shipmentsRepository.findAllocation.mockResolvedValue({
-        lines: [{ id: 'item1', quantity: 3 }],
-        shipments: [{ id: 'ship1', status: 'DELIVERED', items }],
+      shipmentsRepository.findShipment.mockResolvedValue(shipment('FAILED_DELIVERY'));
+
+      await service.updateShipmentStatus('ship1', 'RETURNED' as never, 'admin1');
+
+      expect(serialUnits.returnShipment).toHaveBeenCalledWith(stubTx, 'ship1', {
+        actorId: 'admin1',
+        refType: 'Shipment',
+        refId: 'ship1',
       });
+      expect(completion.completeIfDelivered).toHaveBeenCalledWith(stubTx, 'order1', {
+        actorId: 'admin1',
+        reason: undefined,
+      });
+    });
 
-      await service.updateShipmentStatus('ship1', 'DELIVERED' as never, 'admin1');
+    it('checks no completion while the shipment is still open', async () => {
+      await service.updateShipmentStatus('ship1', 'PICKING' as never, 'admin1');
 
-      expect(ordersRepository.transitionStatus).not.toHaveBeenCalled();
-      expect(outbox.record).toHaveBeenCalledTimes(1);
+      expect(completion.completeIfDelivered).not.toHaveBeenCalled();
     });
 
     it('records no event for a step that is not a milestone', async () => {
@@ -305,7 +311,7 @@ describe('ShipmentsService', () => {
 
     it('delivers with the proof on the caller’s transaction', async () => {
       const out = { ...shipment('OUT_FOR_DELIVERY'), riderId: 'rider1' };
-      shipmentsRepository.findAllocation.mockResolvedValue({
+      allocation.findAllocation.mockResolvedValue({
         lines: [{ id: 'item1', quantity: 2 }],
         shipments: [{ id: 'ship1', status: 'DELIVERED', items }],
       });
@@ -402,7 +408,7 @@ describe('ShipmentsService', () => {
 
   describe('createShipment', () => {
     beforeEach(() => {
-      shipmentsRepository.findAllocation.mockResolvedValue({
+      allocation.findAllocation.mockResolvedValue({
         lines: [
           { id: 'item1', quantity: 2 },
           { id: 'item2', quantity: 1 },
@@ -446,7 +452,7 @@ describe('ShipmentsService', () => {
     });
 
     it('refuses more units than are unshipped with CONFLICT and reason SHIPMENT_QUANTITY_EXCEEDED, writing nothing', async () => {
-      shipmentsRepository.findAllocation.mockResolvedValue({
+      allocation.findAllocation.mockResolvedValue({
         lines: [{ id: 'item1', quantity: 2 }],
         shipments: [{ id: 'ship1', status: 'PENDING', items: [{ orderItemId: 'item1', quantity: 1 }] }],
       });
@@ -460,6 +466,20 @@ describe('ShipmentsService', () => {
         extensions: { reason: 'SHIPMENT_QUANTITY_EXCEEDED' },
       });
       expect(shipmentsRepository.create).not.toHaveBeenCalled();
+    });
+
+    it('leaves out units refunded by refunds that have not failed (UAT-058)', async () => {
+      allocation.refundedUnits.mockResolvedValue(new Map([['item2', 1]]));
+
+      await service.createShipment('order1', undefined, 'admin1');
+
+      expect(allocation.refundedUnits).toHaveBeenCalledWith(stubTx, 'order1', 'NOT_FAILED');
+      expect(shipmentsRepository.create).toHaveBeenCalledWith(
+        stubTx,
+        'order1',
+        [{ orderItemId: 'item1', quantity: 2 }],
+        'admin1',
+      );
     });
 
     it('refuses to split a cash-on-delivery order with BAD_REQUEST and reason COD_ORDER_NOT_SPLIT', async () => {
@@ -519,26 +539,15 @@ describe('ShipmentsService', () => {
       expect(ordersRepository.transitionShipment).not.toHaveBeenCalled();
     });
 
-    it('completes an online order whose remaining units were delivered or refunded', async () => {
+    it('checks whether the order is now complete, on the same transaction', async () => {
       ordersRepository.lockForFulfilment.mockResolvedValue({ ...confirmed, status: OrderStatus.IN_FULFILMENT });
-      shipmentsRepository.findAllocation.mockResolvedValue({
-        lines: [{ id: 'item1', quantity: 3 }],
-        shipments: [
-          { id: 'ship0', status: 'DELIVERED', items },
-          { id: 'ship1', status: 'CANCELLED', items: [{ orderItemId: 'item1', quantity: 1 }] },
-        ],
-      });
-      shipmentsRepository.refundedUnits.mockResolvedValue(new Map([['item1', 1]]));
 
       await service.cancelShipment('ship1', 'admin1');
 
-      expect(ordersRepository.transitionStatus).toHaveBeenCalledWith(
-        stubTx,
-        'order1',
-        OrderStatus.COMPLETED,
-        [OrderStatus.IN_FULFILMENT],
-        { actorId: 'admin1', reason: undefined },
-      );
+      expect(completion.completeIfDelivered).toHaveBeenCalledWith(stubTx, 'order1', {
+        actorId: 'admin1',
+        reason: undefined,
+      });
     });
   });
 

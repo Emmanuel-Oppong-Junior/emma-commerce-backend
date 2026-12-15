@@ -94,7 +94,8 @@ describe('Order lifecycle (audit repro: ORD-01, ORD-03, ORD-04)', () => {
       {} as never,
       { dispatchShipment: jest.fn() } as never,
       { record: jest.fn() } as never,
-      { settleOrder: jest.fn() } as never,
+      {} as never,
+      { completeIfDelivered: jest.fn() } as never,
     );
 
     await expect(shipments.updateShipmentStatus('ship-1', 'OUT_FOR_DELIVERY' as never, 'admin-1')).rejects.toThrow();

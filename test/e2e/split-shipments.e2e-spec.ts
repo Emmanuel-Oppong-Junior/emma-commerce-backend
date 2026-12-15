@@ -269,6 +269,106 @@ describe('Split shipments (P5-B.1, e2e)', () => {
     expect(await orderStatus(late.orderId)).toBe('COMPLETED');
   });
 
+  describe('refunded and returned units (UAT-058, UAT-078)', () => {
+    let keyCount = 0;
+    const refundUnits = async (orderId: string, orderItemId: string, quantity: number) => {
+      keyCount += 1;
+      const res = await gql(
+        `mutation($input: RefundOrderInput!) { refundOrder(input: $input) { status } }`,
+        adminToken,
+        {
+          input: {
+            orderId,
+            idempotencyKey: `split-refund-${keyCount}`,
+            reason: 'NOT_DELIVERED',
+            lines: [{ orderItemId, quantity }],
+          },
+        },
+      );
+      expect(res.errors).toBeUndefined();
+      expect(res.data!.refundOrder.status).toBe('PROCESSED');
+    };
+    const deliver = async (shipmentId: string) => {
+      expect((await move(shipmentId, 'OUT_FOR_DELIVERY')).errors).toBeUndefined();
+      expect((await move(shipmentId, 'DELIVERED')).errors).toBeUndefined();
+    };
+    const restocks = (orderId: string) =>
+      prisma.stockMovement.aggregate({
+        where: { refType: 'Order', refId: orderId, reason: 'RETURN_RESTOCK' },
+        _sum: { onHandDelta: true },
+      });
+
+    it('never ships a refunded unit again, and puts it back on hand when the order completes', async () => {
+      const before = await stockOf(prisma, 'seed_var2');
+      const { orderId, orderItemId } = await placeOrder();
+      await payOnline(orderId);
+      const first = (await createShipment(orderId, [{ orderItemId, quantity: 1 }])).data!.createShipment;
+      await deliver(first.id);
+      await refundUnits(orderId, orderItemId, 1);
+
+      expect(reasonOf(await createShipment(orderId, [{ orderItemId, quantity: 2 }]))).toBe(
+        'SHIPMENT_QUANTITY_EXCEEDED',
+      );
+      await expect(
+        prisma.$transaction(async (tx) => {
+          const shipment = await tx.shipment.create({ data: { orderId } });
+          await tx.shipmentItem.create({ data: { shipmentId: shipment.id, orderItemId, quantity: 2 } });
+        }),
+      ).rejects.toThrow(/would be in shipments or refunded/);
+
+      const rest = (await createShipment(orderId)).data!.createShipment;
+      expect(rest.items).toEqual([expect.objectContaining({ orderItemId, quantity: 1 })]);
+      expect(reasonOf(await createShipment(orderId))).toBe('NOTHING_TO_SHIP');
+      await deliver(rest.id);
+
+      expect(await orderStatus(orderId)).toBe('COMPLETED');
+      expect((await restocks(orderId))._sum.onHandDelta).toBe(1);
+      expect((await stockOf(prisma, 'seed_var2')).onHand).toBe(before.onHand - 2);
+      expect(await reconcile()).toEqual([]);
+    });
+
+    it('lets a returned shipment’s units ship again or be refunded, then completes the order', async () => {
+      const before = await stockOf(prisma, 'seed_var2');
+      const { orderId, orderItemId } = await placeOrder();
+      await payOnline(orderId);
+      const first = (await createShipment(orderId, [{ orderItemId, quantity: 1 }])).data!.createShipment;
+      const second = (await createShipment(orderId)).data!.createShipment;
+      await deliver(first.id);
+      for (const step of ['OUT_FOR_DELIVERY', 'FAILED_DELIVERY', 'RETURNED']) {
+        expect((await move(second.id, step)).errors).toBeUndefined();
+      }
+      expect(await orderStatus(orderId)).toBe('IN_FULFILMENT');
+      expect(await reconcile()).toEqual([]);
+
+      const again = await createShipment(orderId);
+      expect(again.data!.createShipment.items).toEqual([expect.objectContaining({ orderItemId, quantity: 2 })]);
+      expect((await cancelShipment(again.data!.createShipment.id)).errors).toBeUndefined();
+
+      await refundUnits(orderId, orderItemId, 2);
+      expect(await orderStatus(orderId)).toBe('COMPLETED');
+      expect(await prisma.outboxEvent.count({ where: { aggregateId: orderId, type: 'order.status_changed.v2' } })).toBe(
+        1,
+      );
+      expect((await restocks(orderId))._sum.onHandDelta).toBe(2);
+      expect((await stockOf(prisma, 'seed_var2')).onHand).toBe(before.onHand - 1);
+      expect(await reconcile()).toEqual([]);
+    });
+
+    it('completes the order when the units never shipped are refunded after the last shipment step', async () => {
+      const { orderId, orderItemId } = await placeOrder();
+      await payOnline(orderId);
+      const only = (await createShipment(orderId, [{ orderItemId, quantity: 1 }])).data!.createShipment;
+      await deliver(only.id);
+      expect(await orderStatus(orderId)).toBe('IN_FULFILMENT');
+
+      await refundUnits(orderId, orderItemId, 1);
+      expect(await orderStatus(orderId)).toBe('IN_FULFILMENT');
+      await refundUnits(orderId, orderItemId, 1);
+      expect(await orderStatus(orderId)).toBe('COMPLETED');
+      expect((await restocks(orderId))._sum.onHandDelta).toBe(2);
+    });
+  });
+
   it('requires order.fulfil to create or cancel shipments, order.view to list them, and audits each change', async () => {
     const { accessToken: support } = await signUpUser(app, {
       email: 'split-support@test.local',

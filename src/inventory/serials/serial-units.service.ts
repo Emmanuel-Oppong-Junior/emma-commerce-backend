@@ -324,17 +324,34 @@ export class SerialUnitsService {
 
   /** The shipment was cancelled before dispatch: the units picked for it are IN_STOCK again at the order's location. */
   async releaseShipment(tx: Tx, shipmentId: string, source: SerialEventSource): Promise<void> {
-    const units = await this.repository.findShipmentUnits(tx, shipmentId, S.ASSIGNED);
+    await this.shelveShipmentUnits(tx, shipmentId, S.ASSIGNED, source);
+  }
+
+  /**
+   * The shipment came back to the shop after failed deliveries (UAT-078): its sold units are IN_STOCK again at the
+   * order's location, so its order lines can be picked and shipped again (or refunded).
+   */
+  async returnShipment(tx: Tx, shipmentId: string, source: SerialEventSource): Promise<void> {
+    await this.shelveShipmentUnits(tx, shipmentId, S.SOLD, source);
+  }
+
+  private async shelveShipmentUnits(
+    tx: Tx,
+    shipmentId: string,
+    from: SerialUnitStatus,
+    source: SerialEventSource,
+  ): Promise<void> {
+    const units = await this.repository.findShipmentUnits(tx, shipmentId, from);
     if (units.length === 0) return;
     const orderId = await this.repository.findShipmentOrderId(tx, shipmentId);
     const moved = await this.repository.moveUnits(
       tx,
-      { id: { in: units.map((unit) => unit.id) }, status: S.ASSIGNED },
+      { id: { in: units.map((unit) => unit.id) }, status: from },
       this.backOnShelf(await this.orderLocation(tx, orderId)),
     );
     await this.repository.insertEvents(
       tx,
-      moved.map((unit) => this.event(unit, S.ASSIGNED, source)),
+      moved.map((unit) => this.event(unit, from, source)),
     );
   }
 

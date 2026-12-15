@@ -11,6 +11,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { StockCounts, StockEffect } from './stock';
 import { LedgerTotals, LotTotals } from './stock-reconciliation';
 import { expiredLotUnitsSql } from './lots/lot-stock.repository';
+import { UNDISPATCHED_RESERVED_UNITS } from './awaiting-dispatch';
 
 type Db = Prisma.TransactionClient;
 
@@ -109,6 +110,21 @@ export class StockLedgerRepository {
 
   async createReservation(db: Db, reservation: NewReservation): Promise<StockReservation> {
     return db.stockReservation.create({ data: reservation });
+  }
+
+  /** The order's consumed reservations with units still in the shop (UNDISPATCHED_RESERVED_UNITS), by reservation id. */
+  async findUndispatchedUnits(
+    db: Db,
+    orderId: string,
+  ): Promise<{ id: string; variantId: string; locationId: string; quantity: number }[]> {
+    return db.$queryRaw`
+      SELECT * FROM (
+        SELECT r."id", r."variantId", r."locationId", (${UNDISPATCHED_RESERVED_UNITS})::int AS "quantity"
+        FROM "StockReservation" r
+        WHERE r."orderId" = ${orderId} AND r."status" = 'CONSUMED'
+      ) held
+      WHERE held."quantity" > 0
+      ORDER BY held."id"`;
   }
 
   async findReservations(db: Db, orderId: string, statuses: StockReservationStatus[]): Promise<StockReservation[]> {

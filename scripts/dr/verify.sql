@@ -65,7 +65,7 @@ WITH tracked AS (
 ), dispatched AS (
   SELECT si."orderItemId", sum(si."quantity") AS "quantity"
   FROM "ShipmentItem" si JOIN "Shipment" s ON s."id" = si."shipmentId"
-  WHERE s."status" NOT IN ('PENDING', 'PICKING', 'PACKED', 'CANCELLED')
+  WHERE s."status" NOT IN ('PENDING', 'PICKING', 'PACKED', 'CANCELLED', 'RETURNED')
   GROUP BY 1
 ), awaiting_dispatch AS (
   SELECT r."variantId", r."locationId", sum(GREATEST(r."quantity" - COALESCE(d."quantity", 0), 0)) AS "quantity"

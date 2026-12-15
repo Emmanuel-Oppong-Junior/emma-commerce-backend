@@ -1,4 +1,3 @@
-import { LoyaltyLedger } from '../loyalty/loyalty-ledger.service';
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { Order, OrderItem, OrderStatus, PaymentMethod, Prisma, ShipmentStatus } from '../generated/prisma/client';
 import { AuditService } from '../commons/audit.service';
@@ -7,10 +6,12 @@ import { SerialUnitsService } from '../inventory/serials/serial-units.service';
 import { OutboxService } from '../outbox/outbox.service';
 import { FULFILLABLE_STATUSES } from './order-status';
 import { OrderForFulfilment, OrdersRepository, ShipmentWithItems } from './order.repository';
-import { isOrderDelivered, planShipment, ShipmentLine } from './shipment-allocation';
+import { planShipment, ShipmentLine } from './shipment-allocation';
 import { isShipmentMilestone, shipmentStatusChanged } from './shipment-events';
 import { canShipmentTransition, isDispatch, isShipmentOpen } from './shipment-status';
 import { ShipmentsRepository } from './shipments.repository';
+import { OrderAllocationRepository } from './completion/order-allocation.repository';
+import { OrderCompletion } from './completion/order-completion.service';
 import { riderMayMove } from '../delivery/rider-assignment';
 import { proofRequired } from '../delivery/proof/proof-of-delivery';
 
@@ -21,7 +22,7 @@ type OrderWithItems = Order & { items: OrderItem[] };
  * Shipments of an order (P5-B.1, staff with order.fulfil): created from the order's unshipped units, moved through the
  * shipment machine one at a time, cancelled before dispatch. Every change runs with the order row locked, so
  * allocations and order moves never race, and is audited. The order follows its shipments: the first step of any
- * shipment starts fulfilment; an online order completes when all its units are delivered (or refunded); a
+ * shipment starts fulfilment; an online order completes when all its units are delivered (or refunded, OrderCompletion); a
  * cash-on-delivery order, never split, completes when its cash is recorded (recordCodPayment).
  */
 @Injectable()
@@ -33,20 +34,22 @@ export class ShipmentsService {
     private readonly stockLedger: StockLedgerService,
     private readonly serialUnits: SerialUnitsService,
     private readonly outbox: OutboxService,
-    private readonly loyalty: LoyaltyLedger,
+    private readonly allocation: OrderAllocationRepository,
+    private readonly completion: OrderCompletion,
   ) {}
 
   /**
-   * A PENDING shipment of a confirmed or in-fulfilment order with the given lines, or every unshipped unit when none
-   * are given. BAD_REQUEST for a line not on the order, named twice or with a quantity below 1, and for a
+   * A PENDING shipment of a confirmed or in-fulfilment order with the given lines, or every unit left to ship (not in
+   * a shipment, not refunded) when none are given. BAD_REQUEST for a line not on the order, named twice or with a quantity below 1, and for a
    * cash-on-delivery order not shipped whole (reason COD_ORDER_NOT_SPLIT); CONFLICT for more units than are unshipped
    * (SHIPMENT_QUANTITY_EXCEEDED) or nothing left to ship (NOTHING_TO_SHIP).
    */
   async createShipment(orderId: string, lines: ShipmentLine[] | undefined, actorId: string) {
     const shipmentId = await this.shipmentsRepository.runTransaction(async (tx) => {
       const order = await this.lockOrder(tx, orderId);
-      const { lines: orderLines, shipments } = await this.shipmentsRepository.findAllocation(tx, orderId);
-      const plan = planShipment(order.paymentMethod, orderLines, shipments, lines);
+      const { lines: orderLines, shipments } = await this.allocation.findAllocation(tx, orderId);
+      const refunded = await this.allocation.refundedUnits(tx, orderId, 'NOT_FAILED');
+      const plan = planShipment(order.paymentMethod, orderLines, shipments, refunded, lines);
       if (!plan.ok) {
         const body = { message: plan.problem, ...(plan.reason && { extensions: { reason: plan.reason } }) };
         throw plan.conflict ? new ConflictException(body) : new BadRequestException(body);
@@ -103,7 +106,7 @@ export class ShipmentsService {
         },
         tx,
       );
-      await this.completeIfDelivered(tx, order, order.status, actorId, reason);
+      await this.completion.completeIfDelivered(tx, order.id, { actorId, reason });
       return this.ordersRepository.findForTransaction(tx, order.id);
     });
   }
@@ -113,7 +116,8 @@ export class ShipmentsService {
    * moves a CONFIRMED order to IN_FULFILMENT; dispatch (READY_FOR_PICKUP / OUT_FOR_DELIVERY) requires a serial
    * assigned to every serialised unit of the shipment, marks them SOLD and consumes a cash-on-delivery order's
    * reserved stock (its one shipment carries everything; only ACTIVE reservations are consumed, so once); DELIVERED
-   * starts the warranty of the shipment's units. Dispatch and delivery record `shipment.status_changed.v1`. An online
+   * starts the warranty of the shipment's units; RETURNED puts its sold serial units back on the shelf, and its units
+   * can be shipped again or refunded (UAT-078). Dispatch and delivery record `shipment.status_changed.v1`. An online
    * order completes (`order.status_changed.v2`) once its shipments hold every unit delivered or refunded. A
    * cash-on-delivery shipment is delivered by recording its cash (recordCodPayment); cancelling is cancelShipment.
    */
@@ -196,10 +200,8 @@ export class ShipmentsService {
       tx,
     );
 
-    let orderStatus = order.status;
-    if (orderStatus === OrderStatus.CONFIRMED) {
+    if (order.status === OrderStatus.CONFIRMED) {
       await this.moveOrder(tx, order.id, OrderStatus.CONFIRMED, OrderStatus.IN_FULFILMENT, actorId, reason);
-      orderStatus = OrderStatus.IN_FULFILMENT;
     }
     if (isDispatch(to)) {
       await this.serialUnits.dispatchShipment(tx, shipmentId, { actorId, refType: 'Shipment', refId: shipmentId });
@@ -210,8 +212,11 @@ export class ShipmentsService {
     if (to === ShipmentStatus.DELIVERED) {
       await this.serialUnits.startWarranty(tx, shipmentId, moved.deliveredAt!);
     }
+    if (to === ShipmentStatus.RETURNED) {
+      await this.serialUnits.returnShipment(tx, shipmentId, { actorId, refType: 'Shipment', refId: shipmentId });
+    }
     if (isShipmentMilestone(to)) await this.outbox.record(tx, shipmentStatusChanged(order.id, moved));
-    if (!isShipmentOpen(to)) await this.completeIfDelivered(tx, order, orderStatus, actorId, reason);
+    if (!isShipmentOpen(to)) await this.completion.completeIfDelivered(tx, order.id, { actorId, reason });
   }
 
   /**
@@ -273,27 +278,6 @@ export class ShipmentsService {
     if (!orderId) throw new NotFoundException(`Shipment "${shipmentId}" not found`);
     const order = await this.lockOrder(tx, orderId);
     return { order, shipment: await this.shipmentsRepository.findShipment(tx, shipmentId) };
-  }
-
-  /** Completes an online order in fulfilment whose shipments now hold every unit delivered or refunded. */
-  private async completeIfDelivered(
-    tx: Tx,
-    order: OrderForFulfilment,
-    orderStatus: OrderStatus,
-    actorId: string,
-    reason?: string,
-  ): Promise<void> {
-    if (order.paymentMethod !== PaymentMethod.ONLINE || orderStatus !== OrderStatus.IN_FULFILMENT) return;
-    const { lines, shipments } = await this.shipmentsRepository.findAllocation(tx, order.id);
-    const refunded = await this.shipmentsRepository.refundedUnits(tx, order.id);
-    if (!isOrderDelivered(lines, shipments, refunded)) return;
-    await this.moveOrder(tx, order.id, OrderStatus.IN_FULFILMENT, OrderStatus.COMPLETED, actorId, reason);
-    await this.loyalty.settleOrder(tx, order.id, new Date(), true);
-    await this.outbox.record(tx, {
-      type: 'order.status_changed.v2',
-      aggregateId: order.id,
-      payload: { orderId: order.id, from: OrderStatus.IN_FULFILMENT, to: OrderStatus.COMPLETED },
-    });
   }
 
   private async moveOrder(

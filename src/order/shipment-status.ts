@@ -5,7 +5,8 @@ const S = ShipmentStatus;
 /**
  * The fulfilment machine of one shipment (ADR-0014). Steps before dispatch may be skipped forward (a small shop may
  * pack without a separate picking step); a failed delivery can be retried or returned. A shipment is cancelled only
- * before dispatch (P5-B.1), which gives its items back to the order's unshipped units.
+ * before dispatch (P5-B.1), which gives its items back to the order's unshipped units; a returned one gives them back
+ * too (UAT-078).
  */
 const TRANSITIONS: Record<ShipmentStatus, ShipmentStatus[]> = {
   PENDING: [S.PICKING, S.PACKED, S.READY_FOR_PICKUP, S.OUT_FOR_DELIVERY, S.CANCELLED],
@@ -33,6 +34,12 @@ export const CANCELLABLE_SHIPMENT_STATUSES: ShipmentStatus[] = [
 
 /** Not yet dispatched: what cancelling the order (or the shipment) cancels. */
 export const PRE_DISPATCH_STATUSES: ShipmentStatus[] = [S.PENDING, S.PICKING, S.PACKED];
+
+/**
+ * Shipments whose units are in the shop and no longer allocated: cancelled before dispatch, or returned after failed
+ * deliveries (UAT-078). Their units can be shipped again or refunded.
+ */
+export const UNITS_BACK_STATUSES: ShipmentStatus[] = [S.CANCELLED, S.RETURNED];
 
 /** Final: delivered, returned to the shop after failed deliveries, or cancelled before dispatch. */
 const FINAL_STATUSES: ShipmentStatus[] = [S.DELIVERED, S.RETURNED, S.CANCELLED];

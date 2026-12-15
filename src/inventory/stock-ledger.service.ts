@@ -310,6 +310,30 @@ export class StockLedgerService {
   }
 
   /**
+   * The order completed with units it consumed still in the shop: units refunded instead of shipped, or back from a
+   * returned shipment and refunded (UAT-078). They go back on hand as RETURN_RESTOCK (ref Order), into the lots the
+   * order drew. Call once, on the transaction that completes the order: a completed order no longer holds units.
+   */
+  async restockUndispatched(
+    tx: Tx,
+    orderId: string,
+    source: Omit<MovementSource, 'refType' | 'refId'>,
+  ): Promise<number> {
+    let restocked = 0;
+    for (const held of await this.repository.findUndispatchedUnits(tx, orderId)) {
+      await this.moveOrFail(
+        tx,
+        held,
+        releaseEffect(StockReservationStatus.CONSUMED, held.quantity)!,
+        { ...source, refType: 'Order', refId: orderId },
+        { restockOrderId: orderId },
+      );
+      restocked += held.quantity;
+    }
+    return restocked;
+  }
+
+  /**
    * Writes the units of the variant's expired lots at the location off sellable stock: one ADJUSTMENT (EXPIRED, ref
    * the Lot) per lot, never taking stock below the units reserved there. Returns the units written off and those left
    * because orders hold them.
