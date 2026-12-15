@@ -4,7 +4,7 @@ Everything found while testing the store as its users would (console phase C11, 
 
 ## How to record a finding
 
-Next free ID: **UAT-064**. Add a row to the index and a section below, in the same turn as the finding. Never renumber.
+Next free ID: **UAT-069**. Add a row to the index and a section below, in the same turn as the finding. Never renumber.
 
 - **Type:** `Bug` (does the wrong thing) · `Gap` (a real shop would offer it; no operation does) · `Dead end` (a journey or a record gets stuck: no persona can move it on) · `Performance` · `Security` · `API` (errors, contract, ergonomics a client trips over) · `Docs` · `Testability` (blocks testing, not users).
 - **Severity:** `S1` blocks a core journey, loses money or data, or exposes data · `S2` a journey needs a workaround or staff intervention, or an important capability is missing · `S3` friction, a minor gap or a slow path · `S4` polish, wording, docs.
@@ -78,6 +78,11 @@ Next free ID: **UAT-064**. Add a row to the index and a section below, in the sa
 | [UAT-061](#uat-061-a-town-in-a-delivery-zone-matches-that-name-in-every-region) | A town in a delivery zone matches that name in every region | Gap | S3 | Manager, Customer | M-29 | Open |
 | [UAT-062](#uat-062-a-delivery-closure-can-be-added-for-a-past-date) | A delivery closure can be added for a past date | Bug | S4 | Manager | M-29 | Open |
 | [UAT-063](#uat-063-refund-quantity-refusals-have-no-reason-code) | Refund quantity refusals have no reason code | API | S4 | Manager | M-24 | Open |
+| [UAT-064](#uat-064-an-archived-account-still-signs-in) | An archived account still signs in | Security | S3 | Owner, Customer | O-04 | Open |
+| [UAT-065](#uat-065-maintenance-jobs-are-lost-on-a-database-pool-timeout) | Maintenance jobs are lost on a database pool timeout | Performance | S3 | Owner | O-12 | Open |
+| [UAT-066](#uat-066-the-store-has-no-business-address) | The store has no business address | Gap | S3 | Owner | O-01, O-02 | Open |
+| [UAT-067](#uat-067-a-vat-registered-store-can-clear-its-tin) | A VAT-registered store can clear its TIN | Bug | S4 | Owner | O-02 | Open |
+| [UAT-068](#uat-068-a-one-day-export-is-refused) | A one-day export is refused | API | S4 | Owner, Manager | O-10 | Open |
 
 ## Findings
 
@@ -497,3 +502,33 @@ Next free ID: **UAT-064**. Add a row to the index and a section below, in the sa
 - **Journey:** M-24 · **Persona:** Manager · **Type:** API · **Severity:** S4 · **Status:** Open
 - **Expected:** a `reason` such as `REFUND_QUANTITY_EXCEEDED`, as returns have `RETURN_QUANTITY_EXCEEDED`.
 - **Actual:** refunding 2 units of a 1-unit line, or a line already refunded, is `CONFLICT` "Order line … has 1 of 1 units left to refund; 2 requested" with no reason (`c2798764-ca0d-4bbf-a96f-233931d55984`, `c7436b21-bfb8-471b-9d10-3741deeef528`); an amount above what is left is the same.
+
+### UAT-064 An archived account still signs in
+- **Journey:** O-04 · **Persona:** Owner, Customer · **Type:** Security · **Severity:** S3 · **Status:** Open
+- **Steps:** the Owner creates a UAT account, archives it (`archiveUser`), then it signs in with its password; the same with two-factor enrolled.
+- **Expected:** `signIn` refuses an inactive account with a reason (`ACCOUNT_INACTIVE`) and gives nothing away beyond that.
+- **Actual:** without two-factor `signIn` returns tokens (`8c15150d-49cc-41e3-aed7-df7bd9d744ca`) that every call then refuses as `UNAUTHENTICATED` "Unauthorized" (`f8a63a7e-e033-40bb-a30f-7638f89bd596`), so the person sees a successful sign-in and a broken app. With two-factor, `signIn` hands out an `mfaChallenge` (confirming the password is right) and `completeMfaSignIn` then says "Invalid or expired challenge" (`1ba018de-4c6f-4ed7-a054-43f50d66d27b`). `AuthenticationService.signIn` checks lockout and password but not `isActive` (refresh and MFA completion do). Existing access tokens of the archived account are refused, as they should be.
+
+### UAT-065 Maintenance jobs are lost on a database pool timeout
+- **Journey:** O-12 · **Persona:** Owner · **Type:** Performance · **Severity:** S3 · **Status:** Open
+- **Steps:** `failedJobs(queue: MAINTENANCE)` on 2026-12-15 (`84909f99-5969-4016-a834-3f7aba98bcad`).
+- **Expected:** a scheduled job that cannot get a database connection tries again before it counts as failed; the payment sweep in particular should not silently skip a run.
+- **Actual:** `analytics.rollup` (08:15 UTC), `payments.sweep` and `payments.diff-previous-day` failed with "Transaction API error: Unable to start a transaction in the given time" after 1 of 1 attempts (repeatable jobs get a single attempt). `retryFailedJob` re-ran the rollup fine (`e418a156-1c9f-404a-bc24-a42fba568a12`), so the work was possible; only the pool was busy. No alert fires on a failed maintenance job, so nobody learns of it without looking.
+
+### UAT-066 The store has no business address
+- **Journeys:** O-01, O-02 · **Persona:** Owner · **Type:** Gap · **Severity:** S3 · **Status:** Open
+- **Expected:** the store's postal address (and GhanaPost GPS) alongside its legal name and TIN, for invoices, receipts, emails and the contact page; a logo for emails.
+- **Actual:** `StoreSettings` has legal and trading name, TIN, VAT flag, support email and phone, return window, reminder delay; no address or logo, and `currency` is fixed (GHS). A Ghana VAT invoice needs the supplier's address (see UAT-038).
+
+### UAT-067 A VAT-registered store can clear its TIN
+- **Journey:** O-02 · **Persona:** Owner · **Type:** Bug · **Severity:** S4 · **Status:** Open
+- **Steps:** `updateStoreSettings({ vatRegistered: true, tin: null })`.
+- **Expected:** `BAD_REQUEST`: a VAT-registered business has a TIN.
+- **Actual:** accepted (`c7070fbf-f685-4e5f-80d6-6857fc662f88`); the setting was put back at once.
+
+### UAT-068 A one-day export is refused
+- **Journey:** O-10 · **Persona:** Owner, Manager · **Type:** API · **Severity:** S4 · **Status:** Open
+- **Steps:** `GET /exports/orders/with-customers?from=2026-12-15&to=2026-12-15`.
+- **Expected:** today's orders (an inclusive day range, as the reports take with `firstDay`/`lastDay`), or a message that says `to` is exclusive.
+- **Actual:** `400` "from must be before to"; it works with `to=2026-12-16`. Without dates the message is "from must be a valid ISO 8601 date string" (`003b47b4-d62f-4e54-b429-64a5d2079e91`). Reports and exports use different range conventions.
+
