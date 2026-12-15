@@ -4,7 +4,7 @@ Everything found while testing the store as its users would (console phase C11, 
 
 ## How to record a finding
 
-Next free ID: **UAT-038**. Add a row to the index and a section below, in the same turn as the finding. Never renumber.
+Next free ID: **UAT-043**. Add a row to the index and a section below, in the same turn as the finding. Never renumber.
 
 - **Type:** `Bug` (does the wrong thing) · `Gap` (a real shop would offer it; no operation does) · `Dead end` (a journey or a record gets stuck: no persona can move it on) · `Performance` · `Security` · `API` (errors, contract, ergonomics a client trips over) · `Docs` · `Testability` (blocks testing, not users).
 - **Severity:** `S1` blocks a core journey, loses money or data, or exposes data · `S2` a journey needs a workaround or staff intervention, or an important capability is missing · `S3` friction, a minor gap or a slow path · `S4` polish, wording, docs.
@@ -52,6 +52,11 @@ Next free ID: **UAT-038**. Add a row to the index and a section below, in the sa
 | [UAT-035](#uat-035-clearcart-fails-for-a-customer-who-never-had-a-cart) | clearCart fails for a customer who never had a cart | Bug | S4 | Customer | C-11 | Open |
 | [UAT-036](#uat-036-createorder-rejects-a-local-ghana-number-that-every-other-form-accepts) | createOrder rejects a local Ghana number that every other form accepts | Bug | S3 | Customer | C-16 | Open |
 | [UAT-037](#uat-037-quotes-and-orders-do-not-name-the-promotions-applied) | Quotes and orders do not name the promotions applied | Gap | S3 | Customer | C-15 | Open |
+| [UAT-038](#uat-038-no-receipt-or-tax-invoice-for-an-order) | No receipt or tax invoice for an order | Gap | S3 | Customer | C-22 | Open |
+| [UAT-039](#uat-039-no-buy-again-from-a-past-order) | No "buy again" from a past order | Gap | S3 | Customer | C-21 | Open |
+| [UAT-040](#uat-040-a-customer-cannot-contact-the-store-about-an-order) | A customer cannot contact the store about an order | Gap | S2 | Customer, Support | C-32 | Open |
+| [UAT-041](#uat-041-a-referral-is-disqualified-silently-for-an-unverified-phone) | A referral is disqualified silently for an unverified phone | Gap | S3 | Customer | C-29, C-30 | Open |
+| [UAT-042](#uat-042-return-and-report-refusals-have-no-reason-code) | Return and report refusals have no reason code | API | S4 | Customer, Manager | C-25, C-26 | Open |
 
 ## Findings
 
@@ -107,6 +112,7 @@ Next free ID: **UAT-038**. Add a row to the index and a section below, in the sa
 - **Journey:** C-25 · **Persona:** Customer · **Type:** Gap · **Severity:** S3 · **Status:** Open
 - **Expected:** the return shows its refund (amount, status, when), as shops show "refund issued" on the return.
 - **Actual:** `CustomerReturn` has no refund; it is visible only through `Order.refunds`.
+- **C-25 (2026-12-15):** return of 1 cable on #10165 refunded GHS 59.00 (cash, PROCESSED): `myReturns` shows REFUNDED and the lines only; `order.refunds` shows the amount with `reasonLabel` "Returned items" but nothing links it to the return. Requests `4f3aee96-180b-4c54-8599-2b74e80e1597` (myReturns), `049200bf-d558-43b0-b346-6c9983c017be` (order refunds).
 
 ### UAT-009 `userOrders` has no paging
 - **Journey:** C-21 · **Persona:** Customer · **Type:** Performance · **Severity:** S3 · **Status:** Open
@@ -132,7 +138,7 @@ Next free ID: **UAT-038**. Add a row to the index and a section below, in the sa
 | Online payments | Need Paystack test keys (`setPaystackConfig`) and `PAYSTACK_CALLBACK_URL` at the console's `/payment/callback`; webhooks cannot reach localhost; seeded `DEMO-…` references do not exist at Paystack | `POST /payment/initialize`, `verifyPayment` |
 | Social sign-in | Needs a real Google/Facebook token for the configured app | `signInWithGoogle`, `signInWithFacebook` |
 | Image uploads | Cloudinary not reachable with the local credentials | `POST /upload/*`, review and return photos |
-| Referral reward | The referee's first order must complete: no verified phone (SMS) means no COD, no Paystack means no online payment | `settleOrder` → Referral REWARDED |
+| Referral reward | The reward needs the referee's phone verified (SMS). With Paystack test keys the first order can complete (C-30: #10166 paid by card, COMPLETED, referral DISQUALIFIED `PHONE_NOT_VERIFIED`), so only the REWARDED path stays blocked | `settleOrder` → Referral REWARDED |
 
 ### UAT-012 Products cannot be sorted by price, rating or popularity
 - **Journey:** G-04 · **Persona:** Guest, Customer · **Type:** Gap · **Severity:** S2 · **Status:** Open
@@ -189,6 +195,7 @@ Next free ID: **UAT-038**. Add a row to the index and a section below, in the sa
 - **Expected:** Paystack captured the money on that reference, so the attempt moves to CAPTURED and the order to CONFIRMED (or, at least, the payment is flagged for review/refund).
 - **Actual:** the attempt stays FAILED, the order stays PLACED/unpaid and will expire after `UNPAID_ORDER_EXPIRY_HOURS` (1 h) while the customer has paid; `verifyPayment` returns a 500 (UAT-020). The sweep only checks open attempts, so nothing catches it until the next day's provider diff (if that reports it). Paystack's checkout offers the retry on the same reference to every declined customer, so this is a normal path, not an edge case.
 - **Evidence:** order #10158 (`cmxof2vos000eik4d9wc63u4f`), request `06ea858c-5b4a-4573-a0c6-37a41607a896`. Webhook path confirmed with a tunnel (2026-12-15): order #10162 declined, `verifyPayment` → FAILED, retry with Success; Paystack's `charge.success` webhook arrived (request `cb7ac81c-6ef3-4fab-9fb0-6119fff98f8f`), the worker logged "Webhook processed" and the order stayed PLACED / payment FAILED: no warning, no review flag, and the event counts as processed, so it is never retried.
+- **Outcome (2026-12-15 10:00 UTC):** the hourly `orders.expire-abandoned` run cancelled 2 unpaid orders. #10158 is now EXPIRED ("Unpaid order expired") with its payment CANCELLED and no refund recorded, although Paystack holds the customer's GHS 59.00 (request `fd11348e-df87-4b76-8941-7bb8f78c150c`). Its goods went back on sale and nothing tells staff that money must be returned.
 - **When it happens:** a decline alone sends no webhook and leaves the attempt PENDING, so a retry within minutes settles normally (#10161). The attempt must be FAILED first: by `verifyPayment` (a storefront checking the payment, or the customer reloading the callback) or by `payments.sweep` once the attempt is 15 minutes old; a customer who comes back to the Paystack page after that and retries is charged for an unpaid order. Likely cause: `PaymentRepository.settleAttempt` returns non-open attempts unchanged and its conditional update moves only PENDING/CANCELLED attempts; a FAILED attempt needs a FAILED → CAPTURED path (the transition table and the late-payment rules decide whether it confirms or goes to review).
 
 ### UAT-020 `verifyPayment` on a settled attempt is a 500
@@ -316,3 +323,32 @@ Next free ID: **UAT-038**. Add a row to the index and a section below, in the sa
 - **Expected:** Each discount labelled with the promotion's name ("Buy 2 chargers or cables, get 1 free"), so the basket, the order page and the receipt can explain it.
 - **Actual:** `QuoteAdjustment` / `QuoteOrderAdjustment` / `OrderAdjustment` carry `type`, `code` (null for automatic ones), `amount`, `sourceId`; `promotion(id)` needs `promotion.manage`. The customer sees "DISCOUNT -59.00" with no name. (`validateCouponCode` does return the promotion name for coupons; `Variant.appliedPromotion` names it on product pages.)
 - **Evidence:** quotes `e0e720f3-df01-4dfa-8b01-a1bcc44d1dc8`, `274432be-b728-45b3-af84-ece49196fcb1`; order #10163 `a24930b1-7264-49c1-9cda-f00bdc9dcb18`.
+
+### UAT-038 No receipt or tax invoice for an order
+- **Journey:** C-22 · **Persona:** Customer · **Type:** Gap · **Severity:** S3 · **Status:** Open
+- **Steps:** after #10165 completed, look for a receipt or invoice to download or print.
+- **Expected:** a receipt or VAT invoice per order (store name and TIN, order number, date, lines with VAT, totals, payment method), downloadable as a PDF or at least readable as a document, as Ghanaian shops issue for VAT-registered sales.
+- **Actual:** no operation or field returns one. A client has the order confirmation email (`order.placed`), `Order` itself (lines with net and tax, `taxTotal`) and the store's `legalName`/`tin` in `StoreSettings`, and would have to assemble the document itself; nothing numbers or stores an issued invoice.
+- **Evidence:** `schema.gql` has no invoice or receipt type for orders (only purchase-order and stock receipts); order detail request `50d014ff-fbef-471a-acf7-ac134c9cd2df`.
+
+### UAT-039 No "buy again" from a past order
+- **Journey:** C-21 · **Persona:** Customer · **Type:** Gap · **Severity:** S3 · **Status:** Open
+- **Expected:** "buy again" puts a past order's still-available items back in the cart in one step, reporting the ones no longer sold or out of stock.
+- **Actual:** no operation; a client must call `addToCart` per line and handle each refusal itself.
+
+### UAT-040 A customer cannot contact the store about an order
+- **Journey:** C-32 · **Persona:** Customer, Support · **Type:** Gap · **Severity:** S2 · **Status:** Open
+- **Expected:** a customer can send a question or complaint about an order (or in general) and read the store's reply, tied to the order; Support staff see the open conversations.
+- **Actual:** no contact, ticket or message operation exists. The store's public `supportEmail`/`supportPhone` are the only route, outside the system, with nothing linking a message to the order or recording the answer. The Support role has review and Q&A moderation but nothing to answer customers with.
+
+### UAT-041 A referral is disqualified silently for an unverified phone
+- **Journeys:** C-29, C-30 · **Persona:** Customer · **Type:** Gap · **Severity:** S3 · **Status:** Open
+- **Steps:** sign up with kwabena's referral code, never verify the phone, place and complete a first order (#10166, Paystack card, pickup).
+- **Expected:** the new customer is told before their first order that the reward needs a verified phone, and both sides can see what happened to the referral and why.
+- **Actual:** the referral becomes DISQUALIFIED `PHONE_NOT_VERIFIED` at completion, for good (verifying the phone afterwards does not help). The referee's `myReferrals` shows only `referredBy: "Kwabena"` (no status or condition); the referrer sees `status: DISQUALIFIED` without the reason; only staff (`customerReferrals`) see `disqualifiedReason`. Nothing in `applyReferralCode`, `signUp` or `checkoutQuote` mentions the condition.
+- **Evidence:** requests `643224f9-39e1-4a2f-b462-1d7eb49226f7` (referee), `9eb5e922-c416-40cb-af8e-b4e80513446e` (referrer), `6941c54f-db61-4663-b076-46013777fb92` (staff).
+
+### UAT-042 Return and report refusals have no reason code
+- **Journeys:** C-25, C-26 · **Persona:** Customer, Manager · **Type:** API · **Severity:** S4 · **Status:** Open
+- **Expected:** a `reason` a client can branch on, as `RETURN_QUANTITY_EXCEEDED`, `REVIEW_ALREADY_EXISTS` and `ALREADY_REPORTED` already have.
+- **Actual:** `BAD_REQUEST` with a message only for: a return line with reason OTHER and no note (`c1754978-9870-4f1e-92c1-50629c70b716`), an exchange without the wanted variant (`a1d10988-ea20-4d54-a633-f66a89af478f`), receiving more units than returned (`ec7c7fd5-67e2-4ffa-9017-8d58c80463ab`), restock + write-off not adding up (`65ddf15f-5707-4b7f-937c-bec7eb20b1d3`), reporting your own review (`9dbba9c9-a520-4447-8a8e-239cfa8b3e97`); a second refund of a refunded return is `CONFLICT` without reason (`1fc5bebf-0da6-4b72-9efd-b7fd692c54c3`).
