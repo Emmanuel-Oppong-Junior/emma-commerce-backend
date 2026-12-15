@@ -4,7 +4,7 @@ Everything found while testing the store as its users would (console phase C11, 
 
 ## How to record a finding
 
-Next free ID: **UAT-025**. Add a row to the index and a section below, in the same turn as the finding. Never renumber.
+Next free ID: **UAT-038**. Add a row to the index and a section below, in the same turn as the finding. Never renumber.
 
 - **Type:** `Bug` (does the wrong thing) · `Gap` (a real shop would offer it; no operation does) · `Dead end` (a journey or a record gets stuck: no persona can move it on) · `Performance` · `Security` · `API` (errors, contract, ergonomics a client trips over) · `Docs` · `Testability` (blocks testing, not users).
 - **Severity:** `S1` blocks a core journey, loses money or data, or exposes data · `S2` a journey needs a workaround or staff intervention, or an important capability is missing · `S3` friction, a minor gap or a slow path · `S4` polish, wording, docs.
@@ -39,6 +39,19 @@ Next free ID: **UAT-025**. Add a row to the index and a section below, in the sa
 | [UAT-022](#uat-022-payment-initialize-returns-the-raw-order-row) | `POST /payment/initialize` returns the raw order row | API | S4 | Customer | C-18 | Open |
 | [UAT-023](#uat-023-a-refunded-payment-still-shows-captured-to-the-customer) | A refunded payment still shows CAPTURED to the customer | Gap | S3 | Customer | C-18 | Open |
 | [UAT-024](#uat-024-paystack-refunds-are-recorded-processed-while-paystack-still-has-them-pending) | Paystack refunds are recorded PROCESSED while Paystack still has them pending | Gap | S2 | Customer, Manager | C-18 | Open |
+| [UAT-025](#uat-025-names-are-saved-in-lower-case) | Names are saved in lower case | Bug | S3 | Customer | C-01, C-06 | Open |
+| [UAT-026](#uat-026-sign-in-reveals-which-emails-have-accounts-and-has-no-per-account-protection) | Sign-in reveals which emails have accounts and has no per-account protection | Security | S3 | Customer | C-03, C-04 | Open |
+| [UAT-027](#uat-027-rate-limit-refusals-are-badrequest-throttlerexception-with-no-reason-or-wait-time) | Rate-limit refusals are BAD_REQUEST "ThrottlerException" with no reason or wait time | API | S3 | Customer, Guest | C-01, C-04, C-07 | Open |
+| [UAT-028](#uat-028-an-access-token-keeps-working-after-sign-out) | An access token keeps working after sign-out | Security | S4 | Customer | C-03 | Open |
+| [UAT-029](#uat-029-sign-in-takes-2-3-s-for-an-account-whose-password-was-changed) | Sign-in takes 2-3 s for an account whose password was changed | Performance | S3 | Customer | C-03, C-06 | Open |
+| [UAT-030](#uat-030-duplicate-sign-up-says-user-already-exist-with-no-reason) | Duplicate sign-up says "User already exist!" with no reason | API | S4 | Customer | C-01 | Open |
+| [UAT-031](#uat-031-the-verification-email-cannot-be-sent-again) | The verification email cannot be sent again | Gap | S3 | Customer | C-02 | Open |
+| [UAT-032](#uat-032-a-customer-cannot-close-their-account-or-get-a-copy-of-their-data) | A customer cannot close their account or get a copy of their data | Gap | S2 | Customer | C-09 | Open |
+| [UAT-033](#uat-033-no-default-address) | No default address | Gap | S3 | Customer | C-08 | Open |
+| [UAT-034](#uat-034-a-guest-cart-is-lost-when-the-shopper-signs-in) | A guest cart is lost when the shopper signs in | Gap | S3 | Customer | C-10 | Open |
+| [UAT-035](#uat-035-clearcart-fails-for-a-customer-who-never-had-a-cart) | clearCart fails for a customer who never had a cart | Bug | S4 | Customer | C-11 | Open |
+| [UAT-036](#uat-036-createorder-rejects-a-local-ghana-number-that-every-other-form-accepts) | createOrder rejects a local Ghana number that every other form accepts | Bug | S3 | Customer | C-16 | Open |
+| [UAT-037](#uat-037-quotes-and-orders-do-not-name-the-promotions-applied) | Quotes and orders do not name the promotions applied | Gap | S3 | Customer | C-15 | Open |
 
 ## Findings
 
@@ -145,12 +158,12 @@ Next free ID: **UAT-025**. Add a row to the index and a section below, in the sa
 - **Suggested direction:** a `Cart.summary` (the engine without delivery: lines, adjustments, subtotal, discount, tax).
 
 ### UAT-015 Stock and coupon refusals have no reason code
-- **Journey:** G-08, G-11 · **Persona:** Guest, Customer · **Type:** API · **Severity:** S3 · **Status:** Open
+- **Journey:** G-08, G-11, C-15 · **Persona:** Guest, Customer · **Type:** API · **Severity:** S3 · **Status:** Open
 - **Steps:** add more units than available; quote with an unknown coupon.
 - **Expected:** a `reason` a client can branch on (e.g. `INSUFFICIENT_STOCK` with the available quantity; `COUPON_NOT_FOUND`), like the delivery and COD refusals.
 - **Actual:** `BAD_REQUEST` "Cannot add 15 of "Samsung Galaxy S24" (EE-GALAXY-S24-1) to cart; only 8 in stock" without reason (the 15 counts the 2 already in the cart, which the user did not type); unknown coupon is `NOT_FOUND` "Coupon code "NOPE123" not found" without reason, so a client cannot tell it from a missing cart.
 - **Also:** an expired coupon ("This coupon has expired") and a used-up one ("This coupon has reached its usage limit") are `BAD_REQUEST` without reason, while the account-only refusal has `COUPON_NEEDS_ACCOUNT`. A code pasted with spaces (`" CONSOLE50 "`) is "not found" although lower case works: the code is upper-cased but not trimmed.
-- **Evidence:** requests `fdaa52b9-9a63-40bd-ad7b-36fdf153790f` (stock), `ad77ad83-11eb-4ce3-b2f6-1e39aa27429b` (unknown), `7e8a24bb-d670-44c0-bf1a-4665cae6edaf` (expired), `86e4e28a-6e68-433e-8cf0-440180a6f416` (used up), `52a72416-f83c-4aa2-b562-02386294cc2d` (spaces). More cases go here from X-09.
+- **Evidence:** requests `fdaa52b9-9a63-40bd-ad7b-36fdf153790f` (stock), `ad77ad83-11eb-4ce3-b2f6-1e39aa27429b` (unknown), `7e8a24bb-d670-44c0-bf1a-4665cae6edaf` (expired), `86e4e28a-6e68-433e-8cf0-440180a6f416` (used up), `52a72416-f83c-4aa2-b562-02386294cc2d` (spaces). More cases go here from X-09. Signed-in customer (C-15, 2026-12-15): `checkoutQuote` with XMAS2025 `dcd42783-1fe6-4387-a237-53314b5ab522`, SAVE50 `30644add-91e2-4b09-bac2-9f830287b2d9`, CONSOLE50 below its minimum spend `64f2dbee-6e32-457b-9eed-970701ef6ae8`, STUDENT15 outside its group `2ef24453-d6ad-4475-ae78-fd5b310ca2c8`: all `BAD_REQUEST` without reason; `validateCouponCode` the same.
 
 ### UAT-016 No related products on a product
 - **Journey:** G-05 · **Persona:** Guest, Customer · **Type:** Gap · **Severity:** S3 · **Status:** Open
@@ -212,3 +225,94 @@ Next free ID: **UAT-025**. Add a row to the index and a section below, in the sa
 - **Expected:** the refund stays SENDING/pending until Paystack confirms it (`refund.processed`), and a `refund.failed` moves it to FAILED for staff to act on; the customer is told "Refund sent" only once it is sent.
 - **Actual:** `refundOrder` returns PROCESSED as soon as Paystack accepts the request (`PaystackAdapter.refund` returns the refund id; the status is never read), the PaymentIntent moves to REFUNDED and the customer gets "Refund sent" at once. Paystack's `refund.pending` webhook a second later is "stored without processing (not a settling or dispute event)", and so would be `refund.processed` / `refund.failed`. A refund Paystack later fails is never noticed: the books say refunded, the customer has no money and was told it was sent.
 - **Evidence:** order #10160, refund `cmxoggp66002eik4dzodaoyv1` (Paystack refund 19642845), webhook request `5286c700-ff43-47bb-8ba9-30054a136f85`; Paystack's `refund.processed` for the same refund arrived 17 minutes later (09:01 UTC), also stored without processing.
+
+### UAT-025 Names are saved in lower case
+- **Journey:** C-01, C-06 · **Persona:** Customer · **Type:** Bug · **Severity:** S3 · **Status:** Open
+- **Steps:** `signUp` with name "UAT Customer", then `updateMyProfile` with "UAT Customer Renamed"; read `userProfile`.
+- **Expected:** The name as typed ("UAT Customer"): it is shown in emails, SMS, order contact and the account page.
+- **Actual:** Stored and returned as "uat customer" / "uat customer renamed". Proper names ("Kwame Mensah", "McDonald") lose their capitals everywhere they are shown.
+- **Evidence:** sign-up `e255629c-aad6-4f0a-93ef-30312996bc66`, profile `9d9d0ba9-e8e8-4d34-9592-ae7825cbad26`, update `0e437f19-acb2-422c-b0ac-2cd92704037a`.
+
+### UAT-026 Sign-in reveals which emails have accounts and has no per-account protection
+- **Journey:** C-03, C-04 · **Persona:** Customer · **Type:** Security · **Severity:** S3 · **Status:** Open
+- **Steps:** `signIn` with a wrong password for an existing account and for an unknown email, twice each; `forgotPassword` for both.
+- **Expected:** Both answers alike in content and time (compare against a dummy hash when the user does not exist), and repeated failures on one account slow or lock that account.
+- **Actual:** Same message, but a wrong password takes 320-720 ms (bcrypt runs) and an unknown email 11-35 ms; `forgotPassword` 162 ms vs 20 ms. The only brake is 5 auth calls per minute per IP (shared by sign-up, sign-in, forgot-password, reset and phone codes), so guessing one account's password from many IPs is not slowed. (`signUp` also answers CONFLICT for a taken email, so enumeration is possible there too; the timing leak matters once that is addressed.)
+- **Evidence:** wrong `666e422c-386a-41a6-b191-9b2fb5f102c3`, `75263228-25c0-46ef-a2b5-9eb4da67d5a3`, `b16e3cc7-b3f8-4067-ace5-983e0906b2a6`; unknown `56a090a4-dcf3-44a0-914c-ec61382d3745`, `378c1c40-a203-4173-8a9a-ccc485c4f0be`, `3cc35c8c-8ca1-4c51-b585-9f0379da77c2`; forgotPassword `7c0003e0-6595-4773-b6c7-f808531d711c` / `e145f956-8a6c-4b58-9a2b-abd53fb1316d`.
+
+### UAT-027 Rate-limit refusals are BAD_REQUEST "ThrottlerException" with no reason or wait time
+- **Journey:** C-01, C-04, C-07 · **Persona:** Customer, Guest · **Type:** API · **Severity:** S3 · **Status:** Open
+- **Steps:** Six auth calls within a minute from one IP (e.g. five sign-up attempts with a weak password, then the real one; or two sign-in typos then forgot-password); six wrong phone codes.
+- **Expected:** A distinct code/reason (e.g. `TOO_MANY_REQUESTS` / `RATE_LIMITED`) and the seconds to wait, so the page can say "try again in 40 s"; HTTP 429 for REST.
+- **Actual:** `BAD_REQUEST` with the message "ThrottlerException: Too Many Requests" (a class name), no reason, no retry time. A customer who mistypes the password a few times and then asks for a reset link is refused with that text. Sign-up, sign-in and forgot-password share one 5-per-minute bucket per IP, which shared networks (offices, campuses, mobile carrier NAT) hit easily.
+- **Evidence:** sign-up `da4b75ad-60e2-462a-8919-24ba2e8fc108`, sign-in after forgotPassword `ed51fc40-898a-42bf-beba-caf9250def67`, verifyPhone `ea24dcc3-40c3-4f26-b5e9-d49e954eb252`.
+
+### UAT-028 An access token keeps working after sign-out
+- **Journey:** C-03 · **Persona:** Customer · **Type:** Security · **Severity:** S4 · **Status:** Open
+- **Steps:** `signOut` with the refresh token, then call `userProfile` with the access token of that session.
+- **Expected:** Sign-out ends the session at once (the session id `sid` is in the token, so it can be checked as step-up does), or the docs say the access token lives on for up to an hour.
+- **Actual:** The refresh token is revoked (correct) but the access token still answers `userProfile`. On a shared computer the next person keeps the account for up to an hour.
+- **Evidence:** sign-out `3d4ea48d-7d57-4440-86ec-20dcadd43ecd`, then `60919086-1ee4-4645-a040-41ef18edc5fe` (200 with data).
+
+### UAT-029 Sign-in takes 2-3 s for an account whose password was changed
+- **Journey:** C-03, C-06 · **Persona:** Customer · **Type:** Performance · **Severity:** S3 · **Status:** Open
+- **Steps:** Sign up, sign in (0.47 s), `changeUserPassword` (1.8 s), sign in again several times.
+- **Expected:** About the same as any sign-in (a demo customer: 0.14-0.6 s).
+- **Actual:** Every sign-in of that account takes 1.5-3.1 s on the server (`SLOW REQUEST` warnings), against 0.47 s before the change. Both hashes use bcrypt cost 12 (`BcryptService`), so the cause is not obvious; worth profiling the sign-in path for this account.
+- **Evidence:** sign-ins `a5c20697-95cc-44aa-ba8a-6c2670205faa` (1.5 s), `6339dfa1-617e-4dc0-8be9-02fe4dd233f4` (2.1 s), `9abed310-6e63-4ca4-a314-b22c00ac34b8` (2.9 s); changeUserPassword `f8bd6d0f-609c-49b6-9f13-f43b84d77efa`.
+
+### UAT-030 Duplicate sign-up says "User already exist!" with no reason
+- **Journey:** C-01 · **Persona:** Customer · **Type:** API · **Severity:** S4 · **Status:** Open
+- **Steps:** `signUp` with an email that has an account (any case).
+- **Expected:** `CONFLICT` with a reason (`EMAIL_IN_USE`) and a sentence the page can show ("An account with this email already exists: sign in or reset your password").
+- **Actual:** `CONFLICT` "User already exist!", no reason.
+- **Evidence:** `bc09a787-6f6d-4670-8039-e146ae6b8c3d`.
+
+### UAT-031 The verification email cannot be sent again
+- **Journey:** C-02 · **Persona:** Customer · **Type:** Gap · **Severity:** S3 · **Status:** Open
+- **Steps:** Sign up; the verification email is lost, expired or never arrived.
+- **Expected:** A "resend verification email" operation (rate-limited).
+- **Actual:** No such operation (only `verifyEmail(token)`); the account stays `emailVerified: false` with no way out but support. (The email itself cannot be read locally: UAT-011.)
+- **Evidence:** schema: `verifyEmail` is the only email-verification operation.
+
+### UAT-032 A customer cannot close their account or get a copy of their data
+- **Journey:** C-09 · **Persona:** Customer · **Type:** Gap · **Severity:** S2 · **Status:** Open
+- **Steps:** As a customer, look for a way to delete or close the account, or download what the store holds about you.
+- **Expected:** Self-service close/delete (with what is kept for tax and orders explained) and a data export, as the Ghana Data Protection Act 2012 gives data subjects rights of access and erasure.
+- **Actual:** None: `removeUser`/`archiveUser` need `user.manage`; exports are staff-only. A customer must ask support, and staff have no documented process for it either.
+- **Evidence:** auth matrix: `Mutation removeUser permission: user.manage`, `Mutation archiveUser permission: user.manage`.
+
+### UAT-033 No default address
+- **Journey:** C-08 · **Persona:** Customer · **Type:** Gap · **Severity:** S3 · **Status:** Open
+- **Steps:** Add two addresses; look for a way to mark one as default for checkout.
+- **Expected:** A default (or last-used) address the checkout can preselect.
+- **Actual:** `Address` has no `isDefault` and no operation sets one; the page must ask every time or guess.
+- **Evidence:** schema `type Address`.
+
+### UAT-034 A guest cart is lost when the shopper signs in
+- **Journey:** C-10 · **Persona:** Customer · **Type:** Gap · **Severity:** S3 · **Status:** Open
+- **Steps:** As a guest add an item (`createGuestCart`, `addToGuestCart`), then sign in (or sign up) and read `cart`.
+- **Expected:** The guest items are merged into the account cart (common: "items you added before signing in"), e.g. by passing the guest cart token to `signIn`/`signUp` or a `mergeGuestCart` mutation.
+- **Actual:** No operation takes the guest cart into the account; the account cart does not have the item. The shopper must add everything again.
+- **Evidence:** guest cart `a22cf60b-eccf-4cdd-afef-4a53706d8b7b`, account cart `6da87112-ac28-4c1d-a2fd-1c6120d31a79`.
+
+### UAT-035 clearCart fails for a customer who never had a cart
+- **Journey:** C-11 · **Persona:** Customer · **Type:** Bug · **Severity:** S4 · **Status:** Open
+- **Steps:** New account, `clearCart` before adding anything.
+- **Expected:** Success (an empty cart).
+- **Actual:** `NOT_FOUND` "Cart for user "<id>" not found" (the message also shows the user id).
+- **Evidence:** `78fe1441-e561-4779-8edf-774018791875`.
+
+### UAT-036 createOrder rejects a local Ghana number that every other form accepts
+- **Journey:** C-16 · **Persona:** Customer · **Type:** Bug · **Severity:** S3 · **Status:** Open
+- **Steps:** Place an order with `contactPhone: "0240009911"`.
+- **Expected:** Accepted and stored as +233240009911, like `updateMyProfile`, `createAddress` and phone verification do.
+- **Actual:** `BAD_USER_INPUT` "contactPhone must be a valid phone number"; only the +233 form passes. A customer typing their number the usual way cannot place the order.
+- **Evidence:** `f65667d7-3331-4136-af1e-f9b42bfa410a`, `f19f599f-c6cc-4e95-8dfa-2813f28c9d7f` (local form refused); `a24930b1-7264-49c1-9cda-f00bdc9dcb18` (+233 form placed #10163).
+
+### UAT-037 Quotes and orders do not name the promotions applied
+- **Journey:** C-15 · **Persona:** Customer · **Type:** Gap · **Severity:** S3 · **Status:** Open
+- **Steps:** Quote a cart with automatic promotions (3 cables: buy 2 get 1; power bank tiers; Black Friday on a phone) and read the placed order's adjustments.
+- **Expected:** Each discount labelled with the promotion's name ("Buy 2 chargers or cables, get 1 free"), so the basket, the order page and the receipt can explain it.
+- **Actual:** `QuoteAdjustment` / `QuoteOrderAdjustment` / `OrderAdjustment` carry `type`, `code` (null for automatic ones), `amount`, `sourceId`; `promotion(id)` needs `promotion.manage`. The customer sees "DISCOUNT -59.00" with no name. (`validateCouponCode` does return the promotion name for coupons; `Variant.appliedPromotion` names it on product pages.)
+- **Evidence:** quotes `e0e720f3-df01-4dfa-8b01-a1bcc44d1dc8`, `274432be-b728-45b3-af84-ece49196fcb1`; order #10163 `a24930b1-7264-49c1-9cda-f00bdc9dcb18`.
