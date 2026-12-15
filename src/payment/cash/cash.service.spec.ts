@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException } from '@nestjs/common';
 import { Prisma } from '../../generated/prisma/client';
 import { CashService } from './cash.service';
 
@@ -123,6 +123,14 @@ describe('CashService.recordRemittance', () => {
 
     await expect(service.recordRemittance(params, 'cashier1')).rejects.toThrow(BadRequestException);
     expect(repository.lockCollections).not.toHaveBeenCalled();
+  });
+
+  it('refuses a receiver recording the remittance of their own cash, before touching anything', async () => {
+    const { service, repository, auditService } = build();
+
+    await expect(service.recordRemittance(params, 'r1')).rejects.toThrow(ForbiddenException);
+    expect(repository.runTransaction).not.toHaveBeenCalled();
+    expect(auditService.log).not.toHaveBeenCalled();
   });
 
   it('refuses with CONFLICT, rolling back, when a collection is no longer linkable', async () => {
