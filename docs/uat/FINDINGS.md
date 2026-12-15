@@ -4,7 +4,7 @@ Everything found while testing the store as its users would (console phase C11, 
 
 ## How to record a finding
 
-Next free ID: **UAT-012**. Add a row to the index and a section below, in the same turn as the finding. Never renumber.
+Next free ID: **UAT-019**. Add a row to the index and a section below, in the same turn as the finding. Never renumber.
 
 - **Type:** `Bug` (does the wrong thing) · `Gap` (a real shop would offer it; no operation does) · `Dead end` (a journey or a record gets stuck: no persona can move it on) · `Performance` · `Security` · `API` (errors, contract, ergonomics a client trips over) · `Docs` · `Testability` (blocks testing, not users).
 - **Severity:** `S1` blocks a core journey, loses money or data, or exposes data · `S2` a journey needs a workaround or staff intervention, or an important capability is missing · `S3` friction, a minor gap or a slow path · `S4` polish, wording, docs.
@@ -26,6 +26,13 @@ Next free ID: **UAT-012**. Add a row to the index and a section below, in the sa
 | [UAT-009](#uat-009-userorders-has-no-paging) | `userOrders` has no paging | Performance | S3 | Customer | C-21 | Open |
 | [UAT-010](#uat-010-no-query-reads-the-audit-log) | No query reads the audit log | Gap | S2 | Owner | O-11 | Open |
 | [UAT-011](#uat-011-provider-only-flows-cannot-be-tested-locally) | Provider-only flows cannot be tested locally | Testability | S2 | All | many | Open |
+| [UAT-012](#uat-012-products-cannot-be-sorted-by-price-rating-or-popularity) | Products cannot be sorted by price, rating or popularity | Gap | S2 | Guest | G-04 | Open |
+| [UAT-013](#uat-013-a-guest-order-cannot-be-found-without-its-link) | A guest order cannot be found without its link | Dead end | S2 | Guest | G-10 | Open |
+| [UAT-014](#uat-014-carts-carry-no-totals) | Carts carry no totals | Gap | S3 | Guest, Customer | G-08 | Open |
+| [UAT-015](#uat-015-stock-and-coupon-refusals-have-no-reason-code) | Stock and coupon refusals have no reason code | API | S3 | Guest, Customer | G-08, G-11 | Open |
+| [UAT-016](#uat-016-no-related-products-on-a-product) | No related products on a product | Gap | S3 | Guest | G-05 | Open |
+| [UAT-017](#uat-017-no-content-pages-for-terms-privacy-returns-or-faq) | No content pages for terms, privacy, returns or FAQ | Gap | S3 | Guest, Owner | G-13 | Open |
+| [UAT-018](#uat-018-internal-stock-settings-are-readable-anonymously) | Internal stock settings are readable anonymously | Security | S4 | Guest | G-05 | Open |
 
 ## Findings
 
@@ -49,7 +56,7 @@ Next free ID: **UAT-012**. Add a row to the index and a section below, in the sa
 - **Expected:** a storefront reads a zone's delivery prices in one request.
 - **Actual:** estimated cost 5551 > 3000, refused. The console splits weight bands into a second query; more areas make it worse.
 - **Suggested direction:** list size hints for these small nested lists.
-- **Evidence:** request `abe0f06c-6891-4a8c-9d52-f4a8a24500f5`.
+- **Evidence:** request `abe0f06c-6891-4a8c-9d52-f4a8a24500f5`; still refused 2026-12-15 (cost 3431, request `d6ead14c-4416-4e4f-81e5-a6a57df7e570`, G-07).
 
 ### UAT-004 No payments-by-order read
 - **Journey:** M-21 · **Persona:** Manager, Support · **Type:** Gap · **Severity:** S2 · **Status:** Open
@@ -107,3 +114,52 @@ Next free ID: **UAT-012**. Add a row to the index and a section below, in the sa
 | Social sign-in | Needs a real Google/Facebook token for the configured app | `signInWithGoogle`, `signInWithFacebook` |
 | Image uploads | Cloudinary not reachable with the local credentials | `POST /upload/*`, review and return photos |
 | Referral reward | The referee's first order must complete: no verified phone (SMS) means no COD, no Paystack means no online payment | `settleOrder` → Referral REWARDED |
+
+### UAT-012 Products cannot be sorted by price, rating or popularity
+- **Journey:** G-04 · **Persona:** Guest, Customer · **Type:** Gap · **Severity:** S2 · **Status:** Open
+- **Steps:** `products(sortArgs: { sortBy })` on any listing or search.
+- **Expected:** "Price: low to high / high to low", "Top rated" and "Best selling" (or "Popular"), the sorts every shop offers on a listing.
+- **Actual:** `ProductSortField` has only CREATED_AT, NAME, RELEVANCE, UPDATED_AT. A shopper on a budget cannot order phones by price; `Product.rating` exists but cannot be sorted on.
+- **Suggested direction:** PRICE (on the lowest active variant price, the value the price filter already uses) and RATING in the search adapter's keyset cursor; popularity from the analytics rollups.
+- **Evidence:** schema 2026-12-15.
+
+### UAT-013 A guest order cannot be found without its link
+- **Journey:** G-10 · **Persona:** Guest, Support · **Type:** Dead end · **Severity:** S2 · **Status:** Open
+- **Steps:** place a guest order; lose the SMS/email with the `guest-order#token=` link; try to see the order or pay for it later.
+- **Expected:** a "track your order" form (order number + the phone or email used), or staff can resend the link.
+- **Actual:** `guestOrder(orderAccessToken)` is the only way in, and no operation resends the link (the schema has no guest lookup, CLAUDE.md: "No guest tracking lookup"). An unpaid online guest order then expires with nobody able to finish paying; a paid one can be tracked only by phoning the shop, whose staff cannot send the link either.
+- **Suggested direction:** `requestGuestOrderLink(orderNumber, phone)` that re-sends the link by SMS to the verified phone (no enumeration: same answer whether found or not), and a staff "resend guest link" on the order.
+
+### UAT-014 Carts carry no totals
+- **Journey:** G-08 (and C-11) · **Persona:** Guest, Customer · **Type:** Gap · **Severity:** S3 · **Status:** Open
+- **Steps:** `guestCart` / `cart`.
+- **Expected:** a cart page shows each line's price after promotions and the subtotal and savings, before the shopper picks delivery.
+- **Actual:** `Cart`/`GuestCart` items have only `quantity`, `originalPrice` and the variant (whose `discountedPrice` ignores cart-level promotions, e.g. the extra cart DISCOUNT of -1349.91 in the evidence). The only priced view is the checkout quote, which needs a fulfilment choice: the console asks for a PICKUP quote with a made-up pickup point to show a cart summary.
+- **Evidence:** request `d99235bf-141d-4e36-b7ec-47d047e00018` (PICKUP quote used as a cart summary).
+- **Suggested direction:** a `Cart.summary` (the engine without delivery: lines, adjustments, subtotal, discount, tax).
+
+### UAT-015 Stock and coupon refusals have no reason code
+- **Journey:** G-08, G-11 · **Persona:** Guest, Customer · **Type:** API · **Severity:** S3 · **Status:** Open
+- **Steps:** add more units than available; quote with an unknown coupon.
+- **Expected:** a `reason` a client can branch on (e.g. `INSUFFICIENT_STOCK` with the available quantity; `COUPON_NOT_FOUND`), like the delivery and COD refusals.
+- **Actual:** `BAD_REQUEST` "Cannot add 15 of "Samsung Galaxy S24" (EE-GALAXY-S24-1) to cart; only 8 in stock" without reason (the 15 counts the 2 already in the cart, which the user did not type); unknown coupon is `NOT_FOUND` "Coupon code "NOPE123" not found" without reason, so a client cannot tell it from a missing cart.
+- **Also:** an expired coupon ("This coupon has expired") and a used-up one ("This coupon has reached its usage limit") are `BAD_REQUEST` without reason, while the account-only refusal has `COUPON_NEEDS_ACCOUNT`. A code pasted with spaces (`" CONSOLE50 "`) is "not found" although lower case works: the code is upper-cased but not trimmed.
+- **Evidence:** requests `fdaa52b9-9a63-40bd-ad7b-36fdf153790f` (stock), `ad77ad83-11eb-4ce3-b2f6-1e39aa27429b` (unknown), `7e8a24bb-d670-44c0-bf1a-4665cae6edaf` (expired), `86e4e28a-6e68-433e-8cf0-440180a6f416` (used up), `52a72416-f83c-4aa2-b562-02386294cc2d` (spaces). More cases go here from X-09.
+
+### UAT-016 No related products on a product
+- **Journey:** G-05 · **Persona:** Guest, Customer · **Type:** Gap · **Severity:** S3 · **Status:** Open
+- **Expected:** "You may also like" / "Frequently bought together" / accessories for a product (staff-curated or rule-based), a standard product-page block and a main cross-sell lever (a phone page offering its case and charger).
+- **Actual:** `Product` has no related, accessory or recommendation field; a storefront can only show the same category's products.
+
+### UAT-017 No content pages for terms, privacy, returns or FAQ
+- **Journey:** G-13 · **Persona:** Guest, Owner · **Type:** Gap · **Severity:** S3 · **Status:** Open
+- **Expected:** the Owner publishes and edits Terms, Privacy (Data Protection Act), Returns, Delivery, FAQ and About pages, reachable by path.
+- **Actual:** content has collections, banners, homepage sections and redirects only; `resolvePath('/terms')` etc. give null. The only free text is a homepage RICH_TEXT section, so policy text has to live in frontend code and changes need a deploy.
+- **Suggested direction:** a `ContentPage` (slug/path, title, markdown via the RICH_TEXT rules, schedule), read publicly by path.
+
+### UAT-018 Internal stock settings are readable anonymously
+- **Journey:** G-05 · **Persona:** Guest · **Type:** Security · **Severity:** S4 · **Status:** Open
+- **Steps:** anonymously select `Variant.lowStockThreshold`, `Product.totalStock`, `trackSerials`, `serialFormat` on a public product.
+- **Expected:** staff-only, like `onHand`, `reserved`, `stockLevels` and `costPrice` (which are refused).
+- **Actual:** returned (e.g. `lowStockThreshold: 3`, `totalStock: 18`). Low impact (`Variant.available` is public by design), but the reorder threshold is store-internal.
+- **Evidence:** request `cc824749-d9b0-4eba-bb20-402f39668dd5`.
