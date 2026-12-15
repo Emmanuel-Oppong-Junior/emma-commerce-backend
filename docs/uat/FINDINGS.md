@@ -4,7 +4,7 @@ Everything found while testing the store as its users would (console phase C11, 
 
 ## How to record a finding
 
-Next free ID: **UAT-058**. Add a row to the index and a section below, in the same turn as the finding. Never renumber.
+Next free ID: **UAT-064**. Add a row to the index and a section below, in the same turn as the finding. Never renumber.
 
 - **Type:** `Bug` (does the wrong thing) · `Gap` (a real shop would offer it; no operation does) · `Dead end` (a journey or a record gets stuck: no persona can move it on) · `Performance` · `Security` · `API` (errors, contract, ergonomics a client trips over) · `Docs` · `Testability` (blocks testing, not users).
 - **Severity:** `S1` blocks a core journey, loses money or data, or exposes data · `S2` a journey needs a workaround or staff intervention, or an important capability is missing · `S3` friction, a minor gap or a slow path · `S4` polish, wording, docs.
@@ -72,6 +72,12 @@ Next free ID: **UAT-058**. Add a row to the index and a section below, in the sa
 | [UAT-055](#uat-055-two-stock-locations-can-have-the-same-name) | Two stock locations can have the same name | Bug | S4 | Manager | M-12 | Open |
 | [UAT-056](#uat-056-coupon-and-catalogue-refusals-have-no-reason-code) | Coupon and catalogue refusals have no reason code | API | S3 | Customer, Manager | M-02, M-08 | Open |
 | [UAT-057](#uat-057-staff-cannot-see-what-is-low-on-stock-between-digests) | Staff cannot see what is low on stock between digests | Gap | S3 | Manager, Inventory clerk | M-15 | Open |
+| [UAT-058](#uat-058-a-refunded-unit-is-shipped-again) | A refunded unit is shipped again | Bug | S2 | Manager | M-20, M-24 | Open |
+| [UAT-059](#uat-059-users-refuses-every-filter) | `users` refuses every filter | Bug | S2 | Support, Manager | M-32, S-03 | Open |
+| [UAT-060](#uat-060-product-reports-count-a-cancelled-paid-order-as-sold) | Product reports count a cancelled paid order as sold | Bug | S3 | Manager | M-33 | Open |
+| [UAT-061](#uat-061-a-town-in-a-delivery-zone-matches-that-name-in-every-region) | A town in a delivery zone matches that name in every region | Gap | S3 | Manager, Customer | M-29 | Open |
+| [UAT-062](#uat-062-a-delivery-closure-can-be-added-for-a-past-date) | A delivery closure can be added for a past date | Bug | S4 | Manager | M-29 | Open |
+| [UAT-063](#uat-063-refund-quantity-refusals-have-no-reason-code) | Refund quantity refusals have no reason code | API | S4 | Manager | M-24 | Open |
 
 ## Findings
 
@@ -456,3 +462,38 @@ Next free ID: **UAT-058**. Add a row to the index and a section below, in the sa
 - **Steps:** threshold 27 on the UAT Black kettle, then −3 LOST (29 → 26) at 10:33 UTC.
 - **Expected:** a low-stock list in the admin (variants at or below their threshold, per location), besides the email.
 - **Actual:** no query lists low stock or the pending `LowStockAlert`s; staff learn of it only from the email digest (every 3 h, 06:00–21:00 UTC), and not at all when email is not configured.
+
+### UAT-058 A refunded unit is shipped again
+- **Journeys:** M-20, M-24 · **Persona:** Manager · **Type:** Bug · **Severity:** S2 · **Status:** Open
+- **Steps:** paid pickup order #10178 (Black ×2, White ×1). Ship one Black and deliver it. Refund the White line (`refundOrder`, 1 unit, PROCESSED, GHS 252.00, `21cc6e79-d9a0-4a18-8b10-9d3a0b5c6c3a`). Then `createShipment` with no items.
+- **Expected:** the new shipment holds the remaining Black only; a refunded unit is not shipped (or staff are warned and must name it).
+- **Actual:** the shipment holds Black ×1 **and White ×1** (`343fc882-7784-455a-bf6d-1a9c20fc8a1f`), and it went on to DELIVERED: the customer got the White kettle and its money back. `unshippedQuantities` in `src/order/shipment-allocation.ts` subtracts shipped units only, never refunded ones, while order completion already counts refunded units as done. The `ShipmentItem_within_order` trigger checks the ordered quantity only.
+
+### UAT-059 `users` refuses every filter
+- **Journeys:** M-32, S-03 · **Persona:** Support, Manager · **Type:** Bug · **Severity:** S2 · **Status:** Open
+- **Steps:** `users(filter: { first: 3, email: "adwoa" })`, then the same with `name`, `phoneNumber` or `isActive`.
+- **Expected:** the customers matching, as the schema documents ("partial match, case-insensitive" for email and name, exact phone).
+- **Actual:** `BAD_USER_INPUT` "property email should not exist" (`2922d884-12e4-42ad-8d04-9495f0396940`), "property name should not exist" (`ff626608-4e41-484f-8fe2-6eb4e0b8bf1f`), "property phoneNumber should not exist" (`1996809d-01a3-493f-9d82-42f9e2fb1928`), "property isActive should not exist" (`7d78ddec-bce5-458b-b552-3dd5536cfd3f`). The fields of `src/users/dto/user-paginate.args.ts` have `@Field` but no class-validator decorator, so the whitelisting `ValidationPipe` rejects them. Support can find a customer only by their exact email (`userByEmail`, whose `orders` then lists their orders); a caller who gives a phone number or name cannot be found (see also UAT-043).
+
+### UAT-060 Product reports count a cancelled paid order as sold
+- **Journey:** M-33 · **Persona:** Manager · **Type:** Bug · **Severity:** S3 · **Status:** Open
+- **Steps:** on 2026-12-15, UAT kettle orders: #10178 (Black ×2, White ×1; White refunded by line, one Black returned and refunded) and #10179 (Black ×1, paid, then cancelled by the Manager: PENDING `ORDER_CANCELLED` refund sent with `processPendingRefund`, GHS 129.60). `topProducts` and `marginReport` for that day.
+- **Expected:** the kettle shows 4 units sold, 3 refunded, net GHS 129.60 (the one Black kept).
+- **Actual:** `topProducts` (`1ffc3185-b387-4082-bfc9-e4523a789a7b`): 4 sold, 2 refunded, refunds 381.60, **net 259.20**. The cancellation refund has no `RefundLine`s, so the rollups leave it out of every product and category and report it as `marginReport.unallocatedRefunds` (247.60 that day, `8259b593-860b-4c40-92b5-69de0a05b739`). Every paid order cancelled before dispatch overstates its products' net sales and margin. The store totals (`salesReport`, `dashboardSummary`) are right.
+
+### UAT-061 A town in a delivery zone matches that name in every region
+- **Journey:** M-29 · **Persona:** Manager, Customer · **Type:** Gap · **Severity:** S3 · **Status:** Open
+- **Steps:** a zone with the town "Uatville 512583"; one customer address in that town in GREATER_ACCRA, one in UPPER_EAST.
+- **Expected:** a zone can say which region its town is in, so same-named towns in different regions (common in Ghana) get their own zone and fee.
+- **Actual:** an area with region and town is refused ("A zone area is a region alone, a town alone, or a town with an area", `49308534-1d4c-4100-b6f4-83acab2411ab`), and the UPPER_EAST address is quoted the Accra zone's fee (`c9b7a63f-654c-479c-8302-e09d1253fa90`). A town entry wins over a region entry, so it also overrides the correct region's zone. Areas within a town are likewise not tied to a region.
+
+### UAT-062 A delivery closure can be added for a past date
+- **Journey:** M-29 · **Persona:** Manager · **Type:** Bug · **Severity:** S4 · **Status:** Open
+- **Steps:** `addDeliveryClosure(zoneId, { date: "2026-01-01" })` on 2026-12-15.
+- **Expected:** `BAD_REQUEST`, as a slot or closure in the past has no effect.
+- **Actual:** accepted (`4e1dedb6-2994-48e8-9c65-a99e01bac371`); the zone's closure list collects dead dates.
+
+### UAT-063 Refund quantity refusals have no reason code
+- **Journey:** M-24 · **Persona:** Manager · **Type:** API · **Severity:** S4 · **Status:** Open
+- **Expected:** a `reason` such as `REFUND_QUANTITY_EXCEEDED`, as returns have `RETURN_QUANTITY_EXCEEDED`.
+- **Actual:** refunding 2 units of a 1-unit line, or a line already refunded, is `CONFLICT` "Order line … has 1 of 1 units left to refund; 2 requested" with no reason (`c2798764-ca0d-4bbf-a96f-233931d55984`, `c7436b21-bfb8-471b-9d10-3741deeef528`); an amount above what is left is the same.
