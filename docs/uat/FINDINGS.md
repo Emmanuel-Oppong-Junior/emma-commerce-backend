@@ -4,7 +4,7 @@ Everything found while testing the store as its users would (console phase C11, 
 
 ## How to record a finding
 
-Next free ID: **UAT-019**. Add a row to the index and a section below, in the same turn as the finding. Never renumber.
+Next free ID: **UAT-024**. Add a row to the index and a section below, in the same turn as the finding. Never renumber.
 
 - **Type:** `Bug` (does the wrong thing) · `Gap` (a real shop would offer it; no operation does) · `Dead end` (a journey or a record gets stuck: no persona can move it on) · `Performance` · `Security` · `API` (errors, contract, ergonomics a client trips over) · `Docs` · `Testability` (blocks testing, not users).
 - **Severity:** `S1` blocks a core journey, loses money or data, or exposes data · `S2` a journey needs a workaround or staff intervention, or an important capability is missing · `S3` friction, a minor gap or a slow path · `S4` polish, wording, docs.
@@ -33,6 +33,11 @@ Next free ID: **UAT-019**. Add a row to the index and a section below, in the sa
 | [UAT-016](#uat-016-no-related-products-on-a-product) | No related products on a product | Gap | S3 | Guest | G-05 | Open |
 | [UAT-017](#uat-017-no-content-pages-for-terms-privacy-returns-or-faq) | No content pages for terms, privacy, returns or FAQ | Gap | S3 | Guest, Owner | G-13 | Open |
 | [UAT-018](#uat-018-internal-stock-settings-are-readable-anonymously) | Internal stock settings are readable anonymously | Security | S4 | Guest | G-05 | Open |
+| [UAT-019](#uat-019-a-success-after-a-declined-attempt-is-ignored-customer-charged-order-unpaid) | A success after a declined attempt is ignored: customer charged, order unpaid | Bug | S1 | Customer | C-18 | Open |
+| [UAT-020](#uat-020-verifypayment-on-a-settled-attempt-is-a-500) | `verifyPayment` on a settled attempt is a 500 | Bug | S2 | Customer, Guest | C-18 | Open |
+| [UAT-021](#uat-021-the-example-paystack-callback-url-is-a-404) | The example Paystack callback URL is a 404 | Bug | S3 | Customer, Guest | C-18 | Open |
+| [UAT-022](#uat-022-payment-initialize-returns-the-raw-order-row) | `POST /payment/initialize` returns the raw order row | API | S4 | Customer | C-18 | Open |
+| [UAT-023](#uat-023-a-refunded-payment-still-shows-captured-to-the-customer) | A refunded payment still shows CAPTURED to the customer | Gap | S3 | Customer | C-18 | Open |
 
 ## Findings
 
@@ -163,3 +168,38 @@ Next free ID: **UAT-019**. Add a row to the index and a section below, in the sa
 - **Expected:** staff-only, like `onHand`, `reserved`, `stockLevels` and `costPrice` (which are refused).
 - **Actual:** returned (e.g. `lowStockThreshold: 3`, `totalStock: 18`). Low impact (`Variant.available` is public by design), but the reorder threshold is store-internal.
 - **Evidence:** request `cc824749-d9b0-4eba-bb20-402f39668dd5`.
+
+### UAT-019 A success after a declined attempt is ignored: customer charged, order unpaid
+- **Journey:** C-18 · **Persona:** Customer · **Type:** Bug · **Severity:** S1 · **Status:** Open
+- **Steps:** customer order (pickup, ONLINE, CARD), `POST /payment/initialize`, on Paystack's test checkout pick "Declined"; `verifyPayment` → attempt FAILED (correct). On the same Paystack page click "Retry with test details" and pay with "Success" (same reference). Call `verifyPayment` again (the webhook takes the same path).
+- **Expected:** Paystack captured the money on that reference, so the attempt moves to CAPTURED and the order to CONFIRMED (or, at least, the payment is flagged for review/refund).
+- **Actual:** the attempt stays FAILED, the order stays PLACED/unpaid and will expire after `UNPAID_ORDER_EXPIRY_HOURS` (1 h) while the customer has paid; `verifyPayment` returns a 500 (UAT-020). The sweep only checks open attempts, so nothing catches it until the next day's provider diff (if that reports it). Paystack's checkout offers the retry on the same reference to every declined customer, so this is a normal path, not an edge case.
+- **Evidence:** order #10158 (`cmxof2vos000eik4d9wc63u4f`), request `06ea858c-5b4a-4573-a0c6-37a41607a896`. Likely cause: `PaymentRepository.settleAttempt` returns non-open attempts unchanged and its conditional update moves only PENDING/CANCELLED attempts; a FAILED attempt needs a FAILED → CAPTURED path (the transition table and the late-payment rules decide whether it confirms or goes to review).
+
+### UAT-020 `verifyPayment` on a settled attempt is a 500
+- **Journey:** C-18 · **Persona:** Customer, Guest · **Type:** Bug · **Severity:** S2 · **Status:** Open
+- **Steps:** pay an order (mobile money, Paystack test), `verifyPayment(reference)` → CAPTURED, order CONFIRMED. Call `verifyPayment` with the same reference again (a reload of the payment callback page does exactly this). Same with a FAILED attempt.
+- **Expected:** the docs: "Verifying an attempt that is already `COMPLETED` or `FAILED` returns it unchanged (safe to repeat)".
+- **Actual:** `INTERNAL_SERVER_ERROR` "Cannot return null for non-nullable field Payment.order." A customer who reloads the confirmation page sees an error after paying.
+- **Evidence:** order #10159 (repeat call), request `06ea858c-5b4a-4573-a0c6-37a41607a896` (FAILED attempt). Likely cause: the already-settled path of `settleAttempt` returns the record without the order relation (`WITH_ORDER` is only on the update path).
+
+### UAT-021 The example Paystack callback URL is a 404
+- **Journey:** C-18 · **Persona:** Customer, Guest · **Type:** Bug · **Severity:** S3 · **Status:** Open
+- **Steps:** set the Paystack test key with `.env.example`'s `PAYSTACK_CALLBACK_URL=http://localhost:3000/payment/callback`; pay on Paystack.
+- **Expected:** Paystack sends the customer back to a page that verifies the payment and shows the order (the storefront's callback page).
+- **Actual:** the customer lands on the API, which has no such route: a JSON 404 page. The payment is only settled later by the webhook or the 15-minute sweep. The callback should default to `FRONTEND_URL` + a documented path (and the per-store config should say the same).
+- **Evidence:** orders #10157, #10159 (browser on `localhost:3000/payment/callback?trxref=…&reference=…` → 404).
+
+### UAT-022 `POST /payment/initialize` returns the raw order row
+- **Journey:** C-18 · **Persona:** Customer · **Type:** API · **Severity:** S4 · **Status:** Open
+- **Steps:** `POST /payment/initialize` for an online order.
+- **Expected:** the authorization URL, reference and a documented payment shape (money as `{ amount: "59.00", currency }`).
+- **Actual:** the response embeds the whole database order row, internal columns included (`stockLocationId`, `codPhone`, `deleted`, …), and the amount as `"59"`. Internal fields leak to the customer and the shape follows the table, not the API.
+- **Evidence:** order #10157 initialize response (2026-12-15 08:02 UTC).
+
+### UAT-023 A refunded payment still shows CAPTURED to the customer
+- **Journey:** C-18 · **Persona:** Customer · **Type:** Gap · **Severity:** S3 · **Status:** Open
+- **Steps:** staff refund an online order fully through Paystack (two `refundOrder` calls, GHS 20 + 39; both PROCESSED with a Paystack reference); the customer reads `getMyPayments`.
+- **Expected:** the payment shows it was refunded (status or refunded amount), like `Order.paymentStatus` does (REFUNDED).
+- **Actual:** `getMyPayments` still says `status: CAPTURED`, amount 59.00, no refund. Related: UAT-008 (no refund on the customer's return).
+- **Evidence:** order #10159, request `4eed7b73-5f4b-4fe4-b00b-4f33a73d2483`.
