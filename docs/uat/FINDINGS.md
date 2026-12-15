@@ -2,6 +2,96 @@
 
 Everything found while testing the store as its users would (console phase C11, journeys in the console's `docs/uat/JOURNEYS.md`): bugs, missing capabilities, dead ends, performance, security and API problems. **This is the backlog for backend fix work:** pick open findings by severity, fix them under the normal roadmap rules (repro test first), then mark them `Fixed in <commit>`. It replaces the Open section of the console's `BACKEND-ISSUES.md` (items moved here as UAT-001 to UAT-011 on 2026-12-15; its Fixed section stays there as history).
 
+## Summary (C11-U.10, 2026-12-15)
+
+**Scope.** 119 journeys walked through the test console and the API as Guest, Customer, Cashier, Rider, Manager, Inventory clerk, Support and Owner, plus 12 cross-cutting checks (authorization over all 381 operations, isolation, tokens, input, races, dead ends, speed, errors, notifications, data consistency, feature switches). Results: 47 ✅ passed, 52 ⚠️ partly, 6 ❌ failed, 8 ⛔ blocked by a provider (SMS, email, image storage: UAT-011), 6 🕳 no way to do it. Automated: 55 tests in 8 spec files (`e2e/uat-*.spec.ts` in the console), all passing on the final re-run (12.1 min, 2026-12-15).
+
+**Verdict.** The core works: browse, search, cart, checkout, Paystack (test mode with webhooks), cash on delivery, fulfilment with riders and proof of delivery, returns, refunds, loyalty, inventory, purchasing, reports. Ledgers and reports agree with the orders (X-11), every operation refuses personas without its permission (X-01) and customers cannot reach each other's data (X-02). Not ready for real customers until the S1 and S2 items below are fixed: two lose money or data, several leave orders or refunds stuck, and some everyday staff and customer tasks have no operation.
+
+**Open findings: 85** (S1 2 · S2 19 · S3 45 · S4 19). By type: Gap 30, Bug 19, API 16, Security 10, Performance 4, Dead end 4, Docs 1, Testability 1. None fixed yet.
+
+### Fix order
+
+1. **Money and data loss (S1).**
+   - [UAT-019](#uat-019-a-success-after-a-declined-attempt-is-ignored-customer-charged-order-unpaid): customer charged, order left unpaid.
+   - [UAT-049](#uat-049-deleting-a-product-wipes-its-stock-ledger-purchase-lines-and-serials): deleting a product wipes its stock ledger, purchase lines and serials.
+2. **Money moves wrongly or gets stuck (S2).**
+   - [UAT-058](#uat-058-a-refunded-unit-is-shipped-again): a refunded unit is shipped again.
+   - [UAT-077](#uat-077-a-refund-with-an-unknown-outcome-stays-sending-forever): a refund stays SENDING forever.
+   - [UAT-078](#uat-078-a-returned-shipment-or-a-refund-of-undelivered-units-leaves-the-order-in-fulfilment-forever): an order stays in fulfilment after a returned shipment.
+   - [UAT-024](#uat-024-paystack-refunds-are-recorded-processed-while-paystack-still-has-them-pending): refunds recorded PROCESSED while Paystack still has them pending.
+   - [UAT-020](#uat-020-verifypayment-on-a-settled-attempt-is-a-500): `verifyPayment` on a settled attempt is a 500.
+   - S3 that fits here: [UAT-079](#uat-079-nobody-is-told-to-send-the-refund-of-a-late-payment), a late payment's refund waits unannounced.
+3. **Security (S2, then S3).**
+   - S2:
+     - [UAT-070](#uat-070-two-factor-codes-can-be-guessed-without-a-per-account-limit): two-factor codes can be guessed without a per-account limit.
+     - [UAT-045](#uat-045-a-collector-can-record-receiving-their-own-cash): a collector records receiving their own cash.
+   - S3 (one hardening pass):
+     - [UAT-064](#uat-064-an-archived-account-still-signs-in): archived accounts still sign in.
+     - [UAT-071](#uat-071-rate-limits-trust-a-client-sent-x-forwarded-for): X-Forwarded-For is trusted.
+     - [UAT-072](#uat-072-a-reused-refresh-token-does-not-end-the-session): refresh token reuse.
+     - [UAT-073](#uat-073-customers-read-the-reasons-staff-write-on-status-changes): staff reasons shown to customers.
+     - [UAT-026](#uat-026-sign-in-reveals-which-emails-have-accounts): account enumeration and lockout.
+     - [UAT-052](#uat-052-the-inventory-clerk-can-change-prices-once-they-enrol-mfa): the clerk can reprice.
+     - [UAT-074](#uat-074-a-nul-character-in-text-input-is-a-500): a NUL character is a 500.
+     - S4 items [UAT-018](#uat-018-internal-stock-settings-are-readable-anonymously) and [UAT-028](#uat-028-an-access-token-keeps-working-after-sign-out).
+4. **Everyday tasks with no operation (S2).** A real shop needs these before launch:
+   - Staff:
+     - order search by number, phone, name or date ([UAT-043](#uat-043-staff-cannot-find-an-order-by-number-phone-name-or-date));
+     - the `users` filters ([UAT-059](#uat-059-users-refuses-every-filter));
+     - payments of an order ([UAT-004](#uat-004-no-payments-by-order-read));
+     - the audit log ([UAT-010](#uat-010-no-query-reads-the-audit-log));
+     - walk-in sales ([UAT-046](#uat-046-no-walk-in-sale-at-the-shop)).
+   - Customers:
+     - messages for cancelled orders, return decisions and security changes ([UAT-081](#uat-081-customers-and-staff-are-not-told-about-several-events));
+     - sorting by price ([UAT-012](#uat-012-products-cannot-be-sorted-by-price-rating-or-popularity));
+     - finding a guest order without the link ([UAT-013](#uat-013-a-guest-order-cannot-be-found-without-its-link));
+     - contacting the store ([UAT-040](#uat-040-a-customer-cannot-contact-the-store-about-an-order));
+     - closing the account or exporting their data ([UAT-032](#uat-032-a-customer-cannot-close-their-account-or-get-a-copy-of-their-data), Ghana Data Protection Act).
+   - Store setup: a new store without sample products ([UAT-069](#uat-069-a-new-store-cannot-get-its-owner-without-500-sample-products)).
+5. **Make the rest testable (S2).** [UAT-011](#uat-011-provider-only-flows-cannot-be-tested-locally): stand-ins for the SMS, email and image providers locally. This would unblock the 8 ⛔ journeys: delivery codes, phone verification, referral rewards and uploads.
+6. **Error contract (one piece of work).** Every refusal a client branches on gets a `reason` and consistent codes, including rate limits with a wait time and double submits:
+   - [UAT-082](#uat-082-ninety-kinds-of-refusal-have-no-reason-code) (the umbrella)
+   - [UAT-015](#uat-015-stock-and-coupon-refusals-have-no-reason-code), [UAT-027](#uat-027-rate-limit-refusals-are-badrequest-throttlerexception-with-no-reason-or-wait-time), [UAT-056](#uat-056-coupon-and-catalogue-refusals-have-no-reason-code) (S3)
+   - [UAT-005](#uat-005-updateshipmentstatusdelivered-on-a-cod-order-has-no-reason), [UAT-007](#uat-007-racing-cash-remittances-lose-without-a-reason), [UAT-030](#uat-030-duplicate-sign-up-says-user-already-exist-with-no-reason), [UAT-042](#uat-042-return-and-report-refusals-have-no-reason-code), [UAT-048](#uat-048-cashier-refusals-do-not-say-what-is-missing), [UAT-063](#uat-063-refund-quantity-refusals-have-no-reason-code), [UAT-075](#uat-075-another-customers-payment-id-answers-unauthenticated), [UAT-076](#uat-076-a-double-submitted-order-answers-cart-is-empty) (S4)
+7. **Robustness and limits (S3).**
+   - Queries over the cost limit: [UAT-003](#uat-003-activeshippingzones-with-weight-bands-exceeds-the-query-cost-limit), [UAT-083](#uat-083-the-margin-report-is-over-the-cost-limit-above-13-rows).
+   - Unpaged orders: [UAT-009](#uat-009-userorders-has-no-paging).
+   - Slow sign-in: [UAT-029](#uat-029-sign-in-takes-2-3-s-for-an-account-whose-password-was-changed).
+   - Lost maintenance jobs: [UAT-065](#uat-065-maintenance-jobs-are-lost-on-a-database-pool-timeout).
+   - A stuck import: [UAT-080](#uat-080-an-import-can-stay-applying-with-no-way-out).
+8. **Remaining S3 bugs.**
+   - [UAT-002](#uat-002-storefront-taxonomy-reads-are-public-in-some-forms-and-not-others): storefront taxonomy reads.
+   - [UAT-021](#uat-021-the-example-paystack-callback-url-is-a-404): the callback URL.
+   - [UAT-025](#uat-025-names-are-saved-in-lower-case): names in lower case.
+   - [UAT-036](#uat-036-createorder-rejects-a-local-ghana-number-that-every-other-form-accepts): local phone numbers.
+   - [UAT-050](#uat-050-deleting-a-brand-silently-unbrands-its-products): brand delete.
+   - [UAT-051](#uat-051-two-switches-decide-whether-a-product-is-on-sale): two sale switches.
+   - [UAT-054](#uat-054-stock-take-cost-of-variances-shows-000-when-the-cost-is-unknown): unknown cost shown as 0.00.
+   - [UAT-060](#uat-060-product-reports-count-a-cancelled-paid-order-as-sold): cancelled orders counted as sold.
+   - [UAT-061](#uat-061-a-town-in-a-delivery-zone-matches-that-name-in-every-region): zone town matching.
+9. **Remaining S3 gaps.**
+   - Shopper side:
+     - cart totals ([UAT-014](#uat-014-carts-carry-no-totals));
+     - related products ([UAT-016](#uat-016-no-related-products-on-a-product));
+     - policy pages ([UAT-017](#uat-017-no-content-pages-for-terms-privacy-returns-or-faq));
+     - resending the verification email ([UAT-031](#uat-031-the-verification-email-cannot-be-sent-again));
+     - a default address ([UAT-033](#uat-033-no-default-address));
+     - keeping the guest cart at sign-in ([UAT-034](#uat-034-a-guest-cart-is-lost-when-the-shopper-signs-in));
+     - the promotions applied ([UAT-037](#uat-037-quotes-and-orders-do-not-name-the-promotions-applied));
+     - receipts ([UAT-038](#uat-038-no-receipt-or-tax-invoice-for-an-order));
+     - buy again ([UAT-039](#uat-039-no-buy-again-from-a-past-order));
+     - BXGY on the product page ([UAT-053](#uat-053-buy-x-get-y-offers-are-not-shown-on-the-product-page));
+     - refund visibility ([UAT-008](#uat-008-a-customer-cannot-see-the-refund-on-their-return), [UAT-023](#uat-023-a-refunded-payment-still-shows-captured-to-the-customer));
+     - the silent referral disqualification ([UAT-041](#uat-041-a-referral-is-disqualified-silently-for-an-unverified-phone));
+     - the failed-delivery message ([UAT-047](#uat-047-the-customer-is-not-told-about-a-failed-delivery-attempt)).
+   - Staff side:
+     - deleting a custom role ([UAT-001](#uat-001-custom-staff-roles-cannot-be-deleted));
+     - whose order it is at the counter ([UAT-044](#uat-044-the-cashier-cannot-see-whose-order-it-is));
+     - a low-stock list ([UAT-057](#uat-057-staff-cannot-see-what-is-low-on-stock-between-digests));
+     - the store address ([UAT-066](#uat-066-the-store-has-no-business-address)).
+10. **S4 polish**, taken when its module is next touched: docs drift (UAT-006), the raw order row from `/payment/initialize` (UAT-022), `clearCart` without a cart (UAT-035), duplicate location names (UAT-055), closures in the past (UAT-062), clearing the TIN (UAT-067), one-day exports (UAT-068), low-stock alerts with no recipient (UAT-084), transfers at inactive locations (UAT-085).
+
 ## How to record a finding
 
 Next free ID: **UAT-086**. Add a row to the index and a section below, in the same turn as the finding. Never renumber.
