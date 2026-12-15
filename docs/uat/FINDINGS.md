@@ -40,7 +40,7 @@ Next free ID: **UAT-069**. Add a row to the index and a section below, in the sa
 | [UAT-023](#uat-023-a-refunded-payment-still-shows-captured-to-the-customer) | A refunded payment still shows CAPTURED to the customer | Gap | S3 | Customer | C-18 | Open |
 | [UAT-024](#uat-024-paystack-refunds-are-recorded-processed-while-paystack-still-has-them-pending) | Paystack refunds are recorded PROCESSED while Paystack still has them pending | Gap | S2 | Customer, Manager | C-18 | Open |
 | [UAT-025](#uat-025-names-are-saved-in-lower-case) | Names are saved in lower case | Bug | S3 | Customer | C-01, C-06 | Open |
-| [UAT-026](#uat-026-sign-in-reveals-which-emails-have-accounts-and-has-no-per-account-protection) | Sign-in reveals which emails have accounts and has no per-account protection | Security | S3 | Customer | C-03, C-04 | Open |
+| [UAT-026](#uat-026-sign-in-reveals-which-emails-have-accounts) | Sign-in reveals which emails have accounts | Security | S3 | Customer | C-03, C-04 | Open |
 | [UAT-027](#uat-027-rate-limit-refusals-are-badrequest-throttlerexception-with-no-reason-or-wait-time) | Rate-limit refusals are BAD_REQUEST "ThrottlerException" with no reason or wait time | API | S3 | Customer, Guest | C-01, C-04, C-07 | Open |
 | [UAT-028](#uat-028-an-access-token-keeps-working-after-sign-out) | An access token keeps working after sign-out | Security | S4 | Customer | C-03 | Open |
 | [UAT-029](#uat-029-sign-in-takes-2-3-s-for-an-account-whose-password-was-changed) | Sign-in takes 2-3 s for an account whose password was changed | Performance | S3 | Customer | C-03, C-06 | Open |
@@ -84,6 +84,13 @@ Next free ID: **UAT-069**. Add a row to the index and a section below, in the sa
 | [UAT-067](#uat-067-a-vat-registered-store-can-clear-its-tin) | A VAT-registered store can clear its TIN | Bug | S4 | Owner | O-02 | Open |
 | [UAT-068](#uat-068-a-one-day-export-is-refused) | A one-day export is refused | API | S4 | Owner, Manager | O-10 | Open |
 | [UAT-069](#uat-069-a-new-store-cannot-get-its-owner-without-500-sample-products) | A new store cannot get its Owner without 500 sample products | Gap | S2 | Owner | O-01 | Open |
+| [UAT-070](#uat-070-two-factor-codes-can-be-guessed-without-a-per-account-limit) | Two-factor codes can be guessed without a per-account limit | Security | S2 | Owner, Manager | X-03 | Open |
+| [UAT-071](#uat-071-rate-limits-trust-a-client-sent-x-forwarded-for) | Rate limits trust a client-sent X-Forwarded-For | Security | S3 | All | X-03 | Open |
+| [UAT-072](#uat-072-a-reused-refresh-token-does-not-end-the-session) | A reused refresh token does not end the session | Security | S3 | Customer, staff | X-03 | Open |
+| [UAT-073](#uat-073-customers-read-the-reasons-staff-write-on-status-changes) | Customers read the reasons staff write on status changes | Security | S3 | Customer | X-01 | Open |
+| [UAT-074](#uat-074-a-nul-character-in-text-input-is-a-500) | A NUL character in text input is a 500 | Bug | S3 | All | X-04 | Open |
+| [UAT-075](#uat-075-another-customers-payment-id-answers-unauthenticated) | Another customer’s payment id answers UNAUTHENTICATED | API | S4 | Customer | X-02 | Open |
+| [UAT-076](#uat-076-a-double-submitted-order-answers-cart-is-empty) | A double-submitted order answers "Cart is empty" | API | S4 | Customer | X-06 | Open |
 
 ## Findings
 
@@ -267,12 +274,13 @@ Next free ID: **UAT-069**. Add a row to the index and a section below, in the sa
 - **Actual:** Stored and returned as "uat customer" / "uat customer renamed". Proper names ("Kwame Mensah", "McDonald") lose their capitals everywhere they are shown.
 - **Evidence:** sign-up `e255629c-aad6-4f0a-93ef-30312996bc66`, profile `9d9d0ba9-e8e8-4d34-9592-ae7825cbad26`, update `0e437f19-acb2-422c-b0ac-2cd92704037a`.
 
-### UAT-026 Sign-in reveals which emails have accounts and has no per-account protection
+### UAT-026 Sign-in reveals which emails have accounts
 - **Journey:** C-03, C-04 · **Persona:** Customer · **Type:** Security · **Severity:** S3 · **Status:** Open
 - **Steps:** `signIn` with a wrong password for an existing account and for an unknown email, twice each; `forgotPassword` for both.
 - **Expected:** Both answers alike in content and time (compare against a dummy hash when the user does not exist), and repeated failures on one account slow or lock that account.
 - **Actual:** Same message, but a wrong password takes 320-720 ms (bcrypt runs) and an unknown email 11-35 ms; `forgotPassword` 162 ms vs 20 ms. The only brake is 5 auth calls per minute per IP (shared by sign-up, sign-in, forgot-password, reset and phone codes), so guessing one account's password from many IPs is not slowed. (`signUp` also answers CONFLICT for a taken email, so enumeration is possible there too; the timing leak matters once that is addressed.)
 - **Evidence:** wrong `666e422c-386a-41a6-b191-9b2fb5f102c3`, `75263228-25c0-46ef-a2b5-9eb4da67d5a3`, `b16e3cc7-b3f8-4067-ace5-983e0906b2a6`; unknown `56a090a4-dcf3-44a0-914c-ec61382d3745`, `378c1c40-a203-4173-8a9a-ccc485c4f0be`, `3cc35c8c-8ca1-4c51-b585-9f0379da77c2`; forgotPassword `7c0003e0-6595-4773-b6c7-f808531d711c` / `e145f956-8a6c-4b58-9a2b-abd53fb1316d`.
+- **Correction (C11-U.8, 2026-12-15):** there is a per-account lockout: the 6th wrong password is refused with "Account is temporarily locked … Try again in 900 seconds", and so is the right one then (`2f3cbe5e-5772-4658-9008-68bcaa221012`, `5c081c5b-6d93-4d2a-bd51-86b904acbfb8`). That message appears only for existing accounts (another way to enumerate them), and anyone can lock a customer out for 15 minutes with 5 wrong passwords. The per-IP limit can be sidestepped (UAT-071).
 
 ### UAT-027 Rate-limit refusals are BAD_REQUEST "ThrottlerException" with no reason or wait time
 - **Journey:** C-01, C-04, C-07 · **Persona:** Customer, Guest · **Type:** API · **Severity:** S3 · **Status:** Open
@@ -287,6 +295,7 @@ Next free ID: **UAT-069**. Add a row to the index and a section below, in the sa
 - **Expected:** Sign-out ends the session at once (the session id `sid` is in the token, so it can be checked as step-up does), or the docs say the access token lives on for up to an hour.
 - **Actual:** The refresh token is revoked (correct) but the access token still answers `userProfile`. On a shared computer the next person keeps the account for up to an hour.
 - **Evidence:** sign-out `3d4ea48d-7d57-4440-86ec-20dcadd43ecd`, then `60919086-1ee4-4645-a040-41ef18edc5fe` (200 with data).
+- **Also (C11-U.8):** changing the password revokes the other sessions' refresh tokens (`a5ac5492-a400-4870-998f-361fd39d77e4`) but their access tokens keep working (`68427f49-cc49-4ce8-a525-097c2e09a1e5`), so a stolen session survives the password change for up to an hour.
 
 ### UAT-029 Sign-in takes 2-3 s for an account whose password was changed
 - **Journey:** C-03, C-06 · **Persona:** Customer · **Type:** Performance · **Severity:** S3 · **Status:** Open
@@ -538,3 +547,45 @@ Next free ID: **UAT-069**. Add a row to the index and a section below, in the sa
 - **Steps:** on an empty database (`emma_uat_fresh`, 2026-12-15) run the migrations and the documented seed (`npx prisma db seed` with `SUPER_ADMIN_EMAIL` / `SUPER_ADMIN_PASSWORD`), then set the store up as its Owner and sell.
 - **Expected:** a way to create the first Owner of a real store on its own (a bootstrap command or a first-run sign-up), leaving the catalogue empty; sample data only on request.
 - **Actual:** `prisma/seeders/main.ts` is the only path to the first Owner and always also creates 10 brands, 11 categories with subcategories and 500 **PUBLISHED** faker products, each with stock up to 1,000 units at the default location and placeholder images, so a store launched this way sells invented goods until someone removes them. The Owner is named "Super Admin" with the email not verified. The rest of O-01 works from an empty database: store details, VAT 15% + NHIL 2.5%, a Greater Accra zone with a rate, a pickup point with hours, a category, a product, a Manager account, then a customer signs up, places order #10001 (GHS 377.50) and pays on Paystack's test checkout; `verifyPayment` makes it CAPTURED and the order CONFIRMED (`09c50e45-0391-4716-9cba-38da566c3334`).
+
+### UAT-070 Two-factor codes can be guessed without a per-account limit
+- **Journey:** X-03 · **Persona:** Owner, Manager · **Type:** Security · **Severity:** S2 · **Status:** Open
+- **Steps:** `signIn` the Owner with the right password, then `completeMfaSignIn` six times with wrong codes on the same challenge (`7fb10a39-4c8d-4e76-b641-7d2ff74c292f` … `aa24d6ef-c434-4c87-9e13-584ddfa0eab9`).
+- **Expected:** failed second-factor attempts are counted per account (and per challenge): after a few the challenge is void and the account cools down, as `signIn` does for passwords (UAT-026).
+- **Actual:** every attempt answers "Invalid two-factor code" and the challenge stays usable for its 5 minutes. `AuthenticationService.completeMfaSignIn` verifies the stateless challenge and the code and counts nothing; new challenges come from `signIn` with the known password at will. The only brake is the per-IP auth limit (5/min), which a client can sidestep (UAT-071). Someone who has a staff password can therefore keep guessing the 6-digit code (3 valid codes per 30 s with the ±1 step window) from many addresses. `stepUp` was not tried but takes a code the same way.
+
+### UAT-071 Rate limits trust a client-sent X-Forwarded-For
+- **Journey:** X-03 · **Persona:** All · **Type:** Security · **Severity:** S3 · **Status:** Open
+- **Steps:** 8 failed `signIn` calls in a row, each with a different `X-Forwarded-For` header (`a9a59458-f0b3-41c1-8f7d-b546c419e8ad` … `565efab9-90a4-4f4f-88e9-5ce99f8657df`); without the header the 6th is refused as too many requests.
+- **Expected:** the throttle keys on an address the client cannot choose: `trust proxy` set to the deployment's real proxy hops (or the proxy's own client-IP header), checked when hosting is chosen.
+- **Actual:** all 8 answered "Invalid email or password". `main.ts` sets `app.set('trust proxy', 1)` with the comment "Trust requests from the loopback address", but `1` trusts one hop from any address, so whatever the client puts last in `X-Forwarded-For` becomes `req.ip` when nothing in front rewrites the header. Behind exactly one proxy that appends the address it is safe; served directly, or behind a CDN plus a load balancer (P9-C plans a CDN), every per-IP limit (auth 5/min, global 120/min, velocity per IP) can be sidestepped. The load test relies on this on purpose.
+
+### UAT-072 A reused refresh token does not end the session
+- **Journey:** X-03 · **Persona:** Customer, staff · **Type:** Security · **Severity:** S3 · **Status:** Open
+- **Steps:** sign up, refresh with R1 (gets R2), refresh with R1 again, then refresh with R2 (`4c07cc14-a226-47c0-bdbd-7ff0d7e674bf`, `d7050d41-a56c-4300-b404-4686c972b6f0`, `889ff7d9-606f-4b94-843e-a9cc52100f73`).
+- **Expected:** presenting an already-rotated refresh token is treated as theft: it is refused and the whole session (R2 and its successors) is revoked, so whoever holds the stolen token and the real user are both signed out.
+- **Actual:** R1 is refused (correct) but R2 keeps working, so if an attacker refreshed first they keep the session and only the real user is logged out.
+
+### UAT-073 Customers read the reasons staff write on status changes
+- **Journey:** X-01 · **Persona:** Customer · **Type:** Security · **Severity:** S3 · **Status:** Open
+- **Steps:** as the customer, `order(orderId){ timeline{ reason } shipments{ events{ reason } } }` on their own order #10174.
+- **Expected:** reasons typed by staff (failed delivery, cancellation, override notes) stay staff-only like `actorId`, which is refused; customers get the curated `trackingTimeline`, which leaves actor and reason out by design.
+- **Actual:** `actorId` is FORBIDDEN but `reason` is returned on both, e.g. "UAT e2e: customer not reachable", "Cash collected on delivery" (`4374983a-0baf-4210-8410-d83057e00cb5`). Anything a rider or manager writes about a customer is shown to that customer.
+
+### UAT-074 A NUL character in text input is a 500
+- **Journey:** X-04 · **Persona:** All · **Type:** Bug · **Severity:** S3 · **Status:** Open
+- **Steps:** send `\u0000` inside a coupon code (`checkoutQuote`, `validateCouponCode`), a profile name, an address street, a product question or a public `productBySlug` slug.
+- **Expected:** `BAD_USER_INPUT` (text may not contain control characters), as the email field already answers.
+- **Actual:** `INTERNAL_SERVER_ERROR` every time (`071c4093-2ac2-47e5-b662-e04fbe0aa7af`, `ce966ec3-aa7f-4b28-af5b-e5ee19466df5`, `1d5c3d7f-5886-4539-81eb-150e61a73684`, `26aaca55-73c0-4d61-b14d-cfea2f13914f`, `eeb14f16-3f44-4d53-9be7-1d4bc945453a`, `cf918d9a-c4b7-472b-8420-3a95947a7eac`): PostgreSQL refuses NUL in text. Each one is reported to Sentry as a server error, so anonymous visitors can fill the error tracker (and trip error-rate alerts) with one-line requests. Product search with a NUL answers normally.
+
+### UAT-075 Another customer’s payment id answers UNAUTHENTICATED
+- **Journey:** X-02 · **Persona:** Customer · **Type:** API · **Severity:** S4 · **Status:** Open
+- **Steps:** customer A calls `payment(id)` with customer B's payment id; `verifyPayment` with B's reference.
+- **Expected:** `NOT_FOUND` (as orders, returns, addresses and cart lines answer) or `FORBIDDEN`.
+- **Actual:** `payment(id)` answers `UNAUTHENTICATED` "You do not have access to this payment" (`42ed1f7b-9923-49ee-90b7-b6ef73360234`), which a client treats as "signed out" and may drop the session; `verifyPayment` answers `FORBIDDEN` with the same message (`6dae5132-578e-4609-917b-5610dee82653`). No data leaks; the other cross-account reads all answer `NOT_FOUND`.
+
+### UAT-076 A double-submitted order answers "Cart is empty"
+- **Journey:** X-06 · **Persona:** Customer · **Type:** API · **Severity:** S4 · **Status:** Open
+- **Steps:** send the same `createOrder` (same cart, same quote hash) twice at once, as a double click would (`182fd1d6-3b43-4a16-a625-3e4f8e7b532d`, `f74049ad-5712-44ef-8d80-f9c783b0eeb6`).
+- **Expected:** one order; the repeat returns that order (an idempotency key, as `refundOrder` and `/payment/initialize` take) or a reason the client can recognise.
+- **Actual:** the first places order #10184, the second answers `NOT_FOUND` "Cart for user … is empty", so the shopper sees an error although the order went through. Related: the buyer who loses the race for the last unit gets `BAD_REQUEST` "… out of stock or no longer on sale" with no `reason` (`5b824133-a35d-42aa-8016-8227354af0cb`). Races themselves hold: last unit, flash-sale cap and full slot each give exactly one order.
