@@ -5,7 +5,12 @@ import { VariantConnection } from './entities/variant-connection.entity';
 import { ActiveUser } from '../iam/authentication/decorators/active-user.decorator';
 import { CreateVariantInput } from './dto/create-variant.input';
 import { UpdateVariantInput } from './dto/update-variant.input';
-import { RequirePermission, RequireStepUp, StepUpCondition } from '../iam/authorization/policy.decorators';
+import {
+  RequirePermission,
+  RequirePermissionWhen,
+  RequireStepUp,
+  StepUpCondition,
+} from '../iam/authorization/policy.decorators';
 import { PaginationArgs } from '../commons/dto/paginate.args';
 
 const CHANGES_PRICE: StepUpCondition = {
@@ -47,13 +52,14 @@ export class VariantResolver {
     };
   }
 
-  @RequirePermission('catalog.product.write')
+  @RequirePermission('catalog.product.write', 'catalog.price.write')
   @Mutation(() => Variant, { name: 'createVariant', description: 'Creates a variant (SKU) for a product' })
   async createVariant(@ActiveUser('id') actorId: string, @Args('input') input: CreateVariantInput) {
     return this.variantService.createVariant(input, actorId);
   }
 
   @RequirePermission('catalog.product.write')
+  @RequirePermissionWhen(CHANGES_PRICE, 'catalog.price.write')
   @RequireStepUp(CHANGES_PRICE)
   @Mutation(() => Variant, { name: 'updateVariant', description: 'Updates a variant; isActive: false archives it' })
   async updateVariant(@ActiveUser('id') actorId: string, @Args('input') input: UpdateVariantInput) {

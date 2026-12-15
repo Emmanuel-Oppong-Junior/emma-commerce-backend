@@ -5,6 +5,7 @@ import { StaffAccess, staffAccessFor } from '../../src/iam/authorization/staff-a
 export const MANAGER_PERMISSIONS: Permission[] = [
   'catalog.product.read',
   'catalog.product.write',
+  'catalog.price.write',
   'catalog.taxonomy.write',
   'catalog.media.upload',
   'catalog.import',

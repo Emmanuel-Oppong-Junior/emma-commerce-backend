@@ -877,7 +877,7 @@ query { searchSuggestions(prefix: "gal", first: 5) { products { id name } brands
 ---
 
 #### `createProduct` (ADMIN, SUPER_ADMIN)
-- **Type**: Mutation
+- **Type**: Mutation · **Auth**: `catalog.product.write` + `catalog.price.write` (it sets prices)
 - **Args**: `createProductInput: CreateProductInput!`
 - **Response**: `Product!`
 
@@ -939,7 +939,7 @@ Promotions target variants, products, categories or brands from the promotion si
 - **Args**: `productId: String!`, `updateProductInput: UpdateProductInput!`
 - **Response**: `Product!`
 
-- **Auth**: step-up when `isTaxable` is sent (see [2.25](#225-two-factor-authentication-and-step-up))
+- **Auth**: `catalog.product.write`; when `isTaxable` is sent also `catalog.price.write` (`FORBIDDEN` naming it) and step-up (see [2.25](#225-two-factor-authentication-and-step-up))
 
 `UpdateProductInput` has the `CreateProductInput` fields, all optional, **except `variants`**: it has no price, stock, SKU or barcode fields (sending one is a schema error, HTTP 400). Change prices, SKUs and barcodes with `updateVariant`, add variants with `createVariant`, and change stock with `restockVariant` / `adjustVariantStock`. Omitted fields, including `isActive` and `isTaxable`, are left unchanged. Changing `isTaxable` reprices every variant of the product from its `basePrice` in the same transaction (variants without a `basePrice` keep their price), and records each price that moved in the price history (source `ADMIN_EDIT`, see [Price history](#price-history)). Optional `priceChangeReason?: string` (max 500 characters) is stored on those price history entries; it is not a product field.
 
@@ -1330,7 +1330,7 @@ All variant operations need a staff permission. Customers see the active variant
 ---
 
 #### `createVariant`
-- **Type**: Mutation · **Auth**: `catalog.product.write`
+- **Type**: Mutation · **Auth**: `catalog.product.write` + `catalog.price.write` (it sets a price)
 - **Args**: `input: CreateVariantInput!`
 - **Response**: `Variant!`
 
@@ -1352,7 +1352,7 @@ All variant operations need a staff permission. Customers see the active variant
 - **Possible Errors**: `NOT_FOUND` (product), `BAD_REQUEST` (option values invalid for the type: the message lists each problem, e.g. `Invalid option values for product type "apparel": flavour is not an attribute of this product type`), `CONFLICT` (an active variant already has these options; SKU or barcode taken), `BAD_USER_INPUT`.
 
 #### `updateVariant`
-- **Type**: Mutation · **Auth**: `catalog.product.write`; step-up when `basePrice` is sent
+- **Type**: Mutation · **Auth**: `catalog.product.write`; when `basePrice` is sent also `catalog.price.write` (`FORBIDDEN` naming it) and step-up
 - **Args**: `input: UpdateVariantInput!` = every `CreateVariantInput` field except `productId` and `quantity`, all optional, plus `id: string` (required) and `isActive?: boolean` (`false` archives; `true` restores if no active variant has the same options)
 - Sending `quantity` or `productId` is a schema error. Change stock with `restockVariant` / `adjustVariantStock`.
 - `priceChangeReason?: string` (max 500 characters): why the price changes, stored on the price history entries. A changed `basePrice` and/or `price` each get one entry (source `ADMIN_EDIT`, with the acting staff member); sending the same price records nothing.
@@ -3964,7 +3964,7 @@ Authorization is permission-based (ADR-0013). **Permissions** are fixed in code;
 | Role (key) | Permissions | Two-factor required |
 |---|---|---|
 | Owner (`OWNER`) | Every permission, including any added later | Yes |
-| Manager (`MANAGER`) | Everything the legacy `ADMIN` could do: every permission except `staff.manage`, `store.settings.manage`, `jobs.manage`, `customer.data.export` | Yes |
+| Manager (`MANAGER`) | Everything the legacy `ADMIN` could do, plus `catalog.price.write`: every permission except `staff.manage`, `store.settings.manage`, `jobs.manage`, `customer.data.export` | Yes |
 | Inventory clerk (`INVENTORY_CLERK`) | `catalog.product.read`, `catalog.product.write`, `catalog.taxonomy.write`, `catalog.media.upload`, `inventory.view`, `inventory.adjust` | No (may opt in) |
 | Cashier (`CASHIER`) | `catalog.product.read`, `order.view`, `order.fulfil`, `payment.view`, `payment.record`, `cod.cash.manage` | No (may opt in) |
 | Support (`SUPPORT`) | `order.view`, `return.manage`, `payment.view`, `user.view`, `review.moderate` | No (may opt in) |
@@ -3982,10 +3982,13 @@ A Pharmacist role comes with its vertical. The Owner can create **custom roles**
 
 **Permission catalogue** (also returned by `staffPermissions`):
 
+> **Breaking change (P10-S.3)** `[breaking-api]`: `createProduct` and `createVariant` need `catalog.price.write` as well as `catalog.product.write`, and so do `updateVariant` with `basePrice` and `updateProduct` with `isTaxable`. The Inventory clerk and custom roles without it can no longer set prices.
+
 | Permission | Allows |
 |---|---|
 | `catalog.product.read` | `adminProducts`, `adminProduct`, `variant`, `variants`, `priceChanges`; the `Variant.priceHistory` field |
 | `catalog.product.write` | `createProduct`, `updateProduct`, `archiveProduct`, `restoreProduct`, `permanentlyDeleteProduct`, `addTagToProduct`, `removeTagFromProduct`, `createVariant`, `updateVariant`, `deleteVariant` |
+| `catalog.price.write` | Setting or changing a price (P10-S.3; held by Owner and Manager, not the Inventory clerk): `createProduct`, `createVariant`, `updateVariant` with `basePrice`, `updateProduct` with `isTaxable`. Price imports stay under `catalog.import` |
 | `catalog.taxonomy.write` | create/update/delete brands, categories, sub-categories, tags and product types (with their attribute definitions); `addProductsToTag`, `removeProductsFromTag` |
 | `catalog.media.upload` | `POST /upload/single-image`, `POST /upload/multiple-images` |
 | `catalog.import` | `POST /imports/products`, `POST /imports/prices` (also step-up), the products/prices templates, `GET /imports/catalog/:id/report`, `catalogImportJobs`, `catalogImportJob`, `applyProductImport`, `applyPriceImport` (also step-up), `cancelCatalogImport` (P8-I; held by Owner and Manager) |

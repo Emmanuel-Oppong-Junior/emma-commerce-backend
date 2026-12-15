@@ -3,7 +3,14 @@ import { Reflector } from '@nestjs/core';
 import { GqlContextType, GqlExecutionContext } from '@nestjs/graphql';
 import { getRequest } from '../../commons/request-context';
 import { Permission } from './permissions';
-import { CUSTOMER_ONLY_KEY, PERMISSIONS_KEY, STEP_UP_KEY, StepUpCondition } from './policy.decorators';
+import {
+  CONDITIONAL_PERMISSIONS_KEY,
+  ConditionalPermissions,
+  CUSTOMER_ONLY_KEY,
+  PERMISSIONS_KEY,
+  STEP_UP_KEY,
+  StepUpCondition,
+} from './policy.decorators';
 import { mfaEnrollmentRequired, stepUpRequired } from './policy-errors';
 import { isStepUpFresh, StepUpStore } from '../mfa/step-up.store';
 
@@ -24,6 +31,10 @@ export class AuthorizationGuard implements CanActivate {
     const permissions = this.reflector.getAllAndOverride<Permission[] | undefined>(PERMISSIONS_KEY, targets);
     const customerOnly = this.reflector.getAllAndOverride<boolean | undefined>(CUSTOMER_ONLY_KEY, targets);
     const stepUp = this.reflector.getAllAndOverride<StepUpCondition | true | undefined>(STEP_UP_KEY, targets);
+    const conditional = this.reflector.getAllAndOverride<ConditionalPermissions | undefined>(
+      CONDITIONAL_PERMISSIONS_KEY,
+      targets,
+    );
     if (!permissions?.length && !customerOnly && !stepUp) return true;
 
     const { user, access, sessionId } = getRequest(context);
@@ -33,16 +44,23 @@ export class AuthorizationGuard implements CanActivate {
     }
     if (!(permissions ?? []).every((permission) => access.permissions.has(permission))) return false;
     if (permissions?.length && access.mfaRequired && !user.mfaEnabledAt) throw mfaEnrollmentRequired();
-    if (stepUp && this.stepUpApplies(stepUp, context)) {
+    if (conditional && this.conditionApplies(conditional.condition, context)) {
+      const missing = conditional.permissions.filter((permission) => !access.permissions.has(permission));
+      if (missing.length > 0) {
+        throw new ForbiddenException(
+          `This change needs the ${missing.join(' and ')} permission (${conditional.condition.label})`,
+        );
+      }
+    }
+    if (stepUp && (stepUp === true || this.conditionApplies(stepUp, context))) {
       const verifiedAt = sessionId ? await this.stepUpStore.lastVerifiedAt(user.id, sessionId) : null;
       if (!isStepUpFresh(verifiedAt, Date.now())) throw stepUpRequired();
     }
     return true;
   }
 
-  private stepUpApplies(stepUp: StepUpCondition | true, context: ExecutionContext): boolean {
-    if (stepUp === true) return true;
+  private conditionApplies(condition: StepUpCondition, context: ExecutionContext): boolean {
     const args = context.getType<GqlContextType>() === 'graphql' ? GqlExecutionContext.create(context).getArgs() : {};
-    return stepUp.applies(args);
+    return condition.applies(args);
   }
 }
