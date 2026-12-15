@@ -12,6 +12,8 @@ Everything found while testing the store as its users would (console phase C11, 
 
 ### Fix order
 
+Tracked as **Phase 10** of the roadmap (`docs/roadmap/ROADMAP.md`, tasks `P10-<epic>.<n>`; each finding is named in exactly one task).
+
 1. **Money and data loss (S1).**
    - [UAT-019](#uat-019-a-success-after-a-declined-attempt-is-ignored-customer-charged-order-unpaid): customer charged, order left unpaid.
    - [UAT-049](#uat-049-deleting-a-product-wipes-its-stock-ledger-purchase-lines-and-serials): deleting a product wipes its stock ledger, purchase lines and serials.

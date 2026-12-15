@@ -32,7 +32,8 @@ Legend: `- [x]` done (commit in brackets) · `- [ ] 🔄` in progress · `- [ ]`
 | 7 — Vertical packs | 0 / 8 | ⏭ not in the base (built per client on top of it) |
 | 8 — Admin, analytics & content | 4 / 4 | ✅ complete |
 | 9 — Scale & hardening | 3 / 5 | ✅ done except T, M (parked on their triggers) |
-| **All** | **129 / 154** | |
+| 10 — UAT fixes | 0 / 33 | 🔄 in progress (wave 1 started 2026-12-15) |
+| **All** | **129 / 187** | |
 
 ---
 
@@ -50,6 +51,7 @@ Legend: `- [x]` done (commit in brackets) · `- [ ] 🔄` in progress · `- [ ]`
 | **7 — Vertical packs** | Fashion, electronics, food/grocery, furniture, beauty, digital/courses, pharmacy | 1–5 | XL (per pack M–L) | 🟧 (pharmacy ⬜ until legal sign-off) |
 | **8 — Admin, analytics & content** | Correct analytics, margins, reports, CMS, bulk import/export, feature flags UI | 1, 2 | L | 🟥 correct revenue / 🟧 rest |
 | **9 — Scale & hardening** | Load tests to targets, caching/CDN, DR rehearsal, pooled multi-tenancy (if chosen) | all | L | 🟥 load test + DR before first promo / ⬜ pooling |
+| **10 — UAT fixes** | Fix the 85 findings of the user acceptance test (`docs/uat/FINDINGS.md`): money and data loss, stuck records, security, missing everyday operations, error contract | all | XL | 🟥 S1/S2 / 🟧 rest |
 
 ```mermaid
 flowchart LR
@@ -521,6 +523,73 @@ A first real client can go live when **Phase 0 + Phase 1 + the 🟥 parts of Pha
 ### P9-M — Marketplace
 > XL · ⬜
 - [ ] **P9-M** Only after legal sign-off: sellers, sub-orders, commissions, split payouts
+
+## Phase 10 — UAT fixes (from `docs/uat/FINDINGS.md`)
+> Added 2026-12-15 (Emmanuel) after the C11 user acceptance test: 85 open findings (S1 2 · S2 19 · S3 45 · S4 19). Every finding sits in exactly one task below. Rules: a repro test that fails before the fix (`test/repro/` or the module's e2e), then the fix; mark each finding `Fixed in <commit>` in `FINDINGS.md` (index row and section) when its task merges. Epics are lanes by module, so tasks of different epics run in parallel; tasks inside an epic are → unless marked ∥.
+>
+> **Waves:** 1 money, data and security (S1/S2) + testability · 2 everyday staff and customer tasks (S2) · 3 the tasks waiting on a decision · 4 remaining S3/S4 · 5 the cross-cutting error-contract and docs sweep, last because it touches every module.
+
+### P10-P — Payments & refunds
+> Lane: `src/payment/`, `src/returns/` (refunds) · 🟥
+- [ ] 🔄 **P10-P.1** Wave 1 · S · A late success after a declined attempt captures the payment (or flags it for review) instead of being ignored; `verifyPayment` on a settled attempt returns it unchanged (UAT-019 S1, UAT-020)
+- [ ] 🔄 **P10-P.2** Wave 1 · M · Refund lifecycle follows Paystack: PROCESSED only on `refund.processed`, `refund.failed` → FAILED, a sweep (and a staff action) settles refunds left SENDING; "refund sent" only once sent (UAT-024, UAT-077)
+- [ ] **P10-P.3** Wave 2 · S · Late-payment refunds announced to staff (alert + queue); customers see refunds on the payment and on the return (UAT-079, UAT-023, UAT-008)
+- [ ] **P10-P.4** Wave 2 · S · Staff read an order's payment attempts (guest orders too); `/payment/initialize` returns a documented shape; a working callback page/URL (UAT-004, UAT-022, UAT-021)
+
+### P10-O — Orders & fulfilment
+> Lane: `src/order/`, `src/cart/`, `src/pricing/` (O.4 only) · 🟥
+- [ ] 🔄 **P10-O.1** Wave 1 · M · A refunded unit is never shipped again; a returned shipment or a refund of undelivered units restocks/asks for inspection and lets the order complete (UAT-058, UAT-078)
+- [ ] **P10-O.2** Wave 2 · M · Staff order search (number, phone, name, email, date, fulfilment type, payment method); `userOrders` paged; the counter sees whose order it is (UAT-043, UAT-009, UAT-044)
+- [ ] **P10-O.3** Wave 4 · S · Idempotent `createOrder` (a double submit returns the order); local Ghana numbers accepted at `createOrder` (UAT-076, UAT-036)
+- [ ] **P10-O.4** Wave 4 · M · `Cart.summary` from the engine without delivery; promotions named on quote, cart and order adjustments (UAT-014, UAT-037)
+- [ ] **P10-O.5** Wave 4 · M · Order receipt / VAT invoice; "buy again" (UAT-038, UAT-039) · Depends: P10-A.2 (store address)
+
+### P10-C — Catalogue & inventory
+> Lane: `src/products/`, `src/brand/`, `src/categories/`, `src/inventory/` · 🟥 C.1 / 🟧 rest
+- [ ] 🔄 **P10-C.1** Wave 1 · S · A product with stock, ledger, purchasing, transfer, lot or serial history cannot be deleted, only archived (FKs restricted); a brand in use cannot be deleted (UAT-049 S1, UAT-050)
+- [ ] **P10-C.2** Wave 3 · M · One product state (draft, published, archived) instead of two switches `[breaking-api]` (UAT-051) · Decision needed
+- [ ] **P10-C.3** Wave 4 · M · Inventory: stock-take unknown cost null not 0.00; unique location names; no transfer at an inactive location; low-stock alerts stay pending without a recipient; a staff low-stock list; internal stock settings staff-only (UAT-054, UAT-055, UAT-085, UAT-084, UAT-057, UAT-018)
+- [ ] **P10-C.4** Wave 2 · M · One public rule for storefront taxonomy reads; sort products by price, rating and popularity (UAT-002, UAT-012)
+- [ ] **P10-C.5** Wave 4 · M · Related products on a product; BXGY and tier offers on the product page (UAT-016, UAT-053)
+
+### P10-S — Security hardening
+> Lane: `src/iam/`, `src/payment/cash/` (S.3), throttler config · 🟥
+- [ ] 🔄 **P10-S.1** Wave 1 · M · Second-factor attempts limited per account and challenge; sign-in answers alike for unknown emails (dummy hash) with per-account lockout; fast sign-in after a password change; an archived account cannot sign in (UAT-070, UAT-026, UAT-029, UAT-064)
+- [ ] **P10-S.2** Wave 4 · S · A reused refresh token revokes the session; sign-out ends the access token (`sid` check); `trust proxy` from config (UAT-072, UAT-028, UAT-071)
+- [ ] 🔄 **P10-S.3** Wave 1 · S · A collector cannot receive their own remittance; repricing needs a pricing permission the clerk lacks; staff-written reasons hidden from customers; NUL characters refused as `BAD_USER_INPUT` (UAT-045, UAT-052, UAT-073, UAT-074)
+
+### P10-A — Admin, store setup & operations
+> Lane: `src/iam/` staff/users (A.1), store settings + seeds (A.2), `src/worker/`, `src/imports/`, `src/analytics/`, `src/shipping-zones/` (A.3–A.5) · 🟥 A.1, A.2 / 🟧 rest
+- [ ] **P10-A.1** Wave 2 · M · Audit log query; `users` filters work; delete an unused custom role (UAT-010, UAT-059, UAT-001)
+- [ ] **P10-A.2** Wave 2 · M · Store business address, GhanaPost GPS and logo; a VAT-registered store keeps its TIN; bootstrap the first Owner without sample data (UAT-066, UAT-067, UAT-069)
+- [ ] **P10-A.3** Wave 4 · S · Maintenance jobs retry a pool timeout; a stuck APPLYING import is retried, failed or cancellable (UAT-065, UAT-080)
+- [ ] **P10-A.4** Wave 4 · S · Reports and limits: cancelled paid orders not counted as sold; margin report and shipping zones within the cost limit; inclusive one-day exports (UAT-060, UAT-083, UAT-003, UAT-068)
+- [ ] **P10-A.5** Wave 4 · S · Delivery zones: a town scoped to its region; no closure in the past (UAT-061, UAT-062)
+
+### P10-K — Customer account & engagement
+> Lane: `src/users/`, `src/addresses/`, `src/cart/` (K.1), `src/guest-checkout/`, `src/notifications/`, `src/referrals/`, `src/content/` · 🟥 K.2, K.3, K.5 / 🟧 rest
+- [ ] **P10-K.1** Wave 4 · M · Names kept as typed; resend the verification email; a default address; `clearCart` without a cart; guest cart merged at sign-in (UAT-025, UAT-031, UAT-033, UAT-035, UAT-034)
+- [ ] **P10-K.2** Wave 2 · S · Guest order lookup by order number + phone (link re-sent by SMS, no enumeration) and staff "resend guest link" (UAT-013)
+- [ ] **P10-K.3** Wave 2 · M · Messages for cancellation/expiry, return decisions, answered questions, security changes, points expiry, failed delivery, staff alerts for disputes and cash shortfalls; referral status and reason visible (UAT-081, UAT-047, UAT-041)
+- [ ] **P10-K.4** Wave 3 · M · A customer contacts the store about an order and reads the reply; Support sees open conversations (UAT-040) · Decision needed
+- [ ] **P10-K.5** Wave 3 · M · Close my account and export my data (Data Protection Act 2012) (UAT-032) · Decision needed
+- [ ] **P10-K.6** Wave 4 · S · Content pages (terms, privacy, returns, delivery, FAQ, about) by path (UAT-017)
+
+### P10-W — Walk-in sale
+> L · 🟥 · Decision needed
+- [ ] **P10-W.1** Wave 3 · L · A cashier sells to a customer in the shop: stock leaves the shop's location, cash or MoMo taken, receipt (UAT-046)
+
+### P10-T — Testability
+> M · 🟥 (unblocks the 8 ⛔ journeys)
+- [ ] 🔄 **P10-T.1** Wave 1 · M · Dev-only SMS/email outbox readable by a script or staff, and an image-upload stub; production unchanged (UAT-011)
+
+### P10-E — Error contract
+> Last: touches every module · 🟧
+- [ ] **P10-E.1** Wave 5 · S · Rate-limit refusals: `TOO_MANY_REQUESTS` + `reason: RATE_LIMITED` + seconds to wait; HTTP 429 on REST (UAT-027)
+- [ ] **P10-E.2** Wave 5 · L · A `reason` on every refusal a client branches on, same failure same code (UAT-082 and UAT-015, UAT-056, UAT-005, UAT-007, UAT-030, UAT-042, UAT-048, UAT-063, UAT-075)
+
+### P10-D — Docs
+- [ ] **P10-D.1** Wave 5 · S · `FRONTEND_API_DOCUMENTATION.md` drift (UAT-006)
 
 ---
 
