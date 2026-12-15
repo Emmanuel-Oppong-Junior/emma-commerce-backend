@@ -9,6 +9,8 @@ import { ConfigService } from '@nestjs/config';
 import { randomBytes } from 'node:crypto';
 import { AuditService } from '../../commons/audit.service';
 import { MfaRepository } from './mfa.repository';
+import { AttemptCounter } from '../attempts/attempt-counter';
+import { SECOND_FACTOR_ATTEMPTS, tooManyAttempts } from '../attempts/attempt-limits';
 import { StepUpStore, STEP_UP_WINDOW_MS } from './step-up.store';
 import { base32Decode, base32Encode, matchTotp, otpauthUri } from './totp';
 import {
@@ -35,6 +37,7 @@ export class MfaService {
     private readonly mfaRepository: MfaRepository,
     private readonly stepUpStore: StepUpStore,
     private readonly auditService: AuditService,
+    private readonly attempts: AttemptCounter,
     configService: ConfigService,
   ) {
     this.key = parseMfaKey(configService.getOrThrow<string>('MFA_ENCRYPTION_KEY'));
@@ -87,11 +90,20 @@ export class MfaService {
   /**
    * Checks a second factor: a current TOTP code (6 digits) or an unused recovery code. A match is used up, so the
    * same TOTP step or recovery code is never accepted twice. Returns null if MFA is off or the code does not match.
+   * Each code counts against the account (SECOND_FACTOR_ATTEMPTS); once they are used up, FORBIDDEN TOO_MANY_ATTEMPTS.
    */
   async verifySecondFactor(userId: string, code: string): Promise<SecondFactorMethod | null> {
     const state = await this.mfaRepository.findMfaState(userId);
     if (!state?.mfaEnabledAt || !state.mfaSecret) return null;
-    const candidate = code.trim();
+    const attempt = await this.attempts.attempt(SECOND_FACTOR_ATTEMPTS, userId);
+    if (!attempt.allowed) throw tooManyAttempts(attempt.retryAfterSeconds);
+    const method = await this.matchSecondFactor(state, code.trim());
+    if (method) await this.attempts.clear(SECOND_FACTOR_ATTEMPTS, userId);
+    return method;
+  }
+
+  private async matchSecondFactor(state: MfaState, candidate: string): Promise<SecondFactorMethod | null> {
+    const userId = state.id;
     if (/^\d{6}$/.test(candidate)) {
       const step = matchTotp(this.secretOf(state), candidate, Date.now(), state.mfaLastUsedStep);
       return step !== null && (await this.mfaRepository.claimTimeStep(userId, step)) ? 'totp' : null;

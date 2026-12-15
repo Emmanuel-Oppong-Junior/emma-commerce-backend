@@ -3,6 +3,7 @@ import { MfaService } from './mfa.service';
 import { hashRecoveryCode, openSecret, parseMfaKey, sealSecret } from './mfa-crypto';
 import { base32Decode, hotp, timeStep } from './totp';
 import { STEP_UP_WINDOW_MS } from './step-up.store';
+import { SECOND_FACTOR_ATTEMPTS } from '../attempts/attempt-limits';
 import { AUDIT_TX, createAuditServiceMock } from '../../../test/helpers/audit.helper';
 import { TEST_TOTP_SEED } from '../../../test/helpers/staff.helper';
 
@@ -20,6 +21,7 @@ describe('MfaService', () => {
     enable: jest.fn(),
   };
   const stepUpStore = { markVerified: jest.fn() };
+  const attempts = { attempt: jest.fn(), clear: jest.fn() };
   const config = { getOrThrow: jest.fn(() => KEY_HEX) };
   let audit: ReturnType<typeof createAuditServiceMock>;
   let service: MfaService;
@@ -37,7 +39,14 @@ describe('MfaService', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     audit = createAuditServiceMock();
-    service = new MfaService(repository as never, stepUpStore as never, audit as never, config as never);
+    service = new MfaService(
+      repository as never,
+      stepUpStore as never,
+      audit as never,
+      attempts as never,
+      config as never,
+    );
+    attempts.attempt.mockResolvedValue({ allowed: true });
     repository.claimTimeStep.mockResolvedValue(true);
     repository.consumeRecoveryCode.mockResolvedValue(true);
     repository.savePendingSecret.mockResolvedValue(true);
@@ -52,6 +61,7 @@ describe('MfaService', () => {
           repository as never,
           stepUpStore as never,
           audit as never,
+          attempts as never,
           { getOrThrow: () => 'short' } as never,
         ),
     ).toThrow('MFA_ENCRYPTION_KEY must be 64 hexadecimal characters');
@@ -155,6 +165,33 @@ describe('MfaService', () => {
 
       repository.consumeRecoveryCode.mockResolvedValue(false);
       await expect(service.verifySecondFactor('u1', 'abcde-fghij')).resolves.toBeNull();
+    });
+
+    it('counts each code against the account and forgets the failures after a match', async () => {
+      repository.findMfaState.mockResolvedValue(enabledState());
+
+      await expect(service.verifySecondFactor('u1', currentCode())).resolves.toBe('totp');
+      expect(attempts.attempt).toHaveBeenCalledWith(SECOND_FACTOR_ATTEMPTS, 'u1');
+      expect(attempts.clear).toHaveBeenCalledWith(SECOND_FACTOR_ATTEMPTS, 'u1');
+    });
+
+    it('refuses with TOO_MANY_ATTEMPTS, without checking the code, once the account used up its attempts', async () => {
+      repository.findMfaState.mockResolvedValue(enabledState());
+      attempts.attempt.mockResolvedValue({ allowed: false, retryAfterSeconds: 3000 });
+
+      await expect(service.verifySecondFactor('u1', currentCode())).rejects.toMatchObject({
+        response: { extensions: { reason: 'TOO_MANY_ATTEMPTS', retryAfterSeconds: 3000 } },
+      });
+      expect(repository.claimTimeStep).not.toHaveBeenCalled();
+      expect(repository.consumeRecoveryCode).not.toHaveBeenCalled();
+    });
+
+    it('keeps the failure counted when the code does not match', async () => {
+      repository.findMfaState.mockResolvedValue(enabledState());
+
+      await expect(service.verifySecondFactor('u1', '000000')).resolves.toBeNull();
+      expect(attempts.attempt).toHaveBeenCalled();
+      expect(attempts.clear).not.toHaveBeenCalled();
     });
 
     it('returns null when MFA is not enabled', async () => {

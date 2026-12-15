@@ -19,6 +19,8 @@ import { StepUpStore } from '../mfa/step-up.store';
 import { mfaRequired } from '../authorization/policy-errors';
 import { GuestOrderClaims } from '../../guest-checkout/guest-order-claims.service';
 import { ReferralsService } from '../../referrals/referrals.service';
+import { AttemptCounter } from '../attempts/attempt-counter';
+import { MFA_CHALLENGE_ATTEMPTS } from '../attempts/attempt-limits';
 
 const MFA_CHALLENGE_TTL_SECONDS = 300;
 const MFA_CHALLENGE_PURPOSE = 'mfa-challenge';
@@ -37,6 +39,7 @@ export class AuthenticationService {
     private readonly stepUpStore: StepUpStore,
     private readonly guestOrderClaims: GuestOrderClaims,
     private readonly referrals: ReferralsService,
+    private readonly attempts: AttemptCounter,
     @Inject(jwtConfig.KEY)
     private readonly jwtConfiguration: ConfigType<typeof jwtConfig>,
   ) {}
@@ -236,11 +239,14 @@ export class AuthenticationService {
 
   /**
    * Completes a sign-in that returned MFA_REQUIRED with an authenticator or recovery code. The new session counts as
-   * freshly verified for step-up.
-   * @throws UnauthorizedException - If the challenge is invalid or expired, or the code does not match.
+   * freshly verified for step-up. A challenge takes MFA_CHALLENGE_ATTEMPTS codes, then it is void.
+   * @throws UnauthorizedException - If the challenge is invalid, expired or void, or the code does not match.
    */
   async completeMfaSignIn(challenge: string, code: string) {
-    const userId = await this.verifyMfaChallenge(challenge);
+    const { userId, challengeId } = await this.verifyMfaChallenge(challenge);
+    if (!(await this.attempts.attempt(MFA_CHALLENGE_ATTEMPTS, challengeId)).allowed) {
+      throw new UnauthorizedException('Invalid or expired challenge');
+    }
     const user = await this.userService.findOne(userId);
     if (!user || !user.isActive || !user.mfaEnabledAt) throw new UnauthorizedException('Invalid or expired challenge');
     if (!(await this.mfaService.verifySecondFactor(user.id, code))) {
@@ -276,15 +282,15 @@ export class AuthenticationService {
     });
   }
 
-  private async verifyMfaChallenge(challenge: string): Promise<string> {
+  private async verifyMfaChallenge(challenge: string): Promise<{ userId: string; challengeId: string }> {
     try {
-      const payload = await this.jwtServices.verifyAsync<{ sub: string; purpose?: string }>(challenge, {
+      const payload = await this.jwtServices.verifyAsync<{ sub: string; purpose?: string; jti?: string }>(challenge, {
         audience: this.jwtConfiguration.audience,
         issuer: this.jwtConfiguration.issuer,
         secret: this.mfaChallengeSecret(),
       });
       if (payload.purpose !== MFA_CHALLENGE_PURPOSE) throw new Error('not an MFA challenge');
-      return payload.sub;
+      return { userId: payload.sub, challengeId: payload.jti ?? challenge };
     } catch {
       throw new UnauthorizedException('Invalid or expired challenge');
     }

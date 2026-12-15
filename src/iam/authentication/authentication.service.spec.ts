@@ -19,6 +19,8 @@ import { MfaService } from '../mfa/mfa.service';
 import { StepUpStore } from '../mfa/step-up.store';
 import { GuestOrderClaims } from '../../guest-checkout/guest-order-claims.service';
 import { ReferralsService } from '../../referrals/referrals.service';
+import { AttemptCounter } from '../attempts/attempt-counter';
+import { MFA_CHALLENGE_ATTEMPTS } from '../attempts/attempt-limits';
 
 const mockUsersService = {
   findUserByEmail: jest.fn(),
@@ -89,6 +91,8 @@ const mockStepUpStore = {
 
 const mockReferrals = { check: jest.fn(), enter: jest.fn() };
 
+const mockAttempts = { attempt: jest.fn(), clear: jest.fn() };
+
 const mockGuestOrderClaims = {
   phoneClaimForSignUp: jest.fn(),
   attachToAccount: jest.fn().mockResolvedValue([]),
@@ -130,6 +134,7 @@ describe('AuthenticationService', () => {
         { provide: StepUpStore, useValue: mockStepUpStore },
         { provide: GuestOrderClaims, useValue: mockGuestOrderClaims },
         { provide: ReferralsService, useValue: mockReferrals },
+        { provide: AttemptCounter, useValue: mockAttempts },
       ],
     }).compile();
 
@@ -140,6 +145,7 @@ describe('AuthenticationService', () => {
     usersRepository = module.get(UsersRepository);
 
     jest.clearAllMocks();
+    mockAttempts.attempt.mockResolvedValue({ allowed: true });
   });
 
   describe('signUp', () => {
@@ -611,6 +617,16 @@ describe('AuthenticationService', () => {
       await expect(service.completeMfaSignIn('c', '123456')).rejects.toThrow(UnauthorizedException);
       mockUsersService.findOne.mockResolvedValueOnce({ ...mfaUser, mfaEnabledAt: null });
       await expect(service.completeMfaSignIn('c', '123456')).rejects.toThrow(UnauthorizedException);
+      expect(mockMfaService.verifySecondFactor).not.toHaveBeenCalled();
+    });
+
+    it('counts each code against the challenge and voids it once its attempts are used up', async () => {
+      mockJwtService.verifyAsync.mockResolvedValue({ sub: '1', purpose: 'mfa-challenge', jti: 'challenge-1' });
+      mockUsersService.findOne.mockResolvedValue(mfaUser);
+      mockAttempts.attempt.mockResolvedValue({ allowed: false, retryAfterSeconds: 200 });
+
+      await expect(service.completeMfaSignIn('challenge', '123456')).rejects.toThrow('Invalid or expired challenge');
+      expect(mockAttempts.attempt).toHaveBeenCalledWith(MFA_CHALLENGE_ATTEMPTS, 'challenge-1');
       expect(mockMfaService.verifySecondFactor).not.toHaveBeenCalled();
     });
 
