@@ -10,7 +10,7 @@ import { Role } from '../../users/enums/role.enum';
 import { SignUpInput } from './dto/sign-up.input';
 import { SignInInput } from './dto/sign-in.input';
 import { User } from '../../generated/prisma/client';
-import { UnauthorizedException } from '@nestjs/common';
+import { ForbiddenException, UnauthorizedException } from '@nestjs/common';
 import { createHash } from 'crypto';
 import { NotificationsService } from '../../notifications/notifications.service';
 import { LoggerService } from '../../commons/logger.service';
@@ -20,15 +20,13 @@ import { StepUpStore } from '../mfa/step-up.store';
 import { GuestOrderClaims } from '../../guest-checkout/guest-order-claims.service';
 import { ReferralsService } from '../../referrals/referrals.service';
 import { AttemptCounter } from '../attempts/attempt-counter';
-import { MFA_CHALLENGE_ATTEMPTS } from '../attempts/attempt-limits';
+import { MFA_CHALLENGE_ATTEMPTS, SIGN_IN_ATTEMPTS } from '../attempts/attempt-limits';
 
 const mockUsersService = {
   findUserByEmail: jest.fn(),
   createUserByCredentials: jest.fn(),
   updateLastLogin: jest.fn(),
   findOne: jest.fn(),
-  recordFailedLoginAttempt: jest.fn(),
-  resetFailedLoginAttempts: jest.fn(),
 };
 
 const mockUsersRepository = {
@@ -106,8 +104,6 @@ const baseUser: Partial<User> = {
   role: Role.USER,
   isActive: true,
   password: 'hashedPass',
-  failedLoginAttempts: 0,
-  lockedUntil: null,
 };
 
 describe('AuthenticationService', () => {
@@ -239,44 +235,75 @@ describe('AuthenticationService', () => {
       expect(result).toEqual({ accessToken: 'access', refreshToken: 'refresh' });
     });
 
-    it('should throw if user not found', async () => {
+    it('answers an unknown email exactly like a wrong password, after comparing against a dummy hash', async () => {
       mockUsersService.findUserByEmail.mockResolvedValue(null);
+      mockHashingService.hash.mockResolvedValue('dummy-hash');
+      mockHashingService.compare.mockResolvedValue(false);
 
       await expect(service.signIn({ email: 'x@x.com', password: 'p' })).rejects.toThrow('Invalid email or password');
+      expect(hashingService.compare).toHaveBeenCalledWith('p', 'dummy-hash');
     });
 
-    it('should increment failed attempts and throw on wrong password', async () => {
+    it('compares against the dummy hash for an account without a password (social sign-in only)', async () => {
+      mockUsersService.findUserByEmail.mockResolvedValue({ ...baseUser, password: null });
+      mockHashingService.hash.mockResolvedValue('dummy-hash');
+      mockHashingService.compare.mockResolvedValue(true);
+
+      await expect(service.signIn({ email: baseUser.email!, password: 'p' })).rejects.toThrow(
+        'Invalid email or password',
+      );
+      expect(hashingService.compare).toHaveBeenCalledWith('p', 'dummy-hash');
+    });
+
+    it('counts every attempt per email, known or not, and refuses once they are used up without checking', async () => {
+      mockAttempts.attempt.mockResolvedValue({ allowed: false, retryAfterSeconds: 600 });
+
+      const error = await service.signIn({ email: 'x@x.com', password: 'p' }).catch((e: unknown) => e);
+
+      expect(mockAttempts.attempt).toHaveBeenCalledWith(SIGN_IN_ATTEMPTS, 'x@x.com');
+      expect((error as ForbiddenException).getResponse()).toMatchObject({
+        extensions: { reason: 'TOO_MANY_ATTEMPTS', retryAfterSeconds: 600 },
+      });
+      expect(usersService.findUserByEmail).not.toHaveBeenCalled();
+      expect(hashingService.compare).not.toHaveBeenCalled();
+    });
+
+    it('keeps a wrong password counted and forgets the failures after a right one', async () => {
       mockUsersService.findUserByEmail.mockResolvedValue(baseUser);
-      mockHashingService.compare.mockResolvedValue(false);
-      mockUsersService.recordFailedLoginAttempt.mockResolvedValue(undefined);
+      mockHashingService.compare.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+      mockJwtService.signAsync.mockResolvedValue('token');
 
       await expect(service.signIn({ email: baseUser.email!, password: 'wrong' })).rejects.toThrow(
         'Invalid email or password',
       );
-
-      expect(usersService.recordFailedLoginAttempt).toHaveBeenCalledWith(baseUser);
+      expect(mockAttempts.clear).not.toHaveBeenCalled();
+      await service.signIn({ email: baseUser.email!, password: 'right' });
+      expect(mockAttempts.clear).toHaveBeenCalledWith(SIGN_IN_ATTEMPTS, baseUser.email);
     });
 
-    it('should throw if account is locked', async () => {
-      const lockedUser = { ...baseUser, lockedUntil: new Date(Date.now() + 60_000) };
-      mockUsersService.findUserByEmail.mockResolvedValue(lockedUser);
+    it('refuses an inactive (archived) account with ACCOUNT_INACTIVE only once the password is right', async () => {
+      mockUsersService.findUserByEmail.mockResolvedValue({ ...baseUser, isActive: false });
+      mockHashingService.compare.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
 
-      await expect(service.signIn({ email: baseUser.email!, password: 'any' })).rejects.toThrow(UnauthorizedException);
+      await expect(service.signIn({ email: baseUser.email!, password: 'wrong' })).rejects.toThrow(
+        'Invalid email or password',
+      );
+      const error = await service.signIn({ email: baseUser.email!, password: 'right' }).catch((e: unknown) => e);
+
+      expect(error).toBeInstanceOf(UnauthorizedException);
+      expect((error as UnauthorizedException).getResponse()).toMatchObject({
+        extensions: { reason: 'ACCOUNT_INACTIVE' },
+      });
+      expect(jwtService.signAsync).not.toHaveBeenCalled();
     });
 
-    it('should reset failed attempts after successful sign-in with prior failures', async () => {
-      const userWithAttempts = { ...baseUser, failedLoginAttempts: 3 };
-      mockUsersService.findUserByEmail.mockResolvedValue(userWithAttempts);
-      mockHashingService.compare.mockResolvedValue(true);
-      mockJwtService.signAsync.mockResolvedValueOnce('access').mockResolvedValueOnce('refresh');
-      mockUsersRepository.deleteExpiredRefreshTokens.mockResolvedValue(undefined);
-      mockUsersRepository.createRefreshToken.mockResolvedValue(undefined);
-      mockUsersService.updateLastLogin.mockResolvedValue(undefined);
-      mockUsersService.resetFailedLoginAttempts.mockResolvedValue(undefined);
+    it('refuses an inactive account before handing out an MFA challenge, and on social sign-in', async () => {
+      const archived = { ...baseUser, isActive: false, mfaEnabledAt: new Date() } as User;
 
-      await service.signIn({ email: baseUser.email!, password: 'correct' });
-
-      expect(usersService.resetFailedLoginAttempts).toHaveBeenCalledWith(userWithAttempts.id);
+      await expect(service.generateTokens(archived)).rejects.toMatchObject({
+        response: { extensions: { reason: 'ACCOUNT_INACTIVE' } },
+      });
+      expect(jwtService.signAsync).not.toHaveBeenCalled();
     });
 
     it('gives every token a unique jwtid so same-second tokens never collide', async () => {
@@ -391,7 +418,9 @@ describe('AuthenticationService', () => {
       mockJwtService.verifyAsync.mockResolvedValue({ sub: '1', iat: nowSeconds() });
       mockUsersService.findOne.mockResolvedValue({ ...baseUser, isActive: false });
 
-      await expect(service.refreshToken({ refreshToken: 'token' })).rejects.toThrow('Account is inactive');
+      await expect(service.refreshToken({ refreshToken: 'token' })).rejects.toMatchObject({
+        response: { extensions: { reason: 'ACCOUNT_INACTIVE' } },
+      });
     });
 
     it('should throw if JWT verification fails', async () => {
@@ -614,7 +643,9 @@ describe('AuthenticationService', () => {
 
       mockJwtService.verifyAsync.mockResolvedValue({ sub: '1', purpose: 'mfa-challenge' });
       mockUsersService.findOne.mockResolvedValueOnce({ ...mfaUser, isActive: false });
-      await expect(service.completeMfaSignIn('c', '123456')).rejects.toThrow(UnauthorizedException);
+      await expect(service.completeMfaSignIn('c', '123456')).rejects.toMatchObject({
+        response: { extensions: { reason: 'ACCOUNT_INACTIVE' } },
+      });
       mockUsersService.findOne.mockResolvedValueOnce({ ...mfaUser, mfaEnabledAt: null });
       await expect(service.completeMfaSignIn('c', '123456')).rejects.toThrow(UnauthorizedException);
       expect(mockMfaService.verifySecondFactor).not.toHaveBeenCalled();

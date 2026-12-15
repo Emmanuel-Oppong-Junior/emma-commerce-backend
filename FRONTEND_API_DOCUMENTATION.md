@@ -114,7 +114,7 @@ feature/
 - Refresh tokens are **rotated** on use — old token is revoked, new pair is issued atomically. Replaying a used refresh token signs the user out everywhere (see [Section 5](#5-authentication--authorization)).
 - A session can be refreshed for at most **30 days** after sign-in; then the user must sign in again.
 - Password reset tokens: 15-minute TTL signed with separate secret (`JWT_RESET_SECRET`).
-- **Account lockout**: 5 consecutive failed logins trigger a 15-minute lockout (tracked in `User.failedLoginAttempts` and `User.lockedUntil`).
+- **Sign-in attempts**: at most 5 attempts per email within 15 minutes, whether or not the email has an account; the 6th and later are refused for 15 minutes (`FORBIDDEN`, `reason: "TOO_MANY_ATTEMPTS"`), even with the right password. A successful sign-in clears the count. Counted in Redis (`User.failedLoginAttempts` / `lockedUntil` are no longer used).
 - **Two-factor authentication (TOTP)**: any user may enrol; Owners and Managers must. Accounts with it complete `signIn` (and social sign-in) with `completeMfaSignIn`. Sensitive staff actions need a verification in the last 10 minutes (`stepUp`). See [2.25](#225-two-factor-authentication-and-step-up).
 
 ### Payment Integration
@@ -237,7 +237,7 @@ All auth mutations are `@Auth(AuthType.None)` — **no token required** unless n
 - **Args**: `input: SignInInput!`
 - **Auth Required**: No
 - **Rate Limit**: 5 requests/minute
-- **Description**: Authenticate with email and password. Account lockout enforced after 5 failed attempts (15-minute cooldown).
+- **Description**: Authenticate with email and password. An unknown email gets the same answer, in about the same time, as a wrong password. At most 5 attempts per email within 15 minutes (known or unknown email alike), then 15 minutes of `TOO_MANY_ATTEMPTS`.
 
 **Input: `SignInInput`**
 
@@ -251,8 +251,9 @@ All auth mutations are `@Auth(AuthType.None)` — **no token required** unless n
 **Response: `AuthEntity`** (same as `signUp`)
 
 **Possible Errors**:
-- `UNAUTHENTICATED` — Invalid email or password.
-- `UNAUTHENTICATED` — Account locked (includes remaining lock time in seconds in message).
+- `UNAUTHENTICATED` — Invalid email or password (also for an email without an account).
+- `FORBIDDEN` with `extensions.reason: "TOO_MANY_ATTEMPTS"` and `extensions.retryAfterSeconds` — the email used up its attempts; wait, or reset the password.
+- `UNAUTHENTICATED` with `extensions.reason: "ACCOUNT_INACTIVE"` — the password was right but the account is archived: no tokens and no MFA challenge. Only given after a correct password (a wrong one still says "Invalid email or password"). Social sign-in, `refreshToken` and `completeMfaSignIn` answer an archived account the same way.
 - `UNAUTHENTICATED` with `extensions.reason: "MFA_REQUIRED"` and `extensions.mfaChallenge` — the password was right but the account has two-factor authentication: no tokens are issued; finish with `completeMfaSignIn` (see [2.25](#225-two-factor-authentication-and-step-up)). `signInWithGoogle` / `signInWithFacebook` behave the same for such accounts. Accounts without two-factor authentication are unaffected.
 
 ---
@@ -279,7 +280,7 @@ All auth mutations are `@Auth(AuthType.None)` — **no token required** unless n
 **Response: `AuthEntity`**
 
 **Possible Errors**:
-- `UNAUTHENTICATED` — "Invalid or expired refresh token" (unknown, revoked, reused or expired), "Session has expired, please sign in again", "Account is inactive", "User not found".
+- `UNAUTHENTICATED` — "Invalid or expired refresh token" (unknown, revoked, reused or expired), "Session has expired, please sign in again", "User not found"; with `extensions.reason: "ACCOUNT_INACTIVE"` for an archived account.
 
 ---
 
@@ -4687,12 +4688,12 @@ Password change (`changeUserPassword`), password reset (`resetPassword`), a comp
 
 There is **no role hierarchy**. Each operation lists the roles it accepts, and a role not in the list gets `FORBIDDEN`. Most admin operations accept both `ADMIN` and `SUPER_ADMIN`; the exceptions are noted per operation (`createUser` is `SUPER_ADMIN` only; `getUserPayment`, `softDeletePayment`, `restorePayment`, `updateSubCategory`, `removeSubCategory` are `ADMIN` only; `cancelOrder`, `createReview`, `updateReview`, `deleteReview`, `verifyPayment`, `getMyPayments` are `USER` only).
 
-### Account Lockout Mechanism
+### Sign-in attempt limits
 
-- On failed login: `User.failedLoginAttempts` is incremented.
-- After 5 consecutive failures: the account is locked for 15 minutes.
-- On locked account login: `UNAUTHENTICATED` error with remaining seconds.
-- On successful login: the counter and lock are reset.
+- Every `signIn` counts against its email (a hash of it, in Redis), whether or not the email has an account, so the limit reveals nothing about which emails exist.
+- After 5 attempts within 15 minutes, further attempts (even with the right password) are `FORBIDDEN` with `reason: "TOO_MANY_ATTEMPTS"` and `retryAfterSeconds` until 15 minutes after the 5th.
+- A successful sign-in clears the count.
+- Second-factor codes have their own limits (3 per challenge, 5 wrong per account per hour): see `completeMfaSignIn`.
 
 ### Social Login Flow
 
@@ -5102,10 +5103,11 @@ GraphQL errors follow the standard Apollo format:
 
 | `code` | `reason` | Meaning | What to do |
 |---|---|---|---|
+| `UNAUTHENTICATED` | `ACCOUNT_INACTIVE` | The account is archived (after a correct password or social sign-in, on refresh and on MFA completion) | Tell the person to contact the store; do not retry |
 | `UNAUTHENTICATED` | `MFA_REQUIRED` | Password or social sign-in succeeded; second factor needed. `extensions.mfaChallenge` holds the challenge (5 minutes) | Ask for a code, call `completeMfaSignIn` |
 | `FORBIDDEN` | `MFA_ENROLLMENT_REQUIRED` | The staff role requires two-factor authentication and the user has not enrolled | Run the enrolment flow, then retry |
 | `FORBIDDEN` | `STEP_UP_REQUIRED` | Sensitive action without a two-factor verification in the last 10 minutes | Ask for a code, call `stepUp`, retry |
-| `FORBIDDEN` | `TOO_MANY_ATTEMPTS` | Too many wrong two-factor codes for the account (`completeMfaSignIn`, `stepUp`). `extensions.retryAfterSeconds` says how long to wait | Show the wait; do not retry before it ends |
+| `FORBIDDEN` | `TOO_MANY_ATTEMPTS` | Too many sign-in attempts for the email (`signIn`) or wrong two-factor codes for the account (`completeMfaSignIn`, `stepUp`). `extensions.retryAfterSeconds` says how long to wait | Show the wait; do not retry before it ends |
 | `SERVICE_UNAVAILABLE` | `PAYMENT_PROVIDER_MISCONFIGURED` | Paystack rejected the store's secret key (`POST /payment/initialize`, payment verification, refunds). Nothing was charged or refunded | Tell the customer online payment is unavailable; staff fix the Paystack keys in the payment settings. A refund it hit is `FAILED` and can be sent again |
 | `SERVICE_UNAVAILABLE` | `IMAGE_STORAGE_UNAVAILABLE` | An image upload could not reach the image storage (credentials, rate limit or outage) | Retry later |
 | `SERVICE_UNAVAILABLE` | `SMS_UNAVAILABLE` | Phone verification while SMS is not configured | Offer another payment method |

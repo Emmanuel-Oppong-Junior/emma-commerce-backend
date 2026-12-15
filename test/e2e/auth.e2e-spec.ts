@@ -165,6 +165,61 @@ describe('Authentication (e2e)', () => {
     });
   });
 
+  describe('sign-in failures (UAT-026, UAT-064)', () => {
+    const attemptSignIn = (email: string, password: string) =>
+      gqlRequest(app, 'mutation S($input: SignInInput!) { signIn(input: $input) { accessToken } }', {
+        input: { email, password },
+      }).expect(200);
+
+    it('answers an unknown email like a wrong password, and locks both alike after five failures', async () => {
+      await signUpUser(app, { email: 'lockout-known@test.com', password: 'Password@1', name: 'Known' });
+      const known: { body: { errors: { message: string; extensions: Record<string, unknown> }[] } }[] = [];
+      const unknown: typeof known = [];
+      for (let i = 0; i < 6; i++) {
+        known.push(await attemptSignIn('lockout-known@test.com', 'Wrong@123'));
+        unknown.push(await attemptSignIn('lockout-unknown@test.com', 'Wrong@123'));
+      }
+      const rightPassword = await attemptSignIn('lockout-known@test.com', 'Password@1');
+
+      for (const res of [...known.slice(0, 5), ...unknown.slice(0, 5)]) {
+        expect(res.body.errors[0]).toMatchObject({
+          message: 'Invalid email or password',
+          extensions: { code: 'UNAUTHENTICATED' },
+        });
+      }
+      for (const res of [known[5], unknown[5], rightPassword]) {
+        expect(res.body.errors[0].extensions).toMatchObject({
+          code: 'FORBIDDEN',
+          reason: 'TOO_MANY_ATTEMPTS',
+          retryAfterSeconds: expect.any(Number),
+        });
+      }
+      expect(known[5].body.errors[0].message).toMatch(/^Too many failed attempts/);
+      expect(unknown[5].body.errors[0].message).toMatch(/^Too many failed attempts/);
+    });
+
+    it('refuses an archived account with ACCOUNT_INACTIVE, only with the right password', async () => {
+      await signUpUser(app, { email: 'archived@test.com', password: 'Password@1', name: 'Archived' });
+      const { id } = await prisma.user.findUniqueOrThrow({ where: { email: 'archived@test.com' } });
+      const archived = await gqlRequest(
+        app,
+        `mutation { archiveUser(id: "${id}") { isActive } }`,
+        undefined,
+        await signInAdmin(app),
+      ).expect(200);
+      expect(archived.body.errors).toBeUndefined();
+
+      const wrong = await attemptSignIn('archived@test.com', 'Wrong@123');
+      const right = await attemptSignIn('archived@test.com', 'Password@1');
+
+      expect(wrong.body.errors[0].message).toBe('Invalid email or password');
+      expect(right.body.data).toBeNull();
+      expect(right.body.errors[0]).toMatchObject({
+        extensions: { code: 'UNAUTHENTICATED', reason: 'ACCOUNT_INACTIVE' },
+      });
+    });
+  });
+
   // ─── refreshToken ─────────────────────────────────────────────────────────────
 
   describe('refreshToken', () => {

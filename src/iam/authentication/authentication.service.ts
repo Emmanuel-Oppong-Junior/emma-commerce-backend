@@ -16,17 +16,21 @@ import { LoggerService } from '../../commons/logger.service';
 import { EmailVerificationService } from '../../users/email-verification.service';
 import { MfaService } from '../mfa/mfa.service';
 import { StepUpStore } from '../mfa/step-up.store';
-import { mfaRequired } from '../authorization/policy-errors';
+import { accountInactive, mfaRequired } from '../authorization/policy-errors';
 import { GuestOrderClaims } from '../../guest-checkout/guest-order-claims.service';
 import { ReferralsService } from '../../referrals/referrals.service';
 import { AttemptCounter } from '../attempts/attempt-counter';
-import { MFA_CHALLENGE_ATTEMPTS } from '../attempts/attempt-limits';
+import { MFA_CHALLENGE_ATTEMPTS, SIGN_IN_ATTEMPTS, tooManyAttempts } from '../attempts/attempt-limits';
 
 const MFA_CHALLENGE_TTL_SECONDS = 300;
 const MFA_CHALLENGE_PURPOSE = 'mfa-challenge';
+// Compared against when the email has no password, so the answer takes as long as for a real account.
+const DUMMY_PASSWORD = 'no-such-account-password';
 
 @Injectable()
 export class AuthenticationService {
+  private dummyHash?: Promise<string>;
+
   constructor(
     private readonly userService: UsersService,
     private readonly passwordService: HashingService,
@@ -69,33 +73,29 @@ export class AuthenticationService {
   }
 
   /**
-   * Authenticates a user with email and password.
-   * Enforces account lockout after 5 consecutive failed attempts (15-minute cooldown).
+   * Authenticates a user with email and password. Unknown emails get the same answer in about the same time (a dummy
+   * hash is compared). Attempts are counted per email, known or not (SIGN_IN_ATTEMPTS); once used up, every attempt is
+   * FORBIDDEN TOO_MANY_ATTEMPTS until the cooldown ends.
    *
-   * @throws UnauthorizedException - If credentials are invalid or the account is locked.
+   * @throws UnauthorizedException - If the credentials are invalid, or (only with the right password) the account is
+   * inactive.
    */
   async signIn(signInDto: SignInInput) {
-    const user = await this.userService.findUserByEmail(signInDto.email);
-    if (!user || !user.password) throw new UnauthorizedException('Invalid email or password');
+    const { email, password } = signInDto;
+    const attempt = await this.attempts.attempt(SIGN_IN_ATTEMPTS, email);
+    if (!attempt.allowed) throw tooManyAttempts(attempt.retryAfterSeconds);
 
-    if (user.lockedUntil && user.lockedUntil > new Date()) {
-      const remainingSeconds = Math.ceil((user.lockedUntil.getTime() - Date.now()) / 1000);
-      throw new UnauthorizedException(
-        `Account is temporarily locked due to too many failed attempts. Try again in ${remainingSeconds} seconds.`,
-      );
-    }
+    const user = await this.userService.findUserByEmail(email);
+    const matches = await this.passwordService.compare(password, user?.password ?? (await this.dummyPasswordHash()));
+    if (!user?.password || !matches) throw new UnauthorizedException('Invalid email or password');
 
-    const isPasswordEqual = await this.passwordService.compare(signInDto.password, user.password);
-    if (!isPasswordEqual) {
-      await this.userService.recordFailedLoginAttempt(user);
-      throw new UnauthorizedException('Invalid email or password');
-    }
-
-    if (user.failedLoginAttempts > 0) {
-      await this.userService.resetFailedLoginAttempts(user.id);
-    }
-
+    await this.attempts.clear(SIGN_IN_ATTEMPTS, email);
     return await this.generateTokens(user);
+  }
+
+  private dummyPasswordHash(): Promise<string> {
+    this.dummyHash ??= this.passwordService.hash(DUMMY_PASSWORD);
+    return this.dummyHash;
   }
 
   /**
@@ -112,7 +112,7 @@ export class AuthenticationService {
 
     const user = await this.userService.findOne(userId);
     if (!user) throw new UnauthorizedException('User not found');
-    if (!user.isActive) throw new UnauthorizedException('Account is inactive');
+    if (!user.isActive) throw accountInactive();
 
     const refreshTtl = Math.min(this.jwtConfiguration.refreshTokenTtl, sessionSecondsLeft);
     const [accessToken, newRefreshToken] = await Promise.all([
@@ -230,9 +230,10 @@ export class AuthenticationService {
   /**
    * Starts a new session after the first factor (password, social login): generates an access + refresh token pair,
    * or, when the user has two-factor authentication, fails with MFA_REQUIRED carrying a challenge for
-   * completeMfaSignIn, so no sign-in path skips the second factor.
+   * completeMfaSignIn, so no sign-in path skips the second factor. An inactive (archived) account gets ACCOUNT_INACTIVE.
    */
   async generateTokens(user: User) {
+    if (!user.isActive) throw accountInactive();
     if (user.mfaEnabledAt) throw mfaRequired(await this.signMfaChallenge(user.id));
     return this.issueTokens(user, false);
   }
@@ -248,7 +249,8 @@ export class AuthenticationService {
       throw new UnauthorizedException('Invalid or expired challenge');
     }
     const user = await this.userService.findOne(userId);
-    if (!user || !user.isActive || !user.mfaEnabledAt) throw new UnauthorizedException('Invalid or expired challenge');
+    if (!user || !user.mfaEnabledAt) throw new UnauthorizedException('Invalid or expired challenge');
+    if (!user.isActive) throw accountInactive();
     if (!(await this.mfaService.verifySecondFactor(user.id, code))) {
       throw new UnauthorizedException('Invalid two-factor code');
     }

@@ -4,6 +4,7 @@ import { ForbiddenException, UnauthorizedException } from '@nestjs/common';
 export const MFA_ENROLLMENT_REQUIRED = 'MFA_ENROLLMENT_REQUIRED';
 export const STEP_UP_REQUIRED = 'STEP_UP_REQUIRED';
 export const MFA_REQUIRED = 'MFA_REQUIRED';
+export const ACCOUNT_INACTIVE = 'ACCOUNT_INACTIVE';
 
 export function mfaEnrollmentRequired(): ForbiddenException {
   return new ForbiddenException({
@@ -24,5 +25,13 @@ export function mfaRequired(mfaChallenge: string): UnauthorizedException {
   return new UnauthorizedException({
     message: 'Two-factor authentication required: complete sign-in with completeMfaSignIn',
     extensions: { reason: MFA_REQUIRED, mfaChallenge },
+  });
+}
+
+/** An archived (inactive) account: shown only to someone who proved the first factor, and says nothing more. */
+export function accountInactive(): UnauthorizedException {
+  return new UnauthorizedException({
+    message: 'This account is inactive: contact the store',
+    extensions: { reason: ACCOUNT_INACTIVE },
   });
 }
