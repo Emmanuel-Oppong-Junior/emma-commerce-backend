@@ -83,6 +83,7 @@ Next free ID: **UAT-069**. Add a row to the index and a section below, in the sa
 | [UAT-066](#uat-066-the-store-has-no-business-address) | The store has no business address | Gap | S3 | Owner | O-01, O-02 | Open |
 | [UAT-067](#uat-067-a-vat-registered-store-can-clear-its-tin) | A VAT-registered store can clear its TIN | Bug | S4 | Owner | O-02 | Open |
 | [UAT-068](#uat-068-a-one-day-export-is-refused) | A one-day export is refused | API | S4 | Owner, Manager | O-10 | Open |
+| [UAT-069](#uat-069-a-new-store-cannot-get-its-owner-without-500-sample-products) | A new store cannot get its Owner without 500 sample products | Gap | S2 | Owner | O-01 | Open |
 
 ## Findings
 
@@ -532,3 +533,8 @@ Next free ID: **UAT-069**. Add a row to the index and a section below, in the sa
 - **Expected:** today's orders (an inclusive day range, as the reports take with `firstDay`/`lastDay`), or a message that says `to` is exclusive.
 - **Actual:** `400` "from must be before to"; it works with `to=2026-12-16`. Without dates the message is "from must be a valid ISO 8601 date string" (`003b47b4-d62f-4e54-b429-64a5d2079e91`). Reports and exports use different range conventions.
 
+### UAT-069 A new store cannot get its Owner without 500 sample products
+- **Journey:** O-01 · **Persona:** Owner · **Type:** Gap · **Severity:** S2 · **Status:** Open
+- **Steps:** on an empty database (`emma_uat_fresh`, 2026-12-15) run the migrations and the documented seed (`npx prisma db seed` with `SUPER_ADMIN_EMAIL` / `SUPER_ADMIN_PASSWORD`), then set the store up as its Owner and sell.
+- **Expected:** a way to create the first Owner of a real store on its own (a bootstrap command or a first-run sign-up), leaving the catalogue empty; sample data only on request.
+- **Actual:** `prisma/seeders/main.ts` is the only path to the first Owner and always also creates 10 brands, 11 categories with subcategories and 500 **PUBLISHED** faker products, each with stock up to 1,000 units at the default location and placeholder images, so a store launched this way sells invented goods until someone removes them. The Owner is named "Super Admin" with the email not verified. The rest of O-01 works from an empty database: store details, VAT 15% + NHIL 2.5%, a Greater Accra zone with a rate, a pickup point with hours, a category, a product, a Manager account, then a customer signs up, places order #10001 (GHS 377.50) and pays on Paystack's test checkout; `verifyPayment` makes it CAPTURED and the order CONFIRMED (`09c50e45-0391-4716-9cba-38da566c3334`).
