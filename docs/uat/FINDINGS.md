@@ -4,7 +4,7 @@ Everything found while testing the store as its users would (console phase C11, 
 
 ## How to record a finding
 
-Next free ID: **UAT-043**. Add a row to the index and a section below, in the same turn as the finding. Never renumber.
+Next free ID: **UAT-049**. Add a row to the index and a section below, in the same turn as the finding. Never renumber.
 
 - **Type:** `Bug` (does the wrong thing) · `Gap` (a real shop would offer it; no operation does) · `Dead end` (a journey or a record gets stuck: no persona can move it on) · `Performance` · `Security` · `API` (errors, contract, ergonomics a client trips over) · `Docs` · `Testability` (blocks testing, not users).
 - **Severity:** `S1` blocks a core journey, loses money or data, or exposes data · `S2` a journey needs a workaround or staff intervention, or an important capability is missing · `S3` friction, a minor gap or a slow path · `S4` polish, wording, docs.
@@ -57,6 +57,12 @@ Next free ID: **UAT-043**. Add a row to the index and a section below, in the sa
 | [UAT-040](#uat-040-a-customer-cannot-contact-the-store-about-an-order) | A customer cannot contact the store about an order | Gap | S2 | Customer, Support | C-32 | Open |
 | [UAT-041](#uat-041-a-referral-is-disqualified-silently-for-an-unverified-phone) | A referral is disqualified silently for an unverified phone | Gap | S3 | Customer | C-29, C-30 | Open |
 | [UAT-042](#uat-042-return-and-report-refusals-have-no-reason-code) | Return and report refusals have no reason code | API | S4 | Customer, Manager | C-25, C-26 | Open |
+| [UAT-043](#uat-043-staff-cannot-find-an-order-by-number-phone-name-or-date) | Staff cannot find an order by number, phone, name or date | Gap | S2 | Cashier, Support, Manager | CA-02 | Open |
+| [UAT-044](#uat-044-the-cashier-cannot-see-whose-order-it-is) | The cashier cannot see whose order it is | Gap | S3 | Cashier | CA-03, CA-05 | Open |
+| [UAT-045](#uat-045-a-collector-can-record-receiving-their-own-cash) | A collector can record receiving their own cash | Security | S2 | Cashier | CA-06 | Open |
+| [UAT-046](#uat-046-no-walk-in-sale-at-the-shop) | No walk-in sale at the shop | Gap | S2 | Cashier | CA-08 | Open |
+| [UAT-047](#uat-047-the-customer-is-not-told-about-a-failed-delivery-attempt) | The customer is not told about a failed delivery attempt | Gap | S3 | Customer, Rider | R-03 | Open |
+| [UAT-048](#uat-048-cashier-refusals-do-not-say-what-is-missing) | Cashier refusals do not say what is missing | API | S4 | Cashier | CA-03, CA-04, CA-06, CA-09 | Open |
 
 ## Findings
 
@@ -133,7 +139,7 @@ Next free ID: **UAT-043**. Add a row to the index and a section below, in the sa
 |---|---|---|
 | Phone verification | SMS (Hubtel) not configured; the code is never visible | `requestPhoneVerification`, `verifyPhone` |
 | Guest checkout | Needs a verified guest phone (SMS) | `requestGuestPhoneVerification`, `verifyGuestPhone`, `createGuestOrder`, `POST /payment/guest/initialize`, `verifyGuestPayment` |
-| Delivery codes | The code reaches the customer only by SMS; staff can override | `completeMyDelivery`, `completeDelivery` with a code |
+| Delivery codes | The code reaches the customer only by SMS, and without an SMS provider none is issued (`completeMyDelivery` → `DELIVERY_CODE_NOT_ISSUED`, R-02 `8f8bf8ab-d83a-482c-a522-9c0de5566e4b`); staff can override | `completeMyDelivery`, `completeDelivery` with a code |
 | Email verification and password reset | Links go out by email (Resend) | `verifyEmail`, `resetPassword` |
 | Online payments | Need Paystack test keys (`setPaystackConfig`) and `PAYSTACK_CALLBACK_URL` at the console's `/payment/callback`; webhooks cannot reach localhost; seeded `DEMO-…` references do not exist at Paystack | `POST /payment/initialize`, `verifyPayment` |
 | Social sign-in | Needs a real Google/Facebook token for the configured app | `signInWithGoogle`, `signInWithFacebook` |
@@ -352,3 +358,41 @@ Next free ID: **UAT-043**. Add a row to the index and a section below, in the sa
 - **Journeys:** C-25, C-26 · **Persona:** Customer, Manager · **Type:** API · **Severity:** S4 · **Status:** Open
 - **Expected:** a `reason` a client can branch on, as `RETURN_QUANTITY_EXCEEDED`, `REVIEW_ALREADY_EXISTS` and `ALREADY_REPORTED` already have.
 - **Actual:** `BAD_REQUEST` with a message only for: a return line with reason OTHER and no note (`c1754978-9870-4f1e-92c1-50629c70b716`), an exchange without the wanted variant (`a1d10988-ea20-4d54-a633-f66a89af478f`), receiving more units than returned (`ec7c7fd5-67e2-4ffa-9017-8d58c80463ab`), restock + write-off not adding up (`65ddf15f-5707-4b7f-937c-bec7eb20b1d3`), reporting your own review (`9dbba9c9-a520-4447-8a8e-239cfa8b3e97`); a second refund of a refunded return is `CONFLICT` without reason (`1fc5bebf-0da6-4b72-9efd-b7fd692c54c3`).
+
+### UAT-043 Staff cannot find an order by number, phone, name or date
+- **Journey:** CA-02 · **Persona:** Cashier, Support, Manager · **Type:** Gap · **Severity:** S2 · **Status:** Open
+- **Steps:** a customer at the counter says "order 10170" or gives their phone number.
+- **Expected:** staff search orders by order number, customer phone, name or email and filter by date, fulfilment type and payment method.
+- **Actual:** `orders(first, after, status)` filters by status only, newest first, at most 100 a page; `viewOrder(id)` needs the internal id. Staff page through the list until they spot the number. (`serialUnitLookup` finds an order by serial; nothing finds one by its number.)
+- **Evidence:** `73bc91be-4335-42f4-b7c6-2e14df4914db` (8 CONFIRMED orders listed, no search argument), `6f64da3f-c0c0-4d22-aeda-495f206fddb1` (first 101 refused).
+
+### UAT-044 The cashier cannot see whose order it is
+- **Journeys:** CA-03, CA-05 · **Persona:** Cashier · **Type:** Gap · **Severity:** S3 · **Status:** Open
+- **Steps:** as the Cashier, `viewOrder` for adwoa's pickup order #10170.
+- **Expected:** the name of the person the goods are for (the pickup point asks customers to "bring your order number and a photo ID"), with the phone.
+- **Actual:** `contactName` is null on signed-in customers' orders (it is set only for guests) and `Order.user` needs `user.view`, so the Cashier sees the phone number alone and cannot check the ID against a name. For deliveries the address snapshot carries a recipient name; pickups have none.
+- **Evidence:** `ae746070-f679-4c6f-8a2b-b6615aba9c26` (`contactName: null`), `f08e8d02-011e-4a87-aa04-804d50a90c1e` (`Order.user` FORBIDDEN).
+
+### UAT-045 A collector can record receiving their own cash
+- **Journey:** CA-06 · **Persona:** Cashier · **Type:** Security · **Severity:** S2 · **Status:** Open
+- **Steps:** the Cashier takes GHS 59.00 at the counter for #10170 (`recordCodPayment` with themselves as the collector, as the API asks for counter cash), then `recordCashRemittance` with `riderId` = their own id for that collection.
+- **Expected:** the person who collected the cash cannot also confirm handing it in (separation of duties); a remittance needs a different receiver, so a shortfall is always confirmed by someone else.
+- **Actual:** accepted: remittance `cmxojgtp200dqik4dela75pcc` has `riderId` = `receivedById`. With a note the same person could book a short remittance for their own cash. The counter cash also shows the Cashier as a "rider" with outstanding cash in `codCashReport`. Remittances are immutable, so this test record stays.
+- **Evidence:** `ec85b88f-fa3f-409a-8ea6-cec62921eea2` (own unremitted collections), `0ea59efb-e833-4785-802e-f947d6f3e021` (self remittance).
+
+### UAT-046 No walk-in sale at the shop
+- **Journey:** CA-08 · **Persona:** Cashier · **Type:** Gap · **Severity:** S2 · **Status:** Open
+- **Expected:** a cashier sells to a customer standing in the shop (scan or pick products, take cash or MoMo, stock leaves the shop's location, a receipt), or at least places an order on a customer's behalf.
+- **Actual:** no staff order creation exists; `createOrder` is the customer's own checkout. A walk-in customer must create an account (or a guest cart, which needs an SMS code), order for pickup and wait while the cashier ships it to themselves: four shipment calls and `recordCodPayment`. Shop stock sold over the counter can only be taken off with a manual adjustment, which loses the sale.
+
+### UAT-047 The customer is not told about a failed delivery attempt
+- **Journey:** R-03 · **Persona:** Customer, Rider · **Type:** Gap · **Severity:** S3 · **Status:** Open
+- **Steps:** rider1 starts #10169, `failMyDelivery` ("customer not reachable"), starts it again.
+- **Expected:** the customer gets an SMS/in-app message that the rider could not deliver, why, and what happens next (another attempt, call the store).
+- **Actual:** tracking shows FAILED_DELIVERY without the reason; the feed shows "Out for delivery" twice and nothing in between; no SMS or email is sent for FAILED_DELIVERY.
+- **Evidence:** `bdac616a-d5b1-45d2-8609-3ae44f945eee` (tracking), `a8c3de62-f8a7-4473-8724-0daa4a455a3b` (feed), `a6f700c6-609a-4b8f-be6c-8ceb8f9421c1` (failMyDelivery).
+
+### UAT-048 Cashier refusals do not say what is missing
+- **Journeys:** CA-03, CA-04, CA-06, CA-09 · **Persona:** Cashier · **Type:** API · **Severity:** S4 · **Status:** Open
+- **Expected:** a `reason` on every refusal, and a FORBIDDEN that names the permission missing, as `OVERRIDE_NOT_ALLOWED` does.
+- **Actual:** "Forbidden resource" with no reason for `refundOrder`, `adminCancelOrder`, `setStoreFeature`, `staffMembers`, `adjustVariantStock`, `serialUnits` (`9e5f2640-5d5a-40ab-9a24-51d653421972` and others); `CONFLICT` without reason for cash recorded too early ("cash can only be recorded for a IN_FULFILMENT order", `6eca75ba-3c74-4dce-a7b1-d63c50191a1a`) and twice (`4ac2e7d0-838f-44c3-9c5b-f290609ee245`); `BAD_REQUEST` without reason for too many serials (`8f4c97a2-5b15-4fe8-8aba-fbc5c829862c`), another rider's collection (`716618d8-72f1-45b8-9d41-6aef0b02c646`) and a report period ending before it starts (`cc14db92-59ec-4946-b29b-f56c749344a7`).
