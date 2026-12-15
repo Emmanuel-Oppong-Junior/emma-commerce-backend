@@ -15,6 +15,7 @@ Work follows a phased roadmap. **[`docs/roadmap/STATUS.md`](docs/roadmap/STATUS.
 | [`docs/roadmap/WORKING-AGREEMENT.md`](docs/roadmap/WORKING-AGREEMENT.md) | Branching, definition of done, safety rails |
 | [`docs/roadmap/ADRs/`](docs/roadmap/ADRs/README.md) | Architecture decisions. Implement only **Accepted** ones. |
 | [`docs/audit/`](docs/audit/SUMMARY.md) | Audit findings by ID. `docs/audit/modules/<module>.md` lists each module's open defects and definition of done. |
+| [`docs/uat/FINDINGS.md`](docs/uat/FINDINGS.md) | User acceptance findings (`UAT-<n>`) from testing every persona's journeys through the test console: bugs, gaps, dead ends, performance, security. The backlog for fix work: take open ones by severity, add a repro test, mark them `Fixed in <commit>`. |
 
 **Resuming ("continue", or any new session):**
 1. Read `STATUS.md`. If there is an **Active task**, its **Next step** is where to pick up. Otherwise take the first **Up next** task whose blockers are clear.
