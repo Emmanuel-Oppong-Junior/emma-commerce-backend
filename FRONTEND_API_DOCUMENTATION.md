@@ -5114,6 +5114,8 @@ GraphQL errors follow the standard Apollo format:
 
 REST endpoints return the same `reason` field in their JSON error body.
 
+**Control characters (P10-S.3).** Text anywhere in a GraphQL operation (variables, nested inputs, JSON values and keys, or string literals in the query) must not contain control characters other than tab, line feed and carriage return: NUL (`\u0000`), the other C0 controls and DEL are refused before anything runs, HTTP **400** `BAD_USER_INPUT` "Text input must not contain control characters such as NUL (tab, line feed and carriage return are allowed)" (it was a 500 `INTERNAL_SERVER_ERROR` wherever the text reached the database).
+
 **Breaking changes (error handling)** `[breaking-api]`: a missing or invalid variable value is HTTP **400** `BAD_USER_INPUT` (it was HTTP 500 `INTERNAL_SERVER_ERROR`, because the query cost check failed on it first). Paystack rejecting the store's key is `SERVICE_UNAVAILABLE` (REST: **503**) with `reason: "PAYMENT_PROVIDER_MISCONFIGURED"` (was 502 `INTERNAL_SERVER_ERROR`). A failed image upload is **400** when the image storage refuses the file and **503** `IMAGE_STORAGE_UNAVAILABLE` otherwise (was 500). `SMS_UNAVAILABLE` now reaches the client with its message (it was masked as `INTERNAL_SERVER_ERROR`).
 
 **Query cost:** each field costs 1; a list costs its page size (`first`, or 10 when not given) times the cost of its fields. A page of 50 products with variants and reviews costs about 2,800.

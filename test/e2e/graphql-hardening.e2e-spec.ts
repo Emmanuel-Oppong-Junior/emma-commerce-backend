@@ -88,6 +88,39 @@ describe('GraphQL hardening (e2e)', () => {
     });
   });
 
+  describe('control characters (UAT-074)', () => {
+    it('refuses a NUL in a variable, nested input or inline literal as 400 BAD_USER_INPUT before any resolver runs', async () => {
+      const slug = await gqlRequest(app, 'query ($slug: String!) { productBySlug(slug: $slug) { id } }', {
+        slug: 'kettle\u0000',
+      });
+      const nested = await gqlRequest(
+        app,
+        'mutation ($input: UpdateUserInput!) { updateMyProfile(updateMyProfileInput: $input) { id } }',
+        { input: { name: 'Ama\u0000' } },
+        adminToken,
+      );
+      const inline = await gqlRequest(app, '{ productBySlug(slug: "kettle\\u0000") { id } }');
+      const bell = await gqlRequest(app, 'query ($slug: String!) { productBySlug(slug: $slug) { id } }', {
+        slug: 'kettle\u0007',
+      });
+
+      for (const res of [slug, nested, inline, bell]) {
+        expect(res.status).toBe(400);
+        expect(codeOf(res)).toBe('BAD_USER_INPUT');
+        expect(res.body.errors[0].message).toMatch(/control characters/);
+      }
+    });
+
+    it('accepts tabs and line breaks in text', async () => {
+      const res = await gqlRequest(app, 'query ($slug: String!) { productBySlug(slug: $slug) { id } }', {
+        slug: 'kettle\t\r\n',
+      }).expect(200);
+
+      expect(res.body.errors).toBeUndefined();
+      expect(res.body.data.productBySlug).toBeNull();
+    });
+  });
+
   describe('query limits', () => {
     it('still serves a normal catalogue page', async () => {
       const res = await gqlRequest(
