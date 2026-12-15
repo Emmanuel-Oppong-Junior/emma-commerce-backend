@@ -131,5 +131,24 @@ describe('Order status rules (e2e)', () => {
       { from: 'PLACED', to: 'CANCELLED', reason: 'Customer called', actorId: 'seed_admin' },
     ]);
     expect(await stockOf()).toBe(before);
+
+    const customer = await gqlRequest(
+      app,
+      `{ order(orderId: "${orderId}") { timeline { to reason } shipments { events { to reason } } trackingTimeline { at } } }`,
+      undefined,
+      userToken,
+    ).expect(200);
+
+    const errors = customer.body.errors as { path: (string | number)[]; extensions: { code: string } }[];
+    expect(errors.length).toBeGreaterThan(0);
+    expect(
+      errors.every((error) => error.extensions.code === 'FORBIDDEN' && error.path[error.path.length - 1] === 'reason'),
+    ).toBe(true);
+    expect(customer.body.data.order.timeline.map((event: { reason: string | null }) => event.reason)).toEqual([
+      null,
+      null,
+    ]);
+    expect(JSON.stringify(customer.body.data)).not.toContain('Customer called');
+    expect(customer.body.data.order.trackingTimeline.length).toBeGreaterThan(0);
   });
 });

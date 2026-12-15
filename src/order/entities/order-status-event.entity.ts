@@ -14,7 +14,11 @@ export class OrderStatusEvent {
   @Field(() => OrderStatusEnum)
   to: OrderStatus;
 
-  @Field(() => String, { nullable: true })
+  @Field(() => String, {
+    nullable: true,
+    description: 'Why, as staff wrote it (e.g. a cancellation or failed delivery). Staff with order.view only',
+    middleware: [staffWith('order.view')],
+  })
   reason?: string | null;
 
   @Field(() => ID, {
@@ -39,7 +43,11 @@ export class ShipmentStatusEvent {
   @Field(() => ShipmentStatusEnum)
   to: ShipmentStatus;
 
-  @Field(() => String, { nullable: true })
+  @Field(() => String, {
+    nullable: true,
+    description: 'Why, as staff wrote it (e.g. a cancellation or failed delivery). Staff with order.view only',
+    middleware: [staffWith('order.view')],
+  })
   reason?: string | null;
 
   @Field(() => ID, {

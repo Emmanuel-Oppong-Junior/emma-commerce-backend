@@ -1789,7 +1789,7 @@ EXPIRED         — An unpaid ONLINE order expired after 1 hour
 PAYMENT_REVIEW  — Money arrived after the order was cancelled or expired; it is refunded (processPendingRefund), then CANCELLED
 ```
 
-**`OrderStatusEvent` Object Type**: `{ id, from?: OrderStatus (null for the first event), to: OrderStatus, reason?: string, actorId?: ID (staff with order.view only; FORBIDDEN for customers), createdAt }`. Orders migrated from before P1-O.2 start with one event for their status at migration.
+**`OrderStatusEvent` Object Type**: `{ id, from?: OrderStatus (null for the first event), to: OrderStatus, reason?: string (staff with order.view only; FORBIDDEN for customers), actorId?: ID (staff with order.view only; FORBIDDEN for customers), createdAt }`. Customers follow their order with `trackingTimeline`, which has neither (P10-S.3 `[breaking-api]`: `reason` was readable by customers). Orders migrated from before P1-O.2 start with one event for their status at migration.
 
 **`Shipment` Object Type** (P1-O.2):
 
@@ -1801,7 +1801,7 @@ PAYMENT_REVIEW  — Money arrived after the order was cancelled or expired; it i
   trackingNumber?: string;
   dispatchedAt?: DateTime;    // When it went out for delivery or became ready for pickup
   deliveredAt?: DateTime;
-  events: ShipmentStatusEvent[]; // { id, from?, to, reason?, actorId? (staff only), createdAt }, oldest first
+  events: ShipmentStatusEvent[]; // { id, from?, to, reason? (staff only), actorId? (staff only), createdAt }, oldest first
   createdAt: DateTime;
   updatedAt: DateTime;
 }

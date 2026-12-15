@@ -4587,6 +4587,10 @@ type OrderStatusEvent {
   """Null for the first event (placed, or migrated)"""
   from: OrderStatus
   id: ID!
+
+  """
+  Why, as staff wrote it (e.g. a cancellation or failed delivery). Staff with order.view only
+  """
   reason: String
   to: OrderStatus!
 }
@@ -7814,6 +7818,10 @@ type ShipmentStatusEvent {
   """Null for the first event"""
   from: ShipmentStatus
   id: ID!
+
+  """
+  Why, as staff wrote it (e.g. a cancellation or failed delivery). Staff with order.view only
+  """
   reason: String
   to: ShipmentStatus!
 }
