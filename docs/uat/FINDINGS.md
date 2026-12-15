@@ -4,7 +4,7 @@ Everything found while testing the store as its users would (console phase C11, 
 
 ## How to record a finding
 
-Next free ID: **UAT-024**. Add a row to the index and a section below, in the same turn as the finding. Never renumber.
+Next free ID: **UAT-025**. Add a row to the index and a section below, in the same turn as the finding. Never renumber.
 
 - **Type:** `Bug` (does the wrong thing) · `Gap` (a real shop would offer it; no operation does) · `Dead end` (a journey or a record gets stuck: no persona can move it on) · `Performance` · `Security` · `API` (errors, contract, ergonomics a client trips over) · `Docs` · `Testability` (blocks testing, not users).
 - **Severity:** `S1` blocks a core journey, loses money or data, or exposes data · `S2` a journey needs a workaround or staff intervention, or an important capability is missing · `S3` friction, a minor gap or a slow path · `S4` polish, wording, docs.
@@ -38,6 +38,7 @@ Next free ID: **UAT-024**. Add a row to the index and a section below, in the sa
 | [UAT-021](#uat-021-the-example-paystack-callback-url-is-a-404) | The example Paystack callback URL is a 404 | Bug | S3 | Customer, Guest | C-18 | Open |
 | [UAT-022](#uat-022-payment-initialize-returns-the-raw-order-row) | `POST /payment/initialize` returns the raw order row | API | S4 | Customer | C-18 | Open |
 | [UAT-023](#uat-023-a-refunded-payment-still-shows-captured-to-the-customer) | A refunded payment still shows CAPTURED to the customer | Gap | S3 | Customer | C-18 | Open |
+| [UAT-024](#uat-024-paystack-refunds-are-recorded-processed-while-paystack-still-has-them-pending) | Paystack refunds are recorded PROCESSED while Paystack still has them pending | Gap | S2 | Customer, Manager | C-18 | Open |
 
 ## Findings
 
@@ -174,7 +175,8 @@ Next free ID: **UAT-024**. Add a row to the index and a section below, in the sa
 - **Steps:** customer order (pickup, ONLINE, CARD), `POST /payment/initialize`, on Paystack's test checkout pick "Declined"; `verifyPayment` → attempt FAILED (correct). On the same Paystack page click "Retry with test details" and pay with "Success" (same reference). Call `verifyPayment` again (the webhook takes the same path).
 - **Expected:** Paystack captured the money on that reference, so the attempt moves to CAPTURED and the order to CONFIRMED (or, at least, the payment is flagged for review/refund).
 - **Actual:** the attempt stays FAILED, the order stays PLACED/unpaid and will expire after `UNPAID_ORDER_EXPIRY_HOURS` (1 h) while the customer has paid; `verifyPayment` returns a 500 (UAT-020). The sweep only checks open attempts, so nothing catches it until the next day's provider diff (if that reports it). Paystack's checkout offers the retry on the same reference to every declined customer, so this is a normal path, not an edge case.
-- **Evidence:** order #10158 (`cmxof2vos000eik4d9wc63u4f`), request `06ea858c-5b4a-4573-a0c6-37a41607a896`. Likely cause: `PaymentRepository.settleAttempt` returns non-open attempts unchanged and its conditional update moves only PENDING/CANCELLED attempts; a FAILED attempt needs a FAILED → CAPTURED path (the transition table and the late-payment rules decide whether it confirms or goes to review).
+- **Evidence:** order #10158 (`cmxof2vos000eik4d9wc63u4f`), request `06ea858c-5b4a-4573-a0c6-37a41607a896`. Webhook path confirmed with a tunnel (2026-12-15): order #10162 declined, `verifyPayment` → FAILED, retry with Success; Paystack's `charge.success` webhook arrived (request `cb7ac81c-6ef3-4fab-9fb0-6119fff98f8f`), the worker logged "Webhook processed" and the order stayed PLACED / payment FAILED: no warning, no review flag, and the event counts as processed, so it is never retried.
+- **When it happens:** a decline alone sends no webhook and leaves the attempt PENDING, so a retry within minutes settles normally (#10161). The attempt must be FAILED first: by `verifyPayment` (a storefront checking the payment, or the customer reloading the callback) or by `payments.sweep` once the attempt is 15 minutes old; a customer who comes back to the Paystack page after that and retries is charged for an unpaid order. Likely cause: `PaymentRepository.settleAttempt` returns non-open attempts unchanged and its conditional update moves only PENDING/CANCELLED attempts; a FAILED attempt needs a FAILED → CAPTURED path (the transition table and the late-payment rules decide whether it confirms or goes to review).
 
 ### UAT-020 `verifyPayment` on a settled attempt is a 500
 - **Journey:** C-18 · **Persona:** Customer, Guest · **Type:** Bug · **Severity:** S2 · **Status:** Open
@@ -203,3 +205,10 @@ Next free ID: **UAT-024**. Add a row to the index and a section below, in the sa
 - **Expected:** the payment shows it was refunded (status or refunded amount), like `Order.paymentStatus` does (REFUNDED).
 - **Actual:** `getMyPayments` still says `status: CAPTURED`, amount 59.00, no refund. Related: UAT-008 (no refund on the customer's return).
 - **Evidence:** order #10159, request `4eed7b73-5f4b-4fe4-b00b-4f33a73d2483`.
+
+### UAT-024 Paystack refunds are recorded PROCESSED while Paystack still has them pending
+- **Journey:** C-18 · **Persona:** Customer, Manager · **Type:** Gap · **Severity:** S2 · **Status:** Open
+- **Steps:** Manager `refundOrder` on a paid Paystack order (full GHS 59), with the webhook URL reachable (tunnel).
+- **Expected:** the refund stays SENDING/pending until Paystack confirms it (`refund.processed`), and a `refund.failed` moves it to FAILED for staff to act on; the customer is told "Refund sent" only once it is sent.
+- **Actual:** `refundOrder` returns PROCESSED as soon as Paystack accepts the request (`PaystackAdapter.refund` returns the refund id; the status is never read), the PaymentIntent moves to REFUNDED and the customer gets "Refund sent" at once. Paystack's `refund.pending` webhook a second later is "stored without processing (not a settling or dispute event)", and so would be `refund.processed` / `refund.failed`. A refund Paystack later fails is never noticed: the books say refunded, the customer has no money and was told it was sent.
+- **Evidence:** order #10160, refund `cmxoggp66002eik4dzodaoyv1` (Paystack refund 19642845), webhook request `5286c700-ff43-47bb-8ba9-30054a136f85`; Paystack's `refund.processed` for the same refund arrived 17 minutes later (09:01 UTC), also stored without processing.
