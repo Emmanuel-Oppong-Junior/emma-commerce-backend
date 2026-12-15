@@ -4,7 +4,7 @@ Everything found while testing the store as its users would (console phase C11, 
 
 ## How to record a finding
 
-Next free ID: **UAT-069**. Add a row to the index and a section below, in the same turn as the finding. Never renumber.
+Next free ID: **UAT-086**. Add a row to the index and a section below, in the same turn as the finding. Never renumber.
 
 - **Type:** `Bug` (does the wrong thing) · `Gap` (a real shop would offer it; no operation does) · `Dead end` (a journey or a record gets stuck: no persona can move it on) · `Performance` · `Security` · `API` (errors, contract, ergonomics a client trips over) · `Docs` · `Testability` (blocks testing, not users).
 - **Severity:** `S1` blocks a core journey, loses money or data, or exposes data · `S2` a journey needs a workaround or staff intervention, or an important capability is missing · `S3` friction, a minor gap or a slow path · `S4` polish, wording, docs.
@@ -91,6 +91,15 @@ Next free ID: **UAT-069**. Add a row to the index and a section below, in the sa
 | [UAT-074](#uat-074-a-nul-character-in-text-input-is-a-500) | A NUL character in text input is a 500 | Bug | S3 | All | X-04 | Open |
 | [UAT-075](#uat-075-another-customers-payment-id-answers-unauthenticated) | Another customer’s payment id answers UNAUTHENTICATED | API | S4 | Customer | X-02 | Open |
 | [UAT-076](#uat-076-a-double-submitted-order-answers-cart-is-empty) | A double-submitted order answers "Cart is empty" | API | S4 | Customer | X-06 | Open |
+| [UAT-077](#uat-077-a-refund-with-an-unknown-outcome-stays-sending-forever) | A refund with an unknown outcome stays SENDING forever | Dead end | S2 | Manager, Owner, Customer | X-07 | Open |
+| [UAT-078](#uat-078-a-returned-shipment-or-a-refund-of-undelivered-units-leaves-the-order-in-fulfilment-forever) | A returned shipment, or a refund of undelivered units, leaves the order in fulfilment forever | Dead end | S2 | Manager, Customer | X-07 | Open |
+| [UAT-079](#uat-079-nobody-is-told-to-send-the-refund-of-a-late-payment) | Nobody is told to send the refund of a late payment | Gap | S3 | Manager, Customer | X-07 | Open |
+| [UAT-080](#uat-080-an-import-can-stay-applying-with-no-way-out) | An import can stay APPLYING with no way out | Dead end | S3 | Owner, Manager, Inventory clerk | X-07 | Open |
+| [UAT-081](#uat-081-customers-and-staff-are-not-told-about-several-events) | Customers and staff are not told about several events | Gap | S2 | Customer, Manager, Owner | X-10 | Open |
+| [UAT-082](#uat-082-ninety-kinds-of-refusal-have-no-reason-code) | Ninety kinds of refusal have no reason code | API | S3 | All | X-09 | Open |
+| [UAT-083](#uat-083-the-margin-report-is-over-the-cost-limit-above-13-rows) | The margin report is over the cost limit above 13 rows | API | S3 | Owner, Manager | X-08 | Open |
+| [UAT-084](#uat-084-low-stock-alerts-are-used-up-when-nobody-can-receive-them) | Low-stock alerts are used up when nobody can receive them | Bug | S4 | Owner, Inventory clerk | X-07 | Open |
+| [UAT-085](#uat-085-a-transfer-can-dispatch-to-or-from-a-deactivated-location) | A transfer can dispatch to or from a deactivated location | Bug | S4 | Inventory clerk | X-07 | Open |
 
 ## Findings
 
@@ -589,3 +598,91 @@ Next free ID: **UAT-069**. Add a row to the index and a section below, in the sa
 - **Steps:** send the same `createOrder` (same cart, same quote hash) twice at once, as a double click would (`182fd1d6-3b43-4a16-a625-3e4f8e7b532d`, `f74049ad-5712-44ef-8d80-f9c783b0eeb6`).
 - **Expected:** one order; the repeat returns that order (an idempotency key, as `refundOrder` and `/payment/initialize` take) or a reason the client can recognise.
 - **Actual:** the first places order #10184, the second answers `NOT_FOUND` "Cart for user … is empty", so the shopper sees an error although the order went through. Related: the buyer who loses the race for the last unit gets `BAD_REQUEST` "… out of stock or no longer on sale" with no `reason` (`5b824133-a35d-42aa-8016-8227354af0cb`). Races themselves hold: last unit, flash-sale cap and full slot each give exactly one order.
+
+### UAT-077 A refund with an unknown outcome stays SENDING forever
+- **Journey:** X-07 · **Persona:** Manager, Owner, Customer · **Type:** Dead end · **Severity:** S2 · **Status:** Open
+- **Steps:** send a refund (`refundOrder`, `refundReturn` or `processPendingRefund`) while Paystack times out, answers 5xx or answers something unreadable.
+- **Expected:** a way to settle the refund: a refund webhook, a sweep that asks Paystack (`listTransactions` exists on the port) or a staff action to mark it processed or failed after checking the dashboard.
+- **Actual:** `RefundsService.send` leaves it SENDING on purpose, so it is never sent twice (`refunds.service.ts` around line 238 and 298). Nothing moves it afterwards. It cannot be resent (`SENDABLE_REFUND_STATUSES` is PENDING and FAILED only, `refund.repository.ts:30`). No refund event is mapped from the webhooks, no job looks at SENDING refunds and no mutation settles one. As a result:
+  - a return in REFUND_PENDING never reaches REFUNDED;
+  - an order in PAYMENT_REVIEW never reaches CANCELLED;
+  - the amount keeps counting against the refund caps (`refund-cap.ts:19`), so the order cannot be refunded again.
+- **Same family:** a PENDING refund cannot be voided (no operation in `schema.gql`). After a LOST or ACCEPTED dispute, `assertRefundAllowed` refuses to send it, so it stays PENDING forever with the same knock-on effects.
+- **Evidence:** read in code (subagent sweep, checked by hand); not reproduced live (it needs a provider failure).
+
+### UAT-078 A returned shipment, or a refund of undelivered units, leaves the order in fulfilment forever
+- **Journey:** X-07 · **Persona:** Manager, Customer · **Type:** Dead end · **Severity:** S2 · **Status:** Open
+- **Steps:** on an online order with two shipments, deliver one and move the other FAILED_DELIVERY → RETURNED. Or deliver part of an order and refund (`refundOrder`) the units that were never shipped.
+- **Expected:** returned goods come back into stock (or staff are asked to inspect them); the units can be shipped again or refunded; the order completes once every unit is delivered or refunded.
+- **Actual:** nothing reacts to RETURNED.
+  - There is no restock, and serial units stay SOLD.
+  - The units stay allocated: `unshippedQuantities` frees only CANCELLED shipments (`shipment-allocation.ts:34`), so they cannot be shipped again.
+  - They cannot be returned, because returns need a DELIVERED shipment.
+  - `adminCancelOrder` refuses because a shipment was delivered.
+  - Completion is checked only on shipment steps (`completeIfDelivered`, `shipments.service.ts:106/214`); a processed refund never calls it. A refund made after the last shipment step therefore leaves the order IN_FULFILMENT.
+- **Knock-on:** no loyalty points are earned, the referral stays PENDING and the goods are off the books until someone records a FOUND adjustment. The only way out today is a hack: create a shipment of leftover units, then cancel it.
+
+### UAT-079 Nobody is told to send the refund of a late payment
+- **Journey:** X-07 · **Persona:** Manager, Customer · **Type:** Gap · **Severity:** S3 · **Status:** Open
+- **Steps:** a payment is captured after its order was cancelled or expired (or is otherwise not accepted).
+- **Expected:** the refund is sent automatically, or staff get an alert and a work queue.
+- **Actual:** the order moves to PAYMENT_REVIEW and a PENDING auto-refund is created (`payment.repository.ts:495-515`). The only trace is a warning in the log (`payment.service.ts:358`): no outbox event, no email, no staff list beyond filtering `refunds(status: PENDING)`. Until someone runs `processPendingRefund`, the customer's money stays held and the order stays in review. The same applies to the PENDING refund a paid order's cancellation records.
+
+### UAT-080 An import can stay APPLYING with no way out
+- **Journey:** X-07 · **Persona:** Owner, Manager, Inventory clerk · **Type:** Dead end · **Severity:** S3 · **Status:** Open
+- **Steps:** upload an import without a dry run. Then make queueing the apply job fail after the job row is set to APPLYING (`import-validator.ts:124-142`), for example with a Redis blip, or lose the BullMQ job while it is QUEUED, VALIDATING or APPLYING.
+- **Expected:** a retry picks it up, a sweep fails it, or staff can cancel or re-apply it.
+- **Actual:**
+  - The validate job is retried, but its claim accepts only statuses before VALIDATING (`import-validator.ts:38-45`), so the retry skips and succeeds. The import sits in APPLYING with no apply job.
+  - Staff can cancel only QUEUED or VALIDATED jobs, and re-apply only VALIDATED or FAILED ones.
+  - The 30-day purge skips APPLYING jobs.
+  - Only `onFailed` moves a job to FAILED, and that needs the BullMQ job to exist.
+- **Evidence:** read in code; not reproduced live.
+
+### UAT-081 Customers and staff are not told about several events
+- **Journey:** X-10 · **Persona:** Customer, Manager, Owner · **Type:** Gap · **Severity:** S2 · **Status:** Open
+- **Steps:** cancel an order (customer or staff), let an online order expire, approve or reject a return, answer a question, reply to a review, change a password or MFA, let points near expiry, open a dispute, record a short remittance.
+- **Expected:** what a shop sends: a cancellation or expiry email/SMS (with the refund, if any), the return decision, a notice when a question is answered, a security notice to the account, a points-expiry reminder, and an alert to staff for disputes and cash shortfalls.
+- **Actual:** the sender (`notification-sender.ts`) emails order status only for COMPLETED (`EMAILED_ORDER_STATUSES`).
+  - Cancelled and expired orders get nothing. In the data, orders #10176, #10177 and #10181 to #10188 have only `order.placed:IN_APP` rows.
+  - `return.status_changed.v1`, `payment.dispute_opened.v1` and `cod.remittance_discrepancy.v1` are only logged.
+  - No template exists for answered questions, review replies, security changes or points expiry.
+- **Related:** failed delivery is UAT-047. Locally, email and SMS rows are SKIPPED because no provider is configured, which is expected.
+
+### UAT-082 Ninety kinds of refusal have no reason code
+- **Journey:** X-09 · **Persona:** All · **Type:** API · **Severity:** S3 · **Status:** Open
+- **Steps:** classify every refusal from the C11 runs (227 distinct code/message pairs from 38 logs).
+- **Expected:** every refusal a client must react to carries `extensions.reason`, and the same failure has the same code everywhere.
+- **Actual:**
+  - **Missing reasons.** 60 BAD_REQUEST kinds and 30 CONFLICT kinds have no `reason`. Some are already logged one by one (UAT-005, 007, 015, 027, 030, 042, 056, 063). Not yet covered:
+    - cancelling an order in the wrong status;
+    - the state-machine CONFLICTs of transfers, purchase orders, returns, disputes and shipments ("… is no longer …");
+    - duplicates (names, SKU, coupon code, tax, supplier, role, email);
+    - the stock-adjustment rules;
+    - a product already in the wishlist;
+    - an expired guest cart;
+    - a delivery quote without `shippingAddressId`.
+  - **Inconsistent codes.**
+    - A wrong two-factor code is BAD_REQUEST in `stepUp` but UNAUTHENTICATED in `completeMfaSignIn`.
+    - A wrong old password is FORBIDDEN.
+    - "Forbidden resource" never names the missing permission (1,188 such refusals in the X-01 sweep), so a client cannot say what the user lacks.
+    - Prisma's unique-key fallback reads "A record with this kind, value already exists".
+  - Messages themselves are specific and safe.
+
+### UAT-083 The margin report is over the cost limit above 13 rows
+- **Journey:** X-08 · **Persona:** Owner, Manager · **Type:** API · **Severity:** S3 · **Status:** Open
+- **Steps:** `marginReport` with the console's document (per-product rows with their money fields) and `first` 13, 14, 15, 100.
+- **Expected:** the documented range 1-100 works.
+- **Actual:** 13 rows answer in 47 ms (`97327054-7422-477d-8bd5-edcecd1fab58`). From 14 rows the request is refused before it runs: `GRAPHQL_VALIDATION_FAILED` "Query cost 3053 exceeds the maximum of 3000" (`7fb2d11b-b541-47d9-9a1d-885da5eeadb6`); 15 rows cost 3271 and 100 rows cost 21801 (`2e8bd9c1-ece8-4df5-8abf-906d5e9e464e`). Each money object is costed as a field per row. `topProducts` with `first: 100` passes (35 ms). Every other screen is fast: storefront p90 ≤ 171 ms, customer ≤ 133 ms, staff ≤ 355 ms (365-day sales by day).
+
+### UAT-084 Low-stock alerts are used up when nobody can receive them
+- **Journey:** X-07 · **Persona:** Owner, Inventory clerk · **Type:** Bug · **Severity:** S4 · **Status:** Open
+- **Steps:** have no active staff member holding `inventory.alerts`, or have none with a reachable email; let a variant go low.
+- **Expected:** the alerts stay PENDING (or are flagged) until someone can receive them.
+- **Actual:** the digest marks them SENT with a digest id and records no event (`low-stock-alerts.service.ts:52-62`), so the alerts are used up silently.
+
+### UAT-085 A transfer can dispatch to or from a deactivated location
+- **Journey:** X-07 · **Persona:** Inventory clerk · **Type:** Bug · **Severity:** S4 · **Status:** Open
+- **Steps:** create a stock transfer, deactivate its source or destination, then dispatch and receive it.
+- **Expected:** dispatch is refused, or the clerk is warned.
+- **Actual:** only `createStockTransfer` checks `isActive` (`stock-transfers.service.ts:83-85`). Stock can land at a location customers never see. A DISPATCHED transfer also has no cancel; a short receipt is the only way out.
