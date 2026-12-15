@@ -29,6 +29,7 @@ const mockAttempt = {
   currency: 'GHS',
   status: 'PENDING',
   rawStatus: null,
+  reviewReason: null,
   channel: 'CARD',
   providerDetails: null,
   deleted: false,
@@ -47,6 +48,8 @@ const mockPayment = {
   currency: 'GHS',
   paymentMethod: 'CARD',
   status: 'PENDING',
+  rawStatus: null,
+  reviewReason: null,
   transactionId: 'txn_123',
   paymentDetails: null,
   deleted: false,
@@ -606,6 +609,8 @@ describe('PaymentRepository', () => {
       expect(mockTx.$queryRaw).toHaveBeenCalled();
       expect(decide).toHaveBeenCalledWith({
         status: 'PENDING',
+        rawStatus: null,
+        reviewReason: null,
         amount: mockAttempt.amount,
         currency: 'GHS',
         intentStatus: 'PENDING',
@@ -627,7 +632,10 @@ describe('PaymentRepository', () => {
       const result = await repository.settleAttempt('pay1', success, details, () => ({ kind: 'paid' }));
 
       expect(mockPrismaAttempt.updateMany).toHaveBeenCalledWith({
-        where: { id: 'pay1', status: { in: ['PENDING', 'CANCELLED'] } },
+        where: {
+          id: 'pay1',
+          OR: [{ status: { in: ['PENDING', 'CANCELLED'] } }, { status: 'FAILED', rawStatus: null, reviewReason: null }],
+        },
         data: { status: 'CAPTURED', rawStatus: 'success', providerDetails: details },
       });
       expect(mockPrismaIntent.updateMany).toHaveBeenCalledWith({

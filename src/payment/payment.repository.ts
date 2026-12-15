@@ -42,6 +42,9 @@ export interface PaymentRecord {
   currency: string;
   paymentMethod: string;
   status: PaymentStatus;
+  /** The provider's last reported status, and why the attempt is under review: they decide whether it is final. */
+  rawStatus: string | null;
+  reviewReason: PaymentReviewReason | null;
   transactionId: string | null;
   paymentDetails: Prisma.JsonValue | null;
   createdAt: Date;
@@ -116,6 +119,8 @@ function toPaymentRecord(attempt: AttemptWithIntent): PaymentRecord {
     currency: attempt.currency,
     paymentMethod: attempt.channel,
     status: attempt.status,
+    rawStatus: attempt.rawStatus,
+    reviewReason: attempt.reviewReason,
     transactionId: attempt.reference,
     paymentDetails: attempt.providerDetails,
     createdAt: attempt.createdAt,
@@ -322,7 +327,7 @@ export class PaymentRepository {
   async findByReference(reference: string): Promise<PaymentRecord | null> {
     const attempt = await this.prisma.paymentAttempt.findFirst({
       where: { reference, deleted: false },
-      include: WITH_ORDER_ID,
+      include: WITH_ORDER,
     });
     return attempt && toPaymentRecord(attempt);
   }
@@ -406,7 +411,8 @@ export class PaymentRepository {
   /**
    * Applies a provider verdict to an attempt exactly once. The order row lock serialises this with initiation,
    * cancellation and any other verification of the same order; `decide` sees the locked state. An attempt that is
-   * no longer open is returned unchanged, so replays have no side effects.
+   * no longer open (or declined, which a success on the same reference still settles) is returned unchanged, so
+   * replays have no side effects.
    */
   async settleAttempt(
     attemptId: string,
@@ -429,6 +435,8 @@ export class PaymentRepository {
         amount: attempt.amount,
         currency: attempt.currency,
         intentStatus: attempt.intent.status,
+        rawStatus: attempt.rawStatus,
+        reviewReason: attempt.reviewReason,
         order: attempt.intent.order,
       });
 
@@ -451,7 +459,13 @@ export class PaymentRepository {
             ? PaymentStatus.FAILED
             : outcome.attemptStatus;
       const { count } = await tx.paymentAttempt.updateMany({
-        where: { id: attemptId, status: { in: [PaymentStatus.PENDING, PaymentStatus.CANCELLED] } },
+        where: {
+          id: attemptId,
+          OR: [
+            { status: { in: [PaymentStatus.PENDING, PaymentStatus.CANCELLED] } },
+            { status: PaymentStatus.FAILED, rawStatus: attempt.rawStatus, reviewReason: null },
+          ],
+        },
         data: {
           status,
           rawStatus: verified.status,

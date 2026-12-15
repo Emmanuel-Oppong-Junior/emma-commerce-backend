@@ -44,7 +44,8 @@ export function previousUtcDay(now: Date): { from: Date; to: Date } {
  * Compares Paystack's successful transactions with our attempts for the same references:
  * - PAYSTACK_ONLY: Paystack captured money under a reference we have no attempt for.
  * - UNSETTLED: our attempt is still open, so its webhook was missed; it can be re-verified and settled.
- * - STATUS_MISMATCH: our attempt is settled as not paid and nobody flagged it for review.
+ * - STATUS_MISMATCH: our attempt is settled as not paid and nobody flagged it for review; a declined attempt
+ *   (paid after a retry on the same reference) is re-verified.
  * - AMOUNT_MISMATCH: our completed attempt differs from Paystack in amount or currency and is not under review.
  * An attempt already flagged for review is expected to differ and is not reported again.
  */

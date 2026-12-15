@@ -182,11 +182,13 @@ describe('PaymentReconciliationService', () => {
         ledger('failed', 'FAILED'),
         ledger('short', 'CAPTURED'),
       ]);
-      paymentService.verifyPayment.mockResolvedValue({ status: 'CAPTURED' });
+      paymentService.verifyPayment.mockImplementation(async (reference: string) => ({
+        status: reference === 'failed' ? 'FAILED' : 'CAPTURED',
+      }));
 
       const summary = await service.diffPreviousDay(NOW);
 
-      expect(paymentService.verifyPayment.mock.calls).toEqual([['missed']]);
+      expect(paymentService.verifyPayment.mock.calls).toEqual([['missed'], ['failed']]);
       expect(summary).toMatchObject({
         mismatches: { PAYSTACK_ONLY: 1, UNSETTLED: 1, STATUS_MISMATCH: 1, AMOUNT_MISMATCH: 1 },
         recovered: 1,
@@ -200,6 +202,17 @@ describe('PaymentReconciliationService', () => {
           'PAYSTACK_ONLY: 1 | UNSETTLED: 1 | STATUS_MISMATCH: 1 | AMOUNT_MISMATCH: 1 | recovered: 1 | complete: true',
         ),
       ]);
+    });
+
+    it('re-verifies a declined attempt Paystack reports paid and counts it recovered once captured (UAT-019)', async () => {
+      paystack.listTransactions.mockResolvedValue({ transactions: [tx('declined')], pageCount: 1 });
+      paymentRepository.findLedgerAttempts.mockResolvedValue([ledger('declined', 'FAILED')]);
+      paymentService.verifyPayment.mockResolvedValue({ status: 'CAPTURED' });
+
+      const summary = await service.diffPreviousDay(NOW);
+
+      expect(paymentService.verifyPayment.mock.calls).toEqual([['declined']]);
+      expect(summary).toMatchObject({ mismatches: { STATUS_MISMATCH: 1 }, recovered: 1 });
     });
 
     it('keeps diffing when a missed success cannot be settled', async () => {

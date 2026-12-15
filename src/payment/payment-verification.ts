@@ -24,8 +24,13 @@ export interface AttemptState {
   amount: Prisma.Decimal;
   currency: string;
   intentStatus: PaymentIntentStatus;
+  rawStatus: string | null;
+  reviewReason: PaymentReviewReason | null;
   order: { status: OrderStatus; deleted: boolean };
 }
+
+/** What decides whether an attempt still waits for the provider's verdict. */
+export type AttemptVerdictState = Pick<AttemptState, 'status' | 'rawStatus' | 'reviewReason'>;
 
 export type VerificationOutcome =
   | { kind: 'settled' }
@@ -43,6 +48,19 @@ const OPEN_ATTEMPT_STATUSES: PaymentStatus[] = [PaymentStatus.PENDING, PaymentSt
 
 export function isSettled(status: PaymentStatus): boolean {
   return !OPEN_ATTEMPT_STATUSES.includes(status);
+}
+
+/**
+ * A FAILED attempt the provider declined (not one flagged for review, nor one whose checkout never opened). Paystack's
+ * checkout lets the customer retry on the same reference, so a decline can still be followed by a success.
+ */
+export function isDeclined(attempt: AttemptVerdictState): boolean {
+  return attempt.status === PaymentStatus.FAILED && attempt.reviewReason === null && attempt.rawStatus === PROVIDER_FAILED;
+}
+
+/** Open attempts and declined ones are settled by asking the provider; any other attempt is final. */
+export function awaitsProviderVerdict(attempt: AttemptVerdictState): boolean {
+  return !isSettled(attempt.status) || isDeclined(attempt);
 }
 
 /** Rejects a provider response that cannot be trusted to settle the attempt for `reference`. */
@@ -81,10 +99,12 @@ function cardFingerprintOf(authorization: unknown): { cardFingerprint?: string }
 /**
  * Decides what a provider verdict means for an attempt. Money is accepted as payment for the order only when the
  * provider reports success for exactly the attempt's amount and currency, the order is still PLACED and nothing
- * else has paid it. Any other captured charge is kept on the ledger and flagged for review and refund.
+ * else has paid it. Any other captured charge is kept on the ledger and flagged for review and refund. A declined
+ * attempt only moves on a success.
  */
 export function decideVerification(state: AttemptState, verified: ProviderVerification): VerificationOutcome {
-  if (isSettled(state.status)) return { kind: 'settled' };
+  if (!awaitsProviderVerdict(state)) return { kind: 'settled' };
+  if (isDeclined(state) && verified.status !== PROVIDER_SUCCESS) return { kind: 'settled' };
   if (verified.status === PROVIDER_FAILED) return { kind: 'failed' };
   if (verified.status !== PROVIDER_SUCCESS) return { kind: 'unresolved' };
 

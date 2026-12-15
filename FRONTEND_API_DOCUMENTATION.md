@@ -2164,7 +2164,8 @@ A rider's shipment can no longer be moved to `DELIVERED` by `updateShipmentStatu
   - A success for a different amount or currency returns `status: FAILED`; the order stays `PLACED` and can be paid again. The captured money is queued for refund.
   - A success that arrives after the order was cancelled (or already paid by another attempt) returns `status: CAPTURED`; the money is queued for refund and the payment flagged for staff. A cancelled or expired order moves to `PAYMENT_REVIEW` until that refund is processed (then `CANCELLED`); an already-paid order is not changed. Read the order's own `status` to decide what to show.
   - While Paystack has not decided yet (e.g. MoMo approval pending) the attempt stays `PENDING`; call again later.
-  - Verifying an attempt that is already `COMPLETED` or `FAILED` returns it unchanged (safe to repeat).
+  - A declined attempt (`FAILED` because Paystack reported `failed`) is asked again (P10-P.1): Paystack's checkout lets the customer retry on the same reference, so a later success captures it under the rules above (`CAPTURED` and the order `CONFIRMED`, or flagged and queued for refund when the order closed meanwhile). The `charge.success` webhook does the same.
+  - Verifying any other settled attempt (`CAPTURED`, or `FAILED` for a wrong amount or currency) returns it unchanged, with its `order` (safe to repeat, e.g. a reload of the callback page).
 
 **Input: `VerifyPaymentInput`**
 
@@ -4788,7 +4789,7 @@ See [Section 8](#8-payment-integration-paystack) for full details.
 3. The event is stored in the webhook inbox (`WebhookEvent`). A repeat of an event already processed gets `200` and changes nothing.
 4. A settling event is queued for the background worker and the backend answers `200 OK` at once. The order may therefore still be `PENDING` for a moment after Paystack's call.
 5. On `charge.success` the worker runs the same verification as `verifyPayment` (amount and currency must match; a payment for a cancelled or expired order moves it to `PAYMENT_REVIEW`, one for an already-paid order changes nothing; both are queued for refund). On a valid payment: payment `status → CAPTURED`, order `status → CONFIRMED`, confirmation email queued once.
-6. On `charge.failed`: payment `status → FAILED`.
+6. On `charge.failed`: payment `status → FAILED`. A later `charge.success` on the same reference (the customer retried on Paystack's page) still captures it (P10-P.1).
 7. Unhandled events are stored and answered `200 OK`.
 8. If processing fails (for example Paystack's verify API is down), the worker retries the stored event with exponential backoff; the 5-minute payment sweep is the safety net for anything still unprocessed.
 

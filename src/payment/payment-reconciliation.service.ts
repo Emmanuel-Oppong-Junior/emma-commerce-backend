@@ -8,7 +8,7 @@ import { PaymentWebhookService, ReprocessOutcome } from './payment-webhook.servi
 import { isSettled } from './payment-verification';
 import { diffSuccessfulTransactions, Mismatch, previousUtcDay, staleAttemptWindow } from './payment-reconciliation';
 import { WebhookEventRepository } from './webhook-event.repository';
-import { PaymentProvider } from '../generated/prisma/client';
+import { PaymentProvider, PaymentStatus } from '../generated/prisma/client';
 import { PaymentProviderRegistry } from './providers/payment-provider.registry';
 import { ListedTransaction } from './providers/payment-provider.port';
 
@@ -148,7 +148,7 @@ export class PaymentReconciliationService {
     for (const mismatch of mismatches) {
       summary.mismatches[mismatch.kind] += 1;
       this.logger.error(`Payment reconciliation mismatch | ${describeMismatch(mismatch)}`, undefined, CONTEXT);
-      if (mismatch.kind === 'UNSETTLED' && (await this.settleMissed(mismatch.transaction.reference))) {
+      if (isRecoverable(mismatch.kind) && (await this.settleMissed(mismatch.transaction.reference, mismatch.kind))) {
         summary.recovered += 1;
       }
     }
@@ -187,14 +187,15 @@ export class PaymentReconciliationService {
     return { transactions, complete: false };
   }
 
-  private async settleMissed(reference: string): Promise<boolean> {
+  /** An UNSETTLED attempt counts as recovered once settled; a declined one (STATUS_MISMATCH) once captured. */
+  private async settleMissed(reference: string, kind: RecoverableMismatch): Promise<boolean> {
     try {
       const attempt = await this.paymentService.verifyPayment(reference);
       this.logger.warn(
         `Missed payment settled by reconciliation | reference: ${reference} | status: ${attempt.status}`,
         CONTEXT,
       );
-      return isSettled(attempt.status);
+      return kind === 'UNSETTLED' ? isSettled(attempt.status) : attempt.status === PaymentStatus.CAPTURED;
     } catch (error) {
       this.logger.error(
         `Missed payment could not be settled | reference: ${reference}`,
@@ -204,6 +205,13 @@ export class PaymentReconciliationService {
       return false;
     }
   }
+}
+
+type RecoverableMismatch = Extract<Mismatch['kind'], 'UNSETTLED' | 'STATUS_MISMATCH'>;
+
+/** A missed webhook leaves the attempt open; a success after a decline leaves it FAILED. Both settle by verifying. */
+function isRecoverable(kind: Mismatch['kind']): kind is RecoverableMismatch {
+  return kind === 'UNSETTLED' || kind === 'STATUS_MISMATCH';
 }
 
 function describeMismatch({ kind, transaction, attempt }: Mismatch): string {
