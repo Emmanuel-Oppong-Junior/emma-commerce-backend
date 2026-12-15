@@ -95,10 +95,11 @@ export const envValidationSchema = Joi.object({
   PAYSTACK_SECRET_KEY: Joi.string().optional(),
   PAYSTACK_CALLBACK_URL: Joi.string().uri().optional(),
 
-  // Cloudinary
-  CLOUDINARY_CLOUD_NAME: Joi.string().required(),
-  CLOUDINARY_API_KEY: Joi.string().required(),
-  CLOUDINARY_API_SECRET: Joi.string().required(),
+  // Cloudinary, all three or none; required in production. Elsewhere, without them, uploads are checked but not stored
+  // and return a placeholder URL (CloudinaryService), so a developer machine needs no account.
+  CLOUDINARY_CLOUD_NAME: requiredInProduction(Joi.string()),
+  CLOUDINARY_API_KEY: requiredInProduction(Joi.string()),
+  CLOUDINARY_API_SECRET: requiredInProduction(Joi.string()),
 
   // Redis backs the cache, the throttler and the job queues in every environment.
   REDIS_HOST: Joi.string().required(),
@@ -108,7 +109,8 @@ export const envValidationSchema = Joi.object({
   REDIS_DB: Joi.number().integer().min(0).max(15).default(0),
 
   // Email (Resend). Required in production, so it cannot boot without sending email; elsewhere emails are skipped
-  // (Notification rows SKIPPED with NOT_CONFIGURED). A key needs its sender address: there is no default sender.
+  // (Notification rows SKIPPED with NOT_CONFIGURED) and kept in the dev outbox. A key needs its sender address: there
+  // is no default sender.
   RESEND_API_KEY: requiredInProduction(Joi.string()),
   RESEND_FROM_EMAIL: requiredInProduction(Joi.string().email()),
 
@@ -129,8 +131,8 @@ export const envValidationSchema = Joi.object({
   JWT_RESET_SECRET: Joi.string().min(32).required(),
   JWT_RESET_TOKEN_TTL: Joi.number().default(900),
 
-  // SMS (Hubtel), all three or none. Without them SMS is skipped (logged with the masked number) outside production,
-  // and phone verification is refused in production.
+  // SMS (Hubtel), all three or none. Without them SMS is skipped (logged with the masked number) and kept in the dev
+  // outbox outside production, and phone verification is refused in production.
   HUBTEL_CLIENT_ID: Joi.string().optional(),
   HUBTEL_CLIENT_SECRET: Joi.string().optional(),
   HUBTEL_SENDER_ID: Joi.string()
@@ -175,5 +177,6 @@ export const envValidationSchema = Joi.object({
   SENTRY_TRACES_SAMPLE_RATE: Joi.number().min(0).max(1).default(0),
 })
   .and('HUBTEL_CLIENT_ID', 'HUBTEL_CLIENT_SECRET', 'HUBTEL_SENDER_ID')
+  .and('CLOUDINARY_CLOUD_NAME', 'CLOUDINARY_API_KEY', 'CLOUDINARY_API_SECRET')
   .with('RESEND_API_KEY', 'RESEND_FROM_EMAIL')
   .custom(rejectUnsafeProductionSecrets);

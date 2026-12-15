@@ -129,6 +129,8 @@ feature/
 
 Images are uploaded via REST endpoints for staff holding `catalog.media.upload` only (`POST /upload/single-image`, `POST /upload/multiple-images`). Images are resized to **500×500** pixels (contain mode, white background) before upload. Folder: `ecommerce`.
 
+**Without Cloudinary (development and test only, P10-T.1):** when `CLOUDINARY_*` are unset, every upload (catalogue images, review and return photos, proof-of-delivery photos) is checked and resized as usual but not stored, and returns a placeholder `https://dev-image-stub.invalid/<public_id>.png` (`public_id` = `<folder>/dev-<uuid>`). Production refuses to start without Cloudinary.
+
 ### Observability
 
 - Winston logger logs all HTTP requests (middleware), GraphQL operations (interceptor), and errors, as JSON lines in production.
@@ -3954,6 +3956,13 @@ enum JobQueue { NOTIFICATIONS, WEBHOOKS, MAINTENANCE }
 - **Side effects**: writes an audit entry (entity `FailedJob`, action `RETRY`).
 - **Possible Errors**: `NOT_FOUND` (no such job), `CONFLICT` (the job is not in the failed set), `FORBIDDEN`, `UNAUTHENTICATED`.
 
+#### `devOutbox` (`jobs.manage`; development and test only, P10-T.1)
+- **Type**: Query
+- **Args**: `to: String` (exact E.164 phone or email address; omitted: everyone), `first: Int = 20` (1 to 200)
+- **Response**: `[DevOutboxEntry!]!`, newest first: `{ id, notificationId, channel ("SMS" | "EMAIL"), template, to, subject (email only), text, capturedAt }`
+- **Behaviour**: when no SMS provider (Hubtel) or email provider (Resend) is configured outside production, every SMS and email the worker would have sent is kept here (the latest 200, for 7 days; Redis key `dev-outbox:v1`) with its rendered text: phone verification codes for accounts and guest checkouts (`account.phone_otp`), delivery codes (`shipment.out_for_delivery`), the password-reset link (`account.password_reset`), the email verification token (`account.email_verification`) and guest order links (`order.guest_placed`). Its Notification row is still `SKIPPED` with `NOT_CONFIGURED`. The same list prints with `npm run dev:outbox -- [--to <phone or email>] [--first <n>] [--json]` on the backend machine.
+- **Possible Errors**: `FORBIDDEN` (no `jobs.manage`; or `reason: DEV_OUTBOX_DISABLED` in production, where nothing is ever kept), `BAD_USER_INPUT` (`first` out of range), `UNAUTHENTICATED`.
+
 ---
 
 ### 2.24 Staff roles and permissions
@@ -4026,7 +4035,7 @@ A Pharmacist role comes with its vertical. The Owner can create **custom roles**
 | `staff.manage` | `createUser`, `assignStaffRole`, `removeStaffRole`, `createStaffRole`, `updateStaffRole`, managing staff accounts |
 | `report.view` | `salesReport`, `topProducts`, `topCategories`, `conversionReport`, `cohortReport`, `promotionPerformance`, `dashboardSummary`; with `inventory.cost.view`: `marginReport`, `inventoryValuation`; with `jobs.manage`: `rebuildAnalytics` |
 | `store.settings.manage` | `updateStoreSettings` |
-| `jobs.manage` | `failedJobs`, `retryFailedJob` |
+| `jobs.manage` | `failedJobs`, `retryFailedJob`, `devOutbox` (development and test only) |
 
 Every other operation is public or open to any signed-in user, as its section says.
 
@@ -5382,7 +5391,7 @@ mutation { markAllNotificationsRead }                   # Int
 
 ### Asynchronous, queued and retried
 
-Messages are sent by the background worker, never on the request path, so they do not block or fail the request and may arrive a few seconds later. Messages that follow an order or payment change are written to the outbox in the same database transaction as the change. A failed send (including one the provider rejects) is retried with exponential backoff, up to 6 attempts; after that the job is listed by `failedJobs` and can be retried with `retryFailedJob`. A message is sent at most once, even when its job runs again. Without an email provider (development and test only; production refuses to start without `RESEND_API_KEY` and `RESEND_FROM_EMAIL`) emails are recorded `SKIPPED` with `NOT_CONFIGURED`.
+Messages are sent by the background worker, never on the request path, so they do not block or fail the request and may arrive a few seconds later. Messages that follow an order or payment change are written to the outbox in the same database transaction as the change. A failed send (including one the provider rejects) is retried with exponential backoff, up to 6 attempts; after that the job is listed by `failedJobs` and can be retried with `retryFailedJob`. A message is sent at most once, even when its job runs again. Without an email provider (development and test only; production refuses to start without `RESEND_API_KEY` and `RESEND_FROM_EMAIL`) emails are recorded `SKIPPED` with `NOT_CONFIGURED`; the same holds for SMS without Hubtel. Outside production such emails and SMS are kept, with their codes and links, in the dev outbox (`devOutbox`, `npm run dev:outbox`).
 
 ---
 
