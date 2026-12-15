@@ -4,7 +4,7 @@ Everything found while testing the store as its users would (console phase C11, 
 
 ## How to record a finding
 
-Next free ID: **UAT-049**. Add a row to the index and a section below, in the same turn as the finding. Never renumber.
+Next free ID: **UAT-058**. Add a row to the index and a section below, in the same turn as the finding. Never renumber.
 
 - **Type:** `Bug` (does the wrong thing) · `Gap` (a real shop would offer it; no operation does) · `Dead end` (a journey or a record gets stuck: no persona can move it on) · `Performance` · `Security` · `API` (errors, contract, ergonomics a client trips over) · `Docs` · `Testability` (blocks testing, not users).
 - **Severity:** `S1` blocks a core journey, loses money or data, or exposes data · `S2` a journey needs a workaround or staff intervention, or an important capability is missing · `S3` friction, a minor gap or a slow path · `S4` polish, wording, docs.
@@ -63,6 +63,15 @@ Next free ID: **UAT-049**. Add a row to the index and a section below, in the sa
 | [UAT-046](#uat-046-no-walk-in-sale-at-the-shop) | No walk-in sale at the shop | Gap | S2 | Cashier | CA-08 | Open |
 | [UAT-047](#uat-047-the-customer-is-not-told-about-a-failed-delivery-attempt) | The customer is not told about a failed delivery attempt | Gap | S3 | Customer, Rider | R-03 | Open |
 | [UAT-048](#uat-048-cashier-refusals-do-not-say-what-is-missing) | Cashier refusals do not say what is missing | API | S4 | Cashier | CA-03, CA-04, CA-06, CA-09 | Open |
+| [UAT-049](#uat-049-deleting-a-product-wipes-its-stock-ledger-purchase-lines-and-serials) | Deleting a product wipes its stock ledger, purchase lines and serials | Bug | S1 | Manager, Inventory clerk | M-02 | Open |
+| [UAT-050](#uat-050-deleting-a-brand-silently-unbrands-its-products) | Deleting a brand silently unbrands its products | Bug | S3 | Manager | M-01 | Open |
+| [UAT-051](#uat-051-two-switches-decide-whether-a-product-is-on-sale) | Two switches decide whether a product is on sale | API | S3 | Manager | M-02, M-05 | Open |
+| [UAT-052](#uat-052-the-inventory-clerk-can-change-prices-once-they-enrol-mfa) | The Inventory clerk can change prices once they enrol MFA | Security | S3 | Inventory clerk | M-07 | Open |
+| [UAT-053](#uat-053-buy-x-get-y-offers-are-not-shown-on-the-product-page) | Buy-X-get-Y offers are not shown on the product page | Gap | S3 | Customer, Manager | M-08 | Open |
+| [UAT-054](#uat-054-stock-take-cost-of-variances-shows-000-when-the-cost-is-unknown) | Stock-take cost of variances shows 0.00 when the cost is unknown | Bug | S3 | Manager | M-14 | Open |
+| [UAT-055](#uat-055-two-stock-locations-can-have-the-same-name) | Two stock locations can have the same name | Bug | S4 | Manager | M-12 | Open |
+| [UAT-056](#uat-056-coupon-and-catalogue-refusals-have-no-reason-code) | Coupon and catalogue refusals have no reason code | API | S3 | Customer, Manager | M-02, M-08 | Open |
+| [UAT-057](#uat-057-staff-cannot-see-what-is-low-on-stock-between-digests) | Staff cannot see what is low on stock between digests | Gap | S3 | Manager, Inventory clerk | M-15 | Open |
 
 ## Findings
 
@@ -396,3 +405,54 @@ Next free ID: **UAT-049**. Add a row to the index and a section below, in the sa
 - **Journeys:** CA-03, CA-04, CA-06, CA-09 · **Persona:** Cashier · **Type:** API · **Severity:** S4 · **Status:** Open
 - **Expected:** a `reason` on every refusal, and a FORBIDDEN that names the permission missing, as `OVERRIDE_NOT_ALLOWED` does.
 - **Actual:** "Forbidden resource" with no reason for `refundOrder`, `adminCancelOrder`, `setStoreFeature`, `staffMembers`, `adjustVariantStock`, `serialUnits` (`9e5f2640-5d5a-40ab-9a24-51d653421972` and others); `CONFLICT` without reason for cash recorded too early ("cash can only be recorded for a IN_FULFILMENT order", `6eca75ba-3c74-4dce-a7b1-d63c50191a1a`) and twice (`4ac2e7d0-838f-44c3-9c5b-f290609ee245`); `BAD_REQUEST` without reason for too many serials (`8f4c97a2-5b15-4fe8-8aba-fbc5c829862c`), another rider's collection (`716618d8-72f1-45b8-9d41-6aef0b02c646`) and a report period ending before it starts (`cc14db92-59ec-4946-b29b-f56c749344a7`).
+
+### UAT-049 Deleting a product wipes its stock ledger, purchase lines and serials
+- **Journey:** M-02 · **Persona:** Manager, Inventory clerk · **Type:** Bug · **Severity:** S1 · **Status:** Open
+- **Steps:** UAT kettle `cmxok2xob00msik4djmwbztkn` (17 units on hand, RECEIPT movements); `permanentlyDeleteProduct` as the Manager (the Inventory clerk may too: `catalog.product.write`, no step-up).
+- **Expected:** a product with stock, stock history, purchase orders, serials or lots cannot be deleted, only archived (as stock locations with history: "deactivate it instead"); deleting stays for drafts created by mistake.
+- **Actual:** deleted. `checkProductDependencies` (`src/products/products.service.ts:371`) counts only cart and order items. Every relation to `Variant` cascades (`StockMovement`, `StockLevel`, `Lot`, `SerialUnit`, `CostChange`, `PriceChange`, `PurchaseOrderLine`, `StockTransferLine`, `StockTakeLine`, `PriceListEntry`), so the append-only ledger and cost history go with it, purchase orders and transfers lose lines (their totals change) and the units on hand vanish without a movement. `stockMovements(productId)` returns 0 afterwards (`72ce9591-a607-428b-8164-eff841da8470`). Not undoable.
+- **Suggested direction:** refuse (CONFLICT + reason) when any stock, ledger, purchasing, transfer, serial or lot row exists; restrict the FKs; consider step-up and Owner/Manager only.
+
+### UAT-050 Deleting a brand silently unbrands its products
+- **Journey:** M-01 · **Persona:** Manager · **Type:** Bug · **Severity:** S3 · **Status:** Open
+- **Steps:** `deleteBrand` on UAT Brand 344317, which the UAT kettle used.
+- **Expected:** like `removeCategory`: CONFLICT while products use it.
+- **Actual:** deleted (`src/brand/brand.service.ts:74`); `Product.brand` has no `onDelete`, so the products' `brandId` became null and they left every brand filter and facet. Categories refuse the same delete.
+
+### UAT-051 Two switches decide whether a product is on sale
+- **Journeys:** M-02, M-05 · **Persona:** Manager · **Type:** API · **Severity:** S3 · **Status:** Open
+- **Expected:** one visible state (draft, published, archived) per product.
+- **Actual:** a product is public only when `status` is PUBLISHED **and** `isActive` is true. `updateProduct(status: PUBLISHED)` alone leaves it hidden; `archiveProduct` sets `isActive` false and leaves the status PUBLISHED; `status: ARCHIVED` with `isActive` true is also hidden. `publishedAt` stayed null after publishing. Staff must learn the combination; the admin list cannot say "why is this not on the shop".
+
+### UAT-052 The Inventory clerk can change prices once they enrol MFA
+- **Journey:** M-07 · **Persona:** Inventory clerk · **Type:** Security · **Severity:** S3 · **Status:** Open
+- **Steps:** clerk `updateVariant(basePrice)`.
+- **Expected:** price changes need a pricing permission the clerk does not hold, as promotions (`promotion.manage`), taxes (`tax.manage`) and price lists (`pricelist.manage`) do, and as price imports (`catalog.import`) do.
+- **Actual:** refused only with `STEP_UP_REQUIRED` (`96da5d5e-5d15-41ae-84cc-2fad569b121d`): the permission is `catalog.product.write`, which the clerk holds. `startMfaEnrollment` is open to any signed-in account, so a clerk who enrols can step up and reprice any variant (`updateVariant`, `updateProduct` taxability). Not tried end to end, to leave the demo clerk's account unchanged.
+
+### UAT-053 Buy-X-get-Y offers are not shown on the product page
+- **Journey:** M-08 · **Persona:** Customer, Manager · **Type:** Gap · **Severity:** S3 · **Status:** Open
+- **Steps:** UAT "buy 2 get 1 free" on the White kettle; product page anonymously; then a cart of 3.
+- **Expected:** the product page says "buy 2, get 1 free" (and tiered "buy 5, save 10%") so customers know to add more.
+- **Actual:** `appliedPromotion`/`discountedPrice` show only the simple percentage offer on Black; White shows nothing (`52bcf174-38d1-4fd9-a97d-f29d3bb47c94`). The offer appears only in the cart quote (`fb6a3da0-857e-46ed-b444-798ff1897658`). No operation lists the live offers of a product.
+
+### UAT-054 Stock-take cost of variances shows 0.00 when the cost is unknown
+- **Journey:** M-14 · **Persona:** Manager · **Type:** Bug · **Severity:** S3 · **Status:** Open
+- **Steps:** stock-take at UAT Warehouse 583686: Black −1, White +1; neither variant had a cost yet (`costPrice` null).
+- **Expected:** cost values null (or reported apart as unknown), as `marginReport` and `inventoryValuation` treat unknown cost.
+- **Actual:** `netVarianceCostValue` "0.00" (`2da83698-01ba-4033-a299-7c86c9fd1133`): a loss of unknown cost reads as costing nothing.
+
+### UAT-055 Two stock locations can have the same name
+- **Journey:** M-12 · **Persona:** Manager · **Type:** Bug · **Severity:** S4 · **Status:** Open
+- **Actual:** a second "UAT Warehouse 583686" was accepted (`1df66dff-d433-49fd-a00c-846428f8ba31`; deleted afterwards). Suppliers, taxes, price lists and categories refuse duplicates; stock reports and transfer screens show locations by name.
+
+### UAT-056 Coupon and catalogue refusals have no reason code
+- **Journeys:** M-02, M-08 · **Persona:** Customer, Manager · **Type:** API · **Severity:** S3 · **Status:** Open
+- **Expected:** a `reason` a storefront can turn into its own message, as `PROMOTION_LIMIT_REACHED` does at `createOrder`.
+- **Actual:** at `checkoutQuote` an unknown coupon is `NOT_FOUND` (`540c0c04-5abd-477f-afc7-15779fb58272`), a used-up coupon `BAD_REQUEST` "This coupon has reached its usage limit" (`d34d87e4-e99d-479a-b638-4eae8adddc12`) and spend below the minimum `BAD_REQUEST` "Order total must be at least 300 to use this coupon" (`09e91a53-0457-44fd-bb45-7b1f647e00dd`), all without a reason. Product attribute refusals (missing required attribute, value not allowed, wrong type, duplicate variant options) are `BAD_REQUEST` without a reason or the attribute key as a field; REST refusals (imports, exports) are "Forbidden resource" only.
+
+### UAT-057 Staff cannot see what is low on stock between digests
+- **Journey:** M-15 · **Persona:** Manager, Inventory clerk · **Type:** Gap · **Severity:** S3 · **Status:** Open
+- **Steps:** threshold 27 on the UAT Black kettle, then −3 LOST (29 → 26) at 10:33 UTC.
+- **Expected:** a low-stock list in the admin (variants at or below their threshold, per location), besides the email.
+- **Actual:** no query lists low stock or the pending `LowStockAlert`s; staff learn of it only from the email digest (every 3 h, 06:00–21:00 UTC), and not at all when email is not configured.
