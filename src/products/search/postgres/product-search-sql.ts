@@ -1,7 +1,13 @@
 import { Prisma } from '../../../generated/prisma/client';
 import { SERVING_LOCATION_SQL } from '../../../inventory/locations/serving-locations';
 import { expiredLotUnitsSql } from '../../../inventory/lots/lot-stock.repository';
-import { AttributeFilter, ProductSearchFilters, ProductSortKey, SortDirection } from '../product-search.port';
+import {
+  AttributeFilter,
+  POPULARITY_DAYS,
+  ProductSearchFilters,
+  ProductSortKey,
+  SortDirection,
+} from '../product-search.port';
 import { SearchCursor, TextMatchMode } from './search-cursor';
 
 // SQL of the Postgres search adapter, built from parameterised fragments over "Product" aliased p. Pure: no I/O.
@@ -304,8 +310,40 @@ export function where(conditions: Prisma.Sql[]): Prisma.Sql {
   return conditions.length ? Prisma.sql`WHERE ${Prisma.join(conditions, ' AND ')}` : Prisma.empty;
 }
 
-/** The sort key of p as SQL; the relevance needs the text match, the position the collection. */
-export function sortKey(key: ProductSortKey, score: Prisma.Sql | undefined, collectionId?: string): Prisma.Sql {
+/** The first UTC day of the POPULARITY window ending on now's day, as YYYY-MM-DD. */
+export function popularitySince(now: Date): string {
+  const since = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - (POPULARITY_DAYS - 1)));
+  return since.toISOString().slice(0, 10);
+}
+
+/** The lowest price of p's active variants that satisfy the price bounds (and are sellable with inStock true). */
+function lowestMatchingPrice(filters: ProductSearchFilters, now: Date): Prisma.Sql {
+  const conditions = [...priceBounds(filters), ...(filters.inStock === true ? [variantSellable(now)] : [])];
+  const extra = conditions.length ? Prisma.sql`AND ${Prisma.join(conditions, ' AND ')}` : Prisma.empty;
+  return Prisma.sql`(SELECT min(v."price") FROM "Variant" v WHERE v."productId" = p."id" AND v."isActive" ${extra})`;
+}
+
+/** Units of p sold in the POPULARITY window net of units refunded in it, from the daily variant rollups. */
+function unitsSold(now: Date): Prisma.Sql {
+  return Prisma.sql`(SELECT COALESCE(sum(a."unitsSold" - a."unitsRefunded"), 0) FROM "AnalyticsDailyVariant" a
+    WHERE a."productId" = p."id" AND a."day" >= ${popularitySince(now)}::date)::int`;
+}
+
+/** Sort keys that can be NULL for a product (no priced variant, no review); those rows come last either way. */
+export function sortKeyMayBeNull(key: ProductSortKey): boolean {
+  return key === 'PRICE' || key === 'RATING';
+}
+
+/**
+ * The sort key of p as SQL; the relevance needs the text match, the position the collection, the price the filters
+ * and the popularity the time.
+ */
+export function sortKey(
+  key: ProductSortKey,
+  score: Prisma.Sql | undefined,
+  collectionId?: string,
+  context?: { filters: ProductSearchFilters; now: Date },
+): Prisma.Sql {
   if (key === 'RELEVANCE') {
     if (!score) throw new Error('RELEVANCE sort needs a text match');
     return score;
@@ -314,6 +352,11 @@ export function sortKey(key: ProductSortKey, score: Prisma.Sql | undefined, coll
     if (!collectionId) throw new Error('POSITION sort needs a collection');
     return collectionPosition(collectionId);
   }
+  if (key === 'PRICE' || key === 'POPULARITY') {
+    if (!context) throw new Error(`${key} sort needs the filters and the time`);
+    return key === 'PRICE' ? lowestMatchingPrice(context.filters, context.now) : unitsSold(context.now);
+  }
+  if (key === 'RATING') return Prisma.sql`p."ratingAverage"`;
   if (key === 'NAME') return Prisma.sql`p."name"`;
   return key === 'CREATED_AT' ? Prisma.sql`p."createdAt"` : Prisma.sql`p."updatedAt"`;
 }
@@ -321,36 +364,46 @@ export function sortKey(key: ProductSortKey, score: Prisma.Sql | undefined, coll
 function cursorKey(cursor: SearchCursor): Prisma.Sql {
   if (cursor.sort === 'RELEVANCE') return Prisma.sql`${cursor.key}::float8`;
   if (cursor.sort === 'NAME') return Prisma.sql`${cursor.key}::text`;
-  if (cursor.sort === 'POSITION') return Prisma.sql`${cursor.key}::int`;
+  if (cursor.sort === 'POSITION' || cursor.sort === 'POPULARITY') return Prisma.sql`${cursor.key}::int`;
+  if (cursor.sort === 'PRICE' || cursor.sort === 'RATING') return Prisma.sql`${cursor.key}::numeric`;
   return Prisma.sql`${cursor.key}::timestamp(3)`;
 }
 
-/** Rows after the cursor in the order key `direction`, id ascending. */
-function afterCursor(cursor: SearchCursor | undefined, direction: SortDirection): Prisma.Sql {
+/**
+ * Rows after the cursor in the order key `direction`, id ascending. A key that may be NULL sorts NULLs last: after a
+ * non-NULL key every NULL row still follows; after a NULL key only NULL rows with a greater id.
+ */
+function afterCursor(cursor: SearchCursor | undefined, direction: SortDirection, nullable: boolean): Prisma.Sql {
   if (!cursor) return Prisma.empty;
+  if (nullable && cursor.key === null) return Prisma.sql`WHERE (m."k" IS NULL AND m."id" > ${cursor.id})`;
   const key = cursorKey(cursor);
   const beyond = direction === 'DESC' ? Prisma.sql`m."k" < ${key}` : Prisma.sql`m."k" > ${key}`;
-  return Prisma.sql`WHERE (${beyond} OR (m."k" = ${key} AND m."id" > ${cursor.id}))`;
+  const nulls = nullable ? Prisma.sql` OR m."k" IS NULL` : Prisma.empty;
+  return Prisma.sql`WHERE (${beyond} OR (m."k" = ${key} AND m."id" > ${cursor.id})${nulls})`;
 }
 
 /**
  * One statement for a page: the total number of matches (ignoring the cursor) and up to `limit` rows after the
- * cursor as JSON [{id, k}], ordered by the key then id, so ties never repeat or skip a row between pages.
+ * cursor as JSON [{id, k}], ordered by the key then id, so ties never repeat or skip a row between pages. With
+ * `nullable`, rows without a key come last in either direction.
  */
 export function pageQuery(args: {
   conditions: Prisma.Sql[];
   key: Prisma.Sql;
   direction: SortDirection;
+  nullable?: boolean;
   cursor?: SearchCursor;
   limit: number;
 }): Prisma.Sql {
-  const order = args.direction === 'DESC' ? Prisma.sql`DESC` : Prisma.sql`ASC`;
+  const nullable = args.nullable ?? false;
+  const direction = args.direction === 'DESC' ? 'DESC' : 'ASC';
+  const order = Prisma.raw(nullable ? `${direction} NULLS LAST` : direction);
   return Prisma.sql`
     WITH matched AS (SELECT p."id", ${args.key} AS "k" FROM "Product" p ${where(args.conditions)})
     SELECT (SELECT count(*) FROM matched)::int AS "total",
            COALESCE((
              SELECT json_agg(json_build_object('id', page."id", 'k', page."k") ORDER BY page."k" ${order}, page."id")
-             FROM (SELECT m."id", m."k" FROM matched m ${afterCursor(args.cursor, args.direction)}
+             FROM (SELECT m."id", m."k" FROM matched m ${afterCursor(args.cursor, args.direction, nullable)}
                    ORDER BY m."k" ${order}, m."id" LIMIT ${args.limit}) page
            ), '[]'::json) AS "rows"`;
 }

@@ -5275,6 +5275,21 @@ enum ProductSortField {
   NAME
 
   """
+  Units sold in the last 30 days (UTC, today included) net of units refunded, from the analytics rollups (up to 15 minutes behind)
+  """
+  POPULARITY
+
+  """
+  Lowest active variant price (within priceMin/priceMax, and sellable with inStock true; promotions and price lists not applied); products without a price come last in either order
+  """
+  PRICE
+
+  """
+  Average review rating; products without reviews come last in either order
+  """
+  RATING
+
+  """
   Best search match first (ignores sortOrder); without search text, newest first
   """
   RELEVANCE

@@ -1,8 +1,9 @@
 import { ProductSortKey, SortDirection } from '../product-search.port';
 
 // Keyset cursor of the Postgres adapter: the sort key value and id of the last row, opaque to clients. The key is the
-// value Postgres returned (a float8 rank, a name, a timestamp as ISO text, or a collection position), so comparing it
-// back is exact.
+// value Postgres returned (a float8 rank, a name, a timestamp as ISO text, a collection position, a price or rating
+// (numeric, null when missing; at most 14 digits, so exact as a JSON number) or a units count), so comparing it back is
+// exact.
 
 /** How the search text matched: full-text, or trigram name similarity when full-text found nothing. */
 export type TextMatchMode = 'FTS' | 'FUZZY';
@@ -11,7 +12,7 @@ export interface SearchCursor {
   sort: ProductSortKey;
   direction: SortDirection;
   mode?: TextMatchMode;
-  key: number | string;
+  key: number | string | null;
   id: string;
 }
 
@@ -19,7 +20,7 @@ interface Encoded {
   s: ProductSortKey;
   d: SortDirection;
   m?: TextMatchMode;
-  k: number | string;
+  k: number | string | null;
   i: string;
 }
 
@@ -34,7 +35,8 @@ const TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?$/;
 
 function keyFits(sort: ProductSortKey, key: unknown): boolean {
   if (sort === 'RELEVANCE') return typeof key === 'number' && Number.isFinite(key);
-  if (sort === 'POSITION') return Number.isInteger(key);
+  if (sort === 'PRICE' || sort === 'RATING') return key === null || (typeof key === 'number' && Number.isFinite(key));
+  if (sort === 'POSITION' || sort === 'POPULARITY') return Number.isInteger(key);
   if (sort === 'NAME') return typeof key === 'string';
   return typeof key === 'string' && TIMESTAMP.test(key);
 }
@@ -52,5 +54,5 @@ export function decodeCursor(raw: string, sort: ProductSortKey, direction: SortD
   if (s !== sort || d !== direction || typeof i !== 'string' || i === '') return null;
   if (m !== undefined && m !== 'FTS' && m !== 'FUZZY') return null;
   if (!keyFits(sort, k)) return null;
-  return { sort, direction, mode: m, key: k as number | string, id: i };
+  return { sort, direction, mode: m, key: k as number | string | null, id: i };
 }

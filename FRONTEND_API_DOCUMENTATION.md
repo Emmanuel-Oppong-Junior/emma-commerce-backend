@@ -108,7 +108,7 @@ feature/
 ### Auth Strategy
 
 - **Default**: all routes require Bearer JWT unless decorated with `@Auth(AuthType.None)`.
-- **Optional sign-in** (P2-W.1): the public catalogue queries `products`, `product`, `brands`, `brand` and `categories` work without a token, and honour one when it is sent, so a signed-in customer sees their own prices (`Variant.customerPrice`, `priceTiers`, and their group and first-order promotions in `discountedPrice`). A token that is sent must be valid: an invalid or expired one fails with `UNAUTHENTICATED` (refresh it, or send no token), it never falls back to the anonymous view.
+- **Optional sign-in** (P2-W.1): the public catalogue queries `products`, `product` and every storefront taxonomy read (P10-C.4: `categories`, `category`, `categoryBySlug`, `subCategories`, `subCategory`, `subCategoryBySlug`, `brands`, `brand`, `brandBySlug`, `tags`, `tag`) work without a token, and honour one when it is sent, so a signed-in customer sees their own prices (`Variant.customerPrice`, `priceTiers`, and their group and first-order promotions in `discountedPrice`). A token that is sent must be valid: an invalid or expired one fails with `UNAUTHENTICATED` (refresh it, or send no token), it never falls back to the anonymous view.
 - Access token: short-lived (default 1 hour, `JWT_ACCESS_TOKEN_TTL`).
 - Refresh token: longer-lived (default 24 hours, `JWT_REFRESH_TOKEN_TTL`), stored **hashed** in the `RefreshToken` database table.
 - Refresh tokens are **rotated** on use — old token is revoked, new pair is issued atomically. Replaying a used refresh token signs the user out everywhere (see [Section 5](#5-authentication--authorization)).
@@ -714,12 +714,14 @@ query {
 
 // ProductSortArgs
 {
-  sortBy?: ProductSortField;  // RELEVANCE | CREATED_AT | NAME | UPDATED_AT; default RELEVANCE with search text, else CREATED_AT
+  sortBy?: ProductSortField;  // RELEVANCE | CREATED_AT | NAME | UPDATED_AT | PRICE | RATING | POPULARITY; default RELEVANCE with search text, else CREATED_AT
   sortOrder: SortOrder;       // DESC (default) | ASC; RELEVANCE is always best first
 }
 ```
 
-**Filters (P6-S.1).** Every filter given applies (they combine with AND; none replaces another). `priceMin`/`priceMax` compare with an active variant's stored selling `price` (tax included, before promotions and B2B price lists: a list price or promotion can make the price the customer pays lower than the filter suggests; filter on the shelf price). With both bounds, one variant must be inside both. `inStock: true` keeps a product when one of its active variants has units a customer can buy now, exactly like `Variant.available > 0` and `Product.inStock`: unreserved units at its best location serving customers, units of expired lots left out; `inStock: false` keeps the products none of whose variants can be bought. With `inStock: true` and a price bound the **same** variant must be in stock and in range (`priceMax: "50", inStock: true` needs a variant that costs at most 50 and is in stock). There is no price or stock sort.
+**Filters (P6-S.1).** Every filter given applies (they combine with AND; none replaces another). `priceMin`/`priceMax` compare with an active variant's stored selling `price` (tax included, before promotions and B2B price lists: a list price or promotion can make the price the customer pays lower than the filter suggests; filter on the shelf price). With both bounds, one variant must be inside both. `inStock: true` keeps a product when one of its active variants has units a customer can buy now, exactly like `Variant.available > 0` and `Product.inStock`: unreserved units at its best location serving customers, units of expired lots left out; `inStock: false` keeps the products none of whose variants can be bought. With `inStock: true` and a price bound the **same** variant must be in stock and in range (`priceMax: "50", inStock: true` needs a variant that costs at most 50 and is in stock). There is no stock sort.
+
+**Sorting (P10-C.4).** `PRICE` sorts by the lowest price among the active variants that make the product match: within `priceMin`/`priceMax`, and sellable with `inStock: true` (the stored selling `price`, tax included, before promotions and price lists, like the price filter). `RATING` sorts by the `Product.rating` average. `POPULARITY` ("best selling") sorts by units sold in the last 30 UTC days (today included) minus units refunded in them, from the analytics rollups (rebuilt every 15 minutes, so up to 15 minutes behind). Products without a price or without reviews come **last** in either direction. Each honours `sortOrder` (`PRICE` + `ASC` = "Price: low to high"; "Top rated" and "Best selling" are `DESC`, the default). The same sorts work on `adminProducts` and `Collection.products`.
 
 **Search (P6-S.1).** `search` uses web-search syntax: words must all match (`kente scarf`), `"quoted phrase"`, `OR`, `-exclude`; any other punctuation (`' : & | ! ( ) < *`) is accepted and never fails. It matches the product name (weight highest), its brand, category, sub-category and tag names, then its short description and description, as whole words without stemming (`shoe` does not find `shoes`; text in Twi, Ga or Ewe and brand names are matched as written). When the words match nothing under the other filters, names similar to each word are matched instead, so typos and partial words still find products (`samsnug` → "Samsung Galaxy S24", `galx` → "Galaxy ..."). Text that is blank or only punctuation is no search. Results come best match first unless `sortBy` says otherwise.
 
@@ -1003,7 +1005,7 @@ Promotions target variants, products, categories or brands from the promotion si
 
 #### `category`
 - **Type**: Query
-- **Auth Required**: Yes (any signed-in user; unlike `categories`, this one is not public)
+- **Auth Required**: No (optional sign-in, like `categories`)
 - **Args**: `id: String!`
 - **Response**: `Category | null`
 
@@ -1046,13 +1048,13 @@ Promotions target variants, products, categories or brands from the promotion si
 
 ### 2.5 SubCategories
 
-Resolver default: `ADMIN`, `SUPER_ADMIN`; reads are open to any signed-in user.
+Writes need `catalog.taxonomy.write`; reads are public (optional sign-in, P10-C.4).
 
 ---
 
 #### `subCategories`
 - **Type**: Query
-- **Auth Required**: Yes (any signed-in user)
+- **Auth Required**: No (optional sign-in)
 - **Response**: `[SubCategory!]!`, sorted by name
 
 **`SubCategory` Object Type**:
@@ -1075,7 +1077,7 @@ Resolver default: `ADMIN`, `SUPER_ADMIN`; reads are open to any signed-in user.
 
 #### `subCategory`
 - **Type**: Query
-- **Auth Required**: Yes (any signed-in user)
+- **Auth Required**: No (optional sign-in)
 - **Args**: `id: String!`
 - **Response**: `SubCategory | null`
 
@@ -1179,13 +1181,13 @@ Resolver default: `ADMIN`, `SUPER_ADMIN`; reads are open to any signed-in user.
 
 ### 2.7 Tags
 
-Resolver default: `ADMIN`, `SUPER_ADMIN`; reads are open to any signed-in user.
+Writes need `catalog.taxonomy.write`; reads are public (optional sign-in, P10-C.4).
 
 ---
 
 #### `tags`
 - **Type**: Query
-- **Auth Required**: Yes (any signed-in user)
+- **Auth Required**: No (optional sign-in)
 - **Response**: `[Tag!]!`
 
 **`Tag` Object Type**:
@@ -1203,7 +1205,7 @@ Resolver default: `ADMIN`, `SUPER_ADMIN`; reads are open to any signed-in user.
 
 #### `tag`
 - **Type**: Query
-- **Auth Required**: Yes (any signed-in user)
+- **Auth Required**: No (optional sign-in)
 - **Args**: `tagId: String!`
 - **Response**: `Tag!` (`NOT_FOUND` if unknown)
 

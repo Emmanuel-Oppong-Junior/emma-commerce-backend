@@ -465,6 +465,115 @@ describe('Product search (e2e)', () => {
     });
   });
 
+  describe('sorting by price, rating and popularity (UAT-012)', () => {
+    const sorted = (filter: string, sortBy: string, order: string, first = 100) =>
+      ids(
+        `paginationArgs: { first: ${first} }, filterArgs: { ${filter} }, sortArgs: { sortBy: ${sortBy}, sortOrder: ${order} }`,
+      );
+    const daysAgo = (days: number) => {
+      const now = new Date();
+      return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - days));
+    };
+    const rollup = (variantId: string, productId: string, day: Date, unitsSold: number, unitsRefunded = 0) => ({
+      day,
+      variantId,
+      productId,
+      unitsSold,
+      sales: unitsSold * 10,
+      unitsRefunded,
+      refunds: unitsRefunded * 10,
+      unitsRestocked: 0,
+      costedNetSales: 0,
+      cogs: 0,
+      unknownCostUnits: 0,
+      unknownCostNetSales: 0,
+    });
+
+    beforeAll(async () => {
+      await prisma.product.update({ where: { id: 's_galaxy' }, data: { ratingCount: 2, ratingAverage: 4.5 } });
+      await prisma.product.update({ where: { id: 's_iphone' }, data: { ratingCount: 1, ratingAverage: 4.8 } });
+      await prisma.analyticsDailyVariant.createMany({
+        data: [
+          rollup('s_v_case', 's_case', daysAgo(0), 10),
+          // 12 sold, 9 refunded: 3 net.
+          rollup('s_v_galaxy', 's_galaxy', daysAgo(5), 12, 9),
+          // Outside the 30-day window.
+          rollup('s_v_iphone', 's_iphone', daysAgo(30), 50),
+        ],
+      });
+    });
+
+    afterAll(async () => {
+      await prisma.analyticsDailyVariant.deleteMany({
+        where: { productId: { in: ['s_case', 's_galaxy', 's_iphone'] } },
+      });
+      await prisma.product.updateMany({
+        where: { id: { in: ['s_galaxy', 's_iphone'] } },
+        data: { ratingCount: 0, ratingAverage: null },
+      });
+    });
+
+    it('sorts by the lowest active variant price, low to high and high to low', async () => {
+      expect(await sorted('categoryId: "s_cat_phones"', 'PRICE', 'ASC')).toEqual(['s_case', 's_galaxy', 's_iphone']);
+      expect(await sorted('categoryId: "s_cat_phones"', 'PRICE', 'DESC')).toEqual(['s_iphone', 's_galaxy', 's_case']);
+      // Gari's cheapest pack (20) is below Shito (25); with priceMin 21 its price is the 80 pack that matched.
+      expect(await sorted('categoryId: "s_cat_food"', 'PRICE', 'ASC')).toEqual(['s_gari', 's_shito']);
+      expect(await sorted('categoryId: "s_cat_food", priceMin: "21"', 'PRICE', 'ASC')).toEqual(['s_shito', 's_gari']);
+    });
+
+    it('sorts by rating, products without reviews last in either order', async () => {
+      expect(await sorted('categoryId: "s_cat_phones"', 'RATING', 'DESC')).toEqual(['s_iphone', 's_galaxy', 's_case']);
+      expect(await sorted('categoryId: "s_cat_phones"', 'RATING', 'ASC')).toEqual(['s_galaxy', 's_iphone', 's_case']);
+    });
+
+    it('sorts by units sold in the last 30 days net of refunds', async () => {
+      expect(await sorted('categoryId: "s_cat_phones"', 'POPULARITY', 'DESC')).toEqual([
+        's_case',
+        's_galaxy',
+        's_iphone',
+      ]);
+      expect(await sorted('categoryId: "s_cat_phones"', 'POPULARITY', 'ASC')).toEqual([
+        's_iphone',
+        's_galaxy',
+        's_case',
+      ]);
+    });
+
+    it.each(['PRICE', 'RATING', 'POPULARITY'])(
+      'pages through %s one product at a time without repeating or skipping',
+      async (sortBy) => {
+        for (const filter of ['categoryId: "s_cat_phones"', 'tagName: "tie-breaker"']) {
+          for (const order of ['ASC', 'DESC']) {
+            const all = await sorted(filter, sortBy, order);
+            const seen: string[] = [];
+            let after: string | undefined;
+            for (let page = 0; page < 10; page += 1) {
+              const body = await products(
+                `paginationArgs: { first: 1${after ? `, after: "${after}"` : ''} }, filterArgs: { ${filter} }, sortArgs: { sortBy: ${sortBy}, sortOrder: ${order} }`,
+              );
+              expect(body.errors).toBeUndefined();
+              const { edges } = body.data!.products;
+              seen.push(...edges.map((edge) => edge.node.id));
+              if (!edges.length) break;
+              after = edges[edges.length - 1].cursor;
+            }
+            expect(seen).toEqual(all);
+          }
+        }
+        // Ties (same price, no rating, nothing sold) go by id.
+        for (const order of ['ASC', 'DESC']) {
+          expect(await sorted('tagName: "tie-breaker"', sortBy, order)).toEqual([
+            's_tie_1',
+            's_tie_2',
+            's_tie_3',
+            's_tie_4',
+            's_tie_5',
+          ]);
+        }
+      },
+    );
+  });
+
   // Runs last: its products would change the exact lists above.
   describe('facets and attribute filters (P6-S.2)', () => {
     const FACETS = `totalCount inStockCount price { min { amount } max { amount } }

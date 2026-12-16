@@ -19,6 +19,7 @@ import {
   FUZZY_WORD_SIMILARITY,
   pageQuery,
   sortKey,
+  sortKeyMayBeNull,
   suggestionQuery,
   textMatch,
 } from './product-search-sql';
@@ -65,8 +66,9 @@ export class PostgresProductSearch extends ProductSearch {
     if (match) conditions.push(match.condition);
     const query = pageQuery({
       conditions,
-      key: sortKey(sort.key, match?.score, filters.collectionId),
+      key: sortKey(sort.key, match?.score, filters.collectionId, { filters, now }),
       direction: sort.direction,
+      nullable: sortKeyMayBeNull(sort.key),
       cursor,
       limit: first + 1,
     });
