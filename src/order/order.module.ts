@@ -24,6 +24,7 @@ import { ShipmentsService } from './shipments.service';
 import { ShipmentsRepository } from './shipments.repository';
 import { ShipmentsResolver } from './shipments.resolver';
 import { OrderTrackingResolver } from './order-tracking.resolver';
+import { OrderCompletionModule } from './completion/order-completion.module';
 
 @Module({
   providers: [
@@ -56,6 +57,7 @@ import { OrderTrackingResolver } from './order-tracking.resolver';
     FraudModule,
     CodModule,
     LoyaltyLedgerModule,
+    OrderCompletionModule,
   ],
   exports: [OrdersService, OrdersRepository, ShipmentsService, ShipmentsRepository],
 })

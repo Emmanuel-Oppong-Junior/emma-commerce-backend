@@ -19,21 +19,50 @@ const shipped = (status: ShipmentStatus, a: number, b = 0): AllocatedShipment =>
   items: [...(a > 0 ? [{ orderItemId: 'a', quantity: a }] : []), ...(b > 0 ? [{ orderItemId: 'b', quantity: b }] : [])],
 });
 
+const none = new Map<string, number>();
+
 describe('unshippedQuantities', () => {
   it('takes every non-cancelled shipment off the ordered quantities', () => {
-    const remaining = unshippedQuantities(lines, [
-      shipped(ShipmentStatus.DELIVERED, 1),
-      shipped(ShipmentStatus.PENDING, 1, 1),
-      shipped(ShipmentStatus.CANCELLED, 1),
-    ]);
+    const remaining = unshippedQuantities(
+      lines,
+      [
+        shipped(ShipmentStatus.DELIVERED, 1),
+        shipped(ShipmentStatus.PENDING, 1, 1),
+        shipped(ShipmentStatus.CANCELLED, 1),
+      ],
+      none,
+    );
 
     expect(Object.fromEntries(remaining)).toEqual({ a: 1, b: 0 });
+  });
+
+  it('takes refunded units off too, never below zero (UAT-058)', () => {
+    const remaining = unshippedQuantities(
+      lines,
+      [shipped(ShipmentStatus.DELIVERED, 1, 1)],
+      new Map([
+        ['a', 1],
+        ['b', 1],
+      ]),
+    );
+
+    expect(Object.fromEntries(remaining)).toEqual({ a: 1, b: 0 });
+  });
+
+  it('gives a returned shipment’s units back, like a cancelled one (UAT-078)', () => {
+    const remaining = unshippedQuantities(
+      lines,
+      [shipped(ShipmentStatus.DELIVERED, 1), shipped(ShipmentStatus.RETURNED, 2, 1)],
+      none,
+    );
+
+    expect(Object.fromEntries(remaining)).toEqual({ a: 2, b: 1 });
   });
 });
 
 describe('planShipment', () => {
   it('ships every unshipped unit when no lines are requested, leaving out lines already shipped', () => {
-    expect(planShipment(ONLINE, lines, [shipped(ShipmentStatus.PACKED, 1, 1)])).toEqual({
+    expect(planShipment(ONLINE, lines, [shipped(ShipmentStatus.PACKED, 1, 1)], none)).toEqual({
       ok: true,
       lines: [{ orderItemId: 'a', quantity: 2 }],
     });
@@ -41,7 +70,7 @@ describe('planShipment', () => {
 
   it('ships the requested units within what is unshipped', () => {
     expect(
-      planShipment(ONLINE, lines, [shipped(ShipmentStatus.PENDING, 1)], [{ orderItemId: 'a', quantity: 2 }]),
+      planShipment(ONLINE, lines, [shipped(ShipmentStatus.PENDING, 1)], none, [{ orderItemId: 'a', quantity: 2 }]),
     ).toEqual({
       ok: true,
       lines: [{ orderItemId: 'a', quantity: 2 }],
@@ -50,23 +79,62 @@ describe('planShipment', () => {
 
   it('refuses over-allocation as a conflict', () => {
     expect(
-      planShipment(ONLINE, lines, [shipped(ShipmentStatus.PENDING, 2)], [{ orderItemId: 'a', quantity: 2 }]),
+      planShipment(ONLINE, lines, [shipped(ShipmentStatus.PENDING, 2)], none, [{ orderItemId: 'a', quantity: 2 }]),
     ).toEqual({
       ok: false,
       conflict: true,
       reason: SHIPMENT_QUANTITY_EXCEEDED,
-      problem: 'Order line "a" has 1 unit(s) not yet in a shipment; 2 requested',
+      problem: 'Order line "a" has 1 unit(s) left to ship; 2 requested',
     });
   });
 
   it('gives a cancelled shipment’s units back', () => {
     expect(
-      planShipment(ONLINE, lines, [shipped(ShipmentStatus.CANCELLED, 3)], [{ orderItemId: 'a', quantity: 3 }]).ok,
+      planShipment(ONLINE, lines, [shipped(ShipmentStatus.CANCELLED, 3)], none, [{ orderItemId: 'a', quantity: 3 }]).ok,
     ).toBe(true);
   });
 
+  it('leaves refunded units out of a new shipment, and refuses them when named (UAT-058)', () => {
+    const refunded = new Map([['b', 1]]);
+    expect(planShipment(ONLINE, lines, [shipped(ShipmentStatus.DELIVERED, 1)], refunded)).toEqual({
+      ok: true,
+      lines: [{ orderItemId: 'a', quantity: 2 }],
+    });
+    expect(
+      planShipment(ONLINE, lines, [shipped(ShipmentStatus.DELIVERED, 1)], refunded, [
+        { orderItemId: 'b', quantity: 1 },
+      ]),
+    ).toEqual({
+      ok: false,
+      conflict: true,
+      reason: SHIPMENT_QUANTITY_EXCEEDED,
+      problem: 'Order line "b" has 0 unit(s) left to ship; 1 requested',
+    });
+    expect(
+      planShipment(
+        ONLINE,
+        lines,
+        [shipped(ShipmentStatus.DELIVERED, 2)],
+        new Map([
+          ['a', 1],
+          ['b', 1],
+        ]),
+      ),
+    ).toMatchObject({ ok: false, reason: NOTHING_TO_SHIP });
+  });
+
+  it('ships a returned shipment’s units again (UAT-078)', () => {
+    expect(planShipment(ONLINE, lines, [shipped(ShipmentStatus.RETURNED, 3, 1)], none)).toEqual({
+      ok: true,
+      lines: [
+        { orderItemId: 'a', quantity: 3 },
+        { orderItemId: 'b', quantity: 1 },
+      ],
+    });
+  });
+
   it('refuses when everything is already in a shipment', () => {
-    expect(planShipment(ONLINE, lines, [shipped(ShipmentStatus.PENDING, 3, 1)])).toMatchObject({
+    expect(planShipment(ONLINE, lines, [shipped(ShipmentStatus.PENDING, 3, 1)], none)).toMatchObject({
       ok: false,
       conflict: true,
       reason: NOTHING_TO_SHIP,
@@ -84,28 +152,26 @@ describe('planShipment', () => {
     ],
     [[{ orderItemId: 'a', quantity: 0 }], 'Quantity of order line "a" must be a whole number above 0'],
   ])('refuses a bad request %#', (requested, problem) => {
-    expect(planShipment(ONLINE, lines, [], requested)).toEqual({ ok: false, problem });
+    expect(planShipment(ONLINE, lines, [], none, requested)).toEqual({ ok: false, problem });
   });
 
   it('ships a cash-on-delivery order only whole, in one shipment', () => {
-    expect(planShipment(CASH_ON_DELIVERY, lines, [])).toEqual({
+    expect(planShipment(CASH_ON_DELIVERY, lines, [], none)).toEqual({
       ok: true,
       lines: [
         { orderItemId: 'a', quantity: 3 },
         { orderItemId: 'b', quantity: 1 },
       ],
     });
-    expect(planShipment(CASH_ON_DELIVERY, lines, [], [{ orderItemId: 'a', quantity: 3 }])).toMatchObject({
+    expect(planShipment(CASH_ON_DELIVERY, lines, [], none, [{ orderItemId: 'a', quantity: 3 }])).toMatchObject({
       ok: false,
       reason: COD_ORDER_NOT_SPLIT,
     });
-    expect(planShipment(CASH_ON_DELIVERY, lines, [shipped(ShipmentStatus.CANCELLED, 3, 1)]).ok).toBe(true);
+    expect(planShipment(CASH_ON_DELIVERY, lines, [shipped(ShipmentStatus.CANCELLED, 3, 1)], none).ok).toBe(true);
   });
 });
 
 describe('isOrderDelivered', () => {
-  const none = new Map<string, number>();
-
   it('is true once every unit is in a delivered shipment', () => {
     expect(
       isOrderDelivered(lines, [shipped(ShipmentStatus.DELIVERED, 2), shipped(ShipmentStatus.DELIVERED, 1, 1)], none),
@@ -121,6 +187,12 @@ describe('isOrderDelivered', () => {
       ),
     ).toBe(false);
     expect(isOrderDelivered(lines, [shipped(ShipmentStatus.DELIVERED, 2, 1)], none)).toBe(false);
+  });
+
+  it('is false while a returned shipment’s units are neither shipped again nor refunded (UAT-078)', () => {
+    const returned = [shipped(ShipmentStatus.DELIVERED, 1, 1), shipped(ShipmentStatus.RETURNED, 2)];
+    expect(isOrderDelivered(lines, returned, none)).toBe(false);
+    expect(isOrderDelivered(lines, returned, new Map([['a', 2]]))).toBe(true);
   });
 
   it('counts refunded units as done, but needs a delivery', () => {

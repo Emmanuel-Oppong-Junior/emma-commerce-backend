@@ -16,6 +16,7 @@ import {
 import { autoRefundKey } from '../payment/payment-verification';
 import { intentAllowedFrom, statusAfterRefunds } from '../payment/payment-intent-status';
 import { transitionOrder } from '../order/order-transition';
+import { OrderCompletion } from '../order/completion/order-completion.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { OutboxService } from '../outbox/outbox.service';
 import { RefundLedger, refundableAmount } from './refund-cap';
@@ -79,6 +80,7 @@ export class RefundRepository {
     private readonly prisma: PrismaService,
     private readonly outbox: OutboxService,
     private readonly loyalty: LoyaltyLedger,
+    private readonly completion: OrderCompletion,
   ) {}
 
   async findByReturnRequest(returnRequestId: string): Promise<Refund | null> {
@@ -115,6 +117,9 @@ export class RefundRepository {
     onOpened: (tx: Tx, refund: Refund) => Promise<void>,
   ): Promise<OpenedRefund> {
     return this.prisma.$transaction(async (tx) => {
+      // The order row first (as shipment changes and cancellations lock it), so units refunded and units put in a
+      // shipment are decided one at a time (UAT-058).
+      await tx.$queryRaw`SELECT 1 FROM "Order" WHERE "id" = ${request.orderId} FOR UPDATE`;
       const order = await tx.order.findUnique({ where: { id: request.orderId }, select: { deleted: true } });
       if (!order || order.deleted) throw new NotFoundException(`Order "${request.orderId}" not found`);
       const payment = await tx.paymentAttempt.findFirst({
@@ -470,11 +475,13 @@ export class RefundRepository {
   }
 
   /**
-   * A refund has moved money: the payment machine follows, the order's loyalty points follow the goods refunded, and
-   * the customer is told (by the worker, via the outbox).
+   * A refund has moved money: the payment machine follows, an order in fulfilment whose units are now all delivered
+   * or refunded completes (UAT-078), the order's loyalty points follow the goods refunded, and the customer is told
+   * (by the worker, via the outbox).
    */
   private async followProcessed(tx: Tx, refund: Refund): Promise<void> {
     const orderId = await this.followRefund(tx, refund);
+    await this.completion.completeIfDelivered(tx, orderId, { actorId: refund.createdById ?? undefined });
     await this.loyalty.settleOrder(tx, orderId, new Date());
     await this.outbox.record(tx, {
       type: 'refund.succeeded.v1',

@@ -8,13 +8,21 @@ import { RefundsService } from './refunds.service';
 import { RefundsResolver } from './refunds.resolver';
 import { RefundRepository } from './refund.repository';
 import { OrderRefundsResolver } from './order-refunds.resolver';
+import { OrderCompletionModule } from '../order/completion/order-completion.module';
 
 /**
  * Refunds of order payments. Its own module so OrderModule (cancellation refunds) and ReturnsModule (return refunds,
  * which also needs OrderModule for exchanges) can both use it.
  */
 @Module({
-  imports: [CommonsModule, PaymentProvidersModule, OutboxModule, DisputesModule, LoyaltyLedgerModule],
+  imports: [
+    CommonsModule,
+    PaymentProvidersModule,
+    OutboxModule,
+    DisputesModule,
+    LoyaltyLedgerModule,
+    OrderCompletionModule,
+  ],
   providers: [RefundsService, RefundsResolver, RefundRepository, OrderRefundsResolver],
   exports: [RefundsService, RefundRepository],
 })
