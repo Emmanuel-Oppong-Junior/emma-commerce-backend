@@ -29,6 +29,7 @@
    - [Reviews](#217-reviews)
    - [Product questions and answers](#217a-product-questions-and-answers)
    - [Recently viewed products](#217b-recently-viewed-products)
+   - [Contacting the store (support threads)](#217c-contacting-the-store-support-threads)
    - [Tax](#218-tax)
    - [Analytics](#219-analytics)
    - [Addresses](#220-addresses)
@@ -3481,6 +3482,56 @@ New in P6-G.3 (additive, no breaking change).
 
 ---
 
+### 2.17c Contacting the store (support threads)
+
+**Rules (P10-K.4).** A signed-in customer writes to the store about one of their own orders or in general; staff with `support.message` (Owner, Manager, Support) reply. A thread is a conversation with a subject (3–120 characters) and messages (1–2000 characters, both trimmed). Messages cannot be edited or deleted. Status:
+
+| Status | Meaning | Moves to |
+|---|---|---|
+| `OPEN` | Waiting for the store (new, or the customer wrote last) | `AWAITING_CUSTOMER` (staff reply), `CLOSED` |
+| `AWAITING_CUSTOMER` | The store replied | `OPEN` (customer writes), `CLOSED` |
+| `CLOSED` | Done (`closedAt` set) | `OPEN` (the customer writes again, or staff `reopenSupportThread`) |
+
+Staff cannot reply to a closed thread (`CONFLICT` + `reason: SUPPORT_THREAD_CLOSED`; reopen it first); closing a closed thread is the same refusal, reopening one that is not closed `SUPPORT_THREAD_NOT_CLOSED`. Each staff reply emails the customer and adds an in-app feed entry (`refType: "SupportThread"`, `refId` = thread id). Customers see a staff author only as `staffDisplayName` (the staff member's first name, else the store's trading name), never their email. Another customer's thread or order is `NOT_FOUND`. A guest order can be asked about once it is attached to the account (P6-G.1). Opening a thread and writing in it are rate-limited (10 a minute).
+
+**`SupportThread` Object Type**:
+
+```typescript
+{
+  id: string;
+  customerId: string;           // staff with support.message only (FORBIDDEN for the customer); look up with user(id)
+  customer: PublicProfile;      // { displayName }
+  orderId?: string;             // null: a general question, or the order was deleted
+  orderNumber?: number;
+  subject: string;
+  status: SupportThreadStatus;  // OPEN | AWAITING_CUSTOMER | CLOSED
+  lastCustomerMessageAt: DateTime;
+  lastStaffMessageAt?: DateTime;
+  customerReadAt?: DateTime;    // set by markSupportThreadRead and by the customer's own messages
+  hasUnreadReply: boolean;      // the store wrote after customerReadAt
+  closedAt?: DateTime;
+  messages(first: Int = 50, after: ID): [SupportMessage!]!   // oldest first, first 1-100; after = last message id
+  createdAt: DateTime;
+}
+// SupportMessage: { id, authorType: CUSTOMER | STAFF, staffDisplayName?: string (null for the customer),
+//                   staffId?: ID (staff with support.message only), body, createdAt }
+```
+
+Customers (customers only; staff accounts get `FORBIDDEN`):
+- `openSupportThread(input: { orderId: ID, subject: String!, body: String! }): SupportThread!`: `orderId` optional; not yours: `NOT_FOUND`.
+- `sendSupportMessage(input: { threadId: ID!, body: String! }): SupportThread!`: the thread becomes `OPEN` (a closed one reopens).
+- `markSupportThreadRead(threadId: ID!): SupportThread!`; `closeMySupportThread(threadId: ID!): SupportThread!`.
+- `mySupportThreads(first: Int = 20, after: ID): [SupportThread!]!` (newest first; `first` 1-50), `mySupportThread(threadId: ID!): SupportThread!`.
+
+Staff (`support.message`):
+- `supportThreads(status: SupportThreadStatus = OPEN, orderId: ID, first: Int = 20, after: ID): [SupportThread!]!`: `OPEN` longest waiting first (by `lastCustomerMessageAt`), `AWAITING_CUSTOMER` longest since the reply first, `CLOSED` latest closed first.
+- `supportThread(threadId: ID!): SupportThread!`.
+- `replyToSupportThread(input: { threadId: ID!, body: String! }): SupportThread!`, `closeSupportThread(threadId: ID!)`, `reopenSupportThread(threadId: ID!)`: audited (the reply's message id, never its text).
+
+New in P10-K.4 (additive, no breaking change). Staff are not alerted of new customer messages: they work from the `supportThreads` queue.
+
+---
+
 ### 2.18 Tax
 
 All tax operations: `ADMIN`, `SUPER_ADMIN` only.
@@ -4062,7 +4113,7 @@ Authorization is permission-based (ADR-0013). **Permissions** are fixed in code;
 | Manager (`MANAGER`) | Everything the legacy `ADMIN` could do, plus `catalog.price.write`: every permission except `staff.manage`, `store.settings.manage`, `jobs.manage`, `customer.data.export` | Yes |
 | Inventory clerk (`INVENTORY_CLERK`) | `catalog.product.read`, `catalog.product.write`, `catalog.taxonomy.write`, `catalog.media.upload`, `inventory.view`, `inventory.adjust` | No (may opt in) |
 | Cashier (`CASHIER`) | `catalog.product.read`, `order.view`, `order.fulfil`, `payment.view`, `payment.record`, `cod.cash.manage` | No (may opt in) |
-| Support (`SUPPORT`) | `order.view`, `return.manage`, `payment.view`, `user.view`, `review.moderate` | No (may opt in) |
+| Support (`SUPPORT`) | `order.view`, `return.manage`, `payment.view`, `user.view`, `review.moderate`, `support.message` | No (may opt in) |
 | Rider (`RIDER`) | `delivery.ride` (P5-C.1: their own assigned deliveries only) | No (may opt in) |
 
 A Pharmacist role comes with its vertical. The Owner can create **custom roles** from the catalogue (`createStaffRole`).
@@ -4119,6 +4170,7 @@ A Pharmacist role comes with its vertical. The Owner can create **custom roles**
 | `tax.manage` | `taxes`, `tax`, `createTax`, `updateTax`, `deleteTax` |
 | `shipping.manage` | admin shipping zone, rate rule (with step-up) and pickup location queries and mutations |
 | `review.moderate` | `adminDeleteReview` |
+| `support.message` | `supportThreads`, `supportThread`, `replyToSupportThread`, `closeSupportThread`, `reopenSupportThread`; the `SupportThread.customerId` and `SupportMessage.staffId` fields (P10-K.4; held by Owner, Manager and Support) |
 | `user.view` | `users`, `userById`, `userByEmail`, `userByProviderId`, `addresses(userId)`, other users' protected `User` fields |
 | `user.manage` | `updateUser`, `removeUser`, `archiveUser`, `deArchiveUser` (customer accounts; staff accounts also need `staff.manage`) |
 | `customer.data.export` | `addresses` without `userId` (every customer address) |
@@ -5471,6 +5523,7 @@ Messages go out by email (Resend) and SMS (Hubtel), rendered from versioned temp
 | Shipment `FAILED_DELIVERY` (delivery orders) | "Our rider could not deliver your order #…"; never the rider's reason | Email + SMS + feed | Account email; SMS as for the other milestones |
 | Return `APPROVED`, `REJECTED` (with the customer-facing reason), `RECEIVED`, `EXCHANGED` (with the replacement order number) | Return decision | Email + feed | Account email |
 | First store answer to a product question / first store reply to a review | The answer / reply | Email + feed | The asker / author |
+| Every staff reply in a support thread (P10-K.4) | Subject, order number, the staff member's first name and the reply | Email + feed | The thread's customer (account email) |
 | Password changed (`changePassword`), password reset, MFA turned on, email changed | Security notice ("if this was not you…") | Email | The account email; for an email change the previous address, naming the new one masked |
 | Loyalty points expiring within 14 days (at most one notice per 7 days, sent by the 00:50 UTC job) | "N loyalty points expire on <date>" | Email + feed | Account email |
 | `requestGuestOrderLink` / `resendGuestOrderLink` (P10-K.2) | The guest order's link | SMS | The order's verified guest phone |

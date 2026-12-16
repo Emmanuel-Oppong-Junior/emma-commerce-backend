@@ -43,6 +43,7 @@ export const MANAGER_PERMISSIONS: Permission[] = [
   'content.view',
   'content.manage',
   'review.moderate',
+  'support.message',
   'user.view',
   'user.manage',
   'staff.view',

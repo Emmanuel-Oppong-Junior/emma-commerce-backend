@@ -47,6 +47,8 @@ export interface DomainEventPayloads {
   'product_question.answered.v1': { questionId: string };
   /** The store first replied to a customer's review (P10-K.3); the author is told. */
   'review.replied.v1': { reviewId: string };
+  /** Staff replied in a customer's support conversation (P10-K.4); the customer is emailed and gets a feed entry. */
+  'support.thread_replied.v1': { threadId: string; messageId: string };
   /** Some of a customer's loyalty points expire soon (P10-K.3): the points of the lots reminded, earliest expiry. */
   'loyalty.points_expiring.v1': { userId: string; points: number; expiresAt: string };
   /** Available stock of a variant at a location fell to its low-stock threshold (raised once per crossing). */
@@ -90,6 +92,7 @@ export const DOMAIN_EVENT_QUEUES: Record<DomainEventType, JobQueue> = {
   'cod.remittance_discrepancy.v1': JobQueue.NOTIFICATIONS,
   'product_question.answered.v1': JobQueue.NOTIFICATIONS,
   'review.replied.v1': JobQueue.NOTIFICATIONS,
+  'support.thread_replied.v1': JobQueue.NOTIFICATIONS,
   'loyalty.points_expiring.v1': JobQueue.NOTIFICATIONS,
   'inventory.low_stock.v1': JobQueue.NOTIFICATIONS,
   'inventory.low_stock_digest.v1': JobQueue.NOTIFICATIONS,

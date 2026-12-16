@@ -109,6 +109,8 @@ export interface TemplateData {
   };
   'product_question.answered': { productName: string; question: string; answer: string };
   'review.replied': { productName: string; reply: string };
+  /** P10-K.4: staff replied in a support conversation; `staffName` is the first name or store name the customer sees. */
+  'support.replied': { subject: string; orderNumber: number | null; staffName: string; reply: string };
   /** Sent to the account's address; for EMAIL_CHANGED to the previous one, naming the new one masked. */
   'account.security_changed': { change: SecurityChange; maskedNewEmail: string | null };
   /** `expiresOn`: an ISO date, the earliest expiry of the points reminded. */
@@ -720,6 +722,24 @@ const NOTIFICATION_TEMPLATES: { [K in TemplateKey]: TemplateDefinition<TemplateD
         inApp: ({ productName, reply }) => ({
           title: 'We replied to your review',
           body: clip(`${productName}: ${reply}`, 300),
+        }),
+      },
+    },
+  },
+  'support.replied': {
+    version: 1,
+    category: NotificationCategory.TRANSACTIONAL,
+    locales: {
+      en: {
+        email: ({ subject, orderNumber, staffName, reply }) =>
+          plainEmail(`Re: ${clip(subject, 80)}`, 'We replied to your message', [
+            orderNumber === null ? `About: ${subject}` : `About your order ${order(orderNumber)}: ${subject}`,
+            `${staffName} wrote: ${reply}`,
+            'You can read the conversation and reply in your account.',
+          ]),
+        inApp: ({ subject, staffName, reply }) => ({
+          title: 'We replied to your message',
+          body: clip(`${subject}: ${staffName} wrote: ${reply}`, 300),
         }),
       },
     },

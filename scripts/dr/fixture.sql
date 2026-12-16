@@ -209,6 +209,7 @@ DECLARE
   item text;
   ret text;
   dispute text;
+  thread text;
   earn text;
 BEGIN
   SELECT "id" INTO STRICT store_id FROM "Store" WHERE "singleton";
@@ -422,6 +423,15 @@ BEGIN
   VALUES (pg_temp.id('llt'), customers[4], earn, 50, 50, now() + interval '12 months');
   INSERT INTO "ConsentEvent" ("id", "userId", "category", "channel", "action", "source")
   SELECT pg_temp.id('cev'), u, 'MARKETING', 'EMAIL', 'GRANTED', 'CHECKOUT' FROM unnest(customers[1:5]) AS u;
+
+  -- A support conversation about that order, answered by the Owner (P10-K.4).
+  thread := pg_temp.id('sth');
+  INSERT INTO "SupportThread" ("id", "customerId", "orderId", "subject", "status", "lastCustomerMessageAt",
+                               "lastStaffMessageAt", "updatedAt")
+  VALUES (thread, customers[4], ord, 'Where is my receipt?', 'AWAITING_CUSTOMER', now() - interval '1 hour', now(), now());
+  INSERT INTO "SupportMessage" ("id", "threadId", "authorType", "staffId", "staffDisplayName", "body", "createdAt") VALUES
+    (pg_temp.id('smg'), thread, 'CUSTOMER', NULL, NULL, 'I did not get a receipt', now() - interval '1 hour'),
+    (pg_temp.id('smg'), thread, 'STAFF', owner_id, 'Drill', 'Sent again to your email', now());
 END $$;
 
 COMMIT;

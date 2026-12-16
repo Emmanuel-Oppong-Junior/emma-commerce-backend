@@ -45,6 +45,8 @@ export async function prepareStaffAccounts(prisma: PrismaService): Promise<void>
  */
 export async function resetDb(prisma: PrismaService): Promise<void> {
   await prisma.redemption.deleteMany();
+  // Support conversations (their append-only messages cascade) before their orders and the staff who replied
+  await prisma.supportThread.deleteMany();
 
   // Stock, lot, serial, purchasing and cost history block deleting their variants (and serial units their order lines)
   await clearStockHistory(prisma);

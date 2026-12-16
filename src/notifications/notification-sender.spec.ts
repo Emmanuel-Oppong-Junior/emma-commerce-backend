@@ -855,6 +855,48 @@ describe('NotificationSender abandoned-cart reminder (P6-G.2)', () => {
   });
 });
 
+describe('NotificationSender support reply (P10-K.4)', () => {
+  const message = (isActive = true) => ({
+    body: 'It ships today.',
+    staffDisplayName: 'Ama',
+    thread: {
+      subject: 'Where is my order?',
+      customerId: 'user1',
+      customer: { email: 'kwame@gmail.com', isActive },
+      order: { orderNumber: 10170 },
+    },
+  });
+
+  const build = (found: ReturnType<typeof message> | null) => {
+    const built = buildSender();
+    Object.assign(built.prisma, { supportMessage: { findUnique: jest.fn().mockResolvedValue(found) } });
+    return built;
+  };
+
+  it('emails the customer and adds a feed entry about the thread, under the job id', async () => {
+    const { sender, dispatcher } = build(message());
+
+    await sender.send('support.thread_replied.v1', event({ threadId: 't1', messageId: 'm1' }), 'evt1');
+
+    const data = { subject: 'Where is my order?', orderNumber: 10170, staffName: 'Ama', reply: 'It ships today.' };
+    expect(dispatcher.deliver).toHaveBeenCalledWith({
+      ...orderEmail('support.replied', data),
+      ref: { type: 'SupportThread', id: 't1' },
+    });
+    expect(dispatcher.deliver).toHaveBeenCalledWith(
+      expect.objectContaining({ dedupeKey: 'evt1:IN_APP', channel: 'IN_APP', template: 'support.replied', data }),
+    );
+  });
+
+  it('sends nothing when the thread is gone or the account deactivated', async () => {
+    for (const found of [null, message(false)]) {
+      const { sender, dispatcher } = build(found);
+      await sender.send('support.thread_replied.v1', event({ threadId: 't1', messageId: 'm1' }), 'evt1');
+      expect(dispatcher.deliver).not.toHaveBeenCalled();
+    }
+  });
+});
+
 describe('passwordResetUrl', () => {
   it('puts the encoded token in the fragment of the frontend reset page', () => {
     expect(passwordResetUrl('https://shop.example.com/', 'a.b+c')).toBe(

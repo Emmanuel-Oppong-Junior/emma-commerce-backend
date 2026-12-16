@@ -17,7 +17,7 @@ export type NotificationErrorCode = 'NO_CONSENT' | 'NO_ADDRESS' | 'NOT_CONFIGURE
  * a dispute or a cash remittance (staff alerts), or a guest cart (a guest's phone code).
  */
 export interface NotificationRef {
-  type: 'Order' | 'GuestCart' | 'ProductQuestion' | 'Review' | 'Dispute' | 'CashRemittance';
+  type: 'Order' | 'GuestCart' | 'ProductQuestion' | 'Review' | 'Dispute' | 'CashRemittance' | 'SupportThread';
   id: string;
 }
 

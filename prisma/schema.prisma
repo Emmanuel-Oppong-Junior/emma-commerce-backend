@@ -79,6 +79,8 @@ model User {
   phoneVerifiedAt           DateTime?
   phoneVerifiedNumber       String?
   codBlacklistEntries       CodBlacklistEntry[]
+  supportThreads            SupportThread[]          @relation("SupportThreadCustomer")
+  supportMessagesWritten    SupportMessage[]         @relation("SupportMessageStaffAuthor")
 
   /// Staff order search by name (P10-O.2): ILIKE '%...%'
   @@index([name(ops: raw("gin_trgm_ops"))], type: Gin, map: "User_name_trgm_idx")
@@ -584,6 +586,63 @@ model ProductQuestionReport {
   @@index([reporterId])
 }
 
+/// Where a support conversation stands (P10-K.4, src/support-threads/support-thread-status.ts): OPEN waits for staff,
+/// AWAITING_CUSTOMER for the customer; a customer message reopens a CLOSED thread
+enum SupportThreadStatus {
+  OPEN
+  AWAITING_CUSTOMER
+  CLOSED
+}
+
+enum SupportMessageAuthor {
+  CUSTOMER
+  STAFF
+}
+
+/// A customer's conversation with the store (P10-K.4), about one of their orders or in general. Deleted with the
+/// customer, messages included
+model SupportThread {
+  id                    String              @id @default(cuid())
+  customerId            String
+  customer              User                @relation("SupportThreadCustomer", fields: [customerId], references: [id], onDelete: Cascade)
+  /// One of the customer's own orders; null for a general question or once the order is deleted
+  orderId               String?
+  order                 Order?              @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  subject               String              @db.VarChar(120)
+  status                SupportThreadStatus @default(OPEN)
+  lastCustomerMessageAt DateTime
+  lastStaffMessageAt    DateTime?
+  /// When the customer last marked the thread read; a staff message after it is unread
+  customerReadAt        DateTime?
+  /// Set while CLOSED (CHECK)
+  closedAt              DateTime?
+  messages              SupportMessage[]
+  createdAt             DateTime            @default(now())
+  updatedAt             DateTime            @updatedAt
+
+  @@index([customerId, createdAt])
+  @@index([status, lastCustomerMessageAt])
+  @@index([orderId])
+}
+
+/// One message of a support thread; append-only (trigger). A staff message names its author and the display name the
+/// customer saw (CHECK: both set for STAFF, neither for CUSTOMER)
+model SupportMessage {
+  id               String               @id @default(cuid())
+  threadId         String
+  thread           SupportThread        @relation(fields: [threadId], references: [id], onDelete: Cascade)
+  authorType       SupportMessageAuthor
+  staffId          String?
+  staff            User?                @relation("SupportMessageStaffAuthor", fields: [staffId], references: [id], onDelete: Restrict)
+  /// What the customer sees as the author of a staff message: the staff member's first name, else the store's name
+  staffDisplayName String?              @db.VarChar(100)
+  body             String               @db.VarChar(2000)
+  createdAt        DateTime             @default(now())
+
+  @@index([threadId, createdAt])
+  @@index([staffId])
+}
+
 /// The products a signed-in user viewed (P6-G.3): one row per product, the latest RECENTLY_VIEWED_LIMIT kept
 model RecentlyViewedProduct {
   userId    String
@@ -712,6 +771,7 @@ model Order {
   contactName             String?
   /// Loyalty points redeemed at placement (P6-L.1); their value is the LOYALTY_POINTS adjustment. CHECK >= 0
   loyaltyPointsRedeemed   Int                   @default(0)
+  supportThreads          SupportThread[]
 
   @@index([userId, status])
   @@index([guestPhone])
