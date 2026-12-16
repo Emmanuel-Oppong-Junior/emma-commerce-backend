@@ -32,8 +32,8 @@ Legend: `- [x]` done (commit in brackets) · `- [ ] 🔄` in progress · `- [ ]`
 | 7 — Vertical packs | 0 / 8 | ⏭ not in the base (built per client on top of it) |
 | 8 — Admin, analytics & content | 4 / 4 | ✅ complete |
 | 9 — Scale & hardening | 3 / 5 | ✅ done except T, M (parked on their triggers) |
-| 10 — UAT fixes | 0 / 33 | 🔄 in progress (wave 1 started 2026-12-15) |
-| **All** | **129 / 187** | |
+| 10 — UAT fixes | 2 / 33 | 🔄 in progress (wave 1 started 2026-12-15) |
+| **All** | **131 / 187** | |
 
 ---
 
@@ -531,8 +531,8 @@ A first real client can go live when **Phase 0 + Phase 1 + the 🟥 parts of Pha
 
 ### P10-P — Payments & refunds
 > Lane: `src/payment/`, `src/returns/` (refunds) · 🟥
-- [ ] 🔄 **P10-P.1** Wave 1 · S · A late success after a declined attempt captures the payment (or flags it for review) instead of being ignored; `verifyPayment` on a settled attempt returns it unchanged (UAT-019 S1, UAT-020)
-- [ ] 🔄 **P10-P.2** Wave 1 · M · Refund lifecycle follows Paystack: PROCESSED only on `refund.processed`, `refund.failed` → FAILED, a sweep (and a staff action) settles refunds left SENDING; "refund sent" only once sent (UAT-024, UAT-077)
+- [x] **P10-P.1** (ecf98cb) Wave 1 · S · A late success after a declined attempt captures the payment (or flags it for review) instead of being ignored; `verifyPayment` on a settled attempt returns it unchanged (UAT-019 S1, UAT-020)
+- [x] **P10-P.2** (a2e9ad2) Wave 1 · M · Refund lifecycle follows Paystack: PROCESSED only on `refund.processed`, `refund.failed` → FAILED, a sweep (and a staff action) settles refunds left SENDING; "refund sent" only once sent (UAT-024, UAT-077)
 - [ ] **P10-P.3** Wave 2 · S · Late-payment refunds announced to staff (alert + queue); customers see refunds on the payment and on the return (UAT-079, UAT-023, UAT-008)
 - [ ] **P10-P.4** Wave 2 · S · Staff read an order's payment attempts (guest orders too); `/payment/initialize` returns a documented shape; a working callback page/URL (UAT-004, UAT-022, UAT-021)
 

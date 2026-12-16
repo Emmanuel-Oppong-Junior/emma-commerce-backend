@@ -6,12 +6,15 @@
 
 ## Active task
 **Phase 10 wave 1** (started 2026-12-15, Emmanuel: "Start wave 1"). Five lanes as worktree agents from `dev`; each agent commits on its own branch, the orchestrator merges and updates this file and `docs/uat/FINDINGS.md`. Migration timestamp slots so lanes never clash: O 20261222100000, C 20261222200000, S 20261222300000, P 20261222400000, T 20261222500000. e2e: `emma-e2e-pg`/`emma-e2e-redis` started.
-- [ ] Lane P `fix/P10-P-payments`: P10-P.1 (UAT-019, UAT-020) then P10-P.2 (UAT-024, UAT-077) · DB `emma_p10_pay_test`, Redis 1
+- [x] Lane P `fix/P10-P-payments` (merged 40a1221): P10-P.1 (UAT-019, UAT-020) then P10-P.2 (UAT-024, UAT-077) · DB `emma_p10_pay_test`, Redis 1 · reported 2026-12-16: 5 commits (ecf98cb..d3a0b17), full e2e 1151/1156 (3 fixed in d3a0b17; `store` and `coupon-usage` concurrency tests hit P2028 transaction timeouts under machine load: rerun alone: same 2 fail on clean dev 16d514d too, so pre-existing pool timeouts under load, not this lane; see Waiting/notes)
 - [ ] Lane O `fix/P10-O.1-refunded-units`: P10-O.1 (UAT-058, UAT-078) · DB `emma_p10_ord_test`, Redis 2
 - [ ] Lane C `fix/P10-C.1-delete-guards`: P10-C.1 (UAT-049, UAT-050) · DB `emma_p10_cat_test`, Redis 3
 - [ ] Lane S `fix/P10-S-security`: P10-S.1 (UAT-070, UAT-026, UAT-029, UAT-064) then P10-S.3 (UAT-045, UAT-052, UAT-073, UAT-074) · DB `emma_p10_sec_test`, Redis 4
 - [ ] Lane T `feat/P10-T.1-dev-providers`: P10-T.1 (UAT-011) · DB `emma_p10_tst_test`, Redis 5
+- 2026-12-15: all five agents stopped at the usage limit and were resumed from their saved state (lane S had 5 commits: UAT-070, 026+064, 045, 074, 073; the others had uncommitted work only).
+- 2026-12-16: all five stopped at the usage limit a second time and were resumed again from their saved state.
 - **Next step:** agents running; when each reports, review its diff, merge into `dev`, tick its line, mark its findings `Fixed in <commit>`.
+- **Last test run:** 2026-12-16 lane P `bash scripts/e2e/run.sh emma_p10_pay_test 1` → 1151/1156 (3 fixed in d3a0b17); `store` + `coupon-usage` alone → 2 fail on lane P and on clean dev 16d514d alike (P2028 "Unable to start a transaction" with 20 parallel orders while other lanes load the machine): pre-existing, watch in CI.
 
 Previously: none.
 

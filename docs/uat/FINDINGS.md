@@ -125,12 +125,12 @@ Next free ID: **UAT-086**. Add a row to the index and a section below, in the sa
 | [UAT-016](#uat-016-no-related-products-on-a-product) | No related products on a product | Gap | S3 | Guest | G-05 | Open |
 | [UAT-017](#uat-017-no-content-pages-for-terms-privacy-returns-or-faq) | No content pages for terms, privacy, returns or FAQ | Gap | S3 | Guest, Owner | G-13 | Open |
 | [UAT-018](#uat-018-internal-stock-settings-are-readable-anonymously) | Internal stock settings are readable anonymously | Security | S4 | Guest | G-05 | Open |
-| [UAT-019](#uat-019-a-success-after-a-declined-attempt-is-ignored-customer-charged-order-unpaid) | A success after a declined attempt is ignored: customer charged, order unpaid | Bug | S1 | Customer | C-18 | Open |
-| [UAT-020](#uat-020-verifypayment-on-a-settled-attempt-is-a-500) | `verifyPayment` on a settled attempt is a 500 | Bug | S2 | Customer, Guest | C-18 | Open |
+| [UAT-019](#uat-019-a-success-after-a-declined-attempt-is-ignored-customer-charged-order-unpaid) | A success after a declined attempt is ignored: customer charged, order unpaid | Bug | S1 | Customer | C-18 | Fixed in ecf98cb (repro e2e; journey not re-run) |
+| [UAT-020](#uat-020-verifypayment-on-a-settled-attempt-is-a-500) | `verifyPayment` on a settled attempt is a 500 | Bug | S2 | Customer, Guest | C-18 | Fixed in ecf98cb (repro e2e; journey not re-run) |
 | [UAT-021](#uat-021-the-example-paystack-callback-url-is-a-404) | The example Paystack callback URL is a 404 | Bug | S3 | Customer, Guest | C-18 | Open |
 | [UAT-022](#uat-022-payment-initialize-returns-the-raw-order-row) | `POST /payment/initialize` returns the raw order row | API | S4 | Customer | C-18 | Open |
 | [UAT-023](#uat-023-a-refunded-payment-still-shows-captured-to-the-customer) | A refunded payment still shows CAPTURED to the customer | Gap | S3 | Customer | C-18 | Open |
-| [UAT-024](#uat-024-paystack-refunds-are-recorded-processed-while-paystack-still-has-them-pending) | Paystack refunds are recorded PROCESSED while Paystack still has them pending | Gap | S2 | Customer, Manager | C-18 | Open |
+| [UAT-024](#uat-024-paystack-refunds-are-recorded-processed-while-paystack-still-has-them-pending) | Paystack refunds are recorded PROCESSED while Paystack still has them pending | Gap | S2 | Customer, Manager | C-18 | Fixed in a2e9ad2 (repro e2e; journey not re-run) |
 | [UAT-025](#uat-025-names-are-saved-in-lower-case) | Names are saved in lower case | Bug | S3 | Customer | C-01, C-06 | Open |
 | [UAT-026](#uat-026-sign-in-reveals-which-emails-have-accounts) | Sign-in reveals which emails have accounts | Security | S3 | Customer | C-03, C-04 | Open |
 | [UAT-027](#uat-027-rate-limit-refusals-are-badrequest-throttlerexception-with-no-reason-or-wait-time) | Rate-limit refusals are BAD_REQUEST "ThrottlerException" with no reason or wait time | API | S3 | Customer, Guest | C-01, C-04, C-07 | Open |
@@ -183,7 +183,7 @@ Next free ID: **UAT-086**. Add a row to the index and a section below, in the sa
 | [UAT-074](#uat-074-a-nul-character-in-text-input-is-a-500) | A NUL character in text input is a 500 | Bug | S3 | All | X-04 | Open |
 | [UAT-075](#uat-075-another-customers-payment-id-answers-unauthenticated) | Another customer’s payment id answers UNAUTHENTICATED | API | S4 | Customer | X-02 | Open |
 | [UAT-076](#uat-076-a-double-submitted-order-answers-cart-is-empty) | A double-submitted order answers "Cart is empty" | API | S4 | Customer | X-06 | Open |
-| [UAT-077](#uat-077-a-refund-with-an-unknown-outcome-stays-sending-forever) | A refund with an unknown outcome stays SENDING forever | Dead end | S2 | Manager, Owner, Customer | X-07 | Open |
+| [UAT-077](#uat-077-a-refund-with-an-unknown-outcome-stays-sending-forever) | A refund with an unknown outcome stays SENDING forever | Dead end | S2 | Manager, Owner, Customer | X-07 | Fixed in a2e9ad2 (repro e2e; journey not re-run) |
 | [UAT-078](#uat-078-a-returned-shipment-or-a-refund-of-undelivered-units-leaves-the-order-in-fulfilment-forever) | A returned shipment, or a refund of undelivered units, leaves the order in fulfilment forever | Dead end | S2 | Manager, Customer | X-07 | Open |
 | [UAT-079](#uat-079-nobody-is-told-to-send-the-refund-of-a-late-payment) | Nobody is told to send the refund of a late payment | Gap | S3 | Manager, Customer | X-07 | Open |
 | [UAT-080](#uat-080-an-import-can-stay-applying-with-no-way-out) | An import can stay APPLYING with no way out | Dead end | S3 | Owner, Manager, Inventory clerk | X-07 | Open |
@@ -325,7 +325,7 @@ Next free ID: **UAT-086**. Add a row to the index and a section below, in the sa
 - **Evidence:** request `cc824749-d9b0-4eba-bb20-402f39668dd5`.
 
 ### UAT-019 A success after a declined attempt is ignored: customer charged, order unpaid
-- **Journey:** C-18 · **Persona:** Customer · **Type:** Bug · **Severity:** S1 · **Status:** Open
+- **Journey:** C-18 · **Persona:** Customer · **Type:** Bug · **Severity:** S1 · **Status:** Fixed in ecf98cb (repro e2e; journey not re-run)
 - **Steps:** customer order (pickup, ONLINE, CARD), `POST /payment/initialize`, on Paystack's test checkout pick "Declined"; `verifyPayment` → attempt FAILED (correct). On the same Paystack page click "Retry with test details" and pay with "Success" (same reference). Call `verifyPayment` again (the webhook takes the same path).
 - **Expected:** Paystack captured the money on that reference, so the attempt moves to CAPTURED and the order to CONFIRMED (or, at least, the payment is flagged for review/refund).
 - **Actual:** the attempt stays FAILED, the order stays PLACED/unpaid and will expire after `UNPAID_ORDER_EXPIRY_HOURS` (1 h) while the customer has paid; `verifyPayment` returns a 500 (UAT-020). The sweep only checks open attempts, so nothing catches it until the next day's provider diff (if that reports it). Paystack's checkout offers the retry on the same reference to every declined customer, so this is a normal path, not an edge case.
@@ -334,7 +334,7 @@ Next free ID: **UAT-086**. Add a row to the index and a section below, in the sa
 - **When it happens:** a decline alone sends no webhook and leaves the attempt PENDING, so a retry within minutes settles normally (#10161). The attempt must be FAILED first: by `verifyPayment` (a storefront checking the payment, or the customer reloading the callback) or by `payments.sweep` once the attempt is 15 minutes old; a customer who comes back to the Paystack page after that and retries is charged for an unpaid order. Likely cause: `PaymentRepository.settleAttempt` returns non-open attempts unchanged and its conditional update moves only PENDING/CANCELLED attempts; a FAILED attempt needs a FAILED → CAPTURED path (the transition table and the late-payment rules decide whether it confirms or goes to review).
 
 ### UAT-020 `verifyPayment` on a settled attempt is a 500
-- **Journey:** C-18 · **Persona:** Customer, Guest · **Type:** Bug · **Severity:** S2 · **Status:** Open
+- **Journey:** C-18 · **Persona:** Customer, Guest · **Type:** Bug · **Severity:** S2 · **Status:** Fixed in ecf98cb (repro e2e; journey not re-run)
 - **Steps:** pay an order (mobile money, Paystack test), `verifyPayment(reference)` → CAPTURED, order CONFIRMED. Call `verifyPayment` with the same reference again (a reload of the payment callback page does exactly this). Same with a FAILED attempt.
 - **Expected:** the docs: "Verifying an attempt that is already `COMPLETED` or `FAILED` returns it unchanged (safe to repeat)".
 - **Actual:** `INTERNAL_SERVER_ERROR` "Cannot return null for non-nullable field Payment.order." A customer who reloads the confirmation page sees an error after paying.
@@ -362,7 +362,7 @@ Next free ID: **UAT-086**. Add a row to the index and a section below, in the sa
 - **Evidence:** order #10159, request `4eed7b73-5f4b-4fe4-b00b-4f33a73d2483`.
 
 ### UAT-024 Paystack refunds are recorded PROCESSED while Paystack still has them pending
-- **Journey:** C-18 · **Persona:** Customer, Manager · **Type:** Gap · **Severity:** S2 · **Status:** Open
+- **Journey:** C-18 · **Persona:** Customer, Manager · **Type:** Gap · **Severity:** S2 · **Status:** Fixed in a2e9ad2 (repro e2e; journey not re-run)
 - **Steps:** Manager `refundOrder` on a paid Paystack order (full GHS 59), with the webhook URL reachable (tunnel).
 - **Expected:** the refund stays SENDING/pending until Paystack confirms it (`refund.processed`), and a `refund.failed` moves it to FAILED for staff to act on; the customer is told "Refund sent" only once it is sent.
 - **Actual:** `refundOrder` returns PROCESSED as soon as Paystack accepts the request (`PaystackAdapter.refund` returns the refund id; the status is never read), the PaymentIntent moves to REFUNDED and the customer gets "Refund sent" at once. Paystack's `refund.pending` webhook a second later is "stored without processing (not a settling or dispute event)", and so would be `refund.processed` / `refund.failed`. A refund Paystack later fails is never noticed: the books say refunded, the customer has no money and was told it was sent.
@@ -692,7 +692,7 @@ Next free ID: **UAT-086**. Add a row to the index and a section below, in the sa
 - **Actual:** the first places order #10184, the second answers `NOT_FOUND` "Cart for user … is empty", so the shopper sees an error although the order went through. Related: the buyer who loses the race for the last unit gets `BAD_REQUEST` "… out of stock or no longer on sale" with no `reason` (`5b824133-a35d-42aa-8016-8227354af0cb`). Races themselves hold: last unit, flash-sale cap and full slot each give exactly one order.
 
 ### UAT-077 A refund with an unknown outcome stays SENDING forever
-- **Journey:** X-07 · **Persona:** Manager, Owner, Customer · **Type:** Dead end · **Severity:** S2 · **Status:** Open
+- **Journey:** X-07 · **Persona:** Manager, Owner, Customer · **Type:** Dead end · **Severity:** S2 · **Status:** Fixed in a2e9ad2 (repro e2e; journey not re-run)
 - **Steps:** send a refund (`refundOrder`, `refundReturn` or `processPendingRefund`) while Paystack times out, answers 5xx or answers something unreadable.
 - **Expected:** a way to settle the refund: a refund webhook, a sweep that asks Paystack (`listTransactions` exists on the port) or a staff action to mark it processed or failed after checking the dashboard.
 - **Actual:** `RefundsService.send` leaves it SENDING on purpose, so it is never sent twice (`refunds.service.ts` around line 238 and 298). Nothing moves it afterwards. It cannot be resent (`SENDABLE_REFUND_STATUSES` is PENDING and FAILED only, `refund.repository.ts:30`). No refund event is mapped from the webhooks, no job looks at SENDING refunds and no mutation settles one. As a result:
