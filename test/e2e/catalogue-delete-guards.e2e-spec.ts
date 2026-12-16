@@ -17,7 +17,7 @@ const HISTORY_TABLES = [
   'CostChange',
 ];
 
-describe('Deleting catalogue entries with history (e2e, UAT-049)', () => {
+describe('Deleting catalogue entries with history (e2e, UAT-049, UAT-050)', () => {
   let app: INestApplication;
   let prisma: PrismaService;
   let adminToken: string;
@@ -99,6 +99,25 @@ describe('Deleting catalogue entries with history (e2e, UAT-049)', () => {
       const [lotRule] = await prisma.$queryRaw<{ onDelete: string }[]>`
         SELECT confdeltype::text AS "onDelete" FROM pg_constraint WHERE conname = 'StockMovement_lotId_fkey'`;
       expect(lotRule).toEqual({ onDelete: 'r' });
+    });
+  });
+
+  describe('brands (UAT-050)', () => {
+    it('refuses to delete a brand products use and leaves them branded', async () => {
+      const res = await gql(`mutation { deleteBrand(id: "seed_brand") { id } }`);
+
+      expect(res.body.errors[0].extensions).toMatchObject({ code: 'CONFLICT', reason: 'BRAND_IN_USE' });
+      await expect(prisma.brand.delete({ where: { id: 'seed_brand' } })).rejects.toThrow();
+      expect(await prisma.product.count({ where: { brandId: 'seed_brand' } })).toBeGreaterThan(0);
+    });
+
+    it('deletes a brand no product uses', async () => {
+      await prisma.brand.create({ data: { id: 'guard_brand', name: 'Unused brand' } });
+
+      const res = await gql(`mutation { deleteBrand(id: "guard_brand") { id } }`);
+
+      expect(res.body.errors).toBeUndefined();
+      expect(await prisma.brand.count({ where: { id: 'guard_brand' } })).toBe(0);
     });
   });
 });

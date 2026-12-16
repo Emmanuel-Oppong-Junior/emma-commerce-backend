@@ -40,6 +40,10 @@ export class BrandRepository {
     return this.prisma.brand.findMany(queryOptions);
   }
 
+  async countProducts(brandId: string): Promise<number> {
+    return this.prisma.product.count({ where: { brandId } });
+  }
+
   async delete(id: string): Promise<Brand> {
     try {
       return await this.prisma.brand.delete({ where: { id } });

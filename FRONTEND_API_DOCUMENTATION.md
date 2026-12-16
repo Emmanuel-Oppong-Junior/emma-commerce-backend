@@ -1170,7 +1170,7 @@ Resolver default: `ADMIN`, `SUPER_ADMIN`; reads are open to any signed-in user.
 - **Type**: Mutation
 - **Args**: `updateBrand(id: String!, input: UpdateBrandInput!)` (all fields optional); `deleteBrand(id: String!)`
 - **Response**: `Brand!`
-- **Possible Errors**: `NOT_FOUND`; `CONFLICT` on a duplicate name. Deleting a brand leaves its products without a brand.
+- **Possible Errors**: `NOT_FOUND`; `CONFLICT` on a duplicate name; `deleteBrand`: `CONFLICT` + `reason: BRAND_IN_USE` while any product (archived ones included) uses the brand: move them to another brand first (UAT-050; it used to leave them without a brand).
 
 ---
 

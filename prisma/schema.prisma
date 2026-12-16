@@ -430,7 +430,7 @@ model Product {
   wishlist         WishList[]
   questions        ProductQuestion[]
   recentlyViewedBy RecentlyViewedProduct[]
-  brand            Brand?       @relation(fields: [brandId], references: [id])
+  brand            Brand?       @relation(fields: [brandId], references: [id], onDelete: Restrict)
   brandId          String?
   /// Full-text document (P6-S.1, simple config): name weight A; brand, category, sub-category and tag names B;
   /// short description and description C. Kept up to date by database triggers, never written by the app.
