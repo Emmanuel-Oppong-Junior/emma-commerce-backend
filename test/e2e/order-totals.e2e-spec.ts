@@ -27,7 +27,7 @@ describe('Order totals, line snapshots and tax lines (P1-O.1, e2e)', () => {
       access_code: `ac-${reference}`,
     })),
     verifyTransaction: jest.fn(),
-    createRefund: jest.fn(async () => ({ id: 'rf_totals', status: 'pending' })),
+    createRefund: jest.fn(async () => ({ id: 'rf_totals', status: 'processed' })),
   };
 
   const placeOrder = async (): Promise<string> => {

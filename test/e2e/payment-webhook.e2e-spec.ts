@@ -193,14 +193,14 @@ describe('Paystack webhook (e2e)', () => {
   });
 
   it('stores and acknowledges an event type it does not handle, without contacting Paystack', async () => {
-    const raw = '{"event":"refund.processed","data":{"id":77,"transaction_reference":"ref-x","amount":10000}}';
+    const raw = '{"event":"transfer.success","data":{"id":77,"amount":10000}}';
 
     await deliver(raw).expect(200);
     await deliver(raw).expect(200);
 
     const events = await prisma.webhookEvent.findMany();
     expect(events).toEqual([
-      expect.objectContaining({ event: 'refund.processed', eventKey: 'refund.processed:id:77', reference: null }),
+      expect.objectContaining({ event: 'transfer.success', eventKey: 'transfer.success:id:77', reference: null }),
     ]);
     expect(events[0].processedAt).not.toBeNull();
     expect(paystack.verifyTransaction).not.toHaveBeenCalled();

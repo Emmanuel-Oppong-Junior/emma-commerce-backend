@@ -6,6 +6,7 @@ import { RefundStatusEnum } from './enums/refund-status.enum';
 import { RefundsService } from './refunds.service';
 import { RequirePermission, RequireStepUp } from '../iam/authorization/policy.decorators';
 import { RefundOrderInput } from './dto/refund-order.input';
+import { SettleRefundInput } from './dto/settle-refund.input';
 
 @Resolver(() => RefundEntity)
 export class RefundsResolver {
@@ -20,7 +21,9 @@ export class RefundsResolver {
   @RequirePermission('order.refund')
   @RequireStepUp()
   @Mutation(() => RefundEntity, {
-    description: 'Send a PENDING refund (e.g. an auto-refund of a flagged payment) or resend a FAILED one (admin only)',
+    description:
+      'Send a PENDING refund (e.g. an auto-refund of a flagged payment) or resend a FAILED one (admin only). An online ' +
+      'refund Paystack accepts comes back SENDING and becomes PROCESSED (or FAILED) when Paystack reports it',
   })
   processPendingRefund(@ActiveUser('id') adminUserId: string, @Args('refundId', { type: () => ID }) refundId: string) {
     return this.refundsService.processPendingRefund(refundId, adminUserId);
@@ -31,8 +34,10 @@ export class RefundsResolver {
   @Mutation(() => RefundEntity, {
     description:
       'Refund a paid order outside the returns flow: line units, the delivery fee and/or a free amount, with a ' +
-      'reason. Money only (nothing is restocked). Online payments are refunded through Paystack at once; ' +
-      'cash-on-delivery payments are recorded as cash handed back. CONFLICT when it would refund more than is left ' +
+      'reason. Money only (nothing is restocked). Online payments are sent to Paystack at once and come back SENDING ' +
+      'until Paystack reports the refund processed (then PROCESSED: the payment, return and points follow and the ' +
+      'customer is told) or failed (FAILED); cash-on-delivery payments are recorded as cash handed back ' +
+      '(PROCESSED). CONFLICT when it would refund more than is left ' +
       '(units of a line, the delivery fee twice, or above what the payment captured). Admin only',
   })
   refundOrder(@ActiveUser('id') adminUserId: string, @Args('input') input: RefundOrderInput) {
@@ -45,6 +50,27 @@ export class RefundsResolver {
         amount: input.amount ?? null,
         reason: input.reason,
         note: input.note,
+      },
+      adminUserId,
+    );
+  }
+
+  @RequirePermission('order.refund')
+  @RequireStepUp()
+  @Mutation(() => RefundEntity, {
+    description:
+      'Settle a SENDING refund by hand after checking the Paystack dashboard: PROCESSED (the money went back; the ' +
+      'payment, return and loyalty points follow and the customer is told) or FAILED (nothing was refunded; it can be ' +
+      'sent again with processPendingRefund). For a refund whose send lost its answer or that Paystack never ' +
+      'reported. Audited with the reason. CONFLICT unless the refund is SENDING (admin only)',
+  })
+  settleRefund(@ActiveUser('id') adminUserId: string, @Args('input') input: SettleRefundInput) {
+    return this.refundsService.settleManually(
+      {
+        refundId: input.refundId,
+        outcome: input.outcome,
+        providerRefundId: input.providerRefundId ?? null,
+        reason: input.reason.trim(),
       },
       adminUserId,
     );

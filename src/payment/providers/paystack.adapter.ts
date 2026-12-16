@@ -4,8 +4,10 @@ import { toMinorUnits } from '../../commons/money/money';
 import { PAYSTACK_WEBHOOK_SIGNATURE_KEY } from '../constant';
 import { PaystackClient, VerifiedTransaction } from '../paystack.client';
 import { isSettlingEvent, isValidPaystackSignature, parsePaystackWebhook } from '../paystack-webhook';
+import { toProviderRefund } from '../paystack-refund';
 import { parseProviderVerification } from '../payment-verification';
 import { PaymentSettingsService } from '../settings/payment-settings.service';
+import { ProviderRefund } from '../refund-notice';
 import { OnlinePaymentMethod } from '../settings/payment-methods';
 import {
   CheckoutRequest,
@@ -56,12 +58,16 @@ export class PaystackAdapter implements PaymentProvider {
     return { verification: parseProviderVerification(reference, transaction), details: verifyDetails(transaction) };
   }
 
-  async refund(request: RefundRequest): Promise<string> {
-    const { id } = await this.client.createRefund({
+  async refund(request: RefundRequest): Promise<ProviderRefund> {
+    const created = await this.client.createRefund({
       transaction: request.reference,
       amount: toMinorUnits(request.amount),
     });
-    return id;
+    return toProviderRefund(created);
+  }
+
+  async fetchRefund(providerRefundId: string): Promise<ProviderRefund> {
+    return toProviderRefund(await this.client.fetchRefund(providerRefundId));
   }
 
   async parseWebhook(rawBody: Buffer, headers: WebhookHeaders): Promise<VerifiedEvent> {

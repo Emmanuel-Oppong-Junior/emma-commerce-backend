@@ -71,6 +71,15 @@ export class RefundEntity {
   @Field(() => String, { nullable: true, description: 'The refund id Paystack returned' })
   providerRef?: string | null;
 
+  @Field(() => String, {
+    nullable: true,
+    description: 'What the provider last reported about the refund (Paystack: pending, processing, processed, failed)',
+  })
+  providerStatus?: string | null;
+
+  @Field(() => Date, { nullable: true, description: 'When providerStatus was last read from the provider' })
+  providerCheckedAt?: Date | null;
+
   @Field(() => String, { nullable: true, description: 'Why the last send failed or has an unknown outcome' })
   failureReason?: string | null;
 

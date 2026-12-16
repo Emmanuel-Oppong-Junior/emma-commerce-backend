@@ -24,6 +24,10 @@ export class CashOnDeliveryAdapter implements PaymentProvider {
     return this.unsupported('refunds through a provider');
   }
 
+  fetchRefund(): Promise<never> {
+    return this.unsupported('refunds through a provider');
+  }
+
   parseWebhook(): Promise<never> {
     return this.unsupported('webhooks');
   }

@@ -23,6 +23,8 @@ describe('PaymentReconciliationService', () => {
   const paystack = { listTransactions: jest.fn() };
   const ordersRepository = { runWithAdvisoryLock: jest.fn() };
   const logger = { log: jest.fn(), warn: jest.fn(), error: jest.fn() };
+  const refunds = { reconcileSending: jest.fn() };
+  const refundSweep = { checked: 1, processed: 1, failed: 0, inFlight: 0, errors: 0, unknown: 0 };
   const service = new PaymentReconciliationService(
     paymentRepository as never,
     webhookEvents as never,
@@ -31,6 +33,7 @@ describe('PaymentReconciliationService', () => {
     providerRegistryWith(paystack),
     ordersRepository as never,
     logger as never,
+    refunds as never,
   );
 
   const event = (id: string, attempts = 3) => ({ id, event: 'charge.success', reference: `ref-${id}`, attempts });
@@ -43,6 +46,7 @@ describe('PaymentReconciliationService', () => {
     paymentRepository.findOpenPaystackReferences.mockResolvedValue([]);
     paymentRepository.findLedgerAttempts.mockResolvedValue([]);
     paystack.listTransactions.mockResolvedValue({ transactions: [], pageCount: 0 });
+    refunds.reconcileSending.mockResolvedValue(refundSweep);
   });
 
   describe('sweep', () => {
@@ -107,6 +111,13 @@ describe('PaymentReconciliationService', () => {
 
       expect(paymentService.verifyPayment.mock.calls).toEqual([['r1'], ['r2'], ['r3']]);
       expect(summary?.attempts).toEqual({ checked: 3, settled: 1, stillOpen: 1, failed: 1 });
+    });
+
+    it('settles refunds still in flight under the same lock (UAT-077)', async () => {
+      const summary = await service.sweep(NOW);
+
+      expect(refunds.reconcileSending).toHaveBeenCalledWith(NOW);
+      expect(summary?.refunds).toEqual(refundSweep);
     });
   });
 

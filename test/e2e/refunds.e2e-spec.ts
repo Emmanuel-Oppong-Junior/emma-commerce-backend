@@ -1,8 +1,12 @@
 import { GatewayTimeoutException, INestApplication } from '@nestjs/common';
+import { createHmac } from 'crypto';
+import * as request from 'supertest';
 import { OrderStatus, PaymentStatus, ReturnStatus } from '../../src/generated/prisma/client';
 import { Decimal } from '@prisma/client/runtime/client';
 import { PrismaService } from '../../src/prisma/prisma.service';
 import { PaystackClient, PaystackRequestRejected } from '../../src/payment/paystack.client';
+import { PaymentWebhookService } from '../../src/payment/payment-webhook.service';
+import { RefundsService } from '../../src/returns/refunds.service';
 import { createTestApp } from '../helpers/app.helper';
 import { gqlRequest } from '../helpers/graphql.helper';
 import { signInAdmin, signInUser } from '../helpers/auth.helper';
@@ -24,6 +28,7 @@ describe('Refunds (e2e)', () => {
 
   const paystack = {
     createRefund: jest.fn(),
+    fetchRefund: jest.fn(),
     verifyTransaction: jest.fn(async (reference: string) => ({
       reference,
       status: 'success',
@@ -45,6 +50,40 @@ describe('Refunds (e2e)', () => {
   const processPendingRefund = (refundId: string, token = adminToken) =>
     gql(`mutation { processPendingRefund(refundId: "${refundId}") { id status } }`, token);
   const codeOf = (result: GqlResult) => result.errors?.[0]?.extensions.code;
+  const settleRefund = (refundId: string, outcome: string, reason: string, token = adminToken) =>
+    gql(
+      `mutation { settleRefund(input: { refundId: "${refundId}", outcome: ${outcome}, reason: "${reason}" }) { id status providerRef failureReason } }`,
+      token,
+    );
+  const refundSentEvents = (orderId: string) =>
+    prisma.outboxEvent.count({ where: { type: 'refund.succeeded.v1', aggregateId: orderId } });
+
+  // Paystack's refund webhook as it arrives (refund.pending/processed/failed), stored by the API and processed the way
+  // the worker's job does it (no worker runs here).
+  const paystackReports = async (providerRefundId: string, status: string, reference: string, amount: number) => {
+    const body = {
+      event: `refund.${status}`,
+      data: {
+        id: providerRefundId,
+        amount,
+        status,
+        currency: 'GHS',
+        reference: `paystack-${providerRefundId}`,
+        transaction_reference: reference,
+        customer: { email: 'user@example.com' },
+      },
+    };
+    const signature = createHmac('sha512', process.env.PAYSTACK_SECRET_KEY!).update(JSON.stringify(body)).digest('hex');
+    await request(app.getHttpServer())
+      .post('/payment/webhook')
+      .set('x-paystack-signature', signature)
+      .send(body)
+      .expect(200);
+    const stored = await prisma.webhookEvent.findFirstOrThrow({
+      where: { eventKey: `refund.${status}:id:${providerRefundId}` },
+    });
+    await app.get(PaymentWebhookService).processStoredEvent(stored.id);
+  };
 
   const createOrder = async (status: OrderStatus = OrderStatus.COMPLETED): Promise<string> => {
     orderCount += 1;
@@ -107,23 +146,81 @@ describe('Refunds (e2e)', () => {
 
     const succeeded = results.filter((r) => !r.errors);
     expect(succeeded).toHaveLength(1);
-    expect(succeeded[0].data?.refundReturn?.status).toBe('REFUNDED');
+    expect(succeeded[0].data?.refundReturn?.status).toBe('REFUND_PENDING');
     expect(codeOf(results.find((r) => r.errors)!)).toBe('CONFLICT');
     expect(paystack.createRefund).toHaveBeenCalledTimes(1);
     expect(paystack.createRefund).toHaveBeenCalledWith({ transaction: reference, amount: 10000 });
     const refunds = await refundsOf(orderId);
     expect(refunds).toHaveLength(1);
     expect(refunds[0]).toMatchObject({
-      status: 'PROCESSED',
+      status: 'SENDING',
       returnRequestId: returnId,
       idempotencyKey: `return:${returnId}`,
       providerRef: expect.stringMatching(/^rf_\d+$/),
+      providerStatus: 'pending',
     });
-    expect(await returnStatusOf(returnId)).toBe('REFUNDED');
 
     const again = await processRefund(returnId);
-    expect(codeOf(again)).toBe('BAD_REQUEST');
+    expect(codeOf(again)).toBe('CONFLICT');
     expect(paystack.createRefund).toHaveBeenCalledTimes(1);
+  });
+
+  describe('a Paystack refund follows what Paystack reports (UAT-024)', () => {
+    it('stays SENDING while Paystack has it pending and becomes PROCESSED, with the customer told once, on refund.processed', async () => {
+      const { orderId, returnId, reference } = await paidReturn();
+      await processRefund(returnId);
+      const [sent] = await refundsOf(orderId);
+      const intentOf = async () => (await prisma.paymentIntent.findUniqueOrThrow({ where: { orderId } })).status;
+
+      await paystackReports(sent.providerRef!, 'pending', reference, 10000);
+
+      expect((await refundsOf(orderId))[0].status).toBe('SENDING');
+      expect(await returnStatusOf(returnId)).toBe('REFUND_PENDING');
+      expect(await intentOf()).toBe('CAPTURED');
+      expect(await refundSentEvents(orderId)).toBe(0);
+
+      await paystackReports(sent.providerRef!, 'processed', reference, 10000);
+      await paystackReports(sent.providerRef!, 'processed', reference, 10000);
+
+      expect((await refundsOf(orderId))[0]).toMatchObject({ status: 'PROCESSED', providerStatus: 'processed' });
+      expect(await returnStatusOf(returnId)).toBe('REFUNDED');
+      expect(await intentOf()).toBe('REFUNDED');
+      expect(await refundSentEvents(orderId)).toBe(1);
+    });
+
+    it('becomes FAILED on refund.failed, tells nobody, and can be sent again', async () => {
+      const { orderId, returnId, reference } = await paidReturn();
+      await processRefund(returnId);
+      const [sent] = await refundsOf(orderId);
+
+      await paystackReports(sent.providerRef!, 'failed', reference, 10000);
+
+      const [failed] = await refundsOf(orderId);
+      expect(failed).toMatchObject({ status: 'FAILED', providerRef: null });
+      expect(failed.failureReason).toMatch(/reported the refund failed/);
+      expect(await returnStatusOf(returnId)).toBe('REFUND_PENDING');
+      expect(await refundSentEvents(orderId)).toBe(0);
+
+      const resent = await processPendingRefund(failed.id);
+      expect(resent.data?.processPendingRefund?.status).toBe('SENDING');
+      expect(paystack.createRefund).toHaveBeenCalledTimes(2);
+    });
+
+    it('is settled by the payment sweep when Paystack reports it processed and the webhook never came', async () => {
+      const { orderId, returnId } = await paidReturn();
+      await processRefund(returnId);
+      const [sent] = await refundsOf(orderId);
+      paystack.fetchRefund.mockResolvedValue({ id: sent.providerRef, status: 'processed' });
+
+      const early = await app.get(RefundsService).reconcileSending(new Date());
+      const later = await app.get(RefundsService).reconcileSending(new Date(Date.now() + 31 * 60 * 1000));
+
+      expect(early.checked).toBe(0);
+      expect(later).toMatchObject({ processed: 1 });
+      expect(paystack.fetchRefund).toHaveBeenCalledWith(sent.providerRef);
+      expect((await refundsOf(orderId))[0].status).toBe('PROCESSED');
+      expect(await returnStatusOf(returnId)).toBe('REFUNDED');
+    });
   });
 
   it('marks a refund Paystack refused as FAILED, keeps the return REFUND_PENDING, and a retry succeeds once', async () => {
@@ -145,13 +242,13 @@ describe('Refunds (e2e)', () => {
     const retriedAgain = await processRefund(returnId);
 
     expect(retried.errors).toBeUndefined();
-    expect(retried.data?.refundReturn?.status).toBe('REFUNDED');
-    expect(codeOf(retriedAgain)).toBe('BAD_REQUEST');
+    expect(retried.data?.refundReturn?.status).toBe('REFUND_PENDING');
+    expect(codeOf(retriedAgain)).toBe('CONFLICT');
     expect(paystack.createRefund).toHaveBeenCalledTimes(2);
     expect(paystack.createRefund).toHaveBeenLastCalledWith(expect.objectContaining({ amount: 4050 }));
     const refunds = await refundsOf(orderId);
     expect(refunds).toHaveLength(1);
-    expect(refunds[0]).toMatchObject({ id: failed.id, status: 'PROCESSED', failureReason: null });
+    expect(refunds[0]).toMatchObject({ id: failed.id, status: 'SENDING', failureReason: null });
   });
 
   it('leaves a refund with an unknown outcome SENDING and refuses to send it again', async () => {
@@ -170,6 +267,39 @@ describe('Refunds (e2e)', () => {
     expect(refund).toMatchObject({ status: 'SENDING' });
     expect(refund.failureReason).toMatch(/^Outcome unknown/);
     expect(await returnStatusOf(returnId)).toBe('REFUND_PENDING');
+  });
+
+  it('lets staff settle a refund whose outcome is unknown after checking Paystack, audited with the reason (UAT-077)', async () => {
+    const { orderId, returnId } = await paidReturn();
+    paystack.createRefund.mockRejectedValueOnce(new GatewayTimeoutException('Paystack refund did not answer'));
+    await processRefund(returnId);
+    const [refund] = await refundsOf(orderId);
+
+    const asCustomer = await settleRefund(refund.id, 'PROCESSED', 'checked', userToken);
+    const settled = await settleRefund(refund.id, 'PROCESSED', 'Paystack dashboard shows it processed');
+    const twice = await settleRefund(refund.id, 'FAILED', 'changed my mind');
+
+    expect(codeOf(asCustomer)).toBe('FORBIDDEN');
+    expect(settled.errors).toBeUndefined();
+    expect(settled.data?.settleRefund?.status).toBe('PROCESSED');
+    expect(codeOf(twice)).toBe('CONFLICT');
+    expect(await returnStatusOf(returnId)).toBe('REFUNDED');
+    expect(await refundSentEvents(orderId)).toBe(1);
+    const audit = await prisma.auditLog.findFirstOrThrow({
+      where: { entity: 'Refund', entityId: refund.id, action: 'REFUND' },
+    });
+    expect(audit.details).toMatchObject({ source: 'STAFF', reason: 'Paystack dashboard shows it processed' });
+  });
+
+  it("matches Paystack's refund.processed to a refund whose send lost its answer", async () => {
+    const { orderId, returnId, reference } = await paidReturn();
+    paystack.createRefund.mockRejectedValueOnce(new GatewayTimeoutException('Paystack refund did not answer'));
+    await processRefund(returnId);
+
+    await paystackReports('rf_lost_answer', 'processed', reference, 10000);
+
+    expect((await refundsOf(orderId))[0]).toMatchObject({ status: 'PROCESSED', providerRef: 'rf_lost_answer' });
+    expect(await returnStatusOf(returnId)).toBe('REFUNDED');
   });
 
   it('rejects a refund above the captured amount without calling Paystack or claiming the return', async () => {
@@ -195,10 +325,15 @@ describe('Refunds (e2e)', () => {
     const [sent, repeated] = [await processPendingRefund(autoRefund.id), await processPendingRefund(autoRefund.id)];
 
     expect(sent.errors).toBeUndefined();
-    expect(sent.data?.processPendingRefund?.status).toBe('PROCESSED');
+    expect(sent.data?.processPendingRefund?.status).toBe('SENDING');
     expect(codeOf(repeated)).toBe('CONFLICT');
     expect(paystack.createRefund).toHaveBeenCalledTimes(1);
     expect(paystack.createRefund).toHaveBeenCalledWith({ transaction: reference, amount: 10000 });
+    const orderStatusOf = async () => (await prisma.order.findUniqueOrThrow({ where: { id: orderId } })).status;
+    expect(await orderStatusOf()).toBe(OrderStatus.PAYMENT_REVIEW);
+    const [{ providerRef }] = await refundsOf(orderId);
+    await paystackReports(providerRef!, 'processed', reference, 10000);
+    expect(await orderStatusOf()).toBe(OrderStatus.CANCELLED);
 
     const systemReturn = await prisma.returnRequest.create({
       data: {

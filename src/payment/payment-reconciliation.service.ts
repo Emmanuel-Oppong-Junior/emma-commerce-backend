@@ -11,6 +11,7 @@ import { WebhookEventRepository } from './webhook-event.repository';
 import { PaymentProvider, PaymentStatus } from '../generated/prisma/client';
 import { PaymentProviderRegistry } from './providers/payment-provider.registry';
 import { ListedTransaction } from './providers/payment-provider.port';
+import { RefundsService, RefundSweepSummary } from '../returns/refunds.service';
 
 export const PAYMENT_SWEEP_LOCK_KEY = 70_412_002;
 export const PAYMENT_DIFF_LOCK_KEY = 70_412_003;
@@ -32,6 +33,7 @@ const CONTEXT = 'PaymentReconciliation';
 export interface SweepSummary {
   webhooks: Record<ReprocessOutcome, number>;
   attempts: { checked: number; settled: number; stillOpen: number; failed: number };
+  refunds: RefundSweepSummary;
 }
 
 export interface DiffSummary {
@@ -44,7 +46,7 @@ export interface DiffSummary {
 
 /**
  * Recovers payments whose webhook was missed or failed: a frequent sweep re-processes stored webhook events and
- * re-verifies open attempts, and a nightly diff compares the previous day's Paystack successes with the ledger.
+ * re-verifies open attempts and asks Paystack about refunds still in flight, and a nightly diff compares the previous day's Paystack successes with the ledger.
  * Every settlement goes through `PaymentService.verifyPayment`, the same idempotent path the webhook uses.
  */
 @Injectable()
@@ -57,6 +59,7 @@ export class PaymentReconciliationService {
     private readonly providers: PaymentProviderRegistry,
     private readonly ordersRepository: OrdersRepository,
     private readonly logger: LoggerService,
+    private readonly refunds: RefundsService,
   ) {}
 
   /** Returns null when another instance holds the sweep lock. */
@@ -64,6 +67,7 @@ export class PaymentReconciliationService {
     return this.ordersRepository.runWithAdvisoryLock(PAYMENT_SWEEP_LOCK_KEY, SWEEP_MAX_RUN_MS, async () => ({
       webhooks: await this.reprocessUnprocessedWebhooks(now),
       attempts: await this.reverifyStaleAttempts(now),
+      refunds: await this.refunds.reconcileSending(now),
     }));
   }
 

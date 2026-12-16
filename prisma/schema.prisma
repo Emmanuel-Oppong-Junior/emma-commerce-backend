@@ -861,33 +861,37 @@ model PaymentAttempt {
 }
 
 model Refund {
-  id              String         @id @default(cuid())
-  attemptId       String
-  attempt         PaymentAttempt @relation(fields: [attemptId], references: [id], onDelete: Restrict)
-  returnRequestId String?        @unique
-  returnRequest   ReturnRequest? @relation(fields: [returnRequestId], references: [id], onDelete: Restrict)
-  amount          Decimal        @db.Decimal(14, 2)
+  id                String         @id @default(cuid())
+  attemptId         String
+  attempt           PaymentAttempt @relation(fields: [attemptId], references: [id], onDelete: Restrict)
+  returnRequestId   String?        @unique
+  returnRequest     ReturnRequest? @relation(fields: [returnRequestId], references: [id], onDelete: Restrict)
+  amount            Decimal        @db.Decimal(14, 2)
   /// Tax included in the amount, read from the order's stored tax lines in proportion; null when the order has no
   /// tax snapshot (placed before P1-O.1) or the refund returns a charge that never paid the order
-  taxAmount       Decimal?       @db.Decimal(14, 2)
-  currency        String         @default("GHS")
-  status          RefundStatus   @default(PENDING)
-  providerRef     String?        @unique
-  failureReason   String?
-  idempotencyKey  String         @unique
-  reason          RefundReason
+  taxAmount         Decimal?       @db.Decimal(14, 2)
+  currency          String         @default("GHS")
+  status            RefundStatus   @default(PENDING)
+  providerRef       String?        @unique
+  /// The provider's last reported status of the refund (Paystack: "pending", "processed", "failed", ...)
+  providerStatus    String?
+  /// When that status was last read (send, refund webhook or the payment sweep); the sweep re-checks the oldest
+  providerCheckedAt DateTime?
+  failureReason     String?
+  idempotencyKey    String         @unique
+  reason            RefundReason
   /// Staff's internal note (required for OTHER); never shown to the customer
-  note            String?        @db.Text
+  note              String?        @db.Text
   /// How the money goes back: through the payment's provider, or handed back in cash by staff (cash on delivery)
-  method          RefundMethod   @default(PROVIDER)
+  method            RefundMethod   @default(PROVIDER)
   /// The part of the amount that returns the order's delivery fee (refunded at most once)
-  shippingAmount  Decimal        @default(0) @db.Decimal(14, 2)
+  shippingAmount    Decimal        @default(0) @db.Decimal(14, 2)
   /// The staff member who issued it (refundOrder, or a return's refund); null for legacy return refunds and
   /// system refunds (see the audit log)
-  createdById     String?
-  createdAt       DateTime       @default(now())
-  updatedAt       DateTime       @updatedAt
-  lines           RefundLine[]
+  createdById       String?
+  createdAt         DateTime       @default(now())
+  updatedAt         DateTime       @updatedAt
+  lines             RefundLine[]
 
   @@index([attemptId])
   @@index([status])

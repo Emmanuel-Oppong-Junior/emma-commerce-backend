@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, Injectable } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import {
   Prisma,
   Refund,
@@ -16,6 +16,8 @@ import { PaymentProviderRegistry } from '../payment/providers/payment-provider.r
 import { ProviderCredentialsRejected, ProviderRequestRejected } from '../payment/providers/payment-provider.port';
 import { RecordedRefund, RefundRepository, RefundWithOrderLines, staffRefundKey } from './refund.repository';
 import { staffRefundNote } from './refund-reason';
+import { ProviderRefund, ProviderRefundState, RefundNotice } from '../payment/refund-notice';
+import { describeErrorForLog } from '../commons/filters/error-classification';
 
 export interface RefundOrderParams {
   orderId: string;
@@ -27,6 +29,36 @@ export interface RefundOrderParams {
   note?: string | null;
 }
 import { DisputesService } from '../payment/disputes/disputes.service';
+
+/** The sweep asks the provider about an in-flight refund at most this often (webhooks normally settle it first). */
+export const REFUND_RECHECK_MS = 30 * 60 * 1000;
+export const REFUND_SWEEP_BATCH = 20;
+/** A send whose answer was lost is reported to staff once it has been SENDING this long. */
+export const UNKNOWN_OUTCOME_ALERT_MS = 15 * 60 * 1000;
+
+export interface RefundSweepSummary {
+  checked: number;
+  processed: number;
+  failed: number;
+  inFlight: number;
+  errors: number;
+  /** SENDING refunds without a provider id: staff must check the provider and settle them. */
+  unknown: number;
+}
+
+export interface SettleRefundParams {
+  refundId: string;
+  outcome: 'PROCESSED' | 'FAILED';
+  providerRefundId?: string | null;
+  reason: string;
+}
+
+type SettlementSource = 'SEND' | 'WEBHOOK' | 'SWEEP' | 'STAFF';
+
+function refundStatusFor(state: ProviderRefundState): RefundStatus {
+  if (state === ProviderRefundState.PROCESSED) return RefundStatus.PROCESSED;
+  return state === ProviderRefundState.FAILED ? RefundStatus.FAILED : RefundStatus.SENDING;
+}
 
 /**
  * Sends refunds through the attempt's payment provider. A refund is claimed (PENDING/FAILED -> SENDING) in a committed
@@ -234,9 +266,11 @@ export class RefundsService {
   }
 
   /**
-   * Claims the refund, calls the provider once and records the outcome. A refusal (4xx) marks it FAILED so it can be
-   * sent again. Any other failure (timeout, 5xx, unreadable answer) leaves it SENDING: the provider may have created
-   * the refund, so it must be checked there before anyone sends money again.
+   * Claims the refund, calls the provider once and records the outcome. An accepted refund stays SENDING with the
+   * provider's refund id until the provider reports it processed or failed (webhook, payment sweep), unless the
+   * provider already says so. A refusal (4xx) marks it FAILED so it can be sent again. Any other failure (timeout,
+   * 5xx, unreadable answer) leaves it SENDING without an id: the provider may have created the refund, so staff check
+   * there and settle it (settleRefund) instead of sending money again.
    */
   async send(refundId: string, adminUserId: string): Promise<RecordedRefund> {
     await this.disputes.assertRefundAllowed(refundId);
@@ -265,9 +299,9 @@ export class RefundsService {
     const reference = ledger.attempt.reference as string;
     const provider = this.providers.get(ledger.attempt.provider);
 
-    let providerRefundId: string;
+    let accepted: ProviderRefund;
     try {
-      providerRefundId = await provider.refund({ reference, amount: refund.amount });
+      accepted = await provider.refund({ reference, amount: refund.amount });
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
       // Nothing was refunded, so it can be sent again once the keys are fixed; the 503 is reported, unlike a refusal.
@@ -295,7 +329,7 @@ export class RefundsService {
         );
       }
       this.logger.error(
-        `${provider.label} refund outcome unknown; left SENDING, check ${provider.label} before resending | refundId: ${refund.id} | reference: ${reference}`,
+        `${provider.label} refund outcome unknown; left SENDING, check ${provider.label} and settle it with settleRefund | refundId: ${refund.id} | reference: ${reference}`,
         reason,
         'RefundsService',
       );
@@ -304,48 +338,221 @@ export class RefundsService {
     }
 
     this.logger.log(
-      `${provider.label} refund accepted | refundId: ${refund.id} | providerRefundId: ${providerRefundId} | reference: ${reference}`,
+      `${provider.label} refund accepted | refundId: ${refund.id} | providerRefundId: ${accepted.providerRefundId} | status: ${accepted.providerStatus} | reference: ${reference}`,
       'RefundsService',
     );
-    return this.refundRepository.recordProcessed(refund.id, providerRefundId, adminUserId, async (tx, recorded) => {
-      const amount = String(recorded.refund.amount);
-      await this.auditService.log(
-        {
-          entity: 'Refund',
-          entityId: recorded.refund.id,
-          action: 'REFUND',
-          userId: adminUserId,
-          details: {
-            from: RefundStatus.SENDING,
-            to: RefundStatus.PROCESSED,
-            amount,
-            currency: recorded.refund.currency,
-            providerReference: reference,
-            providerRefundId,
-          },
-        },
-        tx,
+    const now = new Date();
+    if (accepted.state === ProviderRefundState.PENDING) {
+      const inFlight = await this.refundRepository.recordAccepted(
+        refund.id,
+        accepted.providerRefundId,
+        accepted.providerStatus,
+        now,
       );
-      if (recorded.returnRequest) {
+      return { refund: inFlight, returnRequest: null };
+    }
+    return this.settle(refund.id, accepted, { actorId: adminUserId, source: 'SEND', reference, at: now });
+  }
+
+  /**
+   * Applies a provider's refund webhook (refund.processed, refund.failed): the SENDING refund it names (by provider
+   * refund id, else the only SENDING refund of that payment and amount whose send lost its answer) becomes PROCESSED
+   * or FAILED. A notice for a refund already settled, or one this store never sent, changes nothing.
+   */
+  async applyProviderNotice(notice: RefundNotice): Promise<void> {
+    const refund = await this.findNoticed(notice);
+    if (!refund) {
+      this.logger.warn(
+        `Refund notice matches no refund sent from here; nothing changed | providerRefundId: ${notice.providerRefundId} | reference: ${notice.reference} | status: ${notice.providerStatus}`,
+        'RefundsService',
+      );
+      return;
+    }
+    if (refund.status !== RefundStatus.SENDING) {
+      const agrees = refundStatusFor(notice.state) === refund.status || notice.state === ProviderRefundState.PENDING;
+      const line = `Refund notice for a refund already ${refund.status}; nothing changed | refundId: ${refund.id} | providerRefundId: ${notice.providerRefundId} | status: ${notice.providerStatus}`;
+      if (agrees) this.logger.log(line, 'RefundsService');
+      else this.logger.error(line, undefined, 'RefundsService');
+      return;
+    }
+    if (notice.state === ProviderRefundState.PENDING) {
+      await this.refundRepository.noteProviderStatus(refund.id, notice.providerStatus, new Date());
+      return;
+    }
+    await this.settle(refund.id, notice, { actorId: null, source: 'WEBHOOK', reference: notice.reference });
+  }
+
+  /**
+   * The payment sweep's pass over refunds: asks the provider about SENDING refunds it accepted and has not been asked
+   * about for REFUND_RECHECK_MS (least recently checked first, at most REFUND_SWEEP_BATCH) and settles those it
+   * reports processed or failed; logs an error for each SENDING refund whose send lost its answer (no provider id),
+   * which only staff can settle.
+   */
+  async reconcileSending(now: Date): Promise<RefundSweepSummary> {
+    const summary: RefundSweepSummary = { checked: 0, processed: 0, failed: 0, inFlight: 0, errors: 0, unknown: 0 };
+    const inFlight = await this.refundRepository.findInFlight(
+      new Date(now.getTime() - REFUND_RECHECK_MS),
+      REFUND_SWEEP_BATCH,
+    );
+    for (const refund of inFlight) {
+      summary.checked += 1;
+      try {
+        const attempt = await this.refundRepository.findPaidAttempt(refund.attemptId);
+        const current = await this.providers.get(attempt.provider).fetchRefund(refund.providerRef as string);
+        if (current.providerRefundId !== refund.providerRef) {
+          throw new Error(`the provider answered for refund "${current.providerRefundId}"`);
+        }
+        if (current.state === ProviderRefundState.PENDING) {
+          summary.inFlight += 1;
+          await this.refundRepository.noteProviderStatus(refund.id, current.providerStatus, now);
+          continue;
+        }
+        await this.settle(refund.id, current, {
+          actorId: null,
+          source: 'SWEEP',
+          reference: attempt.reference ?? undefined,
+          at: now,
+        });
+        summary[current.state === ProviderRefundState.PROCESSED ? 'processed' : 'failed'] += 1;
+      } catch (error) {
+        summary.errors += 1;
+        this.logger.warn(
+          `Refund could not be checked with the provider | refundId: ${refund.id} | ${describeErrorForLog(error)}`,
+          'RefundsService',
+        );
+      }
+    }
+    const unknown = await this.refundRepository.findUnknownOutcome(
+      new Date(now.getTime() - UNKNOWN_OUTCOME_ALERT_MS),
+      REFUND_SWEEP_BATCH,
+    );
+    summary.unknown = unknown.length;
+    for (const refund of unknown) {
+      this.logger.error(
+        `Refund outcome unknown since ${refund.updatedAt.toISOString()}; check the provider and settle it with settleRefund | refundId: ${refund.id}`,
+        undefined,
+        'RefundsService',
+      );
+    }
+    return summary;
+  }
+
+  /**
+   * Staff settle a SENDING refund by hand after checking the provider's dashboard (its send lost its answer, or the
+   * provider never reported it): PROCESSED (the money went back; the payment, return and loyalty points follow and
+   * the customer is told) or FAILED (nothing was refunded; it can be sent again). Audited with the reason. CONFLICT
+   * unless it is SENDING.
+   */
+  async settleManually(params: SettleRefundParams, adminUserId: string): Promise<Refund> {
+    const refund = await this.refundRepository.findById(params.refundId);
+    if (!refund) throw new NotFoundException(`Refund "${params.refundId}" not found`);
+    if (refund.status !== RefundStatus.SENDING) {
+      throw new ConflictException(`Refund "${refund.id}" is ${refund.status}; only a SENDING refund can be settled`);
+    }
+    const state = params.outcome === 'PROCESSED' ? ProviderRefundState.PROCESSED : ProviderRefundState.FAILED;
+    const { refund: settled } = await this.settle(
+      refund.id,
+      { providerRefundId: params.providerRefundId ?? refund.providerRef, state, providerStatus: null },
+      { actorId: adminUserId, source: 'STAFF', reason: params.reason },
+    );
+    return settled;
+  }
+
+  private async findNoticed(notice: RefundNotice): Promise<Refund | null> {
+    const known = await this.refundRepository.findByProviderRef(notice.providerRefundId);
+    if (known) return known;
+    const candidates = await this.refundRepository.findUnidentifiedSending(
+      notice.reference,
+      new Prisma.Decimal(notice.amount),
+    );
+    return candidates.length === 1 ? candidates[0] : null;
+  }
+
+  /** Moves a SENDING refund to PROCESSED or FAILED, audited (no user unless staff settled it). */
+  private async settle(
+    refundId: string,
+    outcome: { providerRefundId: string | null; state: ProviderRefundState; providerStatus: string | null },
+    context: { actorId: string | null; source: SettlementSource; reference?: string; reason?: string; at?: Date },
+  ): Promise<RecordedRefund> {
+    const { actorId, source, reason } = context;
+    const userId = actorId ?? undefined;
+    const provider = { providerRefundId: outcome.providerRefundId, providerStatus: outcome.providerStatus, source };
+    if (outcome.state === ProviderRefundState.FAILED) {
+      const failureReason =
+        reason ?? `The provider reported the refund ${outcome.providerStatus ?? 'failed'}; nothing was refunded`;
+      if (source !== 'STAFF') {
+        this.logger.error(
+          `Refund failed at the provider after it was accepted; marked FAILED, send it again | refundId: ${refundId} | providerRefundId: ${outcome.providerRefundId ?? 'none'}`,
+          undefined,
+          'RefundsService',
+        );
+      }
+      const failed = await this.refundRepository.recordRejected(refundId, failureReason, (tx, rejected) =>
+        this.auditService.log(
+          {
+            entity: 'Refund',
+            entityId: rejected.id,
+            action: 'STATUS_CHANGE',
+            userId,
+            details: { from: RefundStatus.SENDING, to: RefundStatus.FAILED, reason: failureReason, ...provider },
+          },
+          tx,
+        ),
+      );
+      return { refund: failed, returnRequest: null };
+    }
+    if (outcome.state !== ProviderRefundState.PROCESSED) {
+      throw new Error(`Refund "${refundId}" cannot be settled as ${outcome.state}`);
+    }
+    return this.refundRepository.recordProcessed(
+      refundId,
+      {
+        providerRef: outcome.providerRefundId,
+        ...(outcome.providerStatus && { providerStatus: outcome.providerStatus, at: context.at ?? new Date() }),
+      },
+      actorId,
+      async (tx, recorded) => {
+        const amount = String(recorded.refund.amount);
         await this.auditService.log(
           {
-            entity: 'ReturnRequest',
-            entityId: recorded.returnRequest.id,
+            entity: 'Refund',
+            entityId: recorded.refund.id,
             action: 'REFUND',
-            userId: adminUserId,
+            userId,
             details: {
-              orderId: recorded.returnRequest.orderId,
-              from: 'REFUND_PENDING',
-              to: 'REFUNDED',
+              from: RefundStatus.SENDING,
+              to: RefundStatus.PROCESSED,
               amount,
-              providerReference: reference,
-              providerRefundId,
+              currency: recorded.refund.currency,
+              providerReference: context.reference ?? null,
+              ...provider,
+              ...(reason !== undefined && { reason }),
             },
           },
           tx,
         );
-      }
-    });
+        if (recorded.returnRequest) {
+          await this.auditService.log(
+            {
+              entity: 'ReturnRequest',
+              entityId: recorded.returnRequest.id,
+              action: 'REFUND',
+              userId,
+              details: {
+                orderId: recorded.returnRequest.orderId,
+                from: 'REFUND_PENDING',
+                to: 'REFUNDED',
+                amount,
+                providerReference: context.reference ?? null,
+                providerRefundId: outcome.providerRefundId,
+                source,
+              },
+            },
+            tx,
+          );
+        }
+      },
+    );
   }
 
   /** Runs inside the opening transaction, under the ledger lock: a refused refund leaves no row and no audit entry. */

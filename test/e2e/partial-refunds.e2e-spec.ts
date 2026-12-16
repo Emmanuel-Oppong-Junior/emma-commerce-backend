@@ -75,7 +75,7 @@ describe('Partial refunds (e2e)', () => {
     paystack.createRefund.mockImplementation(async () => {
       await sleep(delayMs);
       providerRefundCount += 1;
-      return { id: `rf_partial_${providerRefundCount}`, status: 'pending' };
+      return { id: `rf_partial_${providerRefundCount}`, status: 'processed' };
     });
 
   const nextKey = () => {

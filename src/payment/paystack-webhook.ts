@@ -4,6 +4,7 @@ import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import { PAYSTACK_WEBHOOK_CRYPTO_ALGO } from './constant';
 import { PaystackEvent } from './enums/paystack-event.enum';
 import { isPaystackDisputeEvent, parsePaystackDispute } from './paystack-dispute';
+import { isPaystackRefundEvent, parsePaystackRefundEvent } from './paystack-refund';
 
 /** A webhook whose signature checked out, reduced to what the inbox stores and the processor needs. */
 export interface PaystackWebhookEvent {
@@ -50,6 +51,16 @@ export function parsePaystackWebhook(rawBody: Buffer): PaystackWebhookEvent {
       eventKey: disputeEventKey(event, dispute.providerDisputeId, data.updatedAt, rawBody),
       reference: dispute.reference,
       payload: { event, dispute } as unknown as Prisma.InputJsonValue,
+    };
+  }
+  if (isPaystackRefundEvent(event)) {
+    // A refund's `data.reference` is Paystack's own; the notice carries our attempt reference (transaction_reference).
+    const refund = parsePaystackRefundEvent(event, data);
+    return {
+      event,
+      eventKey: webhookEventKey(event, data, rawBody),
+      reference: refund.reference,
+      payload: { event, refund } as unknown as Prisma.InputJsonValue,
     };
   }
   const reference = typeof data.reference === 'string' && data.reference !== '' ? data.reference : null;

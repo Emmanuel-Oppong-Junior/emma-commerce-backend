@@ -30,6 +30,7 @@ describe('PaymentWebhookService', () => {
   const queue = { add: jest.fn() };
   const metrics = { recordWebhookFailure: jest.fn() };
   const disputes = { applyProviderNotice: jest.fn() };
+  const refunds = { applyProviderNotice: jest.fn() };
   const service = new PaymentWebhookService(
     webhookEvents as never,
     paymentService as never,
@@ -38,6 +39,7 @@ describe('PaymentWebhookService', () => {
     queue as never,
     metrics as never,
     disputes as never,
+    refunds as never,
   );
 
   beforeEach(() => {
@@ -120,16 +122,86 @@ describe('PaymentWebhookService', () => {
   it('stores and acknowledges an event it does not handle, without contacting Paystack', async () => {
     webhookEvents.record.mockResolvedValue({
       created: true,
-      event: storedEvent({ event: 'refund.processed', reference: 'ref1' }),
+      event: storedEvent({ event: 'transfer.success', reference: 'ref1' }),
     });
-    const raw = body('refund.processed', { id: 7, reference: 'ref1' });
+    const raw = body('transfer.success', { id: 7, reference: 'ref1' });
 
     await service.handlePaystackWebhook(raw, signed(raw));
 
-    expect(webhookEvents.record).toHaveBeenCalledWith(expect.objectContaining({ event: 'refund.processed' }));
+    expect(webhookEvents.record).toHaveBeenCalledWith(expect.objectContaining({ event: 'transfer.success' }));
     expect(paymentService.verifyPayment).not.toHaveBeenCalled();
     expect(queue.add).not.toHaveBeenCalled();
     expect(webhookEvents.markProcessed).toHaveBeenCalledWith('evt1', 0);
+  });
+
+  describe('refund events', () => {
+    const refundData = (status: string) => ({
+      id: '19642845',
+      amount: 5900,
+      status,
+      currency: 'GHS',
+      reference: 'paystack-refund-uuid',
+      transaction_reference: 'ref1',
+    });
+    const notice = (state: string, providerStatus: string) => ({
+      providerRefundId: '19642845',
+      state,
+      providerStatus,
+      reference: 'ref1',
+      amount: '59.00',
+      currency: 'GHS',
+    });
+    const refundEvent = (event: string, state: string, providerStatus: string) =>
+      storedEvent({ event, payload: { event, refund: notice(state, providerStatus) }, attempts: 0 });
+
+    it('queues a final refund event (processed, failed) for processing (UAT-024)', async () => {
+      webhookEvents.record.mockResolvedValue({
+        created: true,
+        event: refundEvent('refund.processed', 'PROCESSED', 'processed'),
+      });
+      const raw = body('refund.processed', refundData('processed'));
+
+      await service.handlePaystackWebhook(raw, signed(raw));
+
+      expect(webhookEvents.record).toHaveBeenCalledWith(
+        expect.objectContaining({
+          reference: 'ref1',
+          payload: { event: 'refund.processed', refund: expect.anything() },
+        }),
+      );
+      expect(queue.add).toHaveBeenCalledWith(PAYSTACK_WEBHOOK_JOB, { webhookEventId: 'evt1' }, { jobId: 'evt1' });
+    });
+
+    it('stores a refund still in flight (refund.pending) without processing it', async () => {
+      webhookEvents.record.mockResolvedValue({
+        created: true,
+        event: refundEvent('refund.pending', 'PENDING', 'pending'),
+      });
+      const raw = body('refund.pending', refundData('pending'));
+
+      await service.handlePaystackWebhook(raw, signed(raw));
+
+      expect(queue.add).not.toHaveBeenCalled();
+      expect(webhookEvents.markProcessed).toHaveBeenCalledWith('evt1', 0);
+    });
+
+    it('applies the stored refund notice instead of verifying a payment', async () => {
+      webhookEvents.findById.mockResolvedValue(refundEvent('refund.failed', 'FAILED', 'failed'));
+
+      await service.processStoredEvent('evt1');
+
+      expect(refunds.applyProviderNotice).toHaveBeenCalledWith(notice('FAILED', 'failed'));
+      expect(paymentService.verifyPayment).not.toHaveBeenCalled();
+      expect(webhookEvents.markProcessed).toHaveBeenCalledWith('evt1', 1);
+    });
+
+    it('records a failed refund settlement and throws so the queue retries', async () => {
+      webhookEvents.findById.mockResolvedValue(refundEvent('refund.processed', 'PROCESSED', 'processed'));
+      refunds.applyProviderNotice.mockRejectedValueOnce(new Error('database unavailable'));
+
+      await expect(service.processStoredEvent('evt1')).rejects.toThrow('database unavailable');
+      expect(metrics.recordWebhookFailure).toHaveBeenCalledWith('refund_failed');
+    });
   });
 
   it('answers once the event is stored even when queueing fails, leaving it for the payment sweep', async () => {

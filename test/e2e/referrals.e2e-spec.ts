@@ -33,7 +33,7 @@ describe('Referrals (P6-L.2, e2e)', () => {
       const attempt = await prisma.paymentAttempt.findFirstOrThrow({ where: { reference } });
       return { reference, status: 'success', amount: attempt.amount.mul(100).toNumber(), currency: 'GHS' };
     }),
-    createRefund: jest.fn(async () => ({ id: `rf_referral_${refundKey}`, status: 'pending' })),
+    createRefund: jest.fn(async () => ({ id: `rf_referral_${refundKey}`, status: 'processed' })),
   };
 
   const gql = async (query: string, token = adminToken, variables?: Record<string, unknown>): Promise<GqlResult> =>

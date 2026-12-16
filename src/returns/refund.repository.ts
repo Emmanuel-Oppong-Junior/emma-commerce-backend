@@ -326,6 +326,75 @@ export class RefundRepository {
   }
 
   /**
+   * Records that the provider accepted a SENDING refund but has not moved the money yet: it stays SENDING (so it is
+   * never sent twice) with the provider's refund id and status, until a webhook, the sweep or staff settle it. A
+   * refund a provider webhook settled meanwhile is returned as it is.
+   */
+  async recordAccepted(refundId: string, providerRef: string, providerStatus: string, at: Date): Promise<Refund> {
+    await this.prisma.refund.updateMany({
+      where: { id: refundId, status: RefundStatus.SENDING },
+      data: { providerRef, providerStatus, providerCheckedAt: at, failureReason: null },
+    });
+    return this.prisma.refund.findUniqueOrThrow({ where: { id: refundId } });
+  }
+
+  /** Notes what the provider last said about a SENDING refund that is still in flight. */
+  async noteProviderStatus(refundId: string, providerStatus: string, at: Date): Promise<void> {
+    await this.prisma.refund.updateMany({
+      where: { id: refundId, status: RefundStatus.SENDING },
+      data: { providerStatus, providerCheckedAt: at },
+    });
+  }
+
+  async findById(refundId: string): Promise<Refund | null> {
+    return this.prisma.refund.findUnique({ where: { id: refundId } });
+  }
+
+  /** The payment a refund returns money from: its provider and reference. */
+  async findPaidAttempt(attemptId: string): Promise<{ provider: PaymentProvider; reference: string | null }> {
+    return this.prisma.paymentAttempt.findUniqueOrThrow({
+      where: { id: attemptId },
+      select: { provider: true, reference: true },
+    });
+  }
+
+  async findByProviderRef(providerRef: string): Promise<Refund | null> {
+    return this.prisma.refund.findUnique({ where: { providerRef } });
+  }
+
+  /**
+   * SENDING refunds of the attempt with `reference` whose provider id is unknown (the send's answer was lost), for
+   * the given amount: the candidates a provider notice without a known refund id may belong to.
+   */
+  async findUnidentifiedSending(reference: string, amount: Prisma.Decimal): Promise<Refund[]> {
+    return this.prisma.refund.findMany({
+      where: { status: RefundStatus.SENDING, providerRef: null, amount, attempt: { reference } },
+    });
+  }
+
+  /** SENDING refunds the provider accepted, not checked since `checkedBefore`, least recently checked first. */
+  async findInFlight(checkedBefore: Date, limit: number): Promise<Refund[]> {
+    return this.prisma.refund.findMany({
+      where: {
+        status: RefundStatus.SENDING,
+        providerRef: { not: null },
+        OR: [{ providerCheckedAt: null }, { providerCheckedAt: { lt: checkedBefore } }],
+      },
+      orderBy: [{ providerCheckedAt: { sort: 'asc', nulls: 'first' } }, { id: 'asc' }],
+      take: limit,
+    });
+  }
+
+  /** SENDING refunds without a provider id, untouched since `updatedBefore`: only staff can settle them. */
+  async findUnknownOutcome(updatedBefore: Date, limit: number): Promise<Refund[]> {
+    return this.prisma.refund.findMany({
+      where: { status: RefundStatus.SENDING, providerRef: null, updatedAt: { lt: updatedBefore } },
+      orderBy: { updatedAt: 'asc' },
+      take: limit,
+    });
+  }
+
+  /**
    * Records the provider's acceptance of a SENDING refund and completes its return request, if any. In the same
    * transaction the payment machine follows: a refund of the order's accepted capture moves its intent to
    * PARTIALLY_REFUNDED or REFUNDED, and once every auto-refund of a late payment is processed an order in
@@ -333,12 +402,16 @@ export class RefundRepository {
    */
   async recordProcessed(
     refundId: string,
-    providerRef: string,
-    actorId: string,
+    provider: { providerRef: string | null; providerStatus?: string; at?: Date },
+    actorId: string | null,
     onRecorded: (tx: Tx, recorded: RecordedRefund) => Promise<void>,
   ): Promise<RecordedRefund> {
     return this.prisma.$transaction(async (tx) => {
-      const refund = await this.finishSending(tx, refundId, { status: RefundStatus.PROCESSED, providerRef });
+      const refund = await this.finishSending(tx, refundId, {
+        status: RefundStatus.PROCESSED,
+        ...(provider.providerRef !== null && { providerRef: provider.providerRef }),
+        ...(provider.providerStatus && { providerStatus: provider.providerStatus, providerCheckedAt: provider.at }),
+      });
       let returnRequest: ReturnRequest | null = null;
       if (refund.returnRequestId) {
         const left = await transitionReturn(
@@ -362,14 +435,21 @@ export class RefundRepository {
     });
   }
 
-  /** Records that the provider refused a SENDING refund, so nothing moved and it may be sent again. */
+  /**
+   * Records that the provider refused or failed a SENDING refund, so no money moved and it may be sent again (a new
+   * provider refund: the failed one's id and status are cleared).
+   */
   async recordRejected(
     refundId: string,
     failureReason: string,
     onRecorded: (tx: Tx, refund: Refund) => Promise<void>,
   ): Promise<Refund> {
     return this.prisma.$transaction(async (tx) => {
-      const refund = await this.finishSending(tx, refundId, { status: RefundStatus.FAILED, failureReason });
+      const refund = await this.finishSending(tx, refundId, {
+        status: RefundStatus.FAILED,
+        failureReason,
+        providerRef: null,
+      });
       await onRecorded(tx, refund);
       return refund;
     });
