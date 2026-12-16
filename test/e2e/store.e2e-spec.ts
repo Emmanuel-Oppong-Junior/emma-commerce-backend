@@ -1,20 +1,31 @@
 import { INestApplication } from '@nestjs/common';
+import * as request from 'supertest';
+import { CloudinaryService } from '../../src/commons/cloudinary.service';
 import { FulfillmentType, Store } from '../../src/generated/prisma/client';
 import { PrismaService } from '../../src/prisma/prisma.service';
 import { OrdersService } from '../../src/order/order.service';
 import { createTestApp } from '../helpers/app.helper';
 import { gqlRequest } from '../helpers/graphql.helper';
 import { resetDb, seedMinimal } from '../helpers/db.helper';
-import { signInAdmin, signInSuperAdmin, signInUser } from '../helpers/auth.helper';
+import { getAuthHeader, signInAdmin, signInSuperAdmin, signInUser } from '../helpers/auth.helper';
 import { placeOrderFromCart } from '../helpers/checkout.helper';
 
 const SETTINGS_FIELDS = `id legalName tradingName tin vatRegistered pricesIncludeTax currency supportEmail supportPhone`;
 const SHOPPERS = 20;
+const ONE_PIXEL_PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+  'base64',
+);
 
 describe('Store settings and order numbering (e2e)', () => {
   let app: INestApplication;
   let prisma: PrismaService;
   let original: Store;
+  const cloudinary = {
+    uploadImage: jest
+      .fn()
+      .mockResolvedValue({ secure_url: 'https://cdn.test/store/logo.png', public_id: 'store/logo' }),
+  };
 
   const updateSettings = (token: string, input: string) =>
     gqlRequest(
@@ -25,7 +36,9 @@ describe('Store settings and order numbering (e2e)', () => {
     ).expect(200);
 
   beforeAll(async () => {
-    ({ app, prisma } = await createTestApp());
+    ({ app, prisma } = await createTestApp((builder) =>
+      builder.overrideProvider(CloudinaryService).useValue(cloudinary),
+    ));
     await resetDb(prisma);
     await seedMinimal(prisma);
     original = await prisma.store.findUniqueOrThrow({ where: { singleton: true } });
@@ -33,9 +46,13 @@ describe('Store settings and order numbering (e2e)', () => {
 
   afterAll(async () => {
     const { legalName, tradingName, tin, vatRegistered, pricesIncludeTax, supportEmail, supportPhone } = original;
+    const { addressStreet, addressArea, addressCity, addressRegion, addressGhanaPostGps, logoUrl } = original;
     await prisma.store.update({
       where: { singleton: true },
-      data: { legalName, tradingName, tin, vatRegistered, pricesIncludeTax, supportEmail, supportPhone },
+      data: {
+        ...{ legalName, tradingName, tin, vatRegistered, pricesIncludeTax, supportEmail, supportPhone },
+        ...{ addressStreet, addressArea, addressCity, addressRegion, addressGhanaPostGps, logoUrl },
+      },
     });
     await app.close();
   });
@@ -104,6 +121,103 @@ describe('Store settings and order numbering (e2e)', () => {
 
     expect(res.body.errors[0].extensions.code).toBe('BAD_USER_INPUT');
     expect((await prisma.store.findUniqueOrThrow({ where: { singleton: true } })).tin).toBe(before.tin);
+  });
+
+  it('refuses to leave a VAT-registered store without a TIN (UAT-067)', async () => {
+    const superAdminToken = await signInSuperAdmin(app);
+    await prisma.store.update({ where: { singleton: true }, data: { vatRegistered: true, tin: 'GHA-123456789-0' } });
+
+    const cleared = await updateSettings(superAdminToken, `tin: null`);
+    const registeredWithout = await updateSettings(superAdminToken, `vatRegistered: true, tin: null`);
+    const deregistered = await updateSettings(superAdminToken, `vatRegistered: false, tin: null`);
+
+    for (const res of [cleared, registeredWithout]) {
+      expect(res.body.errors[0].extensions).toMatchObject({ code: 'BAD_REQUEST', reason: 'TIN_REQUIRED' });
+    }
+    expect(deregistered.body.errors).toBeUndefined();
+    expect(deregistered.body.data.updateStoreSettings).toMatchObject({ vatRegistered: false, tin: null });
+  });
+
+  it('keeps a business address with GhanaPost GPS, shows it publicly, audits it and clears it (UAT-066)', async () => {
+    const superAdminToken = await signInSuperAdmin(app);
+    const addressFields = 'businessAddress { street area city region ghanaPostGps }';
+    const setAddress = await gqlRequest(
+      app,
+      `mutation { updateStoreSettings(input: { businessAddress: { street: " 12 Oxford Street ", area: "Osu",
+        city: "Accra", region: GREATER_ACCRA, ghanaPostGps: "ga1234567" } }) { ${addressFields} } }`,
+      undefined,
+      superAdminToken,
+    ).expect(200);
+    const incomplete = await gqlRequest(
+      app,
+      `mutation { updateStoreSettings(input: { businessAddress: { street: "", city: "Accra", region: GREATER_ACCRA,
+        ghanaPostGps: "nope" } }) { id } }`,
+      undefined,
+      superAdminToken,
+    ).expect(200);
+    const shown = await gqlRequest(app, `{ storeSettings { ${addressFields} } }`).expect(200);
+
+    const expected = {
+      street: '12 Oxford Street',
+      area: 'Osu',
+      city: 'Accra',
+      region: 'GREATER_ACCRA',
+      ghanaPostGps: 'GA-123-4567',
+    };
+    expect(setAddress.body.errors).toBeUndefined();
+    expect(setAddress.body.data.updateStoreSettings.businessAddress).toEqual(expected);
+    expect(incomplete.body.errors[0].extensions.code).toBe('BAD_USER_INPUT');
+    expect(shown.body.data.storeSettings.businessAddress).toEqual(expected);
+    const audit = await prisma.auditLog.findMany({
+      where: { entity: 'Store' },
+      orderBy: { createdAt: 'desc' },
+      take: 1,
+    });
+    expect(audit[0].details).toMatchObject({
+      changes: { addressCity: { from: null, to: 'Accra' }, addressGhanaPostGps: { from: null, to: 'GA-123-4567' } },
+    });
+
+    const cleared = await gqlRequest(
+      app,
+      `mutation { updateStoreSettings(input: { businessAddress: null }) { ${addressFields} } }`,
+      undefined,
+      superAdminToken,
+    ).expect(200);
+    expect(cleared.body.data.updateStoreSettings.businessAddress).toBeNull();
+    await expect(
+      prisma.store.update({ where: { singleton: true }, data: { addressStreet: 'Only a street' } }),
+    ).rejects.toThrow();
+  });
+
+  it('uploads the store logo through POST /store/logo and removes it, audited (UAT-066)', async () => {
+    const superAdminToken = await signInSuperAdmin(app);
+    const adminToken = await signInAdmin(app);
+
+    const forbidden = await request(app.getHttpServer())
+      .post('/store/logo')
+      .set(getAuthHeader(adminToken))
+      .attach('file', ONE_PIXEL_PNG, 'logo.png');
+    const uploaded = await request(app.getHttpServer())
+      .post('/store/logo')
+      .set(getAuthHeader(superAdminToken))
+      .attach('file', ONE_PIXEL_PNG, 'logo.png');
+    const shown = await gqlRequest(app, '{ storeSettings { logoUrl } }').expect(200);
+
+    expect(forbidden.status).toBe(403);
+    expect(uploaded.status).toBe(201);
+    expect(uploaded.body).toEqual({ logoUrl: 'https://cdn.test/store/logo.png' });
+    expect(cloudinary.uploadImage).toHaveBeenCalledWith(expect.anything(), 'store');
+    expect(shown.body.data.storeSettings.logoUrl).toBe('https://cdn.test/store/logo.png');
+    expect(
+      await prisma.auditLog.findFirst({
+        where: { entity: 'Store', userId: 'seed_super_admin' },
+        orderBy: { createdAt: 'desc' },
+      }),
+    ).toMatchObject({ details: { changes: { logoUrl: { from: null, to: 'https://cdn.test/store/logo.png' } } } });
+
+    const removed = await updateSettings(superAdminToken, `removeLogo: true`);
+    expect(removed.body.errors).toBeUndefined();
+    expect((await prisma.store.findUniqueOrThrow({ where: { singleton: true } })).logoUrl).toBeNull();
   });
 
   it.each([

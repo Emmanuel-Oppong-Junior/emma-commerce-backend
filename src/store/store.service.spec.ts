@@ -1,4 +1,6 @@
+import { BadRequestException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
+import { GhanaRegion } from '../addresses/enums/ghana-region.enum';
 import { StoreService } from './store.service';
 import { StoreRepository } from './store.repository';
 import { AuditService } from '../commons/audit.service';
@@ -17,6 +19,12 @@ const store: Store = {
   currency: 'GHS',
   supportEmail: null,
   supportPhone: null,
+  addressStreet: null,
+  addressArea: null,
+  addressCity: null,
+  addressRegion: null,
+  addressGhanaPostGps: null,
+  logoUrl: null,
   nextOrderNumber: 10001,
   cardPaymentsEnabled: true,
   mobileMoneyPaymentsEnabled: true,
@@ -39,7 +47,11 @@ const store: Store = {
 };
 
 describe('StoreService', () => {
-  const tx = { store: { findFirst: jest.fn(), update: jest.fn() }, auditLog: { create: jest.fn() } };
+  const tx = {
+    store: { findFirst: jest.fn(), update: jest.fn() },
+    auditLog: { create: jest.fn() },
+    $queryRaw: jest.fn(),
+  };
   const prisma = { ...tx, $transaction: jest.fn((work: (client: typeof tx) => unknown) => work(tx)) };
   let service: StoreService;
 
@@ -104,7 +116,46 @@ describe('StoreService', () => {
     tx.store.findFirst.mockResolvedValue(store);
     tx.store.update.mockRejectedValue(new Error('db down'));
 
-    await expect(service.updateSettings({ vatRegistered: true }, 'super1')).rejects.toThrow('db down');
+    await expect(service.updateSettings({ tradingName: 'Emma Mart' }, 'super1')).rejects.toThrow('db down');
     expect(tx.auditLog.create).not.toHaveBeenCalled();
+  });
+
+  it('refuses to leave a VAT-registered store without a TIN (UAT-067)', async () => {
+    tx.store.findFirst.mockResolvedValue({ ...store, vatRegistered: true, tin: 'P0012345678' });
+
+    const error = await service.updateSettings({ tin: null }, 'super1').catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(BadRequestException);
+    expect((error as BadRequestException).getResponse()).toMatchObject({ extensions: { reason: 'TIN_REQUIRED' } });
+    await expect(service.updateSettings({ vatRegistered: true, tin: null }, 'super1')).rejects.toThrow(
+      'A VAT-registered store must have a TIN',
+    );
+    expect(tx.store.update).not.toHaveBeenCalled();
+  });
+
+  it('stores the business address in its columns, clears it with null, and removes the logo (UAT-066)', async () => {
+    tx.store.findFirst.mockResolvedValue(store);
+    tx.store.update.mockResolvedValue(store);
+    const address = {
+      street: '12 Oxford St',
+      city: 'Accra',
+      region: GhanaRegion.GREATER_ACCRA,
+      ghanaPostGps: 'GA-123-4567',
+    };
+
+    await service.updateSettings({ businessAddress: address, removeLogo: true }, 'super1');
+    await service.updateSettings({ businessAddress: null, removeLogo: false }, 'super1');
+
+    expect(tx.store.update.mock.calls.map(([args]) => args.data)).toEqual([
+      {
+        addressStreet: '12 Oxford St',
+        addressArea: null,
+        addressCity: 'Accra',
+        addressRegion: 'GREATER_ACCRA',
+        addressGhanaPostGps: 'GA-123-4567',
+        logoUrl: null,
+      },
+      { addressStreet: null, addressArea: null, addressCity: null, addressRegion: null, addressGhanaPostGps: null },
+    ]);
   });
 });

@@ -90,6 +90,16 @@ export class StaffResolver {
   ) {
     return this.staffService.updateRole({ id: actorId, access }, key, input);
   }
+
+  @RequirePermission('staff.manage')
+  @RequireStepUp()
+  @Mutation(() => StaffRoleEntity, {
+    description:
+      'Delete a custom staff role nobody holds (staff.manage; you must hold each of its permissions); returns the deleted role. System roles cannot be deleted; a role someone holds is CONFLICT + reason ROLE_IN_USE. Audited.',
+  })
+  deleteStaffRole(@ActiveUser('id') actorId: string, @ActiveAccess() access: StaffAccess, @Args('key') key: string) {
+    return this.staffService.deleteRole({ id: actorId, access }, key);
+  }
 }
 
 @Resolver(() => User)

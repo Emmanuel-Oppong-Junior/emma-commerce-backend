@@ -494,6 +494,8 @@ Customer accounts are managed with `user.manage` (Manager, Owner). Acting on a *
 }
 ```
 
+The filters work since P10-A.1 (UAT-059); before, any filter was refused with `BAD_USER_INPUT` "property … should not exist". `email` is at most 254 characters, `phoneNumber` 20, `name` 100.
+
 An `orderBy` outside the list fails with `INTERNAL_SERVER_ERROR` (masked in production).
 
 **Response: `UserConnection`**
@@ -3862,7 +3864,7 @@ UpdateRateRuleInput { baseFee?; freeAbove? (null clears it); weightBands? (repla
 
 ### 2.22 Store settings
 
-One deployment serves one store. Its settings hold the names and tax registration printed on receipts, the currency every price, charge and refund is in, and support contacts.
+One deployment serves one store. Its settings hold the names, tax registration and business address printed on receipts, the logo, the currency every price, charge and refund is in, and support contacts.
 
 #### `storeSettings`
 - **Type**: Query
@@ -3880,6 +3882,14 @@ One deployment serves one store. Its settings hold the names and tax registratio
   currency: Currency;        // The store currency; every Money field is in it
   supportEmail?: string;
   supportPhone?: string;
+  businessAddress?: {         // P10-A.2: null until set
+    street: string;
+    area?: string;
+    city: string;
+    region: GhanaRegion;
+    ghanaPostGps?: string;    // Canonical XX-NNN(N)-NNNN
+  };
+  logoUrl?: string;           // P10-A.2: uploaded with POST /store/logo
   returnWindowDays: number;  // P6-R.1: days after delivery goods may be returned in (default 14), unless their product type sets its own
   abandonedCartReminderDelayHours: number; // P6-G.2: hours a cart sits unchanged before the abandoned-cart reminder (default 4)
   createdAt: DateTime;
@@ -3891,8 +3901,8 @@ One deployment serves one store. Its settings hold the names and tax registratio
 - **Type**: Mutation
 - **Args**: `input: UpdateStoreSettingsInput!`
 - **Response**: `StoreSettings!`
-- **Side effects**: writes an audit entry (entity `Store`) with the changed fields.
-- **Possible Errors**: `BAD_USER_INPUT` (validation), `FORBIDDEN` (`ADMIN` or `USER`).
+- **Side effects**: writes an audit entry (entity `Store`) with the changed fields (the address as its columns `addressStreet`, `addressArea`, `addressCity`, `addressRegion`, `addressGhanaPostGps`, and `logoUrl`).
+- **Possible Errors**: `BAD_USER_INPUT` (validation), `BAD_REQUEST` + `reason: TIN_REQUIRED` (the update would leave a VAT-registered store without a TIN: `tin: null` while registered, or `vatRegistered: true` with no TIN given or stored), `FORBIDDEN` (`ADMIN` or `USER`).
 
 ```typescript
 {
@@ -3905,10 +3915,23 @@ One deployment serves one store. Its settings hold the names and tax registratio
   supportPhone?: string | null; // International format, e.g. +233244000000; null clears it
   returnWindowDays?: number;  // P6-R.1: 0-365. Cannot be null.
   abandonedCartReminderDelayHours?: number; // 1-72. Cannot be null.
+  businessAddress?: {        // P10-A.2: replaces the whole address; null clears it
+    street: string;          // Non-blank, max 255
+    area?: string | null;    // Non-blank, max 100
+    city: string;            // Non-blank, max 100
+    region: GhanaRegion;
+    ghanaPostGps?: string | null; // GA1234567, ga-123-4567 or AK-484-9321; stored as XX-NNN(N)-NNNN
+  } | null;
+  removeLogo?: boolean;      // P10-A.2: true removes the logo
 }
 ```
 
 The currency cannot be changed through the API.
+
+#### `POST /store/logo` (P10-A.2, `store.settings.manage`)
+- **Body**: `multipart/form-data` with one image in the field `file` (JPEG, PNG or WebP, checked by its bytes, at most 5 MB; resized like catalogue images).
+- **Response** `201`: `{ "logoUrl": "https://res.cloudinary.com/..." }`. The image is stored in the Cloudinary folder `store/` and replaces the current logo (`storeSettings.logoUrl`); audited as a `Store` `UPDATE` with the `logoUrl` change. Remove it with `updateStoreSettings(input: { removeLogo: true })`.
+- **Errors**: `400` (no file, not an allowed image), `401`, `403` (no `store.settings.manage`), `413` (above 5 MB), `429` (10 uploads a minute), `503` + `reason: IMAGE_STORAGE_UNAVAILABLE`.
 
 ---
 
@@ -4057,10 +4080,11 @@ A Pharmacist role comes with its vertical. The Owner can create **custom roles**
 | `user.manage` | `updateUser`, `removeUser`, `archiveUser`, `deArchiveUser` (customer accounts; staff accounts also need `staff.manage`) |
 | `customer.data.export` | `addresses` without `userId` (every customer address) |
 | `staff.view` | `staffRoles`, `staffPermissions`, `staffMembers` |
-| `staff.manage` | `createUser`, `assignStaffRole`, `removeStaffRole`, `createStaffRole`, `updateStaffRole`, managing staff accounts |
+| `staff.manage` | `createUser`, `assignStaffRole`, `removeStaffRole`, `createStaffRole`, `updateStaffRole`, `deleteStaffRole` (P10-A.1), managing staff accounts |
 | `report.view` | `salesReport`, `topProducts`, `topCategories`, `conversionReport`, `cohortReport`, `promotionPerformance`, `dashboardSummary`; with `inventory.cost.view`: `marginReport`, `inventoryValuation`; with `jobs.manage`: `rebuildAnalytics` |
-| `store.settings.manage` | `updateStoreSettings` |
+| `store.settings.manage` | `updateStoreSettings`, `POST /store/logo` (P10-A.2) |
 | `jobs.manage` | `failedJobs`, `retryFailedJob`, `devOutbox` (development and test only) |
+| `audit.view` | `auditLog` (P10-A.1; Owner only, can be given to a custom role) |
 
 Every other operation is public or open to any signed-in user, as its section says.
 
@@ -4123,6 +4147,34 @@ Every other operation is public or open to any signed-in user, as its section sa
 - **Description**: Changes a custom role; holders get the new permissions on their next request. You must hold every permission of the role before and after the change.
 - **Side effects**: audit entry (entity `StaffRole`, action `UPDATE`, before and after).
 - **Possible Errors**: `NOT_FOUND`, `FORBIDDEN` ("System roles cannot be changed", or a permission you do not hold), `BAD_REQUEST` (unknown permission).
+
+#### `deleteStaffRole` (`staff.manage`, step-up; P10-A.1)
+- **Type**: Mutation
+- **Args**: `key: String!`
+- **Response**: `StaffRole!` (the role as it was)
+- **Description**: Deletes a custom role nobody holds. You must hold every permission of the role. Give its holders another role (or `removeStaffRole`) first.
+- **Side effects**: audit entry (entity `StaffRole`, action `DELETE`, `details: { key, name, permissions, mfaRequired }`).
+- **Possible Errors**: `NOT_FOUND` (unknown key), `FORBIDDEN` ("System roles cannot be deleted", a permission you do not hold, `STEP_UP_REQUIRED`), `CONFLICT` + `reason: ROLE_IN_USE` (someone holds it).
+
+#### `auditLog` (`audit.view`; P10-A.1)
+- **Type**: Query
+- **Args**: `first: Int = 20` (1-100), `after: ID` (the last entry's id), filters `entity: String`, `entityId: ID`, `action: String` (each exact), `actorId: ID`, `from: DateTime` (inclusive), `to: DateTime` (exclusive)
+- **Response**: `AuditLogPage! { nodes: [AuditLogEntry!]!, totalCount: Int!, hasNextPage: Boolean! }`, newest first
+- **Description**: Who changed what and when: every audited staff action (prices, refunds, role changes, settings, stock, imports, ...). `audit.view` is held by the Owner only; it can be put in a custom role.
+
+```typescript
+{                           // AuditLogEntry
+  id: string;
+  entity: string;           // e.g. "Variant", "Order", "Refund", "StaffRole", "Store"
+  entityId: string;
+  action: string;           // e.g. "CREATE", "UPDATE", "DELETE", "REFUND", "ROLE_ASSIGN"
+  actor?: { id: string; name?: string; email: string }; // null: a system change, or the account was deleted
+  details?: JSON;           // What was recorded (before/after values, reasons, amounts); never secrets
+  createdAt: DateTime;
+}
+```
+
+- **Possible Errors**: `BAD_REQUEST` (`from` not before `to`, unknown `after`), `BAD_USER_INPUT`, `FORBIDDEN`, `UNAUTHENTICATED`.
 
 ---
 

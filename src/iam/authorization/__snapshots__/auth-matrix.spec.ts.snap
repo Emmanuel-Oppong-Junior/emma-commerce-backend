@@ -98,6 +98,7 @@ Mutation deleteRateRule                  permission: shipping.manage; step-up
 Mutation deleteReview                    customer only
 Mutation deleteSearchSynonym             permission: catalog.taxonomy.write
 Mutation deleteShippingZone              permission: shipping.manage
+Mutation deleteStaffRole                 permission: staff.manage; step-up
 Mutation deleteStockLocation             permission: inventory.location.manage
 Mutation deleteSupplier                  permission: purchasing.manage
 Mutation deleteTag                       permission: catalog.taxonomy.write
@@ -242,6 +243,7 @@ Query adminCollection                    permission: content.view
 Query adminCollections                   permission: content.view
 Query adminProduct                       permission: catalog.product.read
 Query adminProducts                      permission: catalog.product.read
+Query auditLog                           permission: audit.view
 Query availablePaymentMethods            public
 Query banners                            public, optional sign-in
 Query brand                              public, optional sign-in
@@ -408,6 +410,7 @@ REST POST /payment/initialize            authenticated
 REST POST /payment/webhook               public
 REST POST /returns/orders/:orderId/photos customer only
 REST POST /reviews/:reviewId/photos      customer only
+REST POST /store/logo                    permission: store.settings.manage
 REST POST /upload/multiple-images        permission: catalog.media.upload
 REST POST /upload/single-image           permission: catalog.media.upload
 "

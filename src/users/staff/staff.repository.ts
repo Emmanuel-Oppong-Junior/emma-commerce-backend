@@ -4,7 +4,7 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { OWNER_ROLE_KEY } from '../../iam/authorization/permissions';
 
 // Every change that can drop an Owner takes this lock first, so two such changes never both pass the last-Owner check.
-const OWNERS_LOCK = 'store.owners';
+export const OWNERS_LOCK = 'store.owners';
 
 @Injectable()
 export class StaffRepository {
@@ -67,5 +67,14 @@ export class StaffRepository {
 
   updateRole(tx: Prisma.TransactionClient, id: string, data: Prisma.StaffRoleUpdateInput): Promise<StaffRole> {
     return tx.staffRole.update({ where: { id }, data });
+  }
+
+  countRoleMembers(tx: Prisma.TransactionClient, roleId: string): Promise<number> {
+    return tx.storeMembership.count({ where: { roleId } });
+  }
+
+  // A membership assigned meanwhile makes the foreign key (Restrict) refuse the delete: CONFLICT, never a lost role.
+  deleteRole(tx: Prisma.TransactionClient, id: string): Promise<StaffRole> {
+    return tx.staffRole.delete({ where: { id } });
   }
 }

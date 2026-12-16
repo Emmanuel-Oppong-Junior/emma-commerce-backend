@@ -166,6 +166,7 @@ const AUDITED: Record<string, string> = {
   removeStaffRole: 'staff.service.spec (audit trail)',
   createStaffRole: 'staff.service.spec (audit trail)',
   updateStaffRole: 'staff.service.spec (audit trail)',
+  deleteStaffRole: 'staff.service.spec (audit trail), rbac e2e',
 };
 
 // Privileged mutations deliberately left unaudited, with the reason. Adding to this list is a reviewed decision.

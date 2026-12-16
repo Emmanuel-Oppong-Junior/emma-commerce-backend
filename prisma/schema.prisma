@@ -1011,6 +1011,7 @@ model AuditLog {
   createdAt DateTime @default(now())
 
   @@index([entity, entityId])
+  @@index([createdAt, id])
   @@index([userId])
 }
 
@@ -1516,6 +1517,16 @@ model Store {
   currency                   Currency                @default(GHS)
   supportEmail               String?
   supportPhone               String?
+  /// Business address (P10-A.2) for invoices, receipts, emails and the contact page; CHECK: street, city and region all
+  /// set or all null, area and GhanaPost GPS only with them.
+  addressStreet              String?
+  addressArea                String?
+  addressCity                String?
+  addressRegion              GhanaRegion?
+  /// Canonical XX-NNN(N)-NNNN
+  addressGhanaPostGps        String?
+  /// Uploaded through POST /store/logo (Cloudinary folder store/)
+  logoUrl                    String?
   nextOrderNumber            Int                     @default(10001)
   /// Payment methods on offer (P3-A.2): online card and mobile money, each served by its provider, and pay on delivery.
   cardPaymentsEnabled        Boolean                 @default(true)

@@ -240,6 +240,41 @@ describe('Permission-based RBAC (e2e)', () => {
       expect(updated.body.data.updateStaffRole.permissions).toEqual(['order.view', 'payment.view']);
       expect(after.body.errors).toBeUndefined();
     });
+
+    it('deletes a custom role once nobody holds it, audited; refuses system roles and roles in use (UAT-001)', async () => {
+      await gql(
+        'mutation { createStaffRole(input: { key: "TEMP_ROLE", name: "Temporary", permissions: ["order.view"] }) { key } }',
+        ownerToken,
+      );
+      const holder = await newCustomer('temp-role@example.com');
+      await assign(holder.id, 'TEMP_ROLE', ownerToken);
+      const deleteTemp = () => gql('mutation { deleteStaffRole(key: "TEMP_ROLE") { key name } }', ownerToken);
+
+      const inUse = await deleteTemp();
+      await gql(`mutation { removeStaffRole(userId: "${holder.id}") { id } }`, ownerToken);
+      const deleted = await deleteTemp();
+      const again = await deleteTemp();
+      const system = await gql('mutation { deleteStaffRole(key: "CASHIER") { key } }', ownerToken);
+      const byManager = await gql('mutation { deleteStaffRole(key: "VIEWER") { key } }', managerToken);
+
+      expect(inUse.body.errors[0].extensions).toMatchObject({ code: 'CONFLICT', reason: 'ROLE_IN_USE' });
+      expect(deleted.body.errors).toBeUndefined();
+      expect(deleted.body.data.deleteStaffRole).toEqual({ key: 'TEMP_ROLE', name: 'Temporary' });
+      expect(await prisma.staffRole.findUnique({ where: { key: 'TEMP_ROLE' } })).toBeNull();
+      expect(again.body.errors[0].extensions.code).toBe('NOT_FOUND');
+      expect(system.body.errors[0]).toMatchObject({
+        message: 'System roles cannot be deleted',
+        extensions: { code: 'FORBIDDEN' },
+      });
+      expect(byManager.body.errors[0].extensions.code).toBe('FORBIDDEN');
+      const audit = await prisma.auditLog.findMany({ where: { entity: 'StaffRole', action: 'DELETE' } });
+      expect(audit).toEqual([
+        expect.objectContaining({
+          userId: 'seed_super_admin',
+          details: { key: 'TEMP_ROLE', name: 'Temporary', permissions: ['order.view'], mfaRequired: false },
+        }),
+      ]);
+    });
   });
 
   describe('pricing (UAT-052)', () => {

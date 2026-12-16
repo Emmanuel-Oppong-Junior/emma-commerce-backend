@@ -16,6 +16,12 @@ export class StoreRepository {
     return store;
   }
 
+  /** The store row, locked for the rest of the transaction, so two settings changes never judge the same old row. */
+  async lock(tx: Prisma.TransactionClient): Promise<Store> {
+    await tx.$queryRaw`SELECT 1 AS locked FROM "Store" WHERE "singleton" FOR UPDATE`;
+    return this.find(tx);
+  }
+
   async findCurrency(db: Prisma.TransactionClient = this.prisma): Promise<Currency> {
     const store = await db.store.findFirst({ where: THE_STORE, select: { currency: true } });
     if (!store) throw new Error(MISSING_STORE);

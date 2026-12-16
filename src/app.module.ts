@@ -62,6 +62,7 @@ import { StoreFeaturesModule } from './store-features/store-features.module';
 import { DeliveryModule } from './delivery/delivery.module';
 import { ImportsModule } from './imports/imports.module';
 import { ExportsModule } from './exports/exports.module';
+import { AuditLogModule } from './audit-log/audit-log.module';
 import { AppMetrics } from './observability/metrics';
 import { graphqlMetricsPlugin } from './observability/graphql-metrics.plugin';
 import { HttpMetricsMiddleware } from './observability/http-metrics.middleware';
@@ -201,6 +202,7 @@ const THROTTLERS: ThrottlerOptions[] = [
     LoyaltyModule,
     ImportsModule,
     ExportsModule,
+    AuditLogModule,
     ContentModule,
     StoreFeaturesModule,
   ],
