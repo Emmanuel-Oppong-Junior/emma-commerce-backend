@@ -29,7 +29,7 @@ describe('Disputes and chargebacks (P3-E.2, e2e)', () => {
   let customerToken: string;
   let orderCount = 0;
 
-  const paystack = { createRefund: jest.fn(async () => ({ id: 'rf_1', status: 'pending' })) };
+  const paystack = { createRefund: jest.fn(async () => ({ id: 'rf_1', status: 'processed' })) };
 
   const gql = (query: string, token?: string, variables?: Record<string, unknown>) =>
     gqlRequest(app, query, variables, token).expect(200);

@@ -16,6 +16,7 @@ import { PaymentProvidersModule } from './providers/payment-providers.module';
 import { FraudModule } from '../fraud/fraud.module';
 import { DisputesModule } from './disputes/disputes.module';
 import { CashModule } from './cash/cash.module';
+import { RefundsModule } from '../returns/refunds.module';
 
 @Module({
   imports: [
@@ -29,6 +30,7 @@ import { CashModule } from './cash/cash.module';
     DisputesModule,
     CashModule,
     LoyaltyLedgerModule,
+    RefundsModule,
   ],
   providers: [
     PaymentResolver,

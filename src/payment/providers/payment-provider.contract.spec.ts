@@ -10,6 +10,7 @@ const paystackClient = {
   initializeTransaction: jest.fn(),
   verifyTransaction: jest.fn(),
   createRefund: jest.fn(),
+  fetchRefund: jest.fn(),
   listTransactions: jest.fn(),
 };
 const registry = providerRegistryWith(paystackClient, { callbackUrl: 'https://shop.test/paid' });
@@ -39,6 +40,7 @@ describe.each([
   const refusedWhenUnsupported: [keyof ProviderCapabilities, () => Promise<unknown>][] = [
     ['onlineCheckout', () => provider.initialize(checkout)],
     ['refunds', () => provider.refund({ reference: 'r1', amount: new Prisma.Decimal(1) })],
+    ['refunds', () => provider.fetchRefund('991')],
     ['webhooks', () => provider.parseWebhook(Buffer.from('{}'), {})],
     ['transactionList', () => provider.listTransactions(listRequest)],
   ];
@@ -120,11 +122,26 @@ describe('PaystackAdapter', () => {
     await expect(paystack.verify('r1')).rejects.toThrow(BadGatewayException);
   });
 
-  it('sends a refund in pesewas and returns the provider refund id', async () => {
+  it('sends a refund in pesewas and returns the provider refund id and state', async () => {
     paystackClient.createRefund.mockResolvedValue({ id: '991', status: 'pending' });
 
-    await expect(paystack.refund({ reference: 'r1', amount: new Prisma.Decimal('40.50') })).resolves.toBe('991');
+    await expect(paystack.refund({ reference: 'r1', amount: new Prisma.Decimal('40.50') })).resolves.toEqual({
+      providerRefundId: '991',
+      state: 'PENDING',
+      providerStatus: 'pending',
+    });
     expect(paystackClient.createRefund).toHaveBeenCalledWith({ transaction: 'r1', amount: 4050 });
+  });
+
+  it('reads a sent refund back by its provider id', async () => {
+    paystackClient.fetchRefund.mockResolvedValue({ id: '991', status: 'processed' });
+
+    await expect(paystack.fetchRefund('991')).resolves.toEqual({
+      providerRefundId: '991',
+      state: 'PROCESSED',
+      providerStatus: 'processed',
+    });
+    expect(paystackClient.fetchRefund).toHaveBeenCalledWith('991');
   });
 
   it('surfaces a Paystack refusal as the port refusal', async () => {

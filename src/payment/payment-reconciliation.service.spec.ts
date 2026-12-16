@@ -23,6 +23,8 @@ describe('PaymentReconciliationService', () => {
   const paystack = { listTransactions: jest.fn() };
   const ordersRepository = { runWithAdvisoryLock: jest.fn() };
   const logger = { log: jest.fn(), warn: jest.fn(), error: jest.fn() };
+  const refunds = { reconcileSending: jest.fn() };
+  const refundSweep = { checked: 1, processed: 1, failed: 0, inFlight: 0, errors: 0, unknown: 0 };
   const service = new PaymentReconciliationService(
     paymentRepository as never,
     webhookEvents as never,
@@ -31,6 +33,7 @@ describe('PaymentReconciliationService', () => {
     providerRegistryWith(paystack),
     ordersRepository as never,
     logger as never,
+    refunds as never,
   );
 
   const event = (id: string, attempts = 3) => ({ id, event: 'charge.success', reference: `ref-${id}`, attempts });
@@ -43,6 +46,7 @@ describe('PaymentReconciliationService', () => {
     paymentRepository.findOpenPaystackReferences.mockResolvedValue([]);
     paymentRepository.findLedgerAttempts.mockResolvedValue([]);
     paystack.listTransactions.mockResolvedValue({ transactions: [], pageCount: 0 });
+    refunds.reconcileSending.mockResolvedValue(refundSweep);
   });
 
   describe('sweep', () => {
@@ -107,6 +111,13 @@ describe('PaymentReconciliationService', () => {
 
       expect(paymentService.verifyPayment.mock.calls).toEqual([['r1'], ['r2'], ['r3']]);
       expect(summary?.attempts).toEqual({ checked: 3, settled: 1, stillOpen: 1, failed: 1 });
+    });
+
+    it('settles refunds still in flight under the same lock (UAT-077)', async () => {
+      const summary = await service.sweep(NOW);
+
+      expect(refunds.reconcileSending).toHaveBeenCalledWith(NOW);
+      expect(summary?.refunds).toEqual(refundSweep);
     });
   });
 
@@ -182,11 +193,13 @@ describe('PaymentReconciliationService', () => {
         ledger('failed', 'FAILED'),
         ledger('short', 'CAPTURED'),
       ]);
-      paymentService.verifyPayment.mockResolvedValue({ status: 'CAPTURED' });
+      paymentService.verifyPayment.mockImplementation(async (reference: string) => ({
+        status: reference === 'failed' ? 'FAILED' : 'CAPTURED',
+      }));
 
       const summary = await service.diffPreviousDay(NOW);
 
-      expect(paymentService.verifyPayment.mock.calls).toEqual([['missed']]);
+      expect(paymentService.verifyPayment.mock.calls).toEqual([['missed'], ['failed']]);
       expect(summary).toMatchObject({
         mismatches: { PAYSTACK_ONLY: 1, UNSETTLED: 1, STATUS_MISMATCH: 1, AMOUNT_MISMATCH: 1 },
         recovered: 1,
@@ -200,6 +213,17 @@ describe('PaymentReconciliationService', () => {
           'PAYSTACK_ONLY: 1 | UNSETTLED: 1 | STATUS_MISMATCH: 1 | AMOUNT_MISMATCH: 1 | recovered: 1 | complete: true',
         ),
       ]);
+    });
+
+    it('re-verifies a declined attempt Paystack reports paid and counts it recovered once captured (UAT-019)', async () => {
+      paystack.listTransactions.mockResolvedValue({ transactions: [tx('declined')], pageCount: 1 });
+      paymentRepository.findLedgerAttempts.mockResolvedValue([ledger('declined', 'FAILED')]);
+      paymentService.verifyPayment.mockResolvedValue({ status: 'CAPTURED' });
+
+      const summary = await service.diffPreviousDay(NOW);
+
+      expect(paymentService.verifyPayment.mock.calls).toEqual([['declined']]);
+      expect(summary).toMatchObject({ mismatches: { STATUS_MISMATCH: 1 }, recovered: 1 });
     });
 
     it('keeps diffing when a missed success cannot be settled', async () => {

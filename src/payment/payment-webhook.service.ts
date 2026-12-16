@@ -13,6 +13,8 @@ import { PaymentProviderRegistry } from './providers/payment-provider.registry';
 import { VerifiedEvent, WebhookHeaders, WebhookSignatureRejected } from './providers/payment-provider.port';
 import { DisputesService } from './disputes/disputes.service';
 import { storedDisputeNotice } from './disputes/dispute-notice';
+import { ProviderRefundState, storedRefundNotice } from './refund-notice';
+import { RefundsService } from '../returns/refunds.service';
 
 export const PAYSTACK_WEBHOOK_JOB = 'paystack.webhook.v1';
 
@@ -34,6 +36,7 @@ export class PaymentWebhookService {
     @InjectQueue(JobQueue.WEBHOOKS) private readonly webhookQueue: Queue,
     private readonly metrics: AppMetrics,
     private readonly disputes: DisputesService,
+    private readonly refunds: RefundsService,
   ) {}
 
   /**
@@ -64,7 +67,7 @@ export class PaymentWebhookService {
 
     if (!this.needsProcessing(event)) {
       this.logger.log(
-        `Webhook stored without processing | ${summary} | reason: not a settling or dispute event`,
+        `Webhook stored without processing | ${summary} | reason: not a settling, final refund or dispute event`,
         CONTEXT,
       );
       await this.webhookEvents.markProcessed(event.id, 0);
@@ -96,9 +99,14 @@ export class PaymentWebhookService {
     return (await this.processOnce(event)).outcome;
   }
 
-  /** Settling events (with a reference) re-verify the payment; dispute events update the dispute record. */
+  /**
+   * Settling events (with a reference) re-verify the payment; a refund's final events (processed, failed) settle the
+   * refund; dispute events update the dispute record. A refund still in flight (pending, processing) needs nothing.
+   */
   private needsProcessing(event: WebhookEvent): boolean {
     const settles = this.providers.get(event.provider).settlesPayment(event.event) && !!event.reference;
+    const refund = storedRefundNotice(event.payload);
+    if (refund) return refund.state !== ProviderRefundState.PENDING;
     return settles || storedDisputeNotice(event.payload) !== null;
   }
 
@@ -109,13 +117,15 @@ export class PaymentWebhookService {
       return { outcome: 'skipped' };
     }
     const dispute = storedDisputeNotice(event.payload);
+    const refund = storedRefundNotice(event.payload);
     try {
       if (dispute) await this.disputes.applyProviderNotice(event.provider, dispute, event.id);
+      else if (refund) await this.refunds.applyProviderNotice(refund);
       else await this.paymentService.verifyPayment(event.reference as string);
     } catch (error) {
       const lastError = describeErrorForLog(error);
       await this.webhookEvents.recordFailure(event.id, 1, lastError);
-      this.metrics.recordWebhookFailure(dispute ? 'dispute_failed' : 'settlement_failed');
+      this.metrics.recordWebhookFailure(dispute ? 'dispute_failed' : refund ? 'refund_failed' : 'settlement_failed');
       this.logger.warn(
         `Webhook processing failed | ${summary} | attempts: ${event.attempts + 1} | ${lastError}`,
         CONTEXT,

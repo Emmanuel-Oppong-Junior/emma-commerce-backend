@@ -37,7 +37,7 @@ describe('Split shipments (P5-B.1, e2e)', () => {
       const attempt = await prisma.paymentAttempt.findFirstOrThrow({ where: { reference } });
       return { reference, status: 'success', amount: attempt.amount.mul(100).toNumber(), currency: 'GHS' };
     }),
-    createRefund: jest.fn(async () => ({ id: `rf_${Date.now()}`, status: 'pending' })),
+    createRefund: jest.fn(async () => ({ id: `rf_${Date.now()}`, status: 'processed' })),
   };
 
   const gql = async (query: string, token = adminToken, variables?: Record<string, unknown>): Promise<GqlResult> =>

@@ -2164,7 +2164,8 @@ A rider's shipment can no longer be moved to `DELIVERED` by `updateShipmentStatu
   - A success for a different amount or currency returns `status: FAILED`; the order stays `PLACED` and can be paid again. The captured money is queued for refund.
   - A success that arrives after the order was cancelled (or already paid by another attempt) returns `status: CAPTURED`; the money is queued for refund and the payment flagged for staff. A cancelled or expired order moves to `PAYMENT_REVIEW` until that refund is processed (then `CANCELLED`); an already-paid order is not changed. Read the order's own `status` to decide what to show.
   - While Paystack has not decided yet (e.g. MoMo approval pending) the attempt stays `PENDING`; call again later.
-  - Verifying an attempt that is already `COMPLETED` or `FAILED` returns it unchanged (safe to repeat).
+  - A declined attempt (`FAILED` because Paystack reported `failed`) is asked again (P10-P.1): Paystack's checkout lets the customer retry on the same reference, so a later success captures it under the rules above (`CAPTURED` and the order `CONFIRMED`, or flagged and queued for refund when the order closed meanwhile). The `charge.success` webhook does the same.
+  - Verifying any other settled attempt (`CAPTURED`, or `FAILED` for a wrong amount or currency) returns it unchanged, with its `order` (safe to repeat, e.g. a reload of the callback page).
 
 **Input: `VerifyPaymentInput`**
 
@@ -3162,7 +3163,7 @@ interface ReturnRequest {
 
 #### `refundReturn` (`order.refund` + step-up)
 - `input: { returnRequestId, refundShipping = false, staffNote? }` · **Response**: `ReturnRequest!`
-- An `INSPECTED` return is refunded for the units received, at what the order stored for them (never re-priced), plus the delivery fee only with `refundShipping` (once per order). Online payments: a `Refund` (`RETURN`, one line per returned order line) is recorded (`REFUND_PENDING`) and sent through Paystack at once (`PROCESSED` → `REFUNDED`); refused → `BAD_REQUEST`, the refund `FAILED` and the return `REFUND_PENDING`: call `refundReturn` again to resend. Outcome unknown → the refund stays `SENDING` (`CONFLICT` on retries; check Paystack). Cash on delivery: recorded as cash handed back, `REFUNDED` at once. Caps (payment, line units, delivery fee) and disputes (`CONFLICT` + `PAYMENT_DISPUTED`) as for `refundOrder`. A return has at most one refund, so repeats never refund twice. Not yet inspected: `CONFLICT`. A return asking for an exchange can be refunded instead.
+- An `INSPECTED` return is refunded for the units received, at what the order stored for them (never re-priced), plus the delivery fee only with `refundShipping` (once per order). Online payments: a `Refund` (`RETURN`, one line per returned order line) is recorded (`REFUND_PENDING`) and sent through Paystack at once; the refund stays `SENDING` until Paystack reports it processed (then `PROCESSED` and the return `REFUNDED`) or failed (`FAILED`, the return stays `REFUND_PENDING`: call `refundReturn` again to resend). Refused → `BAD_REQUEST`, the refund `FAILED` and the return `REFUND_PENDING`: call `refundReturn` again to resend. Outcome unknown → the refund stays `SENDING` without a `providerRef` (`CONFLICT` on retries; check Paystack and settle it with `settleRefund`). Cash on delivery: recorded as cash handed back, `REFUNDED` at once. Caps (payment, line units, delivery fee) and disputes (`CONFLICT` + `PAYMENT_DISPUTED`) as for `refundOrder`. A return has at most one refund, so repeats never refund twice. Not yet inspected: `CONFLICT`. A return asking for an exchange can be refunded instead.
 - **Legacy** requests (no lines): an `APPROVED` one with its `refundAmount` refunds that amount through Paystack (`APPROVED → REFUND_PENDING → REFUNDED`), as `processRefund` did.
 
 #### `exchangeReturn` (`return.manage`)
@@ -3177,7 +3178,7 @@ interface ReturnRequest {
 - **Type**: Mutation
 - **Args**: `refundId: ID!`
 - **Response**: `RefundEntity`
-- **Description**: Sends a `PENDING` refund through Paystack, or resends a `FAILED` one. Used for auto-refunds that payment verification queues when money arrives for a cancelled, already-paid or wrong-amount payment (these are never sent automatically). A refund linked to a return request also completes that request. Same cap, claim and error rules as `processRefund`: a second call gets `CONFLICT`.
+- **Description**: Sends a `PENDING` refund through Paystack, or resends a `FAILED` one. Used for auto-refunds that payment verification queues when money arrives for a cancelled, already-paid or wrong-amount payment (these are never sent automatically). The response is the refund `SENDING` (Paystack accepted it); it becomes `PROCESSED` when Paystack reports it (and a refund linked to a return request then completes that request) or `FAILED`. Same cap, claim and error rules as `processRefund`: a second call gets `CONFLICT`.
 - **Disputes (P3-E.2):** every refund (`refundOrder`, `refundReturn`, `processPendingRefund`) is refused with `CONFLICT` and `extensions.reason: "PAYMENT_DISPUTED"` while the payment has an unresolved dispute (`OPEN`, `AWAITING_EVIDENCE`, `UNDER_REVIEW`): the bank may still return the money. A dispute resolved `LOST` or `ACCEPTED` counts as money already returned, so only what is left after it (and earlier refunds) can be refunded, else the same `CONFLICT`. Nothing is sent, and a new refund (`refundOrder`, `refundReturn`) is refused before anything is recorded: no `Refund` row, no audit entry, the return stays `INSPECTED`. An existing `PENDING` refund stays `PENDING`.
 
 ---
@@ -3185,7 +3186,7 @@ interface ReturnRequest {
 #### `refunds` (ADMIN, SUPER_ADMIN)
 - **Type**: Query
 - **Args**: `status: RefundStatusEnum` (optional)
-- **Response**: `[RefundEntity!]!`, newest first. Use `refunds(status: PENDING)` to find auto-refunds waiting to be sent.
+- **Response**: `[RefundEntity!]!`, newest first. Use `refunds(status: PENDING)` to find auto-refunds waiting to be sent, and `refunds(status: SENDING)` for refunds Paystack has not reported yet (those without `providerRef` lost the send's answer: settle them with `settleRefund`).
 
 ```typescript
 {
@@ -3206,6 +3207,8 @@ interface ReturnRequest {
   createdById?: string;       // P3-C.1: the staff member who issued it with refundOrder (null for return and auto-refunds)
   lines: RefundLine[];        // P3-C.1: the order line units it pays back (empty for amount-only refunds)
   providerRef?: string;       // Paystack refund id
+  providerStatus?: string;    // P10-P.2: what Paystack last reported (pending, processing, processed, failed, ...)
+  providerCheckedAt?: DateTime; // P10-P.2: when providerStatus was last read (send, webhook or the payment sweep)
   failureReason?: string;     // why the last send failed, or "Outcome unknown: ..."
   createdAt: DateTime;
   updatedAt: DateTime;
@@ -3246,10 +3249,27 @@ interface ReturnRequest {
 - **Amounts come from what the order stored at placement, never re-priced:** a line unit refunds `lineTotal / quantity` plus its share of the order's cart discounts (`OrderItem` stores each line's share; the units of a line add up to exactly what the line was charged, the last unit taking the rounding remainder). The delivery fee refunds `shippingTotal` (after free-shipping promotions). `taxAmount` = each refunded unit's stored tax + the free amount × `taxTotal / grandTotal`, never above the tax not yet refunded; shipping is untaxed; null for `pricingVersion` 0 orders.
 - **Caps (checked under a row lock, so two concurrent refunds cannot both pass):** all refunds of the payment (return refunds, auto-refunds and these; `FAILED` ones excluded) never exceed what it captured; a line's refunded units never exceed its quantity; the delivery fee is refunded at most once. Exceeding any of them: `CONFLICT` and nothing is written. Return requests have no lines, so they count towards the payment cap only.
 - **Validation (`BAD_REQUEST`):** nothing to refund, an unknown or repeated line, a fee the order does not have, `OTHER` without a note, or `RETURN` / `PAYMENT_NOT_ACCEPTED` (set by the system only). The order must have a captured payment (not one flagged for review).
-- **Online payments** are refunded through Paystack at once; the response is the refund `PROCESSED` (or the error rules of `processRefund`: refused → `BAD_REQUEST` and the refund `FAILED`, resend it with `processPendingRefund`; outcome unknown → it stays `SENDING`). Units of a `FAILED` refund are free to refund again.
+- **Online payments** are sent to Paystack at once; the response is the refund `SENDING` with Paystack's refund id (`providerRef`) and status (`providerStatus`). It becomes `PROCESSED` when Paystack reports the money back (`refund.processed` webhook, or the 5-minute payment sweep, which asks Paystack about each refund still `SENDING` at most every 30 minutes) or `FAILED` when Paystack reports it failed (resend it with `processPendingRefund`). Refused at once → `BAD_REQUEST` and the refund `FAILED`; outcome unknown (timeout, 5xx) → it stays `SENDING` without `providerRef`: check Paystack and settle it with `settleRefund`. Units of a `FAILED` refund are free to refund again; a `SENDING` refund counts against the caps.
 - **Cash on delivery:** there is no provider to send through; the refund is recorded as cash handed back (`method: CASH`, `PROCESSED` at once).
 - **Payment status:** each processed refund moves `Order.paymentStatus` to `PARTIALLY_REFUNDED`, or `REFUNDED` once the whole capture is back. The order status does not change.
-- **Customer email:** every processed refund (also return refunds and auto-refunds) emails the customer the amount, the reason label and the refunded lines. Failures are not emailed.
+- **Customer email:** every processed refund (also return refunds and auto-refunds) emails the customer the amount, the reason label and the refunded lines, only once it is `PROCESSED` (never while `SENDING`). Failures are not emailed.
+
+> **Behaviour change (P10-P.2)** `[breaking-api]`: Paystack refunds (`refundOrder`, `refundReturn`, `processPendingRefund`) no longer come back `PROCESSED` when Paystack accepts them: they stay `SENDING` until Paystack reports them processed (or failed), so a return stays `REFUND_PENDING`, `Order.paymentStatus` stays `CAPTURED` and the customer is not emailed until then. New: `RefundEntity.providerStatus`, `RefundEntity.providerCheckedAt`, `settleRefund`, enum `RefundSettlementOutcome`.
+
+#### `settleRefund` (permission `order.refund`, step-up) — P10-P.2
+- **Type**: Mutation
+- **Args**: `input: SettleRefundInput!` · **Response**: `RefundEntity!`
+- **Description**: Settles a `SENDING` refund by hand after checking the Paystack dashboard, for a refund whose send lost its answer (no `providerRef`; the payment sweep logs an error for each after 15 minutes) or that Paystack never reported. `PROCESSED`: the money went back (the payment, a linked return and loyalty points follow, the customer is emailed). `FAILED`: nothing was refunded; send it again with `processPendingRefund`. Audited with the reason (`source: STAFF`). `CONFLICT` unless the refund is `SENDING`; `NOT_FOUND` for an unknown refund.
+
+```typescript
+// SettleRefundInput
+{
+  refundId: string;
+  outcome: RefundSettlementOutcome; // PROCESSED | FAILED
+  providerRefundId?: string;        // Paystack's refund id, when the refund has none recorded (max 100)
+  reason: string;                   // 3-500 characters: what staff checked; audited
+}
+```
 
 **`RefundReason` Enum** (P3-C.1): `CUSTOMER_REQUEST`, `DAMAGED`, `WRONG_ITEM`, `NOT_DELIVERED`, `PRICE_ADJUSTMENT`, `DUPLICATE_CHARGE`, `OTHER` (staff choose these), `RETURN` (return refunds), `PAYMENT_NOT_ACCEPTED` (auto-refunds of charges that could not be accepted), `ORDER_CANCELLED` (P6-R.1: the `PENDING` refund recorded when a paid order is cancelled; send it with `processPendingRefund`). **`RefundMethod` Enum**: `PROVIDER`, `CASH`.
 
@@ -4005,7 +4025,7 @@ A Pharmacist role comes with its vertical. The Owner can create **custom roles**
 | `order.fulfil` | `createShipment`, `cancelShipment`, `updateShipmentStatus`, `updateShipping`, `assignShipmentItemSerials`, `unassignShipmentItemSerials`, `riders`, `assignShipmentRider`, `unassignShipmentRider` (P1-O.2, P5-B.1, P5-C.1; held by Owner, Manager, Inventory clerk and Cashier) |
 | `delivery.ride` | `myDeliveries`, `myDelivery`, `startMyDelivery`, `failMyDelivery`, `completeMyDelivery`, `POST /delivery/my-shipments/:shipmentId/photo` (P5-C.1/C.2; held by the Rider role; the Owner holds it but is never assigned deliveries) |
 | `delivery.override` | `completeDelivery` with `overrideReason` (P5-C.2; held by Owner and Manager). `completeDelivery` itself and `POST /delivery/shipments/:shipmentId/photo` need `order.fulfil` |
-| `order.refund` | `refundReturn`, `processPendingRefund`, `refundOrder` |
+| `order.refund` | `refundReturn`, `processPendingRefund`, `refundOrder`, `settleRefund` (P10-P.2) |
 | `return.manage` | `returns`, `returnRequest`, `approveReturn`, `rejectReturn`, `receiveReturn`, `inspectReturn` (with `inventory.adjust`), `exchangeReturn`, `acceptReturnOutsidePolicy` (with `return.override`) (P6-R.1; held by Owner, Manager and Support) |
 | `return.override` | `acceptReturnOutsidePolicy` (P6-R.1; held by Owner and Manager) |
 | `payment.view` | `payments`, `getUserPayment`, `refunds`, any customer's `payment`, `disputes`, `dispute` (P3-E.2) |
@@ -4109,7 +4129,7 @@ Time-based one-time passwords (RFC 6238: SHA1, 6 digits, 30-second steps, any au
 | Kind | Operations |
 |---|---|
 | Role and permission changes | `assignStaffRole`, `removeStaffRole`, `createStaffRole`, `updateStaffRole`, `createUser` with `role: ADMIN` |
-| Refunds | `refundReturn`, `processPendingRefund`, `refundOrder` |
+| Refunds | `refundReturn`, `processPendingRefund`, `refundOrder`, `settleRefund` |
 | Price changes | `updateProduct` when `isTaxable` is sent (it reprices every variant), `updateVariant` when `basePrice` is sent, every discount and coupon mutation, `createTax` / `updateTax` / `deleteTax`, `createRateRule` / `updateRateRule` / `deleteRateRule` (P5-A.1) |
 | Data exports | `addresses` without `userId` |
 
@@ -4446,6 +4466,7 @@ The endpoint no longer answers `503` when processing fails: the stored event is 
 **Handled Events** (each delivery is stored once per event type and Paystack `data.id`, or `data.reference` when there is no id; repeats are no-ops):
 - `charge.success` → re-verifies the reference with Paystack; marks payment `CAPTURED`, order status → `CONFIRMED` (same rule as `verifyPayment`).
 - `charge.failed` → re-verifies; marks payment `FAILED`.
+- `refund.processed` / `refund.failed` (P10-P.2) → the refund it names (Paystack refund id `data.id`; else the only `SENDING` refund of that payment (`data.transaction_reference`) and amount whose send lost its answer) becomes `PROCESSED` (the payment, return and points follow and the customer is emailed) or `FAILED` (can be sent again). `refund.pending` / `refund.processing` are stored without processing. Only the validated fields are stored (refund id, transaction reference, amount, currency, status). A signed refund body without a valid `id`, `transaction_reference`, `amount` or `currency` gets `400` and nothing is stored.
 - `charge.dispute.create` / `charge.dispute.remind` / `charge.dispute.resolve` (P3-E.2) → creates or updates the [dispute](#disputes-and-chargebacks-p3-e2) of the transaction (`data.transaction.reference`). Keyed per dispute id and `data.updatedAt`, so each reminder is processed once and a redelivery is a no-op. Only the validated dispute fields are stored (no customer or card data). A signed dispute body without a valid dispute id, transaction reference, amount (`refund_amount`, subunits) or currency gets `400` and nothing is stored.
 - All other events: stored and acknowledged (`200 OK`) but not processed.
 
@@ -4788,7 +4809,8 @@ See [Section 8](#8-payment-integration-paystack) for full details.
 3. The event is stored in the webhook inbox (`WebhookEvent`). A repeat of an event already processed gets `200` and changes nothing.
 4. A settling event is queued for the background worker and the backend answers `200 OK` at once. The order may therefore still be `PENDING` for a moment after Paystack's call.
 5. On `charge.success` the worker runs the same verification as `verifyPayment` (amount and currency must match; a payment for a cancelled or expired order moves it to `PAYMENT_REVIEW`, one for an already-paid order changes nothing; both are queued for refund). On a valid payment: payment `status → CAPTURED`, order `status → CONFIRMED`, confirmation email queued once.
-6. On `charge.failed`: payment `status → FAILED`.
+6. On `charge.failed`: payment `status → FAILED`. A later `charge.success` on the same reference (the customer retried on Paystack's page) still captures it (P10-P.1).
+6a. On `refund.processed` / `refund.failed`: the refund becomes `PROCESSED` (customer emailed) or `FAILED` (P10-P.2).
 7. Unhandled events are stored and answered `200 OK`.
 8. If processing fails (for example Paystack's verify API is down), the worker retries the stored event with exponential backoff; the 5-minute payment sweep is the safety net for anything still unprocessed.
 

@@ -20,6 +20,7 @@ const AUDITED: Record<string, string> = {
   exchangeReturn: 'returns.service.spec',
   refundReturn: 'refunds.service.spec (claim, outcome and return audit rows); returns.e2e-spec (item-level refund)',
   processPendingRefund: 'refunds.service.spec',
+  settleRefund: 'refunds.service.spec (settleManually: STATUS_CHANGE with the reason); refunds.e2e-spec',
   refundOrder: 'refunds.service.spec (CREATE, or REFUND for cash, then the send audit rows)',
   createProduct: 'products.service.spec (audit trail)',
   createBanner: 'content.e2e-spec (Banner audit rows)',

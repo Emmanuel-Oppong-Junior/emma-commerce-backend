@@ -29,7 +29,7 @@ describe('Item-level returns (P6-R.1, e2e)', () => {
   const paystack = {
     createRefund: jest.fn(async () => {
       refundCount += 1;
-      return { id: `rf_ret_${refundCount}`, status: 'pending' };
+      return { id: `rf_ret_${refundCount}`, status: 'processed' };
     }),
   };
 

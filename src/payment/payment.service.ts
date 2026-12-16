@@ -13,7 +13,7 @@ import { randomBytes } from 'node:crypto';
 import { LoggerService } from '../commons/logger.service';
 import { PaymentRecord, PaymentRepository } from './payment.repository';
 import { assertOrderPayable, checkoutUrlForReplay } from './payment-initiation';
-import { decideVerification, isSettled, ProviderVerification } from './payment-verification';
+import { awaitsProviderVerdict, decideVerification, ProviderVerification } from './payment-verification';
 import { assertCodCollectable, collectableShipment } from './cash-on-delivery';
 import { assertCollectedAmount, assertCollectedAt, assertCollector } from './cash/cash-collection';
 import { proofRequired } from '../delivery/proof/proof-of-delivery';
@@ -343,10 +343,11 @@ export class PaymentService {
 
   /**
    * The one path from a provider verdict to the ledger and the order, shared by the customer verify and the
-   * webhook. A settled attempt is returned as it is, so replays and late events change nothing.
+   * webhook. A settled attempt is returned as it is, so replays and late events change nothing; a declined one is
+   * asked again, because the customer may have paid on the same reference since.
    */
   private async settleWithProvider(payment: PaymentRecord, reference: string): Promise<PaymentRecord> {
-    if (isSettled(payment.status)) return payment;
+    if (!awaitsProviderVerdict(payment)) return payment;
     const { verification: verified, details } = await this.providers.get(payment.provider).verify(reference);
     const settled = await this.paymentRepository.settleAttempt(payment.id, verified, details, (state) =>
       decideVerification(state, verified),

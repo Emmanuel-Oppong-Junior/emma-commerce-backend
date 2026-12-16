@@ -199,13 +199,13 @@ describe('Store payment settings (P3-A.2, e2e)', () => {
     });
 
     it('accepts a webhook signed with the stored secret and refuses one signed with the environment secret', async () => {
-      const raw = (id: number) => `{"event":"refund.processed","data":{"id":${id},"reference":"settings-ref"}}`;
+      const raw = (id: number) => `{"event":"transfer.success","data":{"id":${id},"reference":"settings-ref"}}`;
 
       await deliver(raw(1), sign(raw(1), process.env.PAYSTACK_SECRET_KEY!)).expect(401);
       await deliver(raw(2), sign(raw(2), DB_SECRET)).expect(200);
 
       const events = await prisma.webhookEvent.findMany({ where: { reference: 'settings-ref' } });
-      expect(events.map((event) => event.eventKey)).toEqual(['refund.processed:id:2']);
+      expect(events.map((event) => event.eventKey)).toEqual(['transfer.success:id:2']);
     });
 
     it('opens checkouts with the stored callback URL, limited to the chosen channel', async () => {
@@ -225,7 +225,7 @@ describe('Store payment settings (P3-A.2, e2e)', () => {
 
       expect(res.body.data.removePaystackConfig.paystack).toMatchObject({ source: 'ENVIRONMENT', publicKey: null });
       expect(await prisma.paymentProviderConfig.count()).toBe(0);
-      const raw = '{"event":"refund.processed","data":{"id":3,"reference":"settings-ref"}}';
+      const raw = '{"event":"transfer.success","data":{"id":3,"reference":"settings-ref"}}';
       await deliver(raw, sign(raw, process.env.PAYSTACK_SECRET_KEY!)).expect(200);
       expect(await prisma.auditLog.count({ where: { entity: 'PaymentProviderConfig', action: 'DELETE' } })).toBe(1);
     });

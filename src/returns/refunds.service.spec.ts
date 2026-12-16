@@ -17,6 +17,7 @@ import { AUDIT_TX, createAuditServiceMock } from '../../test/helpers/audit.helpe
 import { RefundLedger } from './refund-cap';
 import { RefundRepository } from './refund.repository';
 import { RefundsService } from './refunds.service';
+import { ProviderRefundState } from '../payment/refund-notice';
 
 const refund = {
   id: 'refund1',
@@ -54,8 +55,16 @@ describe('RefundsService', () => {
     recordProcessed: jest.fn(),
     recordRejected: jest.fn(),
     noteUnknownOutcome: jest.fn(),
+    recordAccepted: jest.fn(),
+    noteProviderStatus: jest.fn(),
+    findById: jest.fn(),
+    findByProviderRef: jest.fn(),
+    findUnidentifiedSending: jest.fn(),
+    findInFlight: jest.fn(),
+    findUnknownOutcome: jest.fn(),
+    findPaidAttempt: jest.fn(),
   };
-  const paystack = { createRefund: jest.fn() };
+  const paystack = { createRefund: jest.fn(), fetchRefund: jest.fn() };
   const logger = { log: jest.fn(), error: jest.fn(), warn: jest.fn() };
   const disputes = { assertRefundAllowed: jest.fn(), assertNewRefundAllowed: jest.fn() };
   let auditService: ReturnType<typeof createAuditServiceMock>;
@@ -76,9 +85,9 @@ describe('RefundsService', () => {
       await onClaimed(AUDIT_TX, refund);
       return { refund, ledger };
     });
-    repository.recordProcessed.mockImplementation(async (id, providerRef, actorId, onRecorded) => {
+    repository.recordProcessed.mockImplementation(async (id, provider, actorId, onRecorded) => {
       const recorded = {
-        refund: { ...refund, status: RefundStatus.PROCESSED, providerRef },
+        refund: { ...refund, status: RefundStatus.PROCESSED, providerRef: provider.providerRef },
         returnRequest: { id: 'return1', orderId: 'order1', status: 'REFUNDED' },
       };
       await onRecorded(AUDIT_TX, recorded);
@@ -89,16 +98,39 @@ describe('RefundsService', () => {
       await onRecorded(AUDIT_TX, failed);
       return failed;
     });
+    repository.recordAccepted.mockImplementation(async (id, providerRef, providerStatus) => ({
+      ...refund,
+      status: RefundStatus.SENDING,
+      providerRef,
+      providerStatus,
+    }));
   });
 
-  it('claims the refund, calls Paystack once in subunits, and records the provider refund id with audit rows', async () => {
+  it('keeps a refund Paystack accepted but has not processed SENDING, with its refund id and status (UAT-024)', async () => {
     paystack.createRefund.mockResolvedValue({ id: '3018284', status: 'pending' });
 
     const result = await service.send('refund1', 'admin1');
 
     expect(paystack.createRefund).toHaveBeenCalledTimes(1);
     expect(paystack.createRefund).toHaveBeenCalledWith({ transaction: 'txn_123', amount: 4050 });
-    expect(repository.recordProcessed).toHaveBeenCalledWith('refund1', '3018284', 'admin1', expect.any(Function));
+    expect(repository.recordAccepted).toHaveBeenCalledWith('refund1', '3018284', 'pending', expect.any(Date));
+    expect(repository.recordProcessed).not.toHaveBeenCalled();
+    expect(result).toEqual({ refund: expect.objectContaining({ status: 'SENDING' }), returnRequest: null });
+    expect(auditService.log).toHaveBeenCalledTimes(1);
+  });
+
+  it('claims the refund, calls Paystack once in subunits, and records one Paystack already processed with audit rows', async () => {
+    paystack.createRefund.mockResolvedValue({ id: '3018284', status: 'processed' });
+
+    const result = await service.send('refund1', 'admin1');
+
+    expect(paystack.createRefund).toHaveBeenCalledWith({ transaction: 'txn_123', amount: 4050 });
+    expect(repository.recordProcessed).toHaveBeenCalledWith(
+      'refund1',
+      { providerRef: '3018284', providerStatus: 'processed', at: expect.any(Date) },
+      'admin1',
+      expect.any(Function),
+    );
     expect(result.returnRequest?.status).toBe('REFUNDED');
     expect(auditService.log.mock.calls).toEqual([
       [
@@ -131,6 +163,8 @@ describe('RefundsService', () => {
             currency: 'GHS',
             providerReference: 'txn_123',
             providerRefundId: '3018284',
+            providerStatus: 'processed',
+            source: 'SEND',
           },
         },
         AUDIT_TX,
@@ -148,6 +182,7 @@ describe('RefundsService', () => {
             amount: '40.5',
             providerReference: 'txn_123',
             providerRefundId: '3018284',
+            source: 'SEND',
           },
         },
         AUDIT_TX,
@@ -246,8 +281,228 @@ describe('RefundsService', () => {
 
     await expect(service.processPendingRefund('refund1', 'admin1')).resolves.toMatchObject({
       id: 'refund1',
-      status: 'PROCESSED',
+      status: 'SENDING',
       providerRef: '77',
+    });
+  });
+
+  describe('settling a SENDING refund', () => {
+    const sending = { ...refund, status: RefundStatus.SENDING, providerRef: '3018284' } as Refund;
+    const notice = (state: ProviderRefundState, providerStatus: string) => ({
+      providerRefundId: '3018284',
+      state,
+      providerStatus,
+      reference: 'txn_123',
+      amount: '40.50',
+      currency: 'GHS',
+    });
+
+    describe('applyProviderNotice (refund webhook)', () => {
+      it('marks the refund PROCESSED when Paystack reports it processed, audited without a user (UAT-024)', async () => {
+        repository.findByProviderRef.mockResolvedValue(sending);
+
+        await service.applyProviderNotice(notice(ProviderRefundState.PROCESSED, 'processed'));
+
+        expect(repository.findByProviderRef).toHaveBeenCalledWith('3018284');
+        expect(repository.recordProcessed).toHaveBeenCalledWith(
+          'refund1',
+          { providerRef: '3018284', providerStatus: 'processed', at: expect.any(Date) },
+          null,
+          expect.any(Function),
+        );
+        expect(auditService.log).toHaveBeenCalledWith(
+          expect.objectContaining({ entity: 'Refund', action: 'REFUND', userId: undefined }),
+          AUDIT_TX,
+        );
+      });
+
+      it('marks the refund FAILED when Paystack reports it failed, so staff can send it again', async () => {
+        repository.findByProviderRef.mockResolvedValue(sending);
+
+        await service.applyProviderNotice(notice(ProviderRefundState.FAILED, 'failed'));
+
+        expect(repository.recordRejected).toHaveBeenCalledWith(
+          'refund1',
+          'The provider reported the refund failed; nothing was refunded',
+          expect.any(Function),
+        );
+        expect(repository.recordProcessed).not.toHaveBeenCalled();
+        expect(logger.error).toHaveBeenCalledWith(
+          expect.stringContaining('Refund failed at the provider after it was accepted'),
+          undefined,
+          'RefundsService',
+        );
+      });
+
+      it('finds a refund whose send lost its answer by payment reference and amount when it is the only one', async () => {
+        repository.findByProviderRef.mockResolvedValue(null);
+        repository.findUnidentifiedSending.mockResolvedValue([{ ...sending, providerRef: null }]);
+
+        await service.applyProviderNotice(notice(ProviderRefundState.PROCESSED, 'processed'));
+
+        expect(repository.findUnidentifiedSending).toHaveBeenCalledWith('txn_123', new Prisma.Decimal('40.50'));
+        expect(repository.recordProcessed).toHaveBeenCalledWith(
+          'refund1',
+          expect.objectContaining({ providerRef: '3018284' }),
+          null,
+          expect.any(Function),
+        );
+      });
+
+      it.each([
+        ['no refund matches', []],
+        ['two refunds could match', [sending, sending]],
+      ])('changes nothing when %s', async (_case, candidates) => {
+        repository.findByProviderRef.mockResolvedValue(null);
+        repository.findUnidentifiedSending.mockResolvedValue(candidates);
+
+        await service.applyProviderNotice(notice(ProviderRefundState.PROCESSED, 'processed'));
+
+        expect(repository.recordProcessed).not.toHaveBeenCalled();
+        expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('matches no refund'), 'RefundsService');
+      });
+
+      it('changes nothing for a refund already settled, and logs an error when the provider disagrees', async () => {
+        repository.findByProviderRef.mockResolvedValue({ ...sending, status: RefundStatus.PROCESSED });
+
+        await service.applyProviderNotice(notice(ProviderRefundState.PROCESSED, 'processed'));
+        await service.applyProviderNotice(notice(ProviderRefundState.FAILED, 'failed'));
+
+        expect(repository.recordProcessed).not.toHaveBeenCalled();
+        expect(repository.recordRejected).not.toHaveBeenCalled();
+        expect(logger.error).toHaveBeenCalledTimes(1);
+      });
+
+      it('only notes the status of a refund still in flight', async () => {
+        repository.findByProviderRef.mockResolvedValue(sending);
+
+        await service.applyProviderNotice(notice(ProviderRefundState.PENDING, 'processing'));
+
+        expect(repository.noteProviderStatus).toHaveBeenCalledWith('refund1', 'processing', expect.any(Date));
+        expect(repository.recordProcessed).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('reconcileSending (payment sweep, UAT-077)', () => {
+      const NOW = new Date('2026-12-15T12:00:00.000Z');
+
+      beforeEach(() => {
+        repository.findInFlight.mockResolvedValue([]);
+        repository.findUnknownOutcome.mockResolvedValue([]);
+        repository.findPaidAttempt.mockResolvedValue({ provider: PaymentProvider.PAYSTACK, reference: 'txn_123' });
+      });
+
+      it('asks Paystack about refunds not checked for 30 minutes and settles the processed and failed ones', async () => {
+        repository.findInFlight.mockResolvedValue([
+          { ...sending, id: 'r1', providerRef: 'p1' },
+          { ...sending, id: 'r2', providerRef: 'p2' },
+          { ...sending, id: 'r3', providerRef: 'p3' },
+          { ...sending, id: 'r4', providerRef: 'p4' },
+        ]);
+        paystack.fetchRefund
+          .mockResolvedValueOnce({ id: 'p1', status: 'processed' })
+          .mockResolvedValueOnce({ id: 'p2', status: 'failed' })
+          .mockResolvedValueOnce({ id: 'p3', status: 'pending' })
+          .mockRejectedValueOnce(new GatewayTimeoutException('Paystack fetch refund did not answer'));
+
+        const summary = await service.reconcileSending(NOW);
+
+        expect(repository.findInFlight).toHaveBeenCalledWith(new Date('2026-12-15T11:30:00.000Z'), 20);
+        expect(paystack.fetchRefund.mock.calls).toEqual([['p1'], ['p2'], ['p3'], ['p4']]);
+        expect(repository.recordProcessed).toHaveBeenCalledWith(
+          'r1',
+          { providerRef: 'p1', providerStatus: 'processed', at: NOW },
+          null,
+          expect.any(Function),
+        );
+        expect(repository.recordRejected).toHaveBeenCalledWith('r2', expect.any(String), expect.any(Function));
+        expect(repository.noteProviderStatus).toHaveBeenCalledWith('r3', 'pending', NOW);
+        expect(summary).toEqual({ checked: 4, processed: 1, failed: 1, inFlight: 1, errors: 1, unknown: 0 });
+      });
+
+      it('never settles a refund on an answer about another refund', async () => {
+        repository.findInFlight.mockResolvedValue([{ ...sending, id: 'r1', providerRef: 'p1' }]);
+        paystack.fetchRefund.mockResolvedValue({ id: 'p9', status: 'processed' });
+
+        const summary = await service.reconcileSending(NOW);
+
+        expect(repository.recordProcessed).not.toHaveBeenCalled();
+        expect(summary.errors).toBe(1);
+      });
+
+      it('reports each refund whose send lost its answer 15 minutes ago, for staff to settle', async () => {
+        repository.findUnknownOutcome.mockResolvedValue([{ ...sending, providerRef: null, updatedAt: NOW }]);
+
+        const summary = await service.reconcileSending(NOW);
+
+        expect(repository.findUnknownOutcome).toHaveBeenCalledWith(new Date('2026-12-15T11:45:00.000Z'), 20);
+        expect(summary.unknown).toBe(1);
+        expect(logger.error).toHaveBeenCalledWith(
+          expect.stringContaining('settle it with settleRefund | refundId: refund1'),
+          undefined,
+          'RefundsService',
+        );
+      });
+    });
+
+    describe('settleManually (staff, UAT-077)', () => {
+      it('records the refund PROCESSED with the provider id staff found, audited with their reason', async () => {
+        repository.findById.mockResolvedValue({ ...sending, providerRef: null });
+
+        const settled = await service.settleManually(
+          {
+            refundId: 'refund1',
+            outcome: 'PROCESSED',
+            providerRefundId: '555',
+            reason: 'Dashboard shows it processed',
+          },
+          'admin1',
+        );
+
+        expect(settled.status).toBe('PROCESSED');
+        expect(repository.recordProcessed).toHaveBeenCalledWith(
+          'refund1',
+          { providerRef: '555' },
+          'admin1',
+          expect.any(Function),
+        );
+        expect(auditService.log).toHaveBeenCalledWith(
+          expect.objectContaining({
+            entity: 'Refund',
+            action: 'REFUND',
+            userId: 'admin1',
+            details: expect.objectContaining({ source: 'STAFF', reason: 'Dashboard shows it processed' }),
+          }),
+          AUDIT_TX,
+        );
+      });
+
+      it('records the refund FAILED with the reason, so it can be sent again', async () => {
+        repository.findById.mockResolvedValue(sending);
+
+        await service.settleManually(
+          { refundId: 'refund1', outcome: 'FAILED', reason: 'No refund on the dashboard' },
+          'admin1',
+        );
+
+        expect(repository.recordRejected).toHaveBeenCalledWith(
+          'refund1',
+          'No refund on the dashboard',
+          expect.any(Function),
+        );
+      });
+
+      it.each([RefundStatus.PENDING, RefundStatus.PROCESSED, RefundStatus.FAILED])(
+        'refuses a %s refund with CONFLICT',
+        async (status) => {
+          repository.findById.mockResolvedValue({ ...sending, status });
+
+          await expect(
+            service.settleManually({ refundId: 'refund1', outcome: 'PROCESSED', reason: 'checked' }, 'admin1'),
+          ).rejects.toThrow(ConflictException);
+          expect(repository.recordProcessed).not.toHaveBeenCalled();
+        },
+      );
     });
   });
 
@@ -302,7 +557,7 @@ describe('RefundsService', () => {
         expect.any(Function),
       );
       expect(paystack.createRefund).toHaveBeenCalledTimes(1);
-      expect(result).toMatchObject({ status: 'PROCESSED', providerRef: '88' });
+      expect(result).toMatchObject({ status: 'SENDING', providerRef: '88' });
       expect(auditService.log.mock.calls[0][0]).toMatchObject({ entity: 'Refund', action: 'CREATE', userId: 'admin1' });
     });
 

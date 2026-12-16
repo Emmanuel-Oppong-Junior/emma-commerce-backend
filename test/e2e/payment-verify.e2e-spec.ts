@@ -221,6 +221,91 @@ describe('Payment verification (e2e)', () => {
     expect(await confirmationEmailsQueued(orderId)).toBe(1);
   });
 
+  it.each([PaymentStatus.CAPTURED, PaymentStatus.FAILED])(
+    'returns a %s attempt unchanged, with its order, when it is verified again (UAT-020)',
+    async (status) => {
+      const orderId = await createOrder();
+      const { reference } = await seedPaymentAttempt(prisma, { orderId, status: PaymentStatus.PENDING });
+      if (status === PaymentStatus.FAILED) paystackAnswers({ status: 'failed' });
+      await verify(reference).expect(200);
+
+      const again = await gqlRequest(
+        app,
+        `mutation { verifyPayment(verifyPaymentInput: { reference: "${reference}" }) { id status order { id } } }`,
+        undefined,
+        userToken,
+      ).expect(200);
+
+      expect(again.body.errors).toBeUndefined();
+      expect(again.body.data.verifyPayment).toMatchObject({ status, order: { id: orderId } });
+    },
+  );
+
+  describe('a success on the same reference after Paystack declined it (UAT-019)', () => {
+    const declineThenPay = async (orderId: string) => {
+      const { reference } = await seedPaymentAttempt(prisma, { orderId, status: PaymentStatus.PENDING });
+      paystackAnswers({ status: 'failed' });
+      const declined = await verify(reference).expect(200);
+      expect(declined.body.data.verifyPayment.status).toBe(PaymentStatus.FAILED);
+      paystackAnswers(charged);
+      return reference;
+    };
+
+    it('captures the payment and confirms the order when the customer verifies again', async () => {
+      const orderId = await createOrder();
+      const reference = await declineThenPay(orderId);
+
+      const paid = await verify(reference).expect(200);
+
+      expect(paid.body.data.verifyPayment.status).toBe(PaymentStatus.CAPTURED);
+      const ledger = await ledgerOf(orderId);
+      expect(ledger.orderStatus).toBe(OrderStatus.CONFIRMED);
+      expect(ledger.intentStatus).toBe(PaymentIntentStatus.CAPTURED);
+      expect(ledger.attempts[0]).toMatchObject({ status: PaymentStatus.CAPTURED, rawStatus: 'success' });
+      expect(ledger.refunds).toHaveLength(0);
+      expect(await confirmationEmailsQueued(orderId)).toBe(1);
+    });
+
+    it("captures the payment from Paystack's charge.success webhook", async () => {
+      const orderId = await createOrder();
+      const reference = await declineThenPay(orderId);
+
+      expect((await webhook(reference)).status).toBe(200);
+      await verify(reference).expect(200);
+
+      const ledger = await ledgerOf(orderId);
+      expect(ledger.orderStatus).toBe(OrderStatus.CONFIRMED);
+      expect(ledger.attempts[0]).toMatchObject({ status: PaymentStatus.CAPTURED, reviewReason: null });
+      expect(await confirmationEmailsQueued(orderId)).toBe(1);
+    });
+
+    it('flags the payment for review and queues one refund when the order expired in between', async () => {
+      const orderId = await createOrder();
+      const reference = await declineThenPay(orderId);
+      await prisma.order.update({ where: { id: orderId }, data: { status: OrderStatus.EXPIRED } });
+      await prisma.paymentIntent.update({ where: { orderId }, data: { status: PaymentIntentStatus.CANCELLED } });
+
+      await verify(reference).expect(200);
+      expect((await webhook(reference)).status).toBe(200);
+
+      const ledger = await ledgerOf(orderId);
+      expect(ledger.orderStatus).toBe(OrderStatus.PAYMENT_REVIEW);
+      expect(ledger.attempts[0]).toMatchObject({ status: PaymentStatus.CAPTURED, reviewReason: 'ORDER_NOT_PAYABLE' });
+      expect(ledger.refunds).toEqual([expect.objectContaining({ status: 'PENDING' })]);
+    });
+
+    it('asks Paystack again but changes nothing while it still reports the decline', async () => {
+      const orderId = await createOrder();
+      const reference = await declineThenPay(orderId);
+      paystackAnswers({ status: 'failed' });
+
+      const again = await verify(reference).expect(200);
+
+      expect(again.body.data.verifyPayment.status).toBe(PaymentStatus.FAILED);
+      expect((await ledgerOf(orderId)).orderStatus).toBe(OrderStatus.PLACED);
+    });
+  });
+
   it('moves the order once when the customer verify and the webhook race', async () => {
     const orderId = await createOrder();
     const { reference } = await seedPaymentAttempt(prisma, { orderId, status: PaymentStatus.PENDING });

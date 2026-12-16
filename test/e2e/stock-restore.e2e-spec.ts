@@ -19,7 +19,7 @@ describe('Stock is restored exactly once (e2e)', () => {
   let userToken: string;
   let adminToken: string;
   let addressId: string;
-  const paystack = { createRefund: jest.fn(async () => ({ id: 'rf_stock', status: 'pending' })) };
+  const paystack = { createRefund: jest.fn(async () => ({ id: 'rf_stock', status: 'processed' })) };
 
   const stockOf = async () => (await ledgerStockOf(prisma, 'seed_var1')).available;
   const restoreLogsFor = (orderId: string) => stockReturnsFor(prisma, orderId);

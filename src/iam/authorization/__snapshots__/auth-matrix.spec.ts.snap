@@ -171,6 +171,7 @@ Mutation setProductTypeReturnPolicy      permission: catalog.taxonomy.write
 Mutation setShippingZoneCashOnDelivery   permission: payment.settings.manage; step-up
 Mutation setShippingZoneFulfilmentLocations permission: inventory.location.manage
 Mutation setStoreFeature                 permission: store.features.manage; step-up
+Mutation settleRefund                    permission: order.refund; step-up
 Mutation setVariantCost                  permission: purchasing.manage + inventory.cost.view
 Mutation signIn                          public
 Mutation signInWithFacebook              public

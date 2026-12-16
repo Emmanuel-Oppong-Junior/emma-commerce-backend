@@ -17,7 +17,7 @@ describe('Audit log for privileged mutations (e2e)', () => {
   let superAdminToken: string;
   let adminId: string;
   let superAdminId: string;
-  const paystack = { createRefund: jest.fn(async () => ({ id: 'rf_audit', status: 'pending' })) };
+  const paystack = { createRefund: jest.fn(async () => ({ id: 'rf_audit', status: 'processed' })) };
 
   const run = async (query: string, token: string) => {
     const res = await gqlRequest(app, query, undefined, token).expect(200);
@@ -154,6 +154,7 @@ describe('Audit log for privileged mutations (e2e)', () => {
           amount,
           providerReference: `ref-${orderId}`,
           providerRefundId: 'rf_audit',
+          source: 'SEND',
         },
       },
     ]);

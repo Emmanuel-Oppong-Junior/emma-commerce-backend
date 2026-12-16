@@ -57,7 +57,8 @@ export interface CreateRefundRequest {
   amount: number;
 }
 
-export interface CreatedRefund {
+/** A Paystack refund object reduced to its id and status ("unknown" when it carries none). */
+export interface PaystackRefund {
   id: string;
   status: string;
 }
@@ -115,12 +116,15 @@ export class PaystackClient {
     return { transactions: envelope.data.map(toListedTransaction), pageCount: pageCount as number };
   }
 
-  async createRefund(request: CreateRefundRequest): Promise<CreatedRefund> {
+  async createRefund(request: CreateRefundRequest): Promise<PaystackRefund> {
     const data = await this.call('refund', PAYSTACK_REFUND_URL, { method: 'POST', body: JSON.stringify(request) });
-    if ((typeof data.id !== 'number' && typeof data.id !== 'string') || data.id === '') {
-      throw new BadGatewayException('Paystack refund returned no refund id');
-    }
-    return { id: String(data.id), status: typeof data.status === 'string' ? data.status : 'unknown' };
+    return toPaystackRefund(data, 'refund');
+  }
+
+  /** `GET /refund/:id`, with the refund id createRefund returned: where that refund stands now. */
+  async fetchRefund(id: string): Promise<PaystackRefund> {
+    const data = await this.call('fetch refund', `${PAYSTACK_REFUND_URL}/${encodeURIComponent(id)}`, { method: 'GET' });
+    return toPaystackRefund(data, 'fetch refund');
   }
 
   private async call(operation: string, url: string, init: RequestInit): Promise<Record<string, unknown>> {
@@ -163,6 +167,16 @@ export class PaystackClient {
     }
     return envelope;
   }
+}
+
+function toPaystackRefund(data: Record<string, unknown>, operation: string): PaystackRefund {
+  if ((typeof data.id !== 'number' && typeof data.id !== 'string') || data.id === '') {
+    throw new BadGatewayException(`Paystack ${operation} returned no refund id`);
+  }
+  return {
+    id: String(data.id),
+    status: typeof data.status === 'string' && data.status !== '' ? data.status : 'unknown',
+  };
 }
 
 function toListedTransaction(item: unknown): ListedTransaction {

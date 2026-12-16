@@ -3660,7 +3660,7 @@ type Mutation {
   permanentlyDeleteProduct(productId: String!): Product!
 
   """
-  Send a PENDING refund (e.g. an auto-refund of a flagged payment) or resend a FAILED one (admin only)
+  Send a PENDING refund (e.g. an auto-refund of a flagged payment) or resend a FAILED one (admin only). An online refund Paystack accepts comes back SENDING and becomes PROCESSED (or FAILED) when Paystack reports it
   """
   processPendingRefund(refundId: ID!): RefundEntity!
 
@@ -3716,7 +3716,7 @@ type Mutation {
   refreshToken(input: RefreshTokenInput!): AuthEntity!
 
   """
-  Refund a paid order outside the returns flow: line units, the delivery fee and/or a free amount, with a reason. Money only (nothing is restocked). Online payments are refunded through Paystack at once; cash-on-delivery payments are recorded as cash handed back. CONFLICT when it would refund more than is left (units of a line, the delivery fee twice, or above what the payment captured). Admin only
+  Refund a paid order outside the returns flow: line units, the delivery fee and/or a free amount, with a reason. Money only (nothing is restocked). Online payments are sent to Paystack at once and come back SENDING until Paystack reports the refund processed (then PROCESSED: the payment, return and points follow and the customer is told) or failed (FAILED); cash-on-delivery payments are recorded as cash handed back (PROCESSED). CONFLICT when it would refund more than is left (units of a line, the delivery fee twice, or above what the payment captured). Admin only
   """
   refundOrder(input: RefundOrderInput!): RefundEntity!
 
@@ -3902,6 +3902,11 @@ type Mutation {
   Set or correct the unit cost of a variant by hand, with a reason (staff)
   """
   setVariantCost(input: SetVariantCostInput!): CostChange!
+
+  """
+  Settle a SENDING refund by hand after checking the Paystack dashboard: PROCESSED (the money went back; the payment, return and loyalty points follow and the customer is told) or FAILED (nothing was refunded; it can be sent again with processPendingRefund). For a refund whose send lost its answer or that Paystack never reported. Audited with the reason. CONFLICT unless the refund is SENDING (admin only)
+  """
+  settleRefund(input: SettleRefundInput!): RefundEntity!
 
   """Sign in an existing user with email and password"""
   signIn(input: SignInInput!): AuthEntity!
@@ -6941,8 +6946,16 @@ type RefundEntity {
   """Internal staff note; never shown to the customer"""
   note: String
 
+  """When providerStatus was last read from the provider"""
+  providerCheckedAt: DateTime
+
   """The refund id Paystack returned"""
   providerRef: String
+
+  """
+  What the provider last reported about the refund (Paystack: pending, processing, processed, failed)
+  """
+  providerStatus: String
   reason: RefundReason!
 
   """Set when the refund belongs to a return request"""
@@ -7044,18 +7057,30 @@ input RefundReturnInput {
   staffNote: String
 }
 
+enum RefundSettlementOutcome {
+  """The provider shows no refund (or a failed one): nothing was refunded"""
+  FAILED
+
+  """The provider shows the money went back to the customer"""
+  PROCESSED
+}
+
 enum RefundStatusEnum {
-  """Refused by the provider; nothing was refunded and it can be sent again"""
+  """
+  Refused or failed at the provider; nothing was refunded and it can be sent again
+  """
   FAILED
 
   """Recorded, not yet sent to the provider"""
   PENDING
 
-  """Accepted by the provider"""
+  """
+  The provider reported the money back with the customer (or cash was handed back)
+  """
   PROCESSED
 
   """
-  Claimed and sent; if it stays here the provider outcome is unknown and must be checked in Paystack before any resend
+  Sent; the provider has not reported the money back yet (providerStatus says where it stands). With a providerRef it settles by webhook or the payment sweep; without one the send lost its answer: check Paystack and settle it with settleRefund, never resend
   """
   SENDING
 }
@@ -7733,6 +7758,21 @@ input SetVariantCostInput {
   """
   reason: String!
   variantId: ID!
+}
+
+input SettleRefundInput {
+  outcome: RefundSettlementOutcome!
+
+  """
+  The provider's refund id, when the refund has none recorded (its send lost the answer)
+  """
+  providerRefundId: String
+
+  """
+  What staff checked (e.g. "Paystack dashboard shows refund 19642845 processed"); audited
+  """
+  reason: String!
+  refundId: ID!
 }
 
 """

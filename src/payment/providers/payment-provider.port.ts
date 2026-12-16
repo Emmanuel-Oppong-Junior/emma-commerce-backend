@@ -1,6 +1,7 @@
 import { BadGatewayException, ServiceUnavailableException, UnauthorizedException } from '@nestjs/common';
 import { PaymentProvider as ProviderName, Prisma } from '../../generated/prisma/client';
 import { ProviderVerification } from '../payment-verification';
+import { ProviderRefund } from '../refund-notice';
 import { OnlinePaymentMethod } from '../settings/payment-methods';
 
 /** What a provider can do; callers check it before asking for an operation (ADR-0007 §1). */
@@ -104,8 +105,13 @@ export interface PaymentProvider {
   readonly capabilities: ProviderCapabilities;
   initialize(request: CheckoutRequest): Promise<OpenedCheckout>;
   verify(reference: string): Promise<Verification>;
-  /** Returns the provider's refund id. Throws ProviderRequestRejected when the provider refused it. */
-  refund(request: RefundRequest): Promise<string>;
+  /**
+   * Asks the provider to refund; returns its refund and where it stands (usually still PENDING: the money moves later
+   * and the provider reports it by webhook). Throws ProviderRequestRejected when the provider refused it.
+   */
+  refund(request: RefundRequest): Promise<ProviderRefund>;
+  /** Where a refund the provider accepted stands now. */
+  fetchRefund(providerRefundId: string): Promise<ProviderRefund>;
   /** Checks the signature over the raw body and parses the event. Throws WebhookSignatureRejected on a bad signature. */
   parseWebhook(rawBody: Buffer, headers: WebhookHeaders): Promise<VerifiedEvent>;
   /** Whether a stored event of this type settles a payment attempt by re-verifying its reference. */

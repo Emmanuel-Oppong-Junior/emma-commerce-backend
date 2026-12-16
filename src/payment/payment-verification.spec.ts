@@ -8,6 +8,7 @@ import {
 } from '../generated/prisma/client';
 import {
   AttemptState,
+  awaitsProviderVerdict,
   autoRefundKey,
   decideVerification,
   fromSubunits,
@@ -20,6 +21,8 @@ const open: AttemptState = {
   amount: new Prisma.Decimal('150.25'),
   currency: 'GHS',
   intentStatus: PaymentIntentStatus.PENDING,
+  rawStatus: null,
+  reviewReason: null,
   order: { status: OrderStatus.PLACED, deleted: false },
 };
 
@@ -36,6 +39,49 @@ describe('decideVerification', () => {
 
   it.each([PaymentStatus.CAPTURED, PaymentStatus.FAILED])('leaves a %s attempt alone', (status) => {
     expect(decideVerification({ ...open, status }, success)).toEqual({ kind: 'settled' });
+  });
+
+  describe('an attempt the provider declined', () => {
+    const declined: AttemptState = { ...open, status: PaymentStatus.FAILED, rawStatus: 'failed' };
+
+    it('pays the order from a later success on the same reference', () => {
+      expect(decideVerification(declined, success)).toEqual({ kind: 'paid' });
+    });
+
+    it('flags a later success for review when the order closed in between', () => {
+      const expired = { ...declined, intentStatus: PaymentIntentStatus.CANCELLED };
+      expect(
+        decideVerification({ ...expired, order: { status: OrderStatus.EXPIRED, deleted: false } }, success),
+      ).toEqual({
+        kind: 'review',
+        reason: PaymentReviewReason.ORDER_NOT_PAYABLE,
+        attemptStatus: PaymentStatus.CAPTURED,
+      });
+    });
+
+    it.each(['failed', 'abandoned'])('changes nothing while the provider reports %s', (status) => {
+      expect(decideVerification(declined, { ...success, status })).toEqual({ kind: 'settled' });
+    });
+
+    it('leaves an attempt already flagged for review alone', () => {
+      const reviewed = { ...declined, rawStatus: 'success', reviewReason: PaymentReviewReason.AMOUNT_MISMATCH };
+      expect(decideVerification(reviewed, success)).toEqual({ kind: 'settled' });
+    });
+
+    it('leaves an attempt whose checkout never opened alone', () => {
+      expect(decideVerification({ ...declined, rawStatus: 'initialize_failed' }, success)).toEqual({ kind: 'settled' });
+    });
+  });
+
+  it('asks the provider about open attempts and declined ones only', () => {
+    expect(awaitsProviderVerdict({ status: PaymentStatus.PENDING, rawStatus: null, reviewReason: null })).toBe(true);
+    expect(awaitsProviderVerdict({ status: PaymentStatus.FAILED, rawStatus: 'failed', reviewReason: null })).toBe(true);
+    expect(awaitsProviderVerdict({ status: PaymentStatus.CAPTURED, rawStatus: 'success', reviewReason: null })).toBe(
+      false,
+    );
+    expect(
+      awaitsProviderVerdict({ status: PaymentStatus.FAILED, rawStatus: 'initialize_failed', reviewReason: null }),
+    ).toBe(false);
   });
 
   it('fails the attempt when the provider reports a failed charge', () => {

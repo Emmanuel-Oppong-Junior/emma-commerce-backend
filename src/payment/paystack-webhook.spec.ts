@@ -90,6 +90,39 @@ describe('parsePaystackWebhook', () => {
     });
   });
 
+  it('stores a refund event as a notice for our transaction reference, without the customer or notes', () => {
+    const body = JSON.stringify({
+      event: 'refund.processed',
+      data: {
+        id: '19642845',
+        amount: 5900,
+        status: 'processed',
+        currency: 'GHS',
+        reference: 'paystack-own-refund-uuid',
+        transaction_reference: 'order1-1797324060431-e5001da7',
+        customer: { email: 'buyer@example.com' },
+        merchant_note: 'Refund by staff@example.com',
+      },
+    });
+
+    expect(parsePaystackWebhook(bytes(body))).toEqual({
+      event: 'refund.processed',
+      eventKey: 'refund.processed:id:19642845',
+      reference: 'order1-1797324060431-e5001da7',
+      payload: {
+        event: 'refund.processed',
+        refund: {
+          providerRefundId: '19642845',
+          state: 'PROCESSED',
+          providerStatus: 'processed',
+          reference: 'order1-1797324060431-e5001da7',
+          amount: '59.00',
+          currency: 'GHS',
+        },
+      },
+    });
+  });
+
   it.each([
     ['not JSON', 'event=charge.success'],
     ['a JSON array', '[]'],
