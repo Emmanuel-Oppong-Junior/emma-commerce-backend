@@ -154,6 +154,7 @@ describe('Audit log for privileged mutations (e2e)', () => {
           amount,
           providerReference: `ref-${orderId}`,
           providerRefundId: 'rf_audit',
+          source: 'SEND',
         },
       },
     ]);
