@@ -31,6 +31,11 @@ export interface DomainEventPayloads {
   'payment.succeeded.v1': { orderId: string; paymentId: string; amount: string };
   /** A refund moved money back (the provider accepted it, or staff handed cash back); the customer is emailed. */
   'refund.succeeded.v1': { orderId: string; refundId: string };
+  /**
+   * The system recorded a PENDING refund nobody has sent (a payment it could not accept, or a paid order's
+   * cancellation); staff who refund (order.refund) are emailed to send it (P10-P.3).
+   */
+  'refund.awaiting_staff.v1': { orderId: string; refundId: string };
   /** A chargeback or dispute was opened on a payment (from the provider webhook or by staff). */
   'payment.dispute_opened.v1': { disputeId: string; paymentId: string; orderId: string; source: DisputeSource };
   /** A rider's cash remittance did not match its collections (P3-B.3); the worker logs the ids. */
@@ -71,6 +76,7 @@ export const DOMAIN_EVENT_QUEUES: Record<DomainEventType, JobQueue> = {
   'shipment.tracking_updated.v1': JobQueue.NOTIFICATIONS,
   'payment.succeeded.v1': JobQueue.NOTIFICATIONS,
   'refund.succeeded.v1': JobQueue.NOTIFICATIONS,
+  'refund.awaiting_staff.v1': JobQueue.NOTIFICATIONS,
   'payment.dispute_opened.v1': JobQueue.NOTIFICATIONS,
   'cod.remittance_discrepancy.v1': JobQueue.NOTIFICATIONS,
   'inventory.low_stock.v1': JobQueue.NOTIFICATIONS,

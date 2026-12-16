@@ -117,6 +117,16 @@ describe('PaymentService', () => {
       createdAt: new Date(),
       updatedAt: new Date(),
     };
+    const initialized = (authorizationUrl: string) => ({
+      id: 'pay1',
+      orderId: 'order1',
+      reference: 'order1-ref',
+      authorizationUrl,
+      status: PaymentStatus.PENDING,
+      paymentMethod: 'card',
+      amount: { amount: '1000.50', currency: 'GHS' },
+      createdAt: payment.createdAt,
+    });
     const transaction = {
       reference: 'order1-ref',
       authorization_url: 'http://paystack.test/auth',
@@ -153,7 +163,7 @@ describe('PaymentService', () => {
         reference: 'order1-ref',
         access_code: 'acc_test_123',
       });
-      expect(result).toEqual({ ...payment, authorizationUrl: 'http://paystack.test/auth' });
+      expect(result).toEqual(initialized('http://paystack.test/auth'));
     });
 
     it('charges the attempt currency when the request names none', async () => {
@@ -252,7 +262,7 @@ describe('PaymentService', () => {
 
       const result = await service.initiatePayment(userId, { ...createPaymentDto, idempotencyKey: 'key-1' });
 
-      expect(result).toEqual({ ...payment, authorizationUrl: 'http://paystack.test/first' });
+      expect(result).toEqual(initialized('http://paystack.test/first'));
       expect(mockPaystack.initializeTransaction).not.toHaveBeenCalled();
       expect(paymentRepository.recordCheckout).not.toHaveBeenCalled();
     });

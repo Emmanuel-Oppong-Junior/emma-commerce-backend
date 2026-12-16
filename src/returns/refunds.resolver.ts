@@ -7,6 +7,7 @@ import { RefundsService } from './refunds.service';
 import { RequirePermission, RequireStepUp } from '../iam/authorization/policy.decorators';
 import { RefundOrderInput } from './dto/refund-order.input';
 import { SettleRefundInput } from './dto/settle-refund.input';
+import { RefundQueueArgs } from './dto/refund-queue.args';
 
 @Resolver(() => RefundEntity)
 export class RefundsResolver {
@@ -16,6 +17,18 @@ export class RefundsResolver {
   @Query(() => [RefundEntity], { description: 'List refunds, optionally by status, newest first (admin only)' })
   refunds(@Args('status', { type: () => RefundStatusEnum, nullable: true }) status?: RefundStatus) {
     return this.refundsService.findAll(status);
+  }
+
+  @RequirePermission('payment.view')
+  @Query(() => [RefundEntity], {
+    description:
+      'Refunds waiting on staff, oldest first: PENDING (recorded by the system for a payment it could not accept or ' +
+      'a paid order that was cancelled; send with processPendingRefund), FAILED (send again) and SENDING refunds ' +
+      'whose send lost its answer more than 15 minutes ago (check Paystack, then settleRefund). Staff holding ' +
+      'order.refund are emailed when the system records a PENDING refund',
+  })
+  refundQueue(@Args() { first }: RefundQueueArgs) {
+    return this.refundsService.findAwaitingStaff(first);
   }
 
   @RequirePermission('order.refund')
@@ -74,6 +87,11 @@ export class RefundsResolver {
       },
       adminUserId,
     );
+  }
+
+  @ResolveField(() => ID, { description: 'The order the refunded payment belongs to' })
+  orderId(@Parent() refund: RefundEntity & { orderId?: string }) {
+    return refund.orderId ?? this.refundsService.findOrderIdOfAttempt(refund.attemptId);
   }
 
   @ResolveField(() => [RefundLineEntity])

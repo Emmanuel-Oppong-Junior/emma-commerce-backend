@@ -248,7 +248,7 @@ export function checkout() {
   if (
     !check(
       init,
-      { 'paymentInitialize: 2xx with a reference': () => !!(attempt && attempt.transactionId) },
+      { 'paymentInitialize: 2xx with a reference': () => !!(attempt && attempt.reference) },
       { flow: 'checkout' },
     )
   ) {
@@ -260,7 +260,7 @@ export function checkout() {
 
   const amountMinor = Math.round(Number(order.grandTotal.amount) * 100);
   const sentAt = Date.now();
-  const ack = paystackWebhook(attempt.transactionId, amountMinor);
+  const ack = paystackWebhook(attempt.reference, amountMinor);
   check(ack, { 'paystackWebhook: 200': (r) => r.status === 200 }, { flow: 'checkout' });
 
   let confirmed = false;

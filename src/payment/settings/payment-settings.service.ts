@@ -21,7 +21,7 @@ import { PaymentSettingsRepository, StorePaymentSettings } from './payment-setti
 
 export interface PaystackCredentials {
   secretKey: string;
-  callbackUrl?: string;
+  callbackUrl: string;
 }
 
 export type CredentialSource = 'DATABASE' | 'ENVIRONMENT' | 'NONE';
@@ -34,6 +34,7 @@ export interface PaystackSettingsView {
   secretKeyLast4: string | null;
   publicKey: string | null;
   callbackUrl: string | null;
+  effectiveCallbackUrl: string;
   updatedAt: Date | null;
   updatedById: string | null;
 }
@@ -68,6 +69,13 @@ const METHOD_FIELDS = [
 
 const AUDITED_CONFIG_FIELDS = ['mode', 'publicKey', 'callbackUrl'] as const;
 
+/** The storefront page Paystack sends the customer back to when neither the store nor PAYSTACK_CALLBACK_URL names one. */
+export const STOREFRONT_PAYMENT_CALLBACK_PATH = '/payment/callback';
+
+export function storefrontCallbackUrl(frontendUrl: string): string {
+  return `${frontendUrl.replace(/\/+$/, '')}${STOREFRONT_PAYMENT_CALLBACK_PATH}`;
+}
+
 /**
  * The store's payment providers and methods (P3-A.2). Read on every payment operation, never cached, so a change made
  * through the API applies at once in every API and worker process. Provider secrets live encrypted in the database;
@@ -77,7 +85,9 @@ const AUDITED_CONFIG_FIELDS = ['mode', 'publicKey', 'callbackUrl'] as const;
 export class PaymentSettingsService {
   private readonly key: Buffer;
   private readonly envPaystack: PaystackCredentials | null;
-  private readonly envCallbackUrl: string | undefined;
+  /** PAYSTACK_CALLBACK_URL, else the storefront's callback page: the callback when the store config names none. */
+  private readonly defaultCallbackUrl: string;
+  private readonly envCallbackUrl: string | null;
 
   constructor(
     private readonly repository: PaymentSettingsRepository,
@@ -85,9 +95,11 @@ export class PaymentSettingsService {
     configService: ConfigService,
   ) {
     this.key = parsePaymentConfigKey(configService.getOrThrow<string>('PAYMENT_CONFIG_ENCRYPTION_KEY'));
-    this.envCallbackUrl = configService.get<string>('PAYSTACK_CALLBACK_URL');
+    this.envCallbackUrl = configService.get<string>('PAYSTACK_CALLBACK_URL') ?? null;
+    this.defaultCallbackUrl =
+      this.envCallbackUrl ?? storefrontCallbackUrl(configService.getOrThrow<string>('FRONTEND_URL'));
     const secretKey = configService.get<string>('PAYSTACK_SECRET_KEY');
-    this.envPaystack = secretKey ? { secretKey, callbackUrl: this.envCallbackUrl } : null;
+    this.envPaystack = secretKey ? { secretKey, callbackUrl: this.defaultCallbackUrl } : null;
   }
 
   /** The store's Paystack config, else the environment fallback, else null. */
@@ -225,7 +237,7 @@ export class PaymentSettingsService {
         `The stored Paystack secret key cannot be decrypted with PAYMENT_CONFIG_ENCRYPTION_KEY (was the key changed?): ${reason}`,
       );
     }
-    return { secretKey, callbackUrl: config.callbackUrl ?? this.envCallbackUrl };
+    return { secretKey, callbackUrl: config.callbackUrl ?? this.defaultCallbackUrl };
   }
 
   private viewOf(settings: StorePaymentSettings): PaymentSettingsView {
@@ -249,6 +261,7 @@ export class PaymentSettingsService {
         secretKeyLast4: config.secretKeyLast4,
         publicKey: config.publicKey,
         callbackUrl: config.callbackUrl,
+        effectiveCallbackUrl: config.callbackUrl ?? this.defaultCallbackUrl,
         updatedAt: config.updatedAt,
         updatedById: config.updatedById,
       };
@@ -260,7 +273,8 @@ export class PaymentSettingsService {
       mode: env ? envPaystackModeOf(env.secretKey) : null,
       secretKeyLast4: env ? lastFour(env.secretKey) : null,
       publicKey: null,
-      callbackUrl: env?.callbackUrl ?? null,
+      callbackUrl: env ? this.envCallbackUrl : null,
+      effectiveCallbackUrl: this.defaultCallbackUrl,
       updatedAt: null,
       updatedById: null,
     };

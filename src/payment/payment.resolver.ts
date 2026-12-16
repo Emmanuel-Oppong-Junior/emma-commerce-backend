@@ -1,4 +1,4 @@
-import { Args, Mutation, Query, Resolver } from '@nestjs/graphql';
+import { Args, ID, Mutation, Query, Resolver } from '@nestjs/graphql';
 import { PaymentService } from './payment.service';
 import { Payment } from './entities/payment.entity';
 import { VerifyPaymentInput } from './dto/verify-payment.input';
@@ -35,6 +35,15 @@ export class PaymentResolver {
   @Query(() => [Payment], { name: 'getUserPayment' })
   getUserPayments(@Args('userId', { type: () => String }) userId: string) {
     return this.paymentService.getUserPayments(userId);
+  }
+
+  @RequirePermission('payment.view')
+  @Query(() => [Payment], {
+    description:
+      'Every payment attempt of an order, oldest first, guest orders included: declined, cancelled and flagged ones too (staff)',
+  })
+  orderPayments(@Args('orderId', { type: () => ID }) orderId: string) {
+    return this.paymentService.getOrderPayments(orderId);
   }
 
   @Auth(AuthType.Bearer)

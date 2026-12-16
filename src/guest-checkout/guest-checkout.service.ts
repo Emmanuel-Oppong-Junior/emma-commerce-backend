@@ -7,7 +7,7 @@ import { AddToCartInput } from '../cart/dto/add-to-cart.input';
 import { UpdateCartItemInput } from '../cart/dto/update-cart.input';
 import { CheckoutParams, CheckoutQuote, OrdersService } from '../order/order.service';
 import { PaymentService } from '../payment/payment.service';
-import { PaymentRecord } from '../payment/payment.repository';
+import { InitializedPayment } from '../payment/payment-initiation';
 import { OnlinePaymentMethod } from '../payment/settings/payment-methods';
 import {
   PhoneVerificationRequestResult,
@@ -180,10 +180,7 @@ export class GuestCheckoutService {
     return order;
   }
 
-  async initializePayment(
-    request: GuestPaymentRequest,
-    clientIp?: string,
-  ): Promise<PaymentRecord & { authorizationUrl: string }> {
+  async initializePayment(request: GuestPaymentRequest, clientIp?: string): Promise<InitializedPayment> {
     const order = await this.getOrder(request.orderAccessToken);
     const { paymentMethod, currency, idempotencyKey } = request;
     return this.payments.initiateGuestPayment(

@@ -14,7 +14,13 @@ import { LoggerService } from '../commons/logger.service';
 import { assertRefundable, assertWithinCaptured, RefundLedger } from './refund-cap';
 import { PaymentProviderRegistry } from '../payment/providers/payment-provider.registry';
 import { ProviderCredentialsRejected, ProviderRequestRejected } from '../payment/providers/payment-provider.port';
-import { RecordedRefund, RefundRepository, RefundWithOrderLines, staffRefundKey } from './refund.repository';
+import {
+  RecordedRefund,
+  RefundOfOrder,
+  RefundRepository,
+  RefundWithOrderLines,
+  staffRefundKey,
+} from './refund.repository';
 import { staffRefundNote } from './refund-reason';
 import { ProviderRefund, ProviderRefundState, RefundNotice } from '../payment/refund-notice';
 import { describeErrorForLog } from '../commons/filters/error-classification';
@@ -85,6 +91,27 @@ export class RefundsService {
 
   async findForOrder(orderId: string): Promise<RefundWithOrderLines[]> {
     return this.refundRepository.findForOrder(orderId);
+  }
+
+  async findForAttempt(attemptId: string): Promise<RefundWithOrderLines[]> {
+    return this.refundRepository.findForAttempt(attemptId);
+  }
+
+  async findForReturn(returnRequestId: string): Promise<RefundWithOrderLines | null> {
+    return this.refundRepository.findForReturnWithLines(returnRequestId);
+  }
+
+  async findOrderIdOfAttempt(attemptId: string): Promise<string> {
+    return this.refundRepository.findOrderIdOfAttempt(attemptId);
+  }
+
+  /**
+   * The staff work queue (P10-P.3): refunds waiting on staff, oldest first: PENDING (send with processPendingRefund),
+   * FAILED (send again) and SENDING ones whose send lost its answer for longer than UNKNOWN_OUTCOME_ALERT_MS (check
+   * the provider, then settleRefund).
+   */
+  async findAwaitingStaff(first: number, now: Date = new Date()): Promise<RefundOfOrder[]> {
+    return this.refundRepository.findAwaitingStaff(new Date(now.getTime() - UNKNOWN_OUTCOME_ALERT_MS), first);
   }
 
   /**

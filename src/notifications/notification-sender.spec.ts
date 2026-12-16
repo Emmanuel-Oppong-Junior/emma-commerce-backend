@@ -49,6 +49,7 @@ function buildSender(order: typeof ORDER | null = ORDER, refund: typeof REFUND |
     user: {
       findUnique: jest.fn().mockResolvedValue({ id: 'staff1', email: 'ama@store.example', isActive: true }),
       findFirst: jest.fn().mockResolvedValue({ id: 'user1' }),
+      findMany: jest.fn().mockResolvedValue([]),
     },
   };
   const dispatcher = { deliver: jest.fn().mockResolvedValue('SENT') };
@@ -582,6 +583,69 @@ describe('NotificationSender', () => {
     expect(dispatcher.deliver).not.toHaveBeenCalled();
     expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('userId: staff1'), 'NotificationSender');
     expect(JSON.stringify(logger.warn.mock.calls)).not.toContain('gone@store.example');
+  });
+
+  describe('a refund waiting for staff (UAT-079)', () => {
+    const PENDING_REFUND = {
+      status: 'PENDING',
+      amount: new Prisma.Decimal('100'),
+      currency: 'GHS',
+      reason: 'PAYMENT_NOT_ACCEPTED',
+      attempt: { intent: { order: { orderNumber: 10042 } } },
+    };
+    const STAFF = [
+      { id: 'owner1', email: 'owner@store.example' },
+      { id: 'manager1', email: 'manager@store.example' },
+    ];
+
+    it('emails every active staff member who can send refunds, one row each', async () => {
+      const { sender, dispatcher, prisma } = buildSender();
+      prisma.refund.findUnique.mockResolvedValueOnce(PENDING_REFUND);
+      prisma.user.findMany.mockResolvedValueOnce(STAFF);
+
+      await sender.send('refund.awaiting_staff.v1', event({ orderId: 'order1', refundId: 'rf9' }), 'evt7');
+
+      expect(prisma.user.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: {
+            isActive: true,
+            storeMemberships: {
+              some: { role: { OR: [{ key: 'OWNER' }, { permissions: { has: 'order.refund' } }] } },
+            },
+          },
+        }),
+      );
+      const data = {
+        orderNumber: 10042,
+        refundId: 'rf9',
+        amount: '100.00',
+        currency: 'GHS',
+        reasonLabel: 'Payment could not be accepted',
+      };
+      expect(dispatcher.deliver.mock.calls).toEqual(
+        STAFF.map((staff) => [
+          {
+            dedupeKey: `evt7:${staff.id}:EMAIL`,
+            userId: staff.id,
+            template: 'staff.refund_awaiting',
+            data,
+            channel: 'EMAIL',
+            to: staff.email,
+            idempotencyKey: `evt7:${staff.id}`,
+          },
+        ]),
+      );
+    });
+
+    it('emails nobody once the refund was sent', async () => {
+      const { sender, dispatcher, prisma } = buildSender();
+      prisma.refund.findUnique.mockResolvedValueOnce({ ...PENDING_REFUND, status: 'SENDING' });
+
+      await sender.send('refund.awaiting_staff.v1', event({ orderId: 'order1', refundId: 'rf9' }), 'evt7');
+
+      expect(prisma.user.findMany).not.toHaveBeenCalled();
+      expect(dispatcher.deliver).not.toHaveBeenCalled();
+    });
   });
 
   it('fails a job with an unknown name', async () => {

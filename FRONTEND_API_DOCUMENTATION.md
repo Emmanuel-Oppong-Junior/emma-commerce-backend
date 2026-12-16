@@ -122,7 +122,7 @@ feature/
 - Paystack serves online payments (card and mobile money). The store's Paystack keys are set by the Owner with `setPaystackConfig` ([2.12](#212-payment)); the server's `PAYSTACK_SECRET_KEY` is only a fallback. Which methods are on offer comes from the public `availablePaymentMethods` query.
 - Payment is initiated via a **REST POST** endpoint (`POST /payment/initialize`) with the chosen method (`CARD` or `MOBILE_MONEY`).
 - Frontend redirects user to Paystack's `authorizationUrl`.
-- After payment Paystack redirects the browser to `PAYSTACK_CALLBACK_URL`, which must be a **frontend page** (the backend has no callback route). That page calls the `verifyPayment` GraphQL mutation with the `reference` query parameter.
+- After payment Paystack redirects the browser to the callback URL: the store's `callbackUrl` (`setPaystackConfig`), else `PAYSTACK_CALLBACK_URL`, else the storefront page **`FRONTEND_URL` + `/payment/callback`** (P10-P.4; `paystackSettings.effectiveCallbackUrl` shows which applies). It must be a **frontend page** (the backend has no callback route). Paystack appends `?trxref=<reference>&reference=<reference>`; the page calls `verifyPayment` (signed-in customer) or `verifyGuestPayment` (with the guest order token it kept before redirecting) with that `reference`, then shows the order.
 - Paystack also calls the **webhook** (`POST /payment/webhook`) with `charge.success` or `charge.failed` events, and a background sweep re-checks open payments every 5 minutes.
 
 ### File Storage (Cloudinary)
@@ -1546,7 +1546,7 @@ The flow:
 3. `requestGuestPhoneVerification(guestCartToken, input: { phone })` texts a 6-digit code (Ghana numbers, stored E.164); `verifyGuestPhone(guestCartToken, input: { code })`. Same codes and limits as `requestPhoneVerification`/`verifyPhone` (10-minute code, 5 wrong entries, 60 s resend cooldown, 5 codes a day per number, 10 per cart): `BAD_REQUEST` with `reason` `OTP_RATE_LIMITED` (`limit`, `retryAfterSeconds`), `OTP_INVALID` (`attemptsRemaining`), `OTP_ATTEMPTS_EXCEEDED`, `OTP_EXPIRED`, `PHONE_REQUIRED` (`verifyGuestPhone` before any code was requested), `PHONE_ALREADY_VERIFIED`. The code is bound to this cart: another cart cannot use it. Requesting a code for a **different** number makes the cart unverified until that number is confirmed.
 4. `guestCheckoutQuote(guestCartToken, input: GuestCheckoutQuoteInput)` prices the cart exactly as `checkoutQuote` does (same `CheckoutQuote` type and `quoteHash`), with the delivery **address itself** (`shippingAddress: CreateAddressInput`, required for `DELIVERY`) instead of `shippingAddressId`. Guests are priced as visitors: no customer-group, first-order or per-customer-limit promotions and no price lists. A coupon whose promotion is limited per customer, to a group or to a first order is `BAD_REQUEST` with `reason: "COUPON_NEEDS_ACCOUNT"`; public coupons work. `cashOnDelivery` is always `{ available: false, reason: GUEST_CHECKOUT, phoneVerified }`.
 5. `createGuestOrder(guestCartToken, input: CreateGuestOrderInput)` places the order (the cart is emptied) and returns `{ orderAccessToken, order: GuestOrder }`. Needs the phone verified (`BAD_REQUEST`, `reason: "GUEST_PHONE_NOT_VERIFIED"`); the verified phone is the order's contact phone. **Online payment only**: `paymentMethod: CASH_ON_DELIVERY` (on the quote or the order) is `BAD_REQUEST` with `reason: "COD_NOT_AVAILABLE"`, `codReason: "GUEST_CHECKOUT"`. Also `CONFLICT` `QUOTE_CHANGED`, the stock, delivery zone and slot errors of `createOrder`, and `FORBIDDEN` `VELOCITY_LIMIT` (counted per phone number and network).
-6. Pay with [`POST /payment/guest/initialize`](#post-paymentguestinitialize), then after Paystack's redirect call `verifyGuestPayment(orderAccessToken, reference)` (the `transactionId` of the attempt); a reference of another order is `FORBIDDEN`.
+6. Pay with [`POST /payment/guest/initialize`](#post-paymentguestinitialize), then after Paystack's redirect call `verifyGuestPayment(orderAccessToken, reference)` (the `reference` the initialize call returned); a reference of another order is `FORBIDDEN`.
 7. `guestOrder(orderAccessToken)` reads the order with its `paymentStatus` and `trackingTimeline` (poll it). Any other token is `NOT_FOUND`.
 
 ```graphql
@@ -2194,10 +2194,14 @@ A rider's shipment can no longer be moved to `DELIVERED` by `updateShipmentStatu
   status: PaymentStatus;     // PENDING | CAPTURED | FAILED | CANCELLED
   transactionId?: string;    // Paystack reference of this attempt
   paymentDetails?: JSON;     // Sanitised provider data: { reference, access_code } after initialize; { reference, status, amount, currency, channel, paid_at, gateway_response } after verification
+  refundedAmount: Money;     // P10-P.3: what the PROCESSED refunds of this attempt sent back; "0.00" when none
+  refunds: [OrderRefund!]!;  // P10-P.3: the refunds of this attempt, oldest first (as on Order.refunds: no staff note or provider details)
   createdAt: DateTime;
   updatedAt: DateTime;
 }
 ```
+
+`status` stays `CAPTURED` after a refund (it is the attempt's capture); show `refundedAmount` / `refunds` (or `Order.paymentStatus`: `PARTIALLY_REFUNDED`, `REFUNDED`) to tell the customer the money went back (UAT-023).
 
 **`PaymentStatus` Enum** (one payment attempt): `PENDING`, `CAPTURED`, `FAILED` (refused by Paystack), `CANCELLED` (replaced by a retry before it was paid; a late payment on its reference is still accepted). **Breaking change (P1-O.2):** `COMPLETED` → `CAPTURED`, `ABANDONED` → `CANCELLED`. The order-level payment state is `Order.paymentStatus`.
 
@@ -2221,6 +2225,13 @@ A rider's shipment can no longer be moved to `DELIVERED` by `updateShipmentStatu
 #### `payments` (ADMIN, SUPER_ADMIN)
 - **Type**: Query
 - **Response**: `[Payment!]!`, every attempt (not paginated)
+
+---
+
+#### `orderPayments` (staff: `payment.view`)
+- **Type**: Query
+- **Args**: `orderId: ID!`
+- **Response**: `[Payment!]!`, every attempt of the order, oldest first: pending, declined, cancelled, flagged (review) and cash-on-delivery attempts. Works for guest orders too (they have no user to list by). An unknown order gives `[]`. (P10-P.4, UAT-004)
 
 ---
 
@@ -2286,7 +2297,8 @@ query { availablePaymentMethods { cashOnDelivery online { method provider public
     mode: PaymentProviderMode | null; // TEST | LIVE, from the key prefix; null for an environment key without sk_test_/sk_live_
     secretKeyLast4: string | null;
     publicKey: string | null;
-    callbackUrl: string | null;
+    callbackUrl: string | null;       // the configured one: the store's, else PAYSTACK_CALLBACK_URL; null when none
+    effectiveCallbackUrl: string;     // P10-P.4: where Paystack actually sends the customer: callbackUrl, else FRONTEND_URL + /payment/callback
     updatedAt: DateTime | null;       // null unless stored in the database
     updatedById: string | null;
   };
@@ -2296,7 +2308,7 @@ query { availablePaymentMethods { cashOnDelivery online { method provider public
 #### `setPaystackConfig` / `removePaystackConfig` / `updatePaymentMethods` (Owner, step-up) (P3-A.2)
 - **Type**: Mutations, each returning `PaymentSettings!`
 - **Policy**: permission `payment.settings.manage` (only the Owner holds it) **and** a recent step-up (`FORBIDDEN` + `reason: STEP_UP_REQUIRED` otherwise). Every change is audited; secret values never appear in audit rows or logs.
-- `setPaystackConfig(input: { secretKey: String!, publicKey: String, callbackUrl: String })`: replaces the whole Paystack config. `secretKey` must start with `sk_test_` or `sk_live_` (the mode follows it); `publicKey`, if sent, must be a `pk_` key of the same mode (`BAD_REQUEST` otherwise). The secret is stored AES-256-GCM encrypted. From then on these keys open checkouts and check webhook signatures; `PAYSTACK_SECRET_KEY` is no longer used. `callbackUrl` replaces `PAYSTACK_CALLBACK_URL` when set.
+- `setPaystackConfig(input: { secretKey: String!, publicKey: String, callbackUrl: String })`: replaces the whole Paystack config. `secretKey` must start with `sk_test_` or `sk_live_` (the mode follows it); `publicKey`, if sent, must be a `pk_` key of the same mode (`BAD_REQUEST` otherwise). The secret is stored AES-256-GCM encrypted. From then on these keys open checkouts and check webhook signatures; `PAYSTACK_SECRET_KEY` is no longer used. `callbackUrl` replaces `PAYSTACK_CALLBACK_URL` when set; with neither, Paystack sends the customer to `FRONTEND_URL` + `/payment/callback`.
 - `removePaystackConfig`: deletes the stored keys, so `PAYSTACK_SECRET_KEY` (if set) applies again. `NOT_FOUND` when none are stored.
 - `updatePaymentMethods(input: { cardPaymentsEnabled, mobileMoneyPaymentsEnabled, cashOnDeliveryEnabled, cardPaymentProvider, mobileMoneyPaymentProvider })`: omitted fields keep their value. A switched-off method is refused at `checkoutQuote`/`createOrder` (order level) and `POST /payment/initialize` (online method), with `BAD_REQUEST` and reason `PAYMENT_METHOD_UNAVAILABLE`. Orders already placed keep their method.
 
@@ -3110,6 +3122,7 @@ interface CustomerReturn {             // no staff notes, override reason, histo
   rejectionReason: string | null;      // why staff refused it
   replacementOrderId: string | null;   // the replacement order of an exchange
   lines: ReturnLine[];
+  refund: OrderRefund | null;          // P10-P.3 (UAT-008): the return's refund once recorded (amount, PENDING/REFUNDED, reasonLabel, createdAt)
   createdAt: string; updatedAt: string;
 }
 interface ReturnLine {
@@ -3187,6 +3200,14 @@ interface ReturnRequest {
 
 ---
 
+#### `refundQueue` (staff: `payment.view`) (P10-P.3)
+- **Type**: Query
+- **Args**: `first: Int = 50` (1-100)
+- **Response**: `[RefundEntity!]!`, oldest first: the refunds only staff can move on. `PENDING` (recorded by the system: an auto-refund of a payment it could not accept (late, wrong amount, duplicate) or the refund of a paid order that was cancelled; send with `processPendingRefund`), `FAILED` (Paystack refused or failed it; send again) and `SENDING` refunds without `providerRef` whose send lost its answer more than 15 minutes ago (check Paystack, then `settleRefund`). A refund leaves the queue once sent.
+- **Alert:** when the system records a `PENDING` refund it emails every active staff member holding `order.refund` (Owner, Manager) once (`refund.awaiting_staff.v1`, template `staff.refund_awaiting`: order number, amount, reason, refund id). No email if the refund was sent before the worker got to it.
+
+---
+
 #### `refunds` (ADMIN, SUPER_ADMIN)
 - **Type**: Query
 - **Args**: `status: RefundStatusEnum` (optional)
@@ -3196,6 +3217,7 @@ interface ReturnRequest {
 {
   id: string;
   attemptId: string;          // the payment the money is returned from
+  orderId: string;            // P10-P.3: the order that payment belongs to
   returnRequestId?: string;   // set for refunds of return requests
   amount: Money;
   taxAmount?: Money;          // P1-O.1: tax included in amount, from the order's stored tax lines in proportion
@@ -4042,7 +4064,7 @@ A Pharmacist role comes with its vertical. The Owner can create **custom roles**
 | `order.refund` | `refundReturn`, `processPendingRefund`, `refundOrder`, `settleRefund` (P10-P.2) |
 | `return.manage` | `returns`, `returnRequest`, `approveReturn`, `rejectReturn`, `receiveReturn`, `inspectReturn` (with `inventory.adjust`), `exchangeReturn`, `acceptReturnOutsidePolicy` (with `return.override`) (P6-R.1; held by Owner, Manager and Support) |
 | `return.override` | `acceptReturnOutsidePolicy` (P6-R.1; held by Owner and Manager) |
-| `payment.view` | `payments`, `getUserPayment`, `refunds`, any customer's `payment`, `disputes`, `dispute` (P3-E.2) |
+| `payment.view` | `payments`, `getUserPayment`, `orderPayments` and `refundQueue` (P10-P.3/P.4), `refunds`, any customer's `payment`, `disputes`, `dispute` (P3-E.2) |
 | `payment.record` | `recordCodPayment` |
 | `cod.cash.manage` | `unremittedCashCollections`, `recordCashRemittance`, `cashRemittances`, `codCashReport` (P3-B.3; held by Owner, Manager and Cashier) |
 | `payment.manage` | `softDeletePayment`, `restorePayment` |
@@ -4412,30 +4434,26 @@ The amount is always the order total at the first initialization; any other fiel
 - Repeating an `idempotencyKey` for the same order returns the same attempt and the same `authorizationUrl` without opening a new checkout. It returns **409** if that attempt is still being set up (retry shortly) or is no longer `PENDING` (use a new key).
 - If Paystack cannot open the checkout the request fails and the same key may be retried. When Paystack rejects the store's secret key (its 401/403) the answer is **503** with `"reason": "PAYMENT_PROVIDER_MISCONFIGURED"` and the message `Online payment is unavailable: the payment provider rejected the store's credentials.`; other Paystack failures are 502 (504 on a timeout).
 - **Velocity checks (P3-E.1):** too many payment attempts in a short time from the same account or IP address, or too many failed payments on the account, return **403** with `"reason": "VELOCITY_LIMIT"` before any attempt is opened. A repeated `idempotencyKey` is not counted as a new attempt.
-- The checkout is opened with the provider the store configured for the method (Paystack), limited to that channel (`card` or `mobile_money`). Paystack's `callback_url` is the store's configured callback URL, else `PAYSTACK_CALLBACK_URL` (a frontend page; see [Section 8](#8-payment-integration-paystack)).
+- The checkout is opened with the provider the store configured for the method (Paystack), limited to that channel (`card` or `mobile_money`). Paystack's `callback_url` is the store's configured callback URL, else `PAYSTACK_CALLBACK_URL`, else `FRONTEND_URL` + `/payment/callback` (P10-P.4: a storefront page; see [Section 8](#8-payment-integration-paystack)).
 
-**Response** (`201`): the payment attempt plus `authorizationUrl`. Decimal amounts are JSON strings here.
+**Response** (`201`): the payment attempt that was opened (or found under the idempotency key) and the checkout to send the customer to. Same shape for `POST /payment/guest/initialize`.
 
 ```json
 {
   "id": "clx_attempt",
   "orderId": "clx_order",
-  "amount": "29.99",
-  "currency": "GHS",
-  "paymentMethod": "CARD",
+  "reference": "clx_order-1731900000000-a1b2c3d4",
+  "authorizationUrl": "https://checkout.paystack.com/...",
   "status": "PENDING",
-  "transactionId": "clx_order-1731900000000-a1b2c3d4",
-  "paymentDetails": { "reference": "clx_order-1731900000000-a1b2c3d4", "access_code": "..." },
-  "createdAt": "2026-11-18T10:00:00.000Z",
-  "updatedAt": "2026-11-18T10:00:00.000Z",
-  "deleted": false,
-  "deletedAt": null,
-  "order": { "id": "clx_order", "status": "PENDING", "...": "raw order record" },
-  "authorizationUrl": "https://checkout.paystack.com/..."
+  "paymentMethod": "CARD",
+  "amount": { "amount": "29.99", "currency": "GHS" },
+  "createdAt": "2026-11-18T10:00:00.000Z"
 }
 ```
 
-`transactionId` is the Paystack reference that `verifyPayment` takes. **Frontend must redirect** the user to `authorizationUrl` to complete payment on Paystack.
+`id` is the `Payment.id` of the attempt; `reference` is the Paystack reference (`Payment.transactionId`) that `verifyPayment` / `verifyGuestPayment` take and that Paystack appends to the callback URL. `amount` is a `Money` object as in GraphQL. **Frontend must redirect** the user to `authorizationUrl` to complete payment on Paystack.
+
+> **Breaking change (P10-P.4, UAT-022)** `[breaking-api]`: the response no longer embeds the database rows: `order`, `paymentDetails`, `currency`, `updatedAt`, `deleted`, `deletedAt`, `provider`, `rawStatus` and `reviewReason` are gone, `transactionId` is renamed `reference`, and `amount` is `{ amount: "29.99", currency: "GHS" }` (was the bare string `"29.99"`). Read the order with `order(id)` / `guestOrder`.
 
 ---
 
@@ -4911,7 +4929,7 @@ Frontend                       Backend                          Paystack
    |   { orderId, paymentMethod,  |                                 |
    |     idempotencyKey }         |-- transaction/initialize ------>|
    |                              |<- { authorization_url } --------|
-   |<- { ...attempt, authorizationUrl, transactionId }              |
+   |<- { id, reference, authorizationUrl, amount, ... }             |
    |                              |                                 |
    |-- redirect to authorizationUrl ------------------------------->|
    |                              |                     (user pays) |
@@ -4927,7 +4945,7 @@ Frontend                       Backend                          Paystack
 
 **Endpoint**: `POST /payment/initialize` (see [Section 3](#post-paymentinitialize)).
 
-The backend calls Paystack's transaction initialize with the order owner's email, the payment intent's amount (the order total when payment was first initialized) converted to pesewas, currency `GHS`, the attempt's own reference, `channels` limited to the chosen method, and `callback_url` = the store's configured callback URL, else `PAYSTACK_CALLBACK_URL`. The customer never sends an amount.
+The backend calls Paystack's transaction initialize with the order owner's email, the payment intent's amount (the order total when payment was first initialized) converted to pesewas, currency `GHS`, the attempt's own reference, `channels` limited to the chosen method, and `callback_url` = the store's configured callback URL, else `PAYSTACK_CALLBACK_URL`, else `FRONTEND_URL` + `/payment/callback` (P10-P.4). The customer never sends an amount.
 
 ### Webhook Security
 
@@ -5652,15 +5670,15 @@ const res = await fetch('/payment/initialize', {
   body: JSON.stringify({ orderId, paymentMethod: 'CARD', idempotencyKey }),
 });
 if (!res.ok) throw new Error((await res.json()).message);
-const { authorizationUrl, transactionId } = await res.json();
+const { authorizationUrl, reference: openedReference } = await res.json();
 
 // 2. Optional: remember the reference in case the redirect loses it
-sessionStorage.setItem('pendingReference', transactionId);
+sessionStorage.setItem('pendingReference', openedReference);
 
 // 3. Redirect user
 window.location.href = authorizationUrl;
 
-// 4. On the callback page (PAYSTACK_CALLBACK_URL, a frontend route)
+// 4. On the callback page (FRONTEND_URL + /payment/callback by default, a frontend route)
 const reference =
   new URLSearchParams(location.search).get('reference') ?? sessionStorage.getItem('pendingReference');
 const { data } = await client.mutate({
@@ -6068,11 +6086,11 @@ Content-Type: application/json
 {
   "id": "clx_attempt_1",
   "orderId": "clx_order_789",
-  "amount": "68.98",
-  "currency": "GHS",
+  "reference": "clx_order_789-1731900000000-a1b2c3d4",
+  "authorizationUrl": "https://checkout.paystack.com/abc123",
   "status": "PENDING",
-  "transactionId": "clx_order_789-1731900000000-a1b2c3d4",
-  "authorizationUrl": "https://checkout.paystack.com/abc123"
+  "paymentMethod": "CARD",
+  "amount": { "amount": "68.98", "currency": "GHS" }
 }
 ```
 
@@ -6084,7 +6102,7 @@ Content-Type: application/json
 
 User completes payment. Paystack fires the webhook to `POST /payment/webhook` → backend marks the payment `CAPTURED`, order → `CONFIRMED`.
 
-Paystack redirects the browser to the frontend callback page (`PAYSTACK_CALLBACK_URL`), e.g. `https://shop.example.com/checkout/callback?trxref=clx_order_789-1731900000000-a1b2c3d4&reference=clx_order_789-1731900000000-a1b2c3d4`.
+Paystack redirects the browser to the frontend callback page (`paystackSettings.effectiveCallbackUrl`: by default `FRONTEND_URL` + `/payment/callback`), e.g. `https://shop.example.com/payment/callback?trxref=clx_order_789-1731900000000-a1b2c3d4&reference=clx_order_789-1731900000000-a1b2c3d4`.
 
 ---
 

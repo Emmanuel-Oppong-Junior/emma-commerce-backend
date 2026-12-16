@@ -4,7 +4,14 @@ import { PrismaService } from '../prisma/prisma.service';
 import { LoggerService } from '../commons/logger.service';
 import { DirectNotificationRef, EmailJobData } from './email-jobs';
 import { DomainEventJobData } from '../outbox/domain-events';
-import { NotificationChannel, OrderStatus, PaymentMethod, ShipmentStatus } from '../generated/prisma/client';
+import {
+  NotificationChannel,
+  OrderStatus,
+  PaymentMethod,
+  RefundStatus,
+  ShipmentStatus,
+} from '../generated/prisma/client';
+import { OWNER_ROLE_KEY } from '../iam/authorization/permissions';
 import { REFUND_REASON_LABELS } from '../returns/refund-reason';
 import { SmsJobData } from './sms/sms-jobs';
 import { ReadyForPickupNotifier } from './ready-for-pickup.notifier';
@@ -31,6 +38,7 @@ interface OrderRecipient {
 }
 
 const CONTEXT = 'NotificationSender';
+const REFUND_SENDERS_PERMISSION = 'order.refund';
 /** The order and shipment statuses a customer is emailed about: dispatch and completion, as before P1-O.2. */
 const EMAILED_ORDER_STATUSES: OrderStatus[] = [OrderStatus.COMPLETED];
 // READY_FOR_PICKUP has its own email and SMS (ReadyForPickupNotifier, P5-E.1).
@@ -186,6 +194,10 @@ export class NotificationSender {
         await this.emailOrder(order, jobId, 'refund.processed', processed);
         await this.inAppOrder(order, jobId, 'refund.processed', processed);
         return;
+      }
+      case 'refund.awaiting_staff.v1': {
+        const { payload } = data as DomainEventJobData<'refund.awaiting_staff.v1'>;
+        return this.announceRefundAwaiting(payload.refundId, jobId);
       }
       case 'payment.dispute_opened.v1': {
         // No staff notification yet: a structured warning with ids only, for log-based alerting.
@@ -588,6 +600,60 @@ export class NotificationSender {
   }
 
   // Refunds are never deleted; only test cleanups truncate the ledger under a queued event.
+  /**
+   * Emails every active staff member who can send refunds (Owner, or a role with order.refund) about a refund the
+   * system recorded PENDING. Nothing once it left PENDING (someone sent it before the job ran); one row per recipient,
+   * so a retried job emails nobody twice.
+   */
+  private async announceRefundAwaiting(refundId: string, jobId: string): Promise<void> {
+    const refund = await this.prisma.refund.findUnique({
+      where: { id: refundId },
+      select: {
+        status: true,
+        amount: true,
+        currency: true,
+        reason: true,
+        attempt: { select: { intent: { select: { order: { select: { orderNumber: true } } } } } },
+      },
+    });
+    if (refund?.status !== RefundStatus.PENDING) {
+      this.logger.log(`No staff alert sent: refund gone or no longer pending | refundId: ${refundId}`, CONTEXT);
+      return;
+    }
+    const recipients = await this.prisma.user.findMany({
+      where: {
+        isActive: true,
+        storeMemberships: {
+          some: { role: { OR: [{ key: OWNER_ROLE_KEY }, { permissions: { has: REFUND_SENDERS_PERMISSION } }] } },
+        },
+      },
+      select: { id: true, email: true },
+      orderBy: { id: 'asc' },
+    });
+    if (recipients.length === 0) {
+      this.logger.warn(`No staff alert sent: nobody can send refunds | refundId: ${refundId}`, CONTEXT);
+      return;
+    }
+    const data: TemplateData['staff.refund_awaiting'] = {
+      orderNumber: refund.attempt.intent.order.orderNumber,
+      refundId,
+      amount: refund.amount.toFixed(2),
+      currency: refund.currency,
+      reasonLabel: REFUND_REASON_LABELS[refund.reason],
+    };
+    for (const recipient of recipients) {
+      await this.dispatcher.deliver({
+        dedupeKey: `${jobId}:${recipient.id}:${NotificationChannel.EMAIL}`,
+        userId: recipient.id,
+        template: 'staff.refund_awaiting',
+        data,
+        channel: NotificationChannel.EMAIL,
+        to: recipient.email,
+        idempotencyKey: `${jobId}:${recipient.id}`,
+      });
+    }
+  }
+
   private async findRefund(refundId: string, jobName: string) {
     const refund = await this.prisma.refund.findUnique({
       where: { id: refundId },
