@@ -117,7 +117,7 @@ Next free ID: **UAT-086**. Add a row to the index and a section below, in the sa
 | [UAT-008](#uat-008-a-customer-cannot-see-the-refund-on-their-return) | A customer cannot see the refund on their return | Gap | S3 | Customer | C-25 | Open |
 | [UAT-009](#uat-009-userorders-has-no-paging) | `userOrders` has no paging | Performance | S3 | Customer | C-21 | Open |
 | [UAT-010](#uat-010-no-query-reads-the-audit-log) | No query reads the audit log | Gap | S2 | Owner | O-11 | Open |
-| [UAT-011](#uat-011-provider-only-flows-cannot-be-tested-locally) | Provider-only flows cannot be tested locally | Testability | S2 | All | many | Open |
+| [UAT-011](#uat-011-provider-only-flows-cannot-be-tested-locally) | Provider-only flows cannot be tested locally | Testability | S2 | All | many | Fixed in 62e085c (repro e2e; journey not re-run) |
 | [UAT-012](#uat-012-products-cannot-be-sorted-by-price-rating-or-popularity) | Products cannot be sorted by price, rating or popularity | Gap | S2 | Guest | G-04 | Open |
 | [UAT-013](#uat-013-a-guest-order-cannot-be-found-without-its-link) | A guest order cannot be found without its link | Dead end | S2 | Guest | G-10 | Open |
 | [UAT-014](#uat-014-carts-carry-no-totals) | Carts carry no totals | Gap | S3 | Guest, Customer | G-08 | Open |
@@ -132,7 +132,7 @@ Next free ID: **UAT-086**. Add a row to the index and a section below, in the sa
 | [UAT-023](#uat-023-a-refunded-payment-still-shows-captured-to-the-customer) | A refunded payment still shows CAPTURED to the customer | Gap | S3 | Customer | C-18 | Open |
 | [UAT-024](#uat-024-paystack-refunds-are-recorded-processed-while-paystack-still-has-them-pending) | Paystack refunds are recorded PROCESSED while Paystack still has them pending | Gap | S2 | Customer, Manager | C-18 | Fixed in a2e9ad2 (repro e2e; journey not re-run) |
 | [UAT-025](#uat-025-names-are-saved-in-lower-case) | Names are saved in lower case | Bug | S3 | Customer | C-01, C-06 | Open |
-| [UAT-026](#uat-026-sign-in-reveals-which-emails-have-accounts) | Sign-in reveals which emails have accounts | Security | S3 | Customer | C-03, C-04 | Open |
+| [UAT-026](#uat-026-sign-in-reveals-which-emails-have-accounts) | Sign-in reveals which emails have accounts | Security | S3 | Customer | C-03, C-04 | Fixed in 3a80e15 (repro e2e; journey not re-run) |
 | [UAT-027](#uat-027-rate-limit-refusals-are-badrequest-throttlerexception-with-no-reason-or-wait-time) | Rate-limit refusals are BAD_REQUEST "ThrottlerException" with no reason or wait time | API | S3 | Customer, Guest | C-01, C-04, C-07 | Open |
 | [UAT-028](#uat-028-an-access-token-keeps-working-after-sign-out) | An access token keeps working after sign-out | Security | S4 | Customer | C-03 | Open |
 | [UAT-029](#uat-029-sign-in-takes-2-3-s-for-an-account-whose-password-was-changed) | Sign-in takes 2-3 s for an account whose password was changed | Performance | S3 | Customer | C-03, C-06 | Open |
@@ -151,40 +151,40 @@ Next free ID: **UAT-086**. Add a row to the index and a section below, in the sa
 | [UAT-042](#uat-042-return-and-report-refusals-have-no-reason-code) | Return and report refusals have no reason code | API | S4 | Customer, Manager | C-25, C-26 | Open |
 | [UAT-043](#uat-043-staff-cannot-find-an-order-by-number-phone-name-or-date) | Staff cannot find an order by number, phone, name or date | Gap | S2 | Cashier, Support, Manager | CA-02 | Open |
 | [UAT-044](#uat-044-the-cashier-cannot-see-whose-order-it-is) | The cashier cannot see whose order it is | Gap | S3 | Cashier | CA-03, CA-05 | Open |
-| [UAT-045](#uat-045-a-collector-can-record-receiving-their-own-cash) | A collector can record receiving their own cash | Security | S2 | Cashier | CA-06 | Open |
+| [UAT-045](#uat-045-a-collector-can-record-receiving-their-own-cash) | A collector can record receiving their own cash | Security | S2 | Cashier | CA-06 | Fixed in 07c8e8c (repro e2e; journey not re-run) |
 | [UAT-046](#uat-046-no-walk-in-sale-at-the-shop) | No walk-in sale at the shop | Gap | S2 | Cashier | CA-08 | Open |
 | [UAT-047](#uat-047-the-customer-is-not-told-about-a-failed-delivery-attempt) | The customer is not told about a failed delivery attempt | Gap | S3 | Customer, Rider | R-03 | Open |
 | [UAT-048](#uat-048-cashier-refusals-do-not-say-what-is-missing) | Cashier refusals do not say what is missing | API | S4 | Cashier | CA-03, CA-04, CA-06, CA-09 | Open |
-| [UAT-049](#uat-049-deleting-a-product-wipes-its-stock-ledger-purchase-lines-and-serials) | Deleting a product wipes its stock ledger, purchase lines and serials | Bug | S1 | Manager, Inventory clerk | M-02 | Open |
-| [UAT-050](#uat-050-deleting-a-brand-silently-unbrands-its-products) | Deleting a brand silently unbrands its products | Bug | S3 | Manager | M-01 | Open |
+| [UAT-049](#uat-049-deleting-a-product-wipes-its-stock-ledger-purchase-lines-and-serials) | Deleting a product wipes its stock ledger, purchase lines and serials | Bug | S1 | Manager, Inventory clerk | M-02 | Fixed in 784b834 (repro e2e; journey not re-run) |
+| [UAT-050](#uat-050-deleting-a-brand-silently-unbrands-its-products) | Deleting a brand silently unbrands its products | Bug | S3 | Manager | M-01 | Fixed in 0215a31 (repro e2e; journey not re-run) |
 | [UAT-051](#uat-051-two-switches-decide-whether-a-product-is-on-sale) | Two switches decide whether a product is on sale | API | S3 | Manager | M-02, M-05 | Open |
-| [UAT-052](#uat-052-the-inventory-clerk-can-change-prices-once-they-enrol-mfa) | The Inventory clerk can change prices once they enrol MFA | Security | S3 | Inventory clerk | M-07 | Open |
+| [UAT-052](#uat-052-the-inventory-clerk-can-change-prices-once-they-enrol-mfa) | The Inventory clerk can change prices once they enrol MFA | Security | S3 | Inventory clerk | M-07 | Fixed in 6748dfb (repro e2e; journey not re-run) |
 | [UAT-053](#uat-053-buy-x-get-y-offers-are-not-shown-on-the-product-page) | Buy-X-get-Y offers are not shown on the product page | Gap | S3 | Customer, Manager | M-08 | Open |
 | [UAT-054](#uat-054-stock-take-cost-of-variances-shows-000-when-the-cost-is-unknown) | Stock-take cost of variances shows 0.00 when the cost is unknown | Bug | S3 | Manager | M-14 | Open |
 | [UAT-055](#uat-055-two-stock-locations-can-have-the-same-name) | Two stock locations can have the same name | Bug | S4 | Manager | M-12 | Open |
 | [UAT-056](#uat-056-coupon-and-catalogue-refusals-have-no-reason-code) | Coupon and catalogue refusals have no reason code | API | S3 | Customer, Manager | M-02, M-08 | Open |
 | [UAT-057](#uat-057-staff-cannot-see-what-is-low-on-stock-between-digests) | Staff cannot see what is low on stock between digests | Gap | S3 | Manager, Inventory clerk | M-15 | Open |
-| [UAT-058](#uat-058-a-refunded-unit-is-shipped-again) | A refunded unit is shipped again | Bug | S2 | Manager | M-20, M-24 | Open |
+| [UAT-058](#uat-058-a-refunded-unit-is-shipped-again) | A refunded unit is shipped again | Bug | S2 | Manager | M-20, M-24 | Fixed in 6e82134 (repro e2e; journey not re-run) |
 | [UAT-059](#uat-059-users-refuses-every-filter) | `users` refuses every filter | Bug | S2 | Support, Manager | M-32, S-03 | Open |
 | [UAT-060](#uat-060-product-reports-count-a-cancelled-paid-order-as-sold) | Product reports count a cancelled paid order as sold | Bug | S3 | Manager | M-33 | Open |
 | [UAT-061](#uat-061-a-town-in-a-delivery-zone-matches-that-name-in-every-region) | A town in a delivery zone matches that name in every region | Gap | S3 | Manager, Customer | M-29 | Open |
 | [UAT-062](#uat-062-a-delivery-closure-can-be-added-for-a-past-date) | A delivery closure can be added for a past date | Bug | S4 | Manager | M-29 | Open |
 | [UAT-063](#uat-063-refund-quantity-refusals-have-no-reason-code) | Refund quantity refusals have no reason code | API | S4 | Manager | M-24 | Open |
-| [UAT-064](#uat-064-an-archived-account-still-signs-in) | An archived account still signs in | Security | S3 | Owner, Customer | O-04 | Open |
+| [UAT-064](#uat-064-an-archived-account-still-signs-in) | An archived account still signs in | Security | S3 | Owner, Customer | O-04 | Fixed in 3a80e15 (repro e2e; journey not re-run) |
 | [UAT-065](#uat-065-maintenance-jobs-are-lost-on-a-database-pool-timeout) | Maintenance jobs are lost on a database pool timeout | Performance | S3 | Owner | O-12 | Open |
 | [UAT-066](#uat-066-the-store-has-no-business-address) | The store has no business address | Gap | S3 | Owner | O-01, O-02 | Open |
 | [UAT-067](#uat-067-a-vat-registered-store-can-clear-its-tin) | A VAT-registered store can clear its TIN | Bug | S4 | Owner | O-02 | Open |
 | [UAT-068](#uat-068-a-one-day-export-is-refused) | A one-day export is refused | API | S4 | Owner, Manager | O-10 | Open |
 | [UAT-069](#uat-069-a-new-store-cannot-get-its-owner-without-500-sample-products) | A new store cannot get its Owner without 500 sample products | Gap | S2 | Owner | O-01 | Open |
-| [UAT-070](#uat-070-two-factor-codes-can-be-guessed-without-a-per-account-limit) | Two-factor codes can be guessed without a per-account limit | Security | S2 | Owner, Manager | X-03 | Open |
+| [UAT-070](#uat-070-two-factor-codes-can-be-guessed-without-a-per-account-limit) | Two-factor codes can be guessed without a per-account limit | Security | S2 | Owner, Manager | X-03 | Fixed in 41c6d17 (repro e2e; journey not re-run) |
 | [UAT-071](#uat-071-rate-limits-trust-a-client-sent-x-forwarded-for) | Rate limits trust a client-sent X-Forwarded-For | Security | S3 | All | X-03 | Open |
 | [UAT-072](#uat-072-a-reused-refresh-token-does-not-end-the-session) | A reused refresh token does not end the session | Security | S3 | Customer, staff | X-03 | Open |
-| [UAT-073](#uat-073-customers-read-the-reasons-staff-write-on-status-changes) | Customers read the reasons staff write on status changes | Security | S3 | Customer | X-01 | Open |
-| [UAT-074](#uat-074-a-nul-character-in-text-input-is-a-500) | A NUL character in text input is a 500 | Bug | S3 | All | X-04 | Open |
+| [UAT-073](#uat-073-customers-read-the-reasons-staff-write-on-status-changes) | Customers read the reasons staff write on status changes | Security | S3 | Customer | X-01 | Fixed in b81b73d (repro e2e; journey not re-run) |
+| [UAT-074](#uat-074-a-nul-character-in-text-input-is-a-500) | A NUL character in text input is a 500 | Bug | S3 | All | X-04 | Fixed in e13e66e (repro e2e; journey not re-run) |
 | [UAT-075](#uat-075-another-customers-payment-id-answers-unauthenticated) | Another customer’s payment id answers UNAUTHENTICATED | API | S4 | Customer | X-02 | Open |
 | [UAT-076](#uat-076-a-double-submitted-order-answers-cart-is-empty) | A double-submitted order answers "Cart is empty" | API | S4 | Customer | X-06 | Open |
 | [UAT-077](#uat-077-a-refund-with-an-unknown-outcome-stays-sending-forever) | A refund with an unknown outcome stays SENDING forever | Dead end | S2 | Manager, Owner, Customer | X-07 | Fixed in a2e9ad2 (repro e2e; journey not re-run) |
-| [UAT-078](#uat-078-a-returned-shipment-or-a-refund-of-undelivered-units-leaves-the-order-in-fulfilment-forever) | A returned shipment, or a refund of undelivered units, leaves the order in fulfilment forever | Dead end | S2 | Manager, Customer | X-07 | Open |
+| [UAT-078](#uat-078-a-returned-shipment-or-a-refund-of-undelivered-units-leaves-the-order-in-fulfilment-forever) | A returned shipment, or a refund of undelivered units, leaves the order in fulfilment forever | Dead end | S2 | Manager, Customer | X-07 | Fixed in 6e82134 (repro e2e; journey not re-run) |
 | [UAT-079](#uat-079-nobody-is-told-to-send-the-refund-of-a-late-payment) | Nobody is told to send the refund of a late payment | Gap | S3 | Manager, Customer | X-07 | Open |
 | [UAT-080](#uat-080-an-import-can-stay-applying-with-no-way-out) | An import can stay APPLYING with no way out | Dead end | S3 | Owner, Manager, Inventory clerk | X-07 | Open |
 | [UAT-081](#uat-081-customers-and-staff-are-not-told-about-several-events) | Customers and staff are not told about several events | Gap | S2 | Customer, Manager, Owner | X-10 | Open |
@@ -260,7 +260,7 @@ Next free ID: **UAT-086**. Add a row to the index and a section below, in the sa
 - **Actual:** many mutations write `AuditLog` rows, but no query returns them.
 
 ### UAT-011 Provider-only flows cannot be tested locally
-- **Journeys:** C-02, C-04, C-05, C-07, C-18, C-30, G-09, G-10, R-02 · **Persona:** all · **Type:** Testability · **Severity:** S2 · **Status:** Open
+- **Journeys:** C-02, C-04, C-05, C-07, C-18, C-30, G-09, G-10, R-02 · **Persona:** all · **Type:** Testability · **Severity:** S2 · **Status:** Fixed in 62e085c (repro e2e; journey not re-run)
 - **Expected:** every journey can be walked end to end on a developer machine (a dev-only SMS/email outbox readable by staff or a script, and an upload stub), with production unchanged.
 - **Actual:** blocked until a provider is configured:
 
@@ -376,7 +376,7 @@ Next free ID: **UAT-086**. Add a row to the index and a section below, in the sa
 - **Evidence:** sign-up `e255629c-aad6-4f0a-93ef-30312996bc66`, profile `9d9d0ba9-e8e8-4d34-9592-ae7825cbad26`, update `0e437f19-acb2-422c-b0ac-2cd92704037a`.
 
 ### UAT-026 Sign-in reveals which emails have accounts
-- **Journey:** C-03, C-04 · **Persona:** Customer · **Type:** Security · **Severity:** S3 · **Status:** Open
+- **Journey:** C-03, C-04 · **Persona:** Customer · **Type:** Security · **Severity:** S3 · **Status:** Fixed in 3a80e15 (repro e2e; journey not re-run)
 - **Steps:** `signIn` with a wrong password for an existing account and for an unknown email, twice each; `forgotPassword` for both.
 - **Expected:** Both answers alike in content and time (compare against a dummy hash when the user does not exist), and repeated failures on one account slow or lock that account.
 - **Actual:** Same message, but a wrong password takes 320-720 ms (bcrypt runs) and an unknown email 11-35 ms; `forgotPassword` 162 ms vs 20 ms. The only brake is 5 auth calls per minute per IP (shared by sign-up, sign-in, forgot-password, reset and phone codes), so guessing one account's password from many IPs is not slowed. (`signUp` also answers CONFLICT for a taken email, so enumeration is possible there too; the timing leak matters once that is addressed.)
@@ -505,7 +505,7 @@ Next free ID: **UAT-086**. Add a row to the index and a section below, in the sa
 - **Evidence:** `ae746070-f679-4c6f-8a2b-b6615aba9c26` (`contactName: null`), `f08e8d02-011e-4a87-aa04-804d50a90c1e` (`Order.user` FORBIDDEN).
 
 ### UAT-045 A collector can record receiving their own cash
-- **Journey:** CA-06 · **Persona:** Cashier · **Type:** Security · **Severity:** S2 · **Status:** Open
+- **Journey:** CA-06 · **Persona:** Cashier · **Type:** Security · **Severity:** S2 · **Status:** Fixed in 07c8e8c (repro e2e; journey not re-run)
 - **Steps:** the Cashier takes GHS 59.00 at the counter for #10170 (`recordCodPayment` with themselves as the collector, as the API asks for counter cash), then `recordCashRemittance` with `riderId` = their own id for that collection.
 - **Expected:** the person who collected the cash cannot also confirm handing it in (separation of duties); a remittance needs a different receiver, so a shortfall is always confirmed by someone else.
 - **Actual:** accepted: remittance `cmxojgtp200dqik4dela75pcc` has `riderId` = `receivedById`. With a note the same person could book a short remittance for their own cash. The counter cash also shows the Cashier as a "rider" with outstanding cash in `codCashReport`. Remittances are immutable, so this test record stays.
@@ -529,14 +529,14 @@ Next free ID: **UAT-086**. Add a row to the index and a section below, in the sa
 - **Actual:** "Forbidden resource" with no reason for `refundOrder`, `adminCancelOrder`, `setStoreFeature`, `staffMembers`, `adjustVariantStock`, `serialUnits` (`9e5f2640-5d5a-40ab-9a24-51d653421972` and others); `CONFLICT` without reason for cash recorded too early ("cash can only be recorded for a IN_FULFILMENT order", `6eca75ba-3c74-4dce-a7b1-d63c50191a1a`) and twice (`4ac2e7d0-838f-44c3-9c5b-f290609ee245`); `BAD_REQUEST` without reason for too many serials (`8f4c97a2-5b15-4fe8-8aba-fbc5c829862c`), another rider's collection (`716618d8-72f1-45b8-9d41-6aef0b02c646`) and a report period ending before it starts (`cc14db92-59ec-4946-b29b-f56c749344a7`).
 
 ### UAT-049 Deleting a product wipes its stock ledger, purchase lines and serials
-- **Journey:** M-02 · **Persona:** Manager, Inventory clerk · **Type:** Bug · **Severity:** S1 · **Status:** Open
+- **Journey:** M-02 · **Persona:** Manager, Inventory clerk · **Type:** Bug · **Severity:** S1 · **Status:** Fixed in 784b834 (repro e2e; journey not re-run)
 - **Steps:** UAT kettle `cmxok2xob00msik4djmwbztkn` (17 units on hand, RECEIPT movements); `permanentlyDeleteProduct` as the Manager (the Inventory clerk may too: `catalog.product.write`, no step-up).
 - **Expected:** a product with stock, stock history, purchase orders, serials or lots cannot be deleted, only archived (as stock locations with history: "deactivate it instead"); deleting stays for drafts created by mistake.
 - **Actual:** deleted. `checkProductDependencies` (`src/products/products.service.ts:371`) counts only cart and order items. Every relation to `Variant` cascades (`StockMovement`, `StockLevel`, `Lot`, `SerialUnit`, `CostChange`, `PriceChange`, `PurchaseOrderLine`, `StockTransferLine`, `StockTakeLine`, `PriceListEntry`), so the append-only ledger and cost history go with it, purchase orders and transfers lose lines (their totals change) and the units on hand vanish without a movement. `stockMovements(productId)` returns 0 afterwards (`72ce9591-a607-428b-8164-eff841da8470`). Not undoable.
 - **Suggested direction:** refuse (CONFLICT + reason) when any stock, ledger, purchasing, transfer, serial or lot row exists; restrict the FKs; consider step-up and Owner/Manager only.
 
 ### UAT-050 Deleting a brand silently unbrands its products
-- **Journey:** M-01 · **Persona:** Manager · **Type:** Bug · **Severity:** S3 · **Status:** Open
+- **Journey:** M-01 · **Persona:** Manager · **Type:** Bug · **Severity:** S3 · **Status:** Fixed in 0215a31 (repro e2e; journey not re-run)
 - **Steps:** `deleteBrand` on UAT Brand 344317, which the UAT kettle used.
 - **Expected:** like `removeCategory`: CONFLICT while products use it.
 - **Actual:** deleted (`src/brand/brand.service.ts:74`); `Product.brand` has no `onDelete`, so the products' `brandId` became null and they left every brand filter and facet. Categories refuse the same delete.
@@ -547,7 +547,7 @@ Next free ID: **UAT-086**. Add a row to the index and a section below, in the sa
 - **Actual:** a product is public only when `status` is PUBLISHED **and** `isActive` is true. `updateProduct(status: PUBLISHED)` alone leaves it hidden; `archiveProduct` sets `isActive` false and leaves the status PUBLISHED; `status: ARCHIVED` with `isActive` true is also hidden. `publishedAt` stayed null after publishing. Staff must learn the combination; the admin list cannot say "why is this not on the shop".
 
 ### UAT-052 The Inventory clerk can change prices once they enrol MFA
-- **Journey:** M-07 · **Persona:** Inventory clerk · **Type:** Security · **Severity:** S3 · **Status:** Open
+- **Journey:** M-07 · **Persona:** Inventory clerk · **Type:** Security · **Severity:** S3 · **Status:** Fixed in 6748dfb (repro e2e; journey not re-run)
 - **Steps:** clerk `updateVariant(basePrice)`.
 - **Expected:** price changes need a pricing permission the clerk does not hold, as promotions (`promotion.manage`), taxes (`tax.manage`) and price lists (`pricelist.manage`) do, and as price imports (`catalog.import`) do.
 - **Actual:** refused only with `STEP_UP_REQUIRED` (`96da5d5e-5d15-41ae-84cc-2fad569b121d`): the permission is `catalog.product.write`, which the clerk holds. `startMfaEnrollment` is open to any signed-in account, so a clerk who enrols can step up and reprice any variant (`updateVariant`, `updateProduct` taxability). Not tried end to end, to leave the demo clerk's account unchanged.
@@ -580,7 +580,7 @@ Next free ID: **UAT-086**. Add a row to the index and a section below, in the sa
 - **Actual:** no query lists low stock or the pending `LowStockAlert`s; staff learn of it only from the email digest (every 3 h, 06:00–21:00 UTC), and not at all when email is not configured.
 
 ### UAT-058 A refunded unit is shipped again
-- **Journeys:** M-20, M-24 · **Persona:** Manager · **Type:** Bug · **Severity:** S2 · **Status:** Open
+- **Journeys:** M-20, M-24 · **Persona:** Manager · **Type:** Bug · **Severity:** S2 · **Status:** Fixed in 6e82134 (repro e2e; journey not re-run)
 - **Steps:** paid pickup order #10178 (Black ×2, White ×1). Ship one Black and deliver it. Refund the White line (`refundOrder`, 1 unit, PROCESSED, GHS 252.00, `21cc6e79-d9a0-4a18-8b10-9d3a0b5c6c3a`). Then `createShipment` with no items.
 - **Expected:** the new shipment holds the remaining Black only; a refunded unit is not shipped (or staff are warned and must name it).
 - **Actual:** the shipment holds Black ×1 **and White ×1** (`343fc882-7784-455a-bf6d-1a9c20fc8a1f`), and it went on to DELIVERED: the customer got the White kettle and its money back. `unshippedQuantities` in `src/order/shipment-allocation.ts` subtracts shipped units only, never refunded ones, while order completion already counts refunded units as done. The `ShipmentItem_within_order` trigger checks the ordered quantity only.
@@ -615,7 +615,7 @@ Next free ID: **UAT-086**. Add a row to the index and a section below, in the sa
 - **Actual:** refunding 2 units of a 1-unit line, or a line already refunded, is `CONFLICT` "Order line … has 1 of 1 units left to refund; 2 requested" with no reason (`c2798764-ca0d-4bbf-a96f-233931d55984`, `c7436b21-bfb8-471b-9d10-3741deeef528`); an amount above what is left is the same.
 
 ### UAT-064 An archived account still signs in
-- **Journey:** O-04 · **Persona:** Owner, Customer · **Type:** Security · **Severity:** S3 · **Status:** Open
+- **Journey:** O-04 · **Persona:** Owner, Customer · **Type:** Security · **Severity:** S3 · **Status:** Fixed in 3a80e15 (repro e2e; journey not re-run)
 - **Steps:** the Owner creates a UAT account, archives it (`archiveUser`), then it signs in with its password; the same with two-factor enrolled.
 - **Expected:** `signIn` refuses an inactive account with a reason (`ACCOUNT_INACTIVE`) and gives nothing away beyond that.
 - **Actual:** without two-factor `signIn` returns tokens (`8c15150d-49cc-41e3-aed7-df7bd9d744ca`) that every call then refuses as `UNAUTHENTICATED` "Unauthorized" (`f8a63a7e-e033-40bb-a30f-7638f89bd596`), so the person sees a successful sign-in and a broken app. With two-factor, `signIn` hands out an `mfaChallenge` (confirming the password is right) and `completeMfaSignIn` then says "Invalid or expired challenge" (`1ba018de-4c6f-4ed7-a054-43f50d66d27b`). `AuthenticationService.signIn` checks lockout and password but not `isActive` (refresh and MFA completion do). Existing access tokens of the archived account are refused, as they should be.
@@ -650,7 +650,7 @@ Next free ID: **UAT-086**. Add a row to the index and a section below, in the sa
 - **Actual:** `prisma/seeders/main.ts` is the only path to the first Owner and always also creates 10 brands, 11 categories with subcategories and 500 **PUBLISHED** faker products, each with stock up to 1,000 units at the default location and placeholder images, so a store launched this way sells invented goods until someone removes them. The Owner is named "Super Admin" with the email not verified. The rest of O-01 works from an empty database: store details, VAT 15% + NHIL 2.5%, a Greater Accra zone with a rate, a pickup point with hours, a category, a product, a Manager account, then a customer signs up, places order #10001 (GHS 377.50) and pays on Paystack's test checkout; `verifyPayment` makes it CAPTURED and the order CONFIRMED (`09c50e45-0391-4716-9cba-38da566c3334`).
 
 ### UAT-070 Two-factor codes can be guessed without a per-account limit
-- **Journey:** X-03 · **Persona:** Owner, Manager · **Type:** Security · **Severity:** S2 · **Status:** Open
+- **Journey:** X-03 · **Persona:** Owner, Manager · **Type:** Security · **Severity:** S2 · **Status:** Fixed in 41c6d17 (repro e2e; journey not re-run)
 - **Steps:** `signIn` the Owner with the right password, then `completeMfaSignIn` six times with wrong codes on the same challenge (`7fb10a39-4c8d-4e76-b641-7d2ff74c292f` … `aa24d6ef-c434-4c87-9e13-584ddfa0eab9`).
 - **Expected:** failed second-factor attempts are counted per account (and per challenge): after a few the challenge is void and the account cools down, as `signIn` does for passwords (UAT-026).
 - **Actual:** every attempt answers "Invalid two-factor code" and the challenge stays usable for its 5 minutes. `AuthenticationService.completeMfaSignIn` verifies the stateless challenge and the code and counts nothing; new challenges come from `signIn` with the known password at will. The only brake is the per-IP auth limit (5/min), which a client can sidestep (UAT-071). Someone who has a staff password can therefore keep guessing the 6-digit code (3 valid codes per 30 s with the ±1 step window) from many addresses. `stepUp` was not tried but takes a code the same way.
@@ -668,13 +668,13 @@ Next free ID: **UAT-086**. Add a row to the index and a section below, in the sa
 - **Actual:** R1 is refused (correct) but R2 keeps working, so if an attacker refreshed first they keep the session and only the real user is logged out.
 
 ### UAT-073 Customers read the reasons staff write on status changes
-- **Journey:** X-01 · **Persona:** Customer · **Type:** Security · **Severity:** S3 · **Status:** Open
+- **Journey:** X-01 · **Persona:** Customer · **Type:** Security · **Severity:** S3 · **Status:** Fixed in b81b73d (repro e2e; journey not re-run)
 - **Steps:** as the customer, `order(orderId){ timeline{ reason } shipments{ events{ reason } } }` on their own order #10174.
 - **Expected:** reasons typed by staff (failed delivery, cancellation, override notes) stay staff-only like `actorId`, which is refused; customers get the curated `trackingTimeline`, which leaves actor and reason out by design.
 - **Actual:** `actorId` is FORBIDDEN but `reason` is returned on both, e.g. "UAT e2e: customer not reachable", "Cash collected on delivery" (`4374983a-0baf-4210-8410-d83057e00cb5`). Anything a rider or manager writes about a customer is shown to that customer.
 
 ### UAT-074 A NUL character in text input is a 500
-- **Journey:** X-04 · **Persona:** All · **Type:** Bug · **Severity:** S3 · **Status:** Open
+- **Journey:** X-04 · **Persona:** All · **Type:** Bug · **Severity:** S3 · **Status:** Fixed in e13e66e (repro e2e; journey not re-run)
 - **Steps:** send `\u0000` inside a coupon code (`checkoutQuote`, `validateCouponCode`), a profile name, an address street, a product question or a public `productBySlug` slug.
 - **Expected:** `BAD_USER_INPUT` (text may not contain control characters), as the email field already answers.
 - **Actual:** `INTERNAL_SERVER_ERROR` every time (`071c4093-2ac2-47e5-b662-e04fbe0aa7af`, `ce966ec3-aa7f-4b28-af5b-e5ee19466df5`, `1d5c3d7f-5886-4539-81eb-150e61a73684`, `26aaca55-73c0-4d61-b14d-cfea2f13914f`, `eeb14f16-3f44-4d53-9be7-1d4bc945453a`, `cf918d9a-c4b7-472b-8420-3a95947a7eac`): PostgreSQL refuses NUL in text. Each one is reported to Sentry as a server error, so anonymous visitors can fill the error tracker (and trip error-rate alerts) with one-line requests. Product search with a NUL answers normally.
@@ -703,7 +703,7 @@ Next free ID: **UAT-086**. Add a row to the index and a section below, in the sa
 - **Evidence:** read in code (subagent sweep, checked by hand); not reproduced live (it needs a provider failure).
 
 ### UAT-078 A returned shipment, or a refund of undelivered units, leaves the order in fulfilment forever
-- **Journey:** X-07 · **Persona:** Manager, Customer · **Type:** Dead end · **Severity:** S2 · **Status:** Open
+- **Journey:** X-07 · **Persona:** Manager, Customer · **Type:** Dead end · **Severity:** S2 · **Status:** Fixed in 6e82134 (repro e2e; journey not re-run)
 - **Steps:** on an online order with two shipments, deliver one and move the other FAILED_DELIVERY → RETURNED. Or deliver part of an order and refund (`refundOrder`) the units that were never shipped.
 - **Expected:** returned goods come back into stock (or staff are asked to inspect them); the units can be shipped again or refunded; the order completes once every unit is delivered or refunded.
 - **Actual:** nothing reacts to RETURNED.
