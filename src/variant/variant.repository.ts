@@ -3,6 +3,7 @@ import { randomBytes } from 'node:crypto';
 import { AttributeDefinition, Prisma, Variant } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { VariantPrices } from '../price-history/price-change';
+import { countVariantHistory, VariantHistory } from './variant-history';
 
 export type VariantWithProduct = Variant & { product: { id: string; name: string } };
 export type ProductForVariants = {
@@ -117,14 +118,8 @@ export class VariantRepository {
     }
   }
 
-  /** How many cart lines, order lines and stock movements reference the variant. */
-  async countHistory(variantId: string): Promise<{ cartItems: number; orderItems: number; stockMovements: number }> {
-    const [cartItems, orderItems, stockMovements] = await Promise.all([
-      this.prisma.cartItem.count({ where: { variantId } }),
-      this.prisma.orderItem.count({ where: { variantId } }),
-      this.prisma.stockMovement.count({ where: { variantId } }),
-    ]);
-    return { cartItems, orderItems, stockMovements };
+  async countHistory(variantId: string, db: Prisma.TransactionClient = this.prisma): Promise<VariantHistory> {
+    return countVariantHistory(db, { id: variantId });
   }
 
   async countVariants(productId: string): Promise<number> {

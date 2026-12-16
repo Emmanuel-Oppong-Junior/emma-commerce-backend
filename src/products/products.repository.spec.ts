@@ -33,16 +33,27 @@ const mockPrismaProduct = {
 const mockPrismaCategory = { findUnique: jest.fn() };
 const mockPrismaSubCategory = { findUnique: jest.fn() };
 const mockPrismaTag = { findUnique: jest.fn() };
-const mockPrismaCartItem = { count: jest.fn() };
-const mockPrismaOrderItem = { count: jest.fn() };
+const HISTORY_MODELS = [
+  'orderItem',
+  'cartItem',
+  'stockLevel',
+  'stockReservation',
+  'stockMovement',
+  'stockTransferLine',
+  'stockTakeLine',
+  'lot',
+  'serialUnit',
+  'purchaseOrderLine',
+  'costChange',
+] as const;
+const mockHistoryModels = Object.fromEntries(HISTORY_MODELS.map((model) => [model, { count: jest.fn() }]));
 
 const mockPrisma = {
   product: mockPrismaProduct,
   category: mockPrismaCategory,
   subCategory: mockPrismaSubCategory,
   tag: mockPrismaTag,
-  cartItem: mockPrismaCartItem,
-  orderItem: mockPrismaOrderItem,
+  ...mockHistoryModels,
 };
 
 describe('ProductsRepository', () => {
@@ -294,25 +305,16 @@ describe('ProductsRepository', () => {
     });
   });
 
-  describe('countCartItems', () => {
-    it('should count cart items for a product', async () => {
-      mockPrismaCartItem.count.mockResolvedValue(3);
+  describe('countHistory', () => {
+    it("counts every history row of the product's variants (UAT-049)", async () => {
+      HISTORY_MODELS.forEach((model, i) => mockHistoryModels[model].count.mockResolvedValue(i));
 
-      const result = await repository.countCartItems('prod1');
+      const result = await repository.countHistory('prod1');
 
-      expect(result).toBe(3);
-      expect(mockPrismaCartItem.count).toHaveBeenCalledWith({ where: { productId: 'prod1' } });
-    });
-  });
-
-  describe('countOrderItems', () => {
-    it('should count order items for a product', async () => {
-      mockPrismaOrderItem.count.mockResolvedValue(7);
-
-      const result = await repository.countOrderItems('prod1');
-
-      expect(result).toBe(7);
-      expect(mockPrismaOrderItem.count).toHaveBeenCalledWith({ where: { productId: 'prod1' } });
+      expect(Object.values(result)).toEqual(HISTORY_MODELS.map((_, i) => i));
+      for (const model of HISTORY_MODELS) {
+        expect(mockHistoryModels[model].count).toHaveBeenCalledWith({ where: { variant: { productId: 'prod1' } } });
+      }
     });
   });
 

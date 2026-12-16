@@ -3,7 +3,7 @@ import { BrandService } from './brand.service';
 import { BrandRepository } from './brand.repository';
 import { CreateBrandInput } from './dto/create-brand.input';
 import { UpdateBrandInput } from './dto/update-brand.input';
-import { NotFoundException } from '@nestjs/common';
+import { ConflictException, NotFoundException } from '@nestjs/common';
 import { Brand } from '../generated/prisma/client';
 import { SlugsService } from '../seo/slugs.service';
 
@@ -15,6 +15,7 @@ const mockBrandRepository = {
   findById: jest.fn(),
   findMany: jest.fn(),
   delete: jest.fn(),
+  countProducts: jest.fn(),
 };
 
 describe('BrandService', () => {
@@ -144,6 +145,7 @@ describe('BrandService', () => {
   describe('deleteBrand', () => {
     it('should delete a brand and return it', async () => {
       mockBrandRepository.findById.mockResolvedValue(mockBrand);
+      mockBrandRepository.countProducts.mockResolvedValue(0);
       mockBrandRepository.delete.mockResolvedValue(mockBrand);
 
       const result = await brandService.deleteBrand(mockBrand.id);
@@ -151,6 +153,18 @@ describe('BrandService', () => {
       expect(result).toEqual(mockBrand);
       expect(brandRepository.findById).toHaveBeenCalledWith(mockBrand.id);
       expect(brandRepository.delete).toHaveBeenCalledWith(mockBrand.id);
+    });
+
+    it('refuses with CONFLICT + BRAND_IN_USE while products use the brand (UAT-050)', async () => {
+      mockBrandRepository.findById.mockResolvedValue(mockBrand);
+      mockBrandRepository.countProducts.mockResolvedValue(2);
+
+      const refused = brandService.deleteBrand(mockBrand.id);
+
+      await expect(refused).rejects.toThrow(ConflictException);
+      await expect(refused).rejects.toMatchObject({ response: { extensions: { reason: 'BRAND_IN_USE' } } });
+      expect(brandRepository.countProducts).toHaveBeenCalledWith(mockBrand.id);
+      expect(brandRepository.delete).not.toHaveBeenCalled();
     });
 
     it('should throw NotFoundException if brand does not exist', async () => {

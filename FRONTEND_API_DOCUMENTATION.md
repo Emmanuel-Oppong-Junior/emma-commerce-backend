@@ -953,8 +953,8 @@ Promotions target variants, products, categories or brands from the promotion si
 - **Type**: Mutation
 - **Args**: `productId: String!`
 - **Response**: `Product!`
-- **Description**: Deletes the product together with its variants and their stock levels and stock movements. Refused while any cart or order line references the product; archive it instead.
-- **Possible Errors**: `NOT_FOUND`; `CONFLICT` ("Cannot delete product referenced in active carts or orders").
+- **Description**: Deletes a product created by mistake, with its variants (and their price history, price-list entries and saved-for-later rows). Refused while any variant has history: an order or cart line, a stock level, reservation or movement, a stock transfer or stock-take line, a lot, a serial unit, a purchase order line or a cost change. Archive such a product instead (`archiveProduct`); the database refuses the delete too (UAT-049).
+- **Possible Errors**: `NOT_FOUND`; `CONFLICT` + `reason: PRODUCT_HAS_HISTORY` (the message lists the counts, e.g. "Product "…" is referenced by 17 stock movement(s), 1 stock level(s); archive it instead of deleting it").
 
 ---
 
@@ -1173,7 +1173,7 @@ Resolver default: `ADMIN`, `SUPER_ADMIN`; reads are open to any signed-in user.
 - **Type**: Mutation
 - **Args**: `updateBrand(id: String!, input: UpdateBrandInput!)` (all fields optional); `deleteBrand(id: String!)`
 - **Response**: `Brand!`
-- **Possible Errors**: `NOT_FOUND`; `CONFLICT` on a duplicate name. Deleting a brand leaves its products without a brand.
+- **Possible Errors**: `NOT_FOUND`; `CONFLICT` on a duplicate name; `deleteBrand`: `CONFLICT` + `reason: BRAND_IN_USE` while any product (archived ones included) uses the brand: move them to another brand first (UAT-050; it used to leave them without a brand).
 
 ---
 
@@ -1363,7 +1363,7 @@ All variant operations need a staff permission. Customers see the active variant
 #### `deleteVariant`
 - **Type**: Mutation · **Auth**: `catalog.product.write`
 - **Args**: `variantId: String!` · **Response**: `Variant!`
-- Refused with `CONFLICT` when any order line, cart line or stock movement references the variant ("... archive it (isActive: false) instead of deleting it"), and when it is the product's only variant. Deleting a variant removes its price history.
+- Refused with `CONFLICT` + `reason: VARIANT_HAS_HISTORY` when the variant has the history listed under `permanentlyDeleteProduct` ("Variant "…" is referenced by …; archive it (isActive: false) instead of deleting it"), and with `CONFLICT` when it is the product's only variant. Deleting a variant removes its price history.
 
 ---
 

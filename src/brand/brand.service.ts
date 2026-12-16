@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { CreateBrandInput } from './dto/create-brand.input';
 import { UpdateBrandInput } from './dto/update-brand.input';
 import { Brand, Prisma } from '../generated/prisma/client';
@@ -64,13 +64,18 @@ export class BrandService {
   }
 
   /**
-   * Deletes a brand by its ID.
-   * @param id - The ID of the brand to delete.
-   * @returns The deleted brand.
-   * @throws NotFoundException if the brand is not found.
+   * Deletes a brand no product uses (UAT-050: deleting one in use silently unbranded its products); the foreign key
+   * refuses it too.
    */
   async deleteBrand(id: string): Promise<Brand> {
     await this.ensureBrandExists(id);
+    const products = await this.brandRepository.countProducts(id);
+    if (products > 0) {
+      throw new ConflictException({
+        message: `Brand "${id}" is used by ${products} product(s); move them to another brand first`,
+        extensions: { reason: 'BRAND_IN_USE' },
+      });
+    }
     return this.brandRepository.delete(id);
   }
 

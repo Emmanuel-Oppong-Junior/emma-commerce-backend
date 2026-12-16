@@ -19,6 +19,22 @@ import { LotsService } from '../inventory/lots/lots.service';
 import { SerialUnitsService } from '../inventory/serials/serial-units.service';
 import { ProductSearch } from './search/product-search.port';
 import { SlugsService } from '../seo/slugs.service';
+import { VariantHistory } from '../variant/variant-history';
+
+const history = (counts: Partial<VariantHistory> = {}): VariantHistory => ({
+  orderLines: 0,
+  cartLines: 0,
+  stockLevels: 0,
+  stockReservations: 0,
+  stockMovements: 0,
+  transferLines: 0,
+  stockTakeLines: 0,
+  lots: 0,
+  serialUnits: 0,
+  purchaseOrderLines: 0,
+  costChanges: 0,
+  ...counts,
+});
 
 const mockSlugs = { assertAvailable: jest.fn() };
 
@@ -36,8 +52,7 @@ const mockProductsRepository = {
   findSubCategoryById: jest.fn(),
   findBrandById: jest.fn(),
   findTagById: jest.fn(),
-  countCartItems: jest.fn(),
-  countOrderItems: jest.fn(),
+  countHistory: jest.fn(),
   repriceVariants: jest.fn(),
 };
 
@@ -593,8 +608,7 @@ describe('ProductsService', () => {
         images: [],
       };
       mockProductsRepository.findById.mockResolvedValue(product);
-      mockProductsRepository.countCartItems.mockResolvedValue(0);
-      mockProductsRepository.countOrderItems.mockResolvedValue(0);
+      mockProductsRepository.countHistory.mockResolvedValue(history());
       mockProductsRepository.delete.mockResolvedValue(product);
 
       const result = await service.remove('prod1', 'admin1');
@@ -603,13 +617,20 @@ describe('ProductsService', () => {
       expect(result).toEqual(product);
     });
 
-    it('should throw ConflictException if product has dependencies', async () => {
+    it('refuses with CONFLICT + PRODUCT_HAS_HISTORY when its variants have history (UAT-049)', async () => {
       mockProductsRepository.findById.mockResolvedValue({ id: 'prod1' });
-      mockProductsRepository.countCartItems.mockResolvedValue(1);
+      mockProductsRepository.countHistory.mockResolvedValue(history({ stockMovements: 3, purchaseOrderLines: 1 }));
 
-      await expect(service.remove('prod1', 'admin1')).rejects.toThrow(
-        new ConflictException('Cannot delete product referenced in active carts or orders'),
+      const refused = service.remove('prod1', 'admin1');
+
+      await expect(refused).rejects.toThrow(
+        'Product "prod1" is referenced by 3 stock movement(s), 1 purchase order line(s); archive it instead of deleting it',
       );
+      await expect(refused).rejects.toMatchObject({
+        response: { extensions: { reason: 'PRODUCT_HAS_HISTORY' } },
+      });
+      expect(mockProductsRepository.countHistory).toHaveBeenCalledWith('prod1', AUDIT_TX);
+      expect(mockProductsRepository.delete).not.toHaveBeenCalled();
     });
   });
 
@@ -687,8 +708,7 @@ describe('ProductsService', () => {
       mockProductsRepository.findById.mockResolvedValue(existing);
       mockProductsRepository.findFirst.mockResolvedValue(null);
       mockProductsRepository.findTagById.mockResolvedValue({ id: 'tag1' });
-      mockProductsRepository.countCartItems.mockResolvedValue(0);
-      mockProductsRepository.countOrderItems.mockResolvedValue(0);
+      mockProductsRepository.countHistory.mockResolvedValue(history());
       mockProductsRepository.create.mockImplementation(async (data) => ({ id: 'prod2', ...data }));
       mockProductsRepository.update.mockImplementation(async (_id, data) => ({ ...existing, ...data }));
       mockProductsRepository.delete.mockResolvedValue(existing);

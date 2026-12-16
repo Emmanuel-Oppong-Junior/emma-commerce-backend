@@ -3,6 +3,7 @@ import { PriceChangeSource, Prisma, StockMovementReason, Variant } from '../gene
 import { CreateVariantInput, VariantFieldsInput } from './dto/create-variant.input';
 import { UpdateVariantInput } from './dto/update-variant.input';
 import { NewVariant, ProductForVariants, VariantRepository, VariantWithProduct } from './variant.repository';
+import { describeVariantHistory } from './variant-history';
 import { AuditService, fieldChanges, fieldValues } from '../commons/audit.service';
 import { TaxService } from '../tax/tax.service';
 import { sellingPrice } from '../tax/tax-inclusive-price';
@@ -213,27 +214,26 @@ export class VariantService {
   }
 
   /**
-   * Deletes a variant nothing refers to. One that a cart, order or stock movement references must be archived
-   * (updateVariant isActive: false) instead, so its history keeps its SKU (VAR-07); a product keeps at least one.
+   * Deletes a variant nothing refers to. One with sales, stock, purchasing or cost history (or in a cart) must be
+   * archived (updateVariant isActive: false) instead, so its history keeps its SKU (VAR-07, UAT-049); the foreign keys
+   * refuse it too. A product keeps at least one.
    */
   async deleteVariant(variantId: string, actorId: string): Promise<Variant> {
     const existing = await this.retrieveVariant(variantId);
-    const history = await this.variantRepository.countHistory(variantId);
-    const references = [
-      history.orderItems && `${history.orderItems} order line(s)`,
-      history.cartItems && `${history.cartItems} cart line(s)`,
-      history.stockMovements && `${history.stockMovements} stock movement(s)`,
-    ].filter(Boolean);
-    if (references.length) {
-      throw new ConflictException(
-        `Variant "${variantId}" is referenced by ${references.join(', ')}; archive it (isActive: false) instead of deleting it`,
-      );
-    }
     if ((await this.variantRepository.countVariants(existing.productId)) <= 1) {
       throw new ConflictException(`Variant "${variantId}" is the product's only variant; a product needs at least one`);
     }
     return this.auditService.record(
-      (tx) => this.variantRepository.delete(variantId, tx),
+      async (tx) => {
+        const references = describeVariantHistory(await this.variantRepository.countHistory(variantId, tx));
+        if (references) {
+          throw new ConflictException({
+            message: `Variant "${variantId}" is referenced by ${references}; archive it (isActive: false) instead of deleting it`,
+            extensions: { reason: 'VARIANT_HAS_HISTORY' },
+          });
+        }
+        return this.variantRepository.delete(variantId, tx);
+      },
       (deleted) => ({
         entity: 'Variant',
         entityId: variantId,

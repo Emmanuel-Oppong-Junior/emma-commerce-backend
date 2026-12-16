@@ -3,6 +3,7 @@ import { Brand, Category, Prisma, Product, SubCategory, Tag } from '../generated
 import { PrismaService } from '../prisma/prisma.service';
 import { PriceChangeOrigin } from '../price-history/price-change';
 import { insertRepricedChanges } from '../price-history/price-history.repository';
+import { countVariantHistory, VariantHistory } from '../variant/variant-history';
 
 export interface VariantOptions {
   id: string;
@@ -164,11 +165,7 @@ export class ProductsRepository {
     `;
   }
 
-  async countCartItems(productId: string): Promise<number> {
-    return this.prisma.cartItem.count({ where: { productId } });
-  }
-
-  async countOrderItems(productId: string): Promise<number> {
-    return this.prisma.orderItem.count({ where: { productId } });
+  async countHistory(productId: string, db: Prisma.TransactionClient = this.prisma): Promise<VariantHistory> {
+    return countVariantHistory(db, { productId });
   }
 }

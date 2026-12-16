@@ -44,11 +44,10 @@ export async function prepareStaffAccounts(prisma: PrismaService): Promise<void>
  * @param prisma - The PrismaService instance from the test module.
  */
 export async function resetDb(prisma: PrismaService): Promise<void> {
-  // Leaf-level usage tables (stock levels, reservations and movements go with their variants and orders)
   await prisma.redemption.deleteMany();
 
-  // Serial units hold their order lines (their append-only history goes with them through the cascade)
-  await prisma.serialUnit.deleteMany();
+  // Stock, lot, serial, purchasing and cost history block deleting their variants (and serial units their order lines)
+  await clearStockHistory(prisma);
 
   // Payment and order hierarchy (refunds reference return requests)
   await clearPaymentLedger(prisma);
@@ -128,9 +127,9 @@ export async function resetDb(prisma: PrismaService): Promise<void> {
   await prisma.deliverySlotBooking.deleteMany();
   await prisma.shippingZone.deleteMany();
   await prisma.pickupLocation.deleteMany();
-  // Stock locations a test added (their levels, movements and reservations went with the variants and orders above)
+  // Stock locations a test added (their levels, movements and reservations were cleared above)
   await prisma.stockTransfer.deleteMany();
-  // Purchase orders hold their supplier and location (lines and receipts cascade)
+  // Purchase orders hold their supplier and location (receipts cascade; lines were cleared above)
   await prisma.purchaseOrder.deleteMany();
   await prisma.supplier.deleteMany();
   await prisma.stockLocation.deleteMany({ where: { isDefault: false } });
@@ -142,6 +141,16 @@ export async function resetDb(prisma: PrismaService): Promise<void> {
   await prisma.user.deleteMany();
   // Custom staff roles a test created; the seeded system roles stay
   await prisma.staffRole.deleteMany({ where: { isSystem: false } });
+}
+
+/**
+ * Empties the stock ledger and every other history row that refers to a variant (UAT-049: their foreign keys refuse
+ * deleting the variant). The ledger refuses direct deletes, and TRUNCATE does not fire row-level delete triggers.
+ */
+export async function clearStockHistory(prisma: PrismaService): Promise<void> {
+  await prisma.$executeRawUnsafe(
+    'TRUNCATE "StockMovement", "StockReservation", "StockLevel", "LotStock", "PurchaseOrderReceiptLine", "Lot", "SerialUnitEvent", "SerialUnit", "CostChange", "StockTransferLine", "StockTakeLine", "PurchaseOrderLine"',
+  );
 }
 
 /**

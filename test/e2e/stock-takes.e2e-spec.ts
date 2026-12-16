@@ -394,10 +394,9 @@ describe('Stock-takes (P4-B.1, e2e)', () => {
       expect((await prisma.stockMovement.findFirstOrThrow({ where: { refId: atBranch } })).locationId).toBe(branch.id);
       await cancel(atDefault);
     } finally {
-      // Deleting the product cascades its movements (the ledger refuses direct deletes), freeing the location.
+      // The ledger keeps the branch's movements (and so the location) until the next resetDb; only retire it here.
       await prisma.stockTake.deleteMany({ where: { locationId: branch.id } });
-      await prisma.product.delete({ where: { id: variantId.replace('var', 'prod') } });
-      await prisma.stockLocation.delete({ where: { id: branch.id } });
+      await prisma.stockLocation.update({ where: { id: branch.id }, data: { isActive: false } });
     }
   });
 
