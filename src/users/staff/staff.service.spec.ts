@@ -36,6 +36,8 @@ describe('StaffService', () => {
     removeRole: jest.fn(),
     createRole: jest.fn(),
     updateRole: jest.fn(),
+    countRoleMembers: jest.fn(),
+    deleteRole: jest.fn(),
   };
   let audit: ReturnType<typeof createAuditServiceMock>;
   let service: StaffService;
@@ -259,6 +261,51 @@ describe('StaffService', () => {
         service.updateRole(actor, 'STOCK_TAKER', { permissions: ['inventory.view', 'order.refund'] }),
       ).rejects.toThrow(ForbiddenException);
       expect(repository.updateRole).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('deleteRole (UAT-001)', () => {
+    it('deletes a custom role nobody holds and audits it', async () => {
+      repository.countRoleMembers.mockResolvedValue(0);
+      repository.deleteRole.mockResolvedValue(CUSTOM);
+
+      const deleted = await service.deleteRole({ id: 'owner1', access: OWNER_ACCESS }, 'STOCK_TAKER');
+
+      expect(repository.deleteRole).toHaveBeenCalledWith(AUDIT_TX, CUSTOM.id);
+      expect(audit.log).toHaveBeenCalledWith(
+        {
+          entity: 'StaffRole',
+          entityId: CUSTOM.id,
+          action: 'DELETE',
+          userId: 'owner1',
+          details: { key: 'STOCK_TAKER', name: 'STOCK_TAKER', permissions: ['inventory.view'], mfaRequired: false },
+        },
+        AUDIT_TX,
+      );
+      expect(deleted.key).toBe('STOCK_TAKER');
+    });
+
+    it('refuses a role someone holds with CONFLICT + ROLE_IN_USE', async () => {
+      repository.countRoleMembers.mockResolvedValue(2);
+
+      const error = await service
+        .deleteRole({ id: 'owner1', access: OWNER_ACCESS }, 'STOCK_TAKER')
+        .catch((e: unknown) => e);
+
+      expect(error).toBeInstanceOf(ConflictException);
+      expect((error as ConflictException).getResponse()).toMatchObject({ extensions: { reason: 'ROLE_IN_USE' } });
+      expect(repository.deleteRole).not.toHaveBeenCalled();
+    });
+
+    it('refuses a system role, an unknown role and a role with permissions the actor lacks', async () => {
+      await expect(service.deleteRole({ id: 'o', access: OWNER_ACCESS }, 'CASHIER')).rejects.toThrow(
+        'System roles cannot be deleted',
+      );
+      await expect(service.deleteRole({ id: 'o', access: OWNER_ACCESS }, 'NOPE')).rejects.toThrow(NotFoundException);
+      await expect(service.deleteRole({ id: 's', access: accessWith('staff.manage') }, 'STOCK_TAKER')).rejects.toThrow(
+        ForbiddenException,
+      );
+      expect(repository.deleteRole).not.toHaveBeenCalled();
     });
   });
 

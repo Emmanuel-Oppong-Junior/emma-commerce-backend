@@ -1,6 +1,7 @@
-import { Args, Mutation, Query, Resolver } from '@nestjs/graphql';
-import { StoreService } from './store.service';
-import { StoreSettings } from './entities/store-settings.entity';
+import { Args, Mutation, Parent, Query, ResolveField, Resolver } from '@nestjs/graphql';
+import { Store } from '../generated/prisma/client';
+import { businessAddressOf, StoreService } from './store.service';
+import { StoreAddress, StoreSettings } from './entities/store-settings.entity';
 import { UpdateStoreSettingsInput } from './dto/update-store-settings.input';
 import { Auth } from '../iam/authentication/decorators/auth.decorator';
 import { AuthType } from '../iam/authentication/enums/auth-type.enum';
@@ -23,5 +24,13 @@ export class StoreResolver {
   @Mutation(() => StoreSettings, { description: 'Change the store settings (super admin only)' })
   updateStoreSettings(@ActiveUser('id') actorId: string, @Args('input') input: UpdateStoreSettingsInput) {
     return this.storeService.updateSettings(input, actorId);
+  }
+
+  @ResolveField(() => StoreAddress, {
+    nullable: true,
+    description: 'Business address for invoices, receipts, emails and the contact page; null until set',
+  })
+  businessAddress(@Parent() store: Store) {
+    return businessAddressOf(store);
   }
 }

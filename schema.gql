@@ -251,6 +251,46 @@ input AttributeFilterInput {
   values: [String!]!
 }
 
+"""The account that made an audited change"""
+type AuditActor {
+  email: String!
+  id: ID!
+  name: String
+}
+
+"""
+One audited change: what changed, who changed it, when, and the details recorded
+"""
+type AuditLogEntry {
+  """What was done, e.g. CREATE, UPDATE, DELETE, REFUND, ROLE_ASSIGN"""
+  action: String!
+
+  """Who did it; null for system changes and for accounts deleted since"""
+  actor: AuditActor
+  createdAt: DateTime!
+
+  """
+  What was recorded with the change (before/after values, reasons, amounts); never secrets
+  """
+  details: JSON
+
+  """The kind of record changed, e.g. Variant, Order, StaffRole, Store"""
+  entity: String!
+
+  """The id of the record changed"""
+  entityId: ID!
+  id: ID!
+}
+
+type AuditLogPage {
+  """Pass the last node id as `after` to read the next page"""
+  hasNextPage: Boolean!
+  nodes: [AuditLogEntry!]!
+
+  """Entries matching the filters"""
+  totalCount: Int!
+}
+
 type AuthEntity {
   """authentication access token"""
   accessToken: String!
@@ -3606,6 +3646,11 @@ type Mutation {
   deleteShippingZone(id: ID!): ShippingZoneEntity!
 
   """
+  Delete a custom staff role nobody holds (staff.manage; you must hold each of its permissions); returns the deleted role. System roles cannot be deleted; a role someone holds is CONFLICT + reason ROLE_IN_USE. Audited.
+  """
+  deleteStaffRole(key: String!): StaffRole!
+
+  """
   Delete a stock location that never held stock; deactivate one with history instead (staff)
   """
   deleteStockLocation(id: ID!): StockLocation!
@@ -5754,6 +5799,35 @@ type Query {
   Admin: all products in any status, including DRAFT, ARCHIVED and inactive
   """
   adminProducts(filterArgs: ProductFilterArgs, paginationArgs: PaginationArgs, sortArgs: ProductSortArgs): ProductConnection!
+
+  """
+  Audited changes, newest first, filtered by record, action, actor and time [from, to) (audit.view: Owner)
+  """
+  auditLog(
+    """Exact action, e.g. UPDATE"""
+    action: String
+
+    """Only changes made by this account"""
+    actorId: ID
+
+    """Id of the last entry of the previous page"""
+    after: ID
+
+    """Exact kind of record, e.g. Variant"""
+    entity: String
+
+    """Exact record id"""
+    entityId: ID
+
+    """1-100"""
+    first: Int! = 20
+
+    """Changes at or after this time"""
+    from: DateTime
+
+    """Changes before this time"""
+    to: DateTime
+  ): AuditLogPage!
 
   """
   What a customer can pay with right now: the online methods on offer and whether cash on delivery is (public)
@@ -8505,6 +8579,35 @@ enum StockTransferStatus {
   RECEIVED
 }
 
+"""The store's business address"""
+type StoreAddress {
+  area: String
+  city: String!
+
+  """GhanaPost GPS digital address, XX-NNN(N)-NNNN"""
+  ghanaPostGps: String
+  region: GhanaRegion!
+  street: String!
+}
+
+"""The store's business address (Ghana)"""
+input StoreAddressInput {
+  """Area, neighbourhood or suburb (up to 100 characters)"""
+  area: String
+
+  """City or town (1-100 characters)"""
+  city: String!
+
+  """
+  GhanaPostGPS digital address: two letters, 3-4 digits, then 4 digits, hyphens optional (GA1234567, ga-123-4567, AK-484-9321); stored as XX-NNN(N)-NNNN
+  """
+  ghanaPostGps: String
+  region: GhanaRegion!
+
+  """Street and building (1-255 characters)"""
+  street: String!
+}
+
 """Whether a store-level feature is on, so the storefront can hide it"""
 type StoreFeature {
   description: String!
@@ -8535,12 +8638,20 @@ type StoreSettings {
   Hours a signed-in customer’s cart sits unchanged before the abandoned-cart reminder (P6-G.2)
   """
   abandonedCartReminderDelayHours: Int!
+
+  """
+  Business address for invoices, receipts, emails and the contact page; null until set
+  """
+  businessAddress: StoreAddress
   createdAt: DateTime!
 
   """Currency of every price, charge and refund"""
   currency: Currency!
   id: ID!
   legalName: String!
+
+  """Logo image URL (upload with POST /store/logo)"""
+  logoUrl: String
 
   """Whether product prices already include tax"""
   pricesIncludeTax: Boolean!
@@ -9316,11 +9427,19 @@ input UpdateStoreSettingsInput {
   """
   abandonedCartReminderDelayHours: Int
 
+  """
+  Business address for invoices, receipts, emails and the contact page; replaces it whole, null clears
+  """
+  businessAddress: StoreAddressInput
+
   """Registered legal name, as printed on receipts"""
   legalName: String
 
   """Whether product prices already include tax"""
   pricesIncludeTax: Boolean
+
+  """true removes the logo; upload one with POST /store/logo"""
+  removeLogo: Boolean
 
   """
   Days after delivery goods may be returned in (0-365), unless their product type sets its own

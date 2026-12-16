@@ -185,4 +185,101 @@ describe('Audit log for privileged mutations (e2e)', () => {
     expect(promotion.value?.toFixed(2)).toBe('10.00');
     expect((await auditRows('Promotion', promotionId)).map((row) => row.action)).toEqual(['CREATE']);
   });
+
+  describe('auditLog query (UAT-010)', () => {
+    const query = `query AuditLog($first: Int, $after: ID, $entity: String, $entityId: ID, $action: String,
+        $actorId: ID, $from: DateTime, $to: DateTime) {
+      auditLog(first: $first, after: $after, entity: $entity, entityId: $entityId, action: $action,
+          actorId: $actorId, from: $from, to: $to) {
+        totalCount hasNextPage
+        nodes { id entity entityId action actor { id name email } details createdAt }
+      }
+    }`;
+    const auditLog = (variables: Record<string, unknown>, token = superAdminToken) =>
+      gqlRequest(app, query, variables, token).expect(200);
+
+    beforeAll(async () => {
+      await prisma.auditLog.createMany({
+        data: [
+          {
+            entity: 'Probe',
+            entityId: 'p1',
+            action: 'CREATE',
+            userId: adminId,
+            createdAt: new Date('2026-01-01T10:00:00Z'),
+          },
+          {
+            entity: 'Probe',
+            entityId: 'p1',
+            action: 'UPDATE',
+            userId: superAdminId,
+            details: { price: { from: '1.00', to: '2.00' } },
+            createdAt: new Date('2026-01-02T10:00:00Z'),
+          },
+          {
+            entity: 'Probe',
+            entityId: 'p2',
+            action: 'UPDATE',
+            userId: adminId,
+            createdAt: new Date('2026-01-03T10:00:00Z'),
+          },
+          {
+            entity: 'Probe',
+            entityId: 'p2',
+            action: 'DELETE',
+            userId: null,
+            createdAt: new Date('2026-01-04T10:00:00Z'),
+          },
+        ],
+      });
+    });
+
+    it('lists entries newest first with actor and details, paged by cursor', async () => {
+      const first = await auditLog({ entity: 'Probe', first: 3 });
+      expect(first.body.errors).toBeUndefined();
+      const page = first.body.data.auditLog;
+      expect(page.totalCount).toBe(4);
+      expect(page.hasNextPage).toBe(true);
+      expect(page.nodes.map((n: { action: string; entityId: string }) => `${n.entityId}:${n.action}`)).toEqual([
+        'p2:DELETE',
+        'p2:UPDATE',
+        'p1:UPDATE',
+      ]);
+      expect(page.nodes[0].actor).toBeNull();
+      expect(page.nodes[2]).toMatchObject({
+        actor: { id: superAdminId, email: 'super_admin@example.com', name: 'Super Admin' },
+        details: { price: { from: '1.00', to: '2.00' } },
+        createdAt: '2026-01-02T10:00:00.000Z',
+      });
+
+      const next = await auditLog({ entity: 'Probe', first: 3, after: page.nodes[2].id });
+      expect(next.body.data.auditLog.hasNextPage).toBe(false);
+      expect(next.body.data.auditLog.nodes.map((n: { action: string }) => n.action)).toEqual(['CREATE']);
+    });
+
+    it('filters by record, action, actor and a half-open time range', async () => {
+      const actions = async (variables: Record<string, unknown>) =>
+        (await auditLog({ entity: 'Probe', ...variables })).body.data.auditLog.nodes.map(
+          (n: { entityId: string; action: string }) => `${n.entityId}:${n.action}`,
+        );
+
+      await expect(actions({ entityId: 'p1' })).resolves.toEqual(['p1:UPDATE', 'p1:CREATE']);
+      await expect(actions({ action: 'UPDATE' })).resolves.toEqual(['p2:UPDATE', 'p1:UPDATE']);
+      await expect(actions({ actorId: adminId })).resolves.toEqual(['p2:UPDATE', 'p1:CREATE']);
+      await expect(actions({ from: '2026-01-02T10:00:00Z', to: '2026-01-04T10:00:00Z' })).resolves.toEqual([
+        'p2:UPDATE',
+        'p1:UPDATE',
+      ]);
+      const reversed = await auditLog({ from: '2026-01-04T00:00:00Z', to: '2026-01-01T00:00:00Z' });
+      expect(reversed.body.errors[0].extensions.code).toBe('BAD_REQUEST');
+    });
+
+    it('is for audit.view holders (the Owner) only', async () => {
+      const byManager = await auditLog({ entity: 'Probe' }, adminToken);
+      const byCustomer = await auditLog({ entity: 'Probe' }, userToken);
+
+      expect(byManager.body.errors[0].extensions.code).toBe('FORBIDDEN');
+      expect(byCustomer.body.errors[0].extensions.code).toBe('FORBIDDEN');
+    });
+  });
 });

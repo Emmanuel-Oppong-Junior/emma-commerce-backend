@@ -158,6 +158,38 @@ export class StaffService {
     return toStaffRoleEntity(after);
   }
 
+  /** Deletes a custom role nobody holds; system roles stay. Audited with what the role was. */
+  async deleteRole(actor: StaffActor, key: string): Promise<StaffRoleEntity> {
+    const role = await this.auditService.record(
+      async (tx) => {
+        const role = await this.findRoleOrThrow(key, tx);
+        if (role.isSystem) throw new ForbiddenException('System roles cannot be deleted');
+        assertHoldsPermissions(actor.access, role.permissions, 'delete this role');
+        const holders = await this.staffRepository.countRoleMembers(tx, role.id);
+        if (holders > 0) {
+          throw new ConflictException({
+            message: `Staff role ${key} is held by ${holders} staff member(s); give them another role first`,
+            extensions: { reason: 'ROLE_IN_USE' },
+          });
+        }
+        return this.staffRepository.deleteRole(tx, role.id);
+      },
+      (deleted) => ({
+        entity: 'StaffRole',
+        entityId: deleted.id,
+        action: 'DELETE',
+        userId: actor.id,
+        details: {
+          key: deleted.key,
+          name: deleted.name,
+          permissions: deleted.permissions,
+          mfaRequired: deleted.mfaRequired,
+        },
+      }),
+    );
+    return toStaffRoleEntity(role);
+  }
+
   /** Call inside the transaction that would drop `userId` as an Owner (role change, removal, archive, delete). */
   async assertAnotherOwnerRemains(tx: Prisma.TransactionClient, userId: string): Promise<void> {
     if ((await this.staffRepository.lockOwnersAndCountOthers(tx, userId)) === 0) {

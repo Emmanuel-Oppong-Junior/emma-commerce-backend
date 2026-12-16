@@ -54,6 +54,7 @@ export const PERMISSION_CATALOGUE = {
   'store.features.manage':
     'Switch store-level features such as guest checkout, loyalty or reviews on and off (Owner only)',
   'jobs.manage': 'Read and retry failed background jobs',
+  'audit.view': 'Read the audit log: who changed what and when, with the details recorded (Owner only)',
 } as const;
 
 export type Permission = keyof typeof PERMISSION_CATALOGUE;

@@ -57,9 +57,29 @@ describe('User Account (e2e)', () => {
         `{ userByProviderId(providerId: "no-such-provider-id") { id } }`,
       ]) {
         const res = await gqlRequest(app, query, undefined, adminToken).expect(200);
-
         expect(res.body.errors?.[0]?.extensions?.code).toBe('NOT_FOUND');
       }
+    });
+
+    it('filters users by partial email, partial name, exact phone, role, active status and creation date (UAT-059)', async () => {
+      await prisma.user.update({ where: { email: 'admin@example.com' }, data: { phoneNumber: '+233244111222' } });
+      const emails = async (filter: string) => {
+        const res = await gqlRequest(
+          app,
+          `{ users(filter: { first: 10, ${filter} }) { edges { node { email } } } }`,
+          undefined,
+          adminToken,
+        ).expect(200);
+        expect(res.body.errors).toBeUndefined();
+        return res.body.data.users.edges.map((edge: { node: { email: string } }) => edge.node.email).sort();
+      };
+
+      await expect(emails('email: "USER@exam"')).resolves.toEqual(['user@example.com']);
+      await expect(emails('name: "admin us"')).resolves.toEqual(['admin@example.com']);
+      await expect(emails('phoneNumber: "+233244111222"')).resolves.toEqual(['admin@example.com']);
+      await expect(emails('role: USER, isActive: true')).resolves.toEqual(['user@example.com']);
+      await expect(emails('isActive: false')).resolves.toEqual([]);
+      await expect(emails('createdAfter: "2999-01-01T00:00:00.000Z"')).resolves.toEqual([]);
     });
   });
 

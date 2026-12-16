@@ -59,4 +59,27 @@ describe('UpdateStoreSettingsInput', () => {
       'supportPhone',
     ]);
   });
+
+  it('accepts a business address (GhanaPost GPS normalised) and null to clear it (UAT-066)', async () => {
+    const input = plainToInstance(UpdateStoreSettingsInput, {
+      businessAddress: { street: '12 Oxford St', city: 'Accra', region: 'GREATER_ACCRA', ghanaPostGps: 'ga1234567' },
+    });
+
+    await expect(validate(input)).resolves.toEqual([]);
+    expect(input.businessAddress?.ghanaPostGps).toBe('GA-123-4567');
+    await expect(invalidFields({ businessAddress: null, removeLogo: true })).resolves.toEqual([]);
+  });
+
+  it('rejects an incomplete business address or a bad GhanaPost GPS', async () => {
+    const address = { street: '12 Oxford St', city: 'Accra', region: 'GREATER_ACCRA' };
+    for (const businessAddress of [
+      { ...address, street: ' ' },
+      { ...address, city: undefined },
+      { ...address, region: 'LAGOS' },
+      { ...address, ghanaPostGps: 'GA12' },
+    ]) {
+      await expect(invalidFields({ businessAddress })).resolves.toEqual(['businessAddress']);
+    }
+    await expect(invalidFields({ removeLogo: null })).resolves.toEqual(['removeLogo']);
+  });
 });
