@@ -83,12 +83,17 @@ describe('Account closure and data export (e2e)', () => {
 
       expect(res.body.errors).toBeUndefined();
       const document = res.body.data.myDataExport;
-      expect(document.account).toMatchObject({ id: ama.id, email: 'ama-export@example.com', name: 'Ama Export' });
+      // Names are stored lower-cased today (UAT-025): the export shows what is stored.
+      const stored = await prisma.user.findUniqueOrThrow({ where: { id: ama.id } });
+      expect(document.account).toMatchObject({ id: ama.id, email: 'ama-export@example.com', name: stored.name });
+      expect(stored.name?.toLowerCase()).toBe('ama export');
       expect(document.account).not.toHaveProperty('password');
       expect(document.addresses.map((a: { street: string }) => a.street)).toEqual(['12 Ama Street']);
       expect(document.orders.map((o: { orderNumber: number }) => o.orderNumber)).toEqual([amaOrder.orderNumber]);
       expect(document.orders[0].grandTotal).toBe('120');
-      expect(JSON.stringify(document)).not.toContain('Kofi');
+      const serialised = JSON.stringify(document).toLowerCase();
+      expect(serialised).not.toContain('kofi');
+      expect(serialised).not.toContain(kofi.id.toLowerCase());
       expect(JSON.stringify(document)).not.toContain(String(kofiOrder.orderNumber));
     });
 

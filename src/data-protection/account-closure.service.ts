@@ -93,7 +93,8 @@ export class AccountClosureService {
         if (!user) throw new NotFoundException('User not found');
         const refusal = closureRefusal(await this.repository.facts(tx, user));
         if (refusal) throw refusalError(refusal);
-        await this.loyalty.forfeit(tx, userId, FORFEIT_REASON, actorId, now);
+        // An ADJUST names who made it (CHECK): the staff member, or the customer closing their own account.
+        await this.loyalty.forfeit(tx, userId, FORFEIT_REASON, actorId ?? userId, now);
         return { closed: await this.repository.anonymise(tx, userId, now, actorId), previousEmail: user.email };
       },
       () => ({
