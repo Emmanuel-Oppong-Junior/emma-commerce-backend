@@ -1,10 +1,11 @@
-import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { Prisma } from '../../generated/prisma/client';
 import {
   assertCollectionsRemittable,
   assertReceivedAt,
   assertRemittanceNotEmpty,
   assertRemittingRider,
+  assertSeparateReceiver,
   DiscrepancyKind,
   remittanceNote,
   remittanceTotals,
@@ -110,6 +111,23 @@ describe('cash remittance rules', () => {
       expect(() => assertRemittingRider({ isActive: false, isStaff: true, hasCollections: false }, 'r1')).toThrow(
         BadRequestException,
       );
+    });
+  });
+
+  describe('assertSeparateReceiver', () => {
+    it('lets someone else receive the cash', () => {
+      expect(() => assertSeparateReceiver('rider1', 'cashier1')).not.toThrow();
+    });
+
+    it('refuses the collector receiving their own cash (FORBIDDEN, SELF_REMITTANCE)', () => {
+      expect(() => assertSeparateReceiver('cashier1', 'cashier1')).toThrow(ForbiddenException);
+      try {
+        assertSeparateReceiver('cashier1', 'cashier1');
+      } catch (error) {
+        expect((error as ForbiddenException).getResponse()).toMatchObject({
+          extensions: { reason: 'SELF_REMITTANCE' },
+        });
+      }
     });
   });
 });

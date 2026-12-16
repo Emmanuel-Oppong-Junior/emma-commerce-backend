@@ -1,6 +1,9 @@
 export const PERMISSION_CATALOGUE = {
   'catalog.product.read': 'See products in every status (drafts, archived) in the admin catalogue',
-  'catalog.product.write': 'Create, edit, archive and delete products and variants, and tag products',
+  'catalog.product.write':
+    'Create, edit, archive and delete products and variants, and tag products (prices need catalog.price.write)',
+  'catalog.price.write':
+    'Set and change prices: create priced products and variants, change base prices and whether a product is taxed',
   'catalog.taxonomy.write': 'Create, edit and delete brands, categories, sub-categories, tags and product types',
   'catalog.media.upload': 'Upload catalogue images',
   'catalog.import': 'Import products, variants and prices from CSV or Excel files (price imports also need step-up)',

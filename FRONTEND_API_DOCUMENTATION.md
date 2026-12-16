@@ -114,7 +114,7 @@ feature/
 - Refresh tokens are **rotated** on use — old token is revoked, new pair is issued atomically. Replaying a used refresh token signs the user out everywhere (see [Section 5](#5-authentication--authorization)).
 - A session can be refreshed for at most **30 days** after sign-in; then the user must sign in again.
 - Password reset tokens: 15-minute TTL signed with separate secret (`JWT_RESET_SECRET`).
-- **Account lockout**: 5 consecutive failed logins trigger a 15-minute lockout (tracked in `User.failedLoginAttempts` and `User.lockedUntil`).
+- **Sign-in attempts**: at most 5 attempts per email within 15 minutes, whether or not the email has an account; the 6th and later are refused for 15 minutes (`FORBIDDEN`, `reason: "TOO_MANY_ATTEMPTS"`), even with the right password. A successful sign-in clears the count. Counted in Redis (`User.failedLoginAttempts` / `lockedUntil` are no longer used).
 - **Two-factor authentication (TOTP)**: any user may enrol; Owners and Managers must. Accounts with it complete `signIn` (and social sign-in) with `completeMfaSignIn`. Sensitive staff actions need a verification in the last 10 minutes (`stepUp`). See [2.25](#225-two-factor-authentication-and-step-up).
 
 ### Payment Integration
@@ -239,7 +239,7 @@ All auth mutations are `@Auth(AuthType.None)` — **no token required** unless n
 - **Args**: `input: SignInInput!`
 - **Auth Required**: No
 - **Rate Limit**: 5 requests/minute
-- **Description**: Authenticate with email and password. Account lockout enforced after 5 failed attempts (15-minute cooldown).
+- **Description**: Authenticate with email and password. An unknown email gets the same answer, in about the same time, as a wrong password. At most 5 attempts per email within 15 minutes (known or unknown email alike), then 15 minutes of `TOO_MANY_ATTEMPTS`.
 
 **Input: `SignInInput`**
 
@@ -253,8 +253,9 @@ All auth mutations are `@Auth(AuthType.None)` — **no token required** unless n
 **Response: `AuthEntity`** (same as `signUp`)
 
 **Possible Errors**:
-- `UNAUTHENTICATED` — Invalid email or password.
-- `UNAUTHENTICATED` — Account locked (includes remaining lock time in seconds in message).
+- `UNAUTHENTICATED` — Invalid email or password (also for an email without an account).
+- `FORBIDDEN` with `extensions.reason: "TOO_MANY_ATTEMPTS"` and `extensions.retryAfterSeconds` — the email used up its attempts; wait, or reset the password.
+- `UNAUTHENTICATED` with `extensions.reason: "ACCOUNT_INACTIVE"` — the password was right but the account is archived: no tokens and no MFA challenge. Only given after a correct password (a wrong one still says "Invalid email or password"). Social sign-in, `refreshToken` and `completeMfaSignIn` answer an archived account the same way.
 - `UNAUTHENTICATED` with `extensions.reason: "MFA_REQUIRED"` and `extensions.mfaChallenge` — the password was right but the account has two-factor authentication: no tokens are issued; finish with `completeMfaSignIn` (see [2.25](#225-two-factor-authentication-and-step-up)). `signInWithGoogle` / `signInWithFacebook` behave the same for such accounts. Accounts without two-factor authentication are unaffected.
 
 ---
@@ -281,7 +282,7 @@ All auth mutations are `@Auth(AuthType.None)` — **no token required** unless n
 **Response: `AuthEntity`**
 
 **Possible Errors**:
-- `UNAUTHENTICATED` — "Invalid or expired refresh token" (unknown, revoked, reused or expired), "Session has expired, please sign in again", "Account is inactive", "User not found".
+- `UNAUTHENTICATED` — "Invalid or expired refresh token" (unknown, revoked, reused or expired), "Session has expired, please sign in again", "User not found"; with `extensions.reason: "ACCOUNT_INACTIVE"` for an archived account.
 
 ---
 
@@ -878,7 +879,7 @@ query { searchSuggestions(prefix: "gal", first: 5) { products { id name } brands
 ---
 
 #### `createProduct` (ADMIN, SUPER_ADMIN)
-- **Type**: Mutation
+- **Type**: Mutation · **Auth**: `catalog.product.write` + `catalog.price.write` (it sets prices)
 - **Args**: `createProductInput: CreateProductInput!`
 - **Response**: `Product!`
 
@@ -940,7 +941,7 @@ Promotions target variants, products, categories or brands from the promotion si
 - **Args**: `productId: String!`, `updateProductInput: UpdateProductInput!`
 - **Response**: `Product!`
 
-- **Auth**: step-up when `isTaxable` is sent (see [2.25](#225-two-factor-authentication-and-step-up))
+- **Auth**: `catalog.product.write`; when `isTaxable` is sent also `catalog.price.write` (`FORBIDDEN` naming it) and step-up (see [2.25](#225-two-factor-authentication-and-step-up))
 
 `UpdateProductInput` has the `CreateProductInput` fields, all optional, **except `variants`**: it has no price, stock, SKU or barcode fields (sending one is a schema error, HTTP 400). Change prices, SKUs and barcodes with `updateVariant`, add variants with `createVariant`, and change stock with `restockVariant` / `adjustVariantStock`. Omitted fields, including `isActive` and `isTaxable`, are left unchanged. Changing `isTaxable` reprices every variant of the product from its `basePrice` in the same transaction (variants without a `basePrice` keep their price), and records each price that moved in the price history (source `ADMIN_EDIT`, see [Price history](#price-history)). Optional `priceChangeReason?: string` (max 500 characters) is stored on those price history entries; it is not a product field.
 
@@ -1331,7 +1332,7 @@ All variant operations need a staff permission. Customers see the active variant
 ---
 
 #### `createVariant`
-- **Type**: Mutation · **Auth**: `catalog.product.write`
+- **Type**: Mutation · **Auth**: `catalog.product.write` + `catalog.price.write` (it sets a price)
 - **Args**: `input: CreateVariantInput!`
 - **Response**: `Variant!`
 
@@ -1353,7 +1354,7 @@ All variant operations need a staff permission. Customers see the active variant
 - **Possible Errors**: `NOT_FOUND` (product), `BAD_REQUEST` (option values invalid for the type: the message lists each problem, e.g. `Invalid option values for product type "apparel": flavour is not an attribute of this product type`), `CONFLICT` (an active variant already has these options; SKU or barcode taken), `BAD_USER_INPUT`.
 
 #### `updateVariant`
-- **Type**: Mutation · **Auth**: `catalog.product.write`; step-up when `basePrice` is sent
+- **Type**: Mutation · **Auth**: `catalog.product.write`; when `basePrice` is sent also `catalog.price.write` (`FORBIDDEN` naming it) and step-up
 - **Args**: `input: UpdateVariantInput!` = every `CreateVariantInput` field except `productId` and `quantity`, all optional, plus `id: string` (required) and `isActive?: boolean` (`false` archives; `true` restores if no active variant has the same options)
 - Sending `quantity` or `productId` is a schema error. Change stock with `restockVariant` / `adjustVariantStock`.
 - `priceChangeReason?: string` (max 500 characters): why the price changes, stored on the price history entries. A changed `basePrice` and/or `price` each get one entry (source `ADMIN_EDIT`, with the acting staff member); sending the same price records nothing.
@@ -1790,7 +1791,7 @@ EXPIRED         — An unpaid ONLINE order expired after 1 hour
 PAYMENT_REVIEW  — Money arrived after the order was cancelled or expired; it is refunded (processPendingRefund), then CANCELLED
 ```
 
-**`OrderStatusEvent` Object Type**: `{ id, from?: OrderStatus (null for the first event), to: OrderStatus, reason?: string, actorId?: ID (staff with order.view only; FORBIDDEN for customers), createdAt }`. Orders migrated from before P1-O.2 start with one event for their status at migration.
+**`OrderStatusEvent` Object Type**: `{ id, from?: OrderStatus (null for the first event), to: OrderStatus, reason?: string (staff with order.view only; FORBIDDEN for customers), actorId?: ID (staff with order.view only; FORBIDDEN for customers), createdAt }`. Customers follow their order with `trackingTimeline`, which has neither (P10-S.3 `[breaking-api]`: `reason` was readable by customers). Orders migrated from before P1-O.2 start with one event for their status at migration.
 
 **`Shipment` Object Type** (P1-O.2):
 
@@ -1802,7 +1803,7 @@ PAYMENT_REVIEW  — Money arrived after the order was cancelled or expired; it i
   trackingNumber?: string;
   dispatchedAt?: DateTime;    // When it went out for delivery or became ready for pickup
   deliveredAt?: DateTime;
-  events: ShipmentStatusEvent[]; // { id, from?, to, reason?, actorId? (staff only), createdAt }, oldest first
+  events: ShipmentStatusEvent[]; // { id, from?, to, reason? (staff only), actorId? (staff only), createdAt }, oldest first
   createdAt: DateTime;
   updatedAt: DateTime;
 }
@@ -2369,7 +2370,7 @@ CashRemittance {
 ```
 
 - `unremittedCashCollections(riderId: ID!): [CashCollection!]!`: the rider's collections not handed in yet, oldest first (what a remittance can cover).
-- `recordCashRemittance(input: { riderId: ID!, amount: Decimal!, collectionIds: [ID!]!, receivedAt: DateTime, note: String }): CashRemittance!` (audited): `amount` 0 or more; `collectionIds` up to 500 of that rider's unremitted collections; `receivedAt` defaults to now. When `amount` differs from the collections' sum the difference is recorded as a discrepancy and `note` is required (`BAD_REQUEST`, `reason: DISCREPANCY_NOTE_REQUIRED`, nothing saved). Remittances can never be edited or deleted: correct one with a new **adjusting entry**, a remittance with no collections (e.g. the GHS 20 a rider brings the next day after a short remittance), which counts entirely as `OVER` and needs a note. Errors: unknown collection → `NOT_FOUND`; another rider's collection, a collection listed twice, no collections and amount 0 → `BAD_REQUEST`; a rider who is neither active staff nor has collected cash before → `BAD_REQUEST` `RIDER_NOT_STAFF`; a collection already remitted (also when two remittances race for it: one wins) → `CONFLICT`, `reason: COLLECTION_ALREADY_REMITTED`. A short or over remittance records `cod.remittance_discrepancy.v1` (logged by the worker) and counts in `cod_remittance_discrepancies_total`.
+- `recordCashRemittance(input: { riderId: ID!, amount: Decimal!, collectionIds: [ID!]!, receivedAt: DateTime, note: String }): CashRemittance!` (audited): `amount` 0 or more; `collectionIds` up to 500 of that rider's unremitted collections; `receivedAt` defaults to now. When `amount` differs from the collections' sum the difference is recorded as a discrepancy and `note` is required (`BAD_REQUEST`, `reason: DISCREPANCY_NOTE_REQUIRED`, nothing saved). Remittances can never be edited or deleted: correct one with a new **adjusting entry**, a remittance with no collections (e.g. the GHS 20 a rider brings the next day after a short remittance), which counts entirely as `OVER` and needs a note. Errors: unknown collection → `NOT_FOUND`; another rider's collection, a collection listed twice, no collections and amount 0 → `BAD_REQUEST`; a rider who is neither active staff nor has collected cash before → `BAD_REQUEST` `RIDER_NOT_STAFF`; a collection already remitted (also when two remittances race for it: one wins) → `CONFLICT`, `reason: COLLECTION_ALREADY_REMITTED`; the caller is the `riderId` (receiving their own cash, e.g. a cashier who took cash at the counter) → `FORBIDDEN`, `reason: SELF_REMITTANCE` (P10-S.3: another staff member with `cod.cash.manage` must receive it, so a shortfall is always confirmed by someone else). A short or over remittance records `cod.remittance_discrepancy.v1` (logged by the worker) and counts in `cod_remittance_discrepancies_total`.
 - `cashRemittances(riderId: ID, first: Int = 20): [CashRemittance!]!` (1-100): newest first.
 - `codCashReport(input: { from: DateTime!, to: DateTime!, riderId: ID, first: Int = 20, after: ID }): CodCashReport!`: for `[from, to)` (`from` must be before `to`, else `BAD_REQUEST`). `riders` lists every rider with collections taken or remittances received in the range, ordered by id, paged with `first` (1-100) and `after` (the last `riderId` of the previous page); `totals` covers every rider of the range, not just the page.
 
@@ -3992,7 +3993,7 @@ Authorization is permission-based (ADR-0013). **Permissions** are fixed in code;
 | Role (key) | Permissions | Two-factor required |
 |---|---|---|
 | Owner (`OWNER`) | Every permission, including any added later | Yes |
-| Manager (`MANAGER`) | Everything the legacy `ADMIN` could do: every permission except `staff.manage`, `store.settings.manage`, `jobs.manage`, `customer.data.export` | Yes |
+| Manager (`MANAGER`) | Everything the legacy `ADMIN` could do, plus `catalog.price.write`: every permission except `staff.manage`, `store.settings.manage`, `jobs.manage`, `customer.data.export` | Yes |
 | Inventory clerk (`INVENTORY_CLERK`) | `catalog.product.read`, `catalog.product.write`, `catalog.taxonomy.write`, `catalog.media.upload`, `inventory.view`, `inventory.adjust` | No (may opt in) |
 | Cashier (`CASHIER`) | `catalog.product.read`, `order.view`, `order.fulfil`, `payment.view`, `payment.record`, `cod.cash.manage` | No (may opt in) |
 | Support (`SUPPORT`) | `order.view`, `return.manage`, `payment.view`, `user.view`, `review.moderate` | No (may opt in) |
@@ -4010,10 +4011,13 @@ A Pharmacist role comes with its vertical. The Owner can create **custom roles**
 
 **Permission catalogue** (also returned by `staffPermissions`):
 
+> **Breaking change (P10-S.3)** `[breaking-api]`: `createProduct` and `createVariant` need `catalog.price.write` as well as `catalog.product.write`, and so do `updateVariant` with `basePrice` and `updateProduct` with `isTaxable`. The Inventory clerk and custom roles without it can no longer set prices.
+
 | Permission | Allows |
 |---|---|
 | `catalog.product.read` | `adminProducts`, `adminProduct`, `variant`, `variants`, `priceChanges`; the `Variant.priceHistory` field |
 | `catalog.product.write` | `createProduct`, `updateProduct`, `archiveProduct`, `restoreProduct`, `permanentlyDeleteProduct`, `addTagToProduct`, `removeTagFromProduct`, `createVariant`, `updateVariant`, `deleteVariant` |
+| `catalog.price.write` | Setting or changing a price (P10-S.3; held by Owner and Manager, not the Inventory clerk): `createProduct`, `createVariant`, `updateVariant` with `basePrice`, `updateProduct` with `isTaxable`. Price imports stay under `catalog.import` |
 | `catalog.taxonomy.write` | create/update/delete brands, categories, sub-categories, tags and product types (with their attribute definitions); `addProductsToTag`, `removeProductsFromTag` |
 | `catalog.media.upload` | `POST /upload/single-image`, `POST /upload/multiple-images` |
 | `catalog.import` | `POST /imports/products`, `POST /imports/prices` (also step-up), the products/prices templates, `GET /imports/catalog/:id/report`, `catalogImportJobs`, `catalogImportJob`, `applyProductImport`, `applyPriceImport` (also step-up), `cancelCatalogImport` (P8-I; held by Owner and Manager) |
@@ -4168,14 +4172,15 @@ User.mfaEnabled: boolean                 // The user themself or user.view
 - **Args**: `input: CompleteMfaSignInInput!` = `{ challenge: string; code: string }` (code 6-32 chars)
 - **Response**: `AuthEntity!`
 - **Side effects**: using a recovery code writes an audit entry (action `MFA_RECOVERY_CODE_USED`).
-- **Possible Errors**: `UNAUTHENTICATED` ("Invalid or expired challenge" → start again with `signIn`; "Invalid two-factor code" → ask again), `BAD_USER_INPUT`.
+- **Attempt limits**: a challenge takes 3 codes; after that it is void ("Invalid or expired challenge", even for the right code). Wrong codes also count per account, across sign-in and `stepUp`: after 5 within an hour every code is refused for an hour (`FORBIDDEN`, `reason: "TOO_MANY_ATTEMPTS"`, `extensions.retryAfterSeconds`). A right code clears the account's count.
+- **Possible Errors**: `UNAUTHENTICATED` ("Invalid or expired challenge" → start again with `signIn`; "Invalid two-factor code" → ask again), `FORBIDDEN` `TOO_MANY_ATTEMPTS` (wait `retryAfterSeconds`), `BAD_USER_INPUT`.
 
 #### `stepUp`
 - **Type**: Mutation · **Auth**: any signed-in user · **Rate Limit**: 5/minute
 - **Args**: `code: String!` (6-digit code or recovery code)
 - **Response**: `StepUpResult!`
 - **Side effects**: audit entry (entity `User`, action `STEP_UP`, `details.method` `totp` or `recovery`).
-- **Possible Errors**: `BAD_REQUEST` ("Invalid two-factor code", "Enrol two-factor authentication first"), `UNAUTHENTICATED` (token without a session id: sign in again).
+- **Possible Errors**: `BAD_REQUEST` ("Invalid two-factor code", "Enrol two-factor authentication first"), `FORBIDDEN` `TOO_MANY_ATTEMPTS` (5 wrong codes within an hour, counted with `completeMfaSignIn`; wait `retryAfterSeconds`), `UNAUTHENTICATED` (token without a session id: sign in again).
 
 ### 2.26 Product types and attributes
 
@@ -4716,12 +4721,12 @@ Password change (`changeUserPassword`), password reset (`resetPassword`), a comp
 
 There is **no role hierarchy**. Each operation lists the roles it accepts, and a role not in the list gets `FORBIDDEN`. Most admin operations accept both `ADMIN` and `SUPER_ADMIN`; the exceptions are noted per operation (`createUser` is `SUPER_ADMIN` only; `getUserPayment`, `softDeletePayment`, `restorePayment`, `updateSubCategory`, `removeSubCategory` are `ADMIN` only; `cancelOrder`, `createReview`, `updateReview`, `deleteReview`, `verifyPayment`, `getMyPayments` are `USER` only).
 
-### Account Lockout Mechanism
+### Sign-in attempt limits
 
-- On failed login: `User.failedLoginAttempts` is incremented.
-- After 5 consecutive failures: the account is locked for 15 minutes.
-- On locked account login: `UNAUTHENTICATED` error with remaining seconds.
-- On successful login: the counter and lock are reset.
+- Every `signIn` counts against its email (a hash of it, in Redis), whether or not the email has an account, so the limit reveals nothing about which emails exist.
+- After 5 attempts within 15 minutes, further attempts (even with the right password) are `FORBIDDEN` with `reason: "TOO_MANY_ATTEMPTS"` and `retryAfterSeconds` until 15 minutes after the 5th.
+- A successful sign-in clears the count.
+- Second-factor codes have their own limits (3 per challenge, 5 wrong per account per hour): see `completeMfaSignIn`.
 
 ### Social Login Flow
 
@@ -5132,14 +5137,18 @@ GraphQL errors follow the standard Apollo format:
 
 | `code` | `reason` | Meaning | What to do |
 |---|---|---|---|
+| `UNAUTHENTICATED` | `ACCOUNT_INACTIVE` | The account is archived (after a correct password or social sign-in, on refresh and on MFA completion) | Tell the person to contact the store; do not retry |
 | `UNAUTHENTICATED` | `MFA_REQUIRED` | Password or social sign-in succeeded; second factor needed. `extensions.mfaChallenge` holds the challenge (5 minutes) | Ask for a code, call `completeMfaSignIn` |
 | `FORBIDDEN` | `MFA_ENROLLMENT_REQUIRED` | The staff role requires two-factor authentication and the user has not enrolled | Run the enrolment flow, then retry |
 | `FORBIDDEN` | `STEP_UP_REQUIRED` | Sensitive action without a two-factor verification in the last 10 minutes | Ask for a code, call `stepUp`, retry |
+| `FORBIDDEN` | `TOO_MANY_ATTEMPTS` | Too many sign-in attempts for the email (`signIn`) or wrong two-factor codes for the account (`completeMfaSignIn`, `stepUp`). `extensions.retryAfterSeconds` says how long to wait | Show the wait; do not retry before it ends |
 | `SERVICE_UNAVAILABLE` | `PAYMENT_PROVIDER_MISCONFIGURED` | Paystack rejected the store's secret key (`POST /payment/initialize`, payment verification, refunds). Nothing was charged or refunded | Tell the customer online payment is unavailable; staff fix the Paystack keys in the payment settings. A refund it hit is `FAILED` and can be sent again |
 | `SERVICE_UNAVAILABLE` | `IMAGE_STORAGE_UNAVAILABLE` | An image upload could not reach the image storage (credentials, rate limit or outage) | Retry later |
 | `SERVICE_UNAVAILABLE` | `SMS_UNAVAILABLE` | Phone verification while SMS is not configured | Offer another payment method |
 
 REST endpoints return the same `reason` field in their JSON error body.
+
+**Control characters (P10-S.3).** Text anywhere in a GraphQL operation (variables, nested inputs, JSON values and keys, or string literals in the query) must not contain control characters other than tab, line feed and carriage return: NUL (`\u0000`), the other C0 controls and DEL are refused before anything runs, HTTP **400** `BAD_USER_INPUT` "Text input must not contain control characters such as NUL (tab, line feed and carriage return are allowed)" (it was a 500 `INTERNAL_SERVER_ERROR` wherever the text reached the database).
 
 **Breaking changes (error handling)** `[breaking-api]`: a missing or invalid variable value is HTTP **400** `BAD_USER_INPUT` (it was HTTP 500 `INTERNAL_SERVER_ERROR`, because the query cost check failed on it first). Paystack rejecting the store's key is `SERVICE_UNAVAILABLE` (REST: **503**) with `reason: "PAYMENT_PROVIDER_MISCONFIGURED"` (was 502 `INTERNAL_SERVER_ERROR`). A failed image upload is **400** when the image storage refuses the file and **503** `IMAGE_STORAGE_UNAVAILABLE` otherwise (was 500). `SMS_UNAVAILABLE` now reaches the client with its message (it was masked as `INTERNAL_SERVER_ERROR`).
 

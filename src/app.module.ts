@@ -13,6 +13,7 @@ import { ApolloDriver, ApolloDriverConfig } from '@nestjs/apollo';
 import { ApolloServerPluginLandingPageLocalDefault } from '@apollo/server/plugin/landingPage/default';
 import { ApolloServerPluginLandingPageDisabled } from '@apollo/server/plugin/disabled';
 import { aliasLimitRule, depthLimitRule, queryCostPlugin } from './commons/graphql/query-limits';
+import { controlCharacterPlugin } from './commons/graphql/control-characters';
 import { CommonsModule } from './commons/commons.module';
 import { ProductsModule } from './products/products.module';
 import { CategoriesModule } from './categories/categories.module';
@@ -147,6 +148,7 @@ const THROTTLERS: ThrottlerOptions[] = [
             ? ApolloServerPluginLandingPageDisabled()
             : ApolloServerPluginLandingPageLocalDefault(),
           queryCostPlugin(),
+          controlCharacterPlugin(),
           graphqlMetricsPlugin(metrics),
           ...httpCachePlugins(),
         ],

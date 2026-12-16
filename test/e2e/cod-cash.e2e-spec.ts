@@ -333,4 +333,21 @@ describe('Cash-on-delivery cash: collection, remittance and report (e2e)', () =>
     expect(all.data!.cashRemittances).toHaveLength(4);
     expect(ofA.data!.cashRemittances).toEqual([{ riderId: riderA, collections: [{ id: collections.a3 }] }]);
   });
+
+  it('refuses a collector recording the remittance of their own cash (UAT-045), and lets a colleague receive it', async () => {
+    const cashier = await staffMember('cashier-counter@test.local', 'CASHIER');
+    const orderId = await order('59.00', ShipmentStatus.READY_FOR_PICKUP);
+    await prisma.order.update({ where: { id: orderId }, data: { fulfillmentType: 'PICKUP' } });
+    const collected = await recordCod(orderId, cashier.id, '59.00');
+    expect(collected.errors).toBeUndefined();
+    const collectionId = (await prisma.cashCollection.findFirstOrThrow({ where: { orderId } })).id;
+
+    const own = await remit(cashier.id, '50.00', [collectionId], 'Short at the counter', cashier.token);
+
+    expect([codeOf(own), reasonOf(own)]).toEqual(['FORBIDDEN', 'SELF_REMITTANCE']);
+    expect(await prisma.cashRemittance.count({ where: { riderId: cashier.id } })).toBe(0);
+    const byColleague = await remit(cashier.id, '59.00', [collectionId]);
+    expect(byColleague.errors).toBeUndefined();
+    expect(byColleague.data!.recordCashRemittance).toMatchObject({ riderId: cashier.id, receivedById: 'seed_admin' });
+  });
 });

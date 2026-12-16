@@ -1,7 +1,7 @@
 import { ForbiddenException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { AuthorizationGuard } from './authorization.guard';
-import { CustomerOnly, RequirePermission, RequireStepUp } from './policy.decorators';
+import { CustomerOnly, RequirePermission, RequirePermissionWhen, RequireStepUp } from './policy.decorators';
 import { CUSTOMER_ACCESS, staffAccessFor } from './staff-access';
 import { graphqlContext, httpContext } from '../../../test/helpers/execution-context.helper';
 import { STEP_UP_WINDOW_MS } from '../mfa/step-up.store';
@@ -26,6 +26,12 @@ class AdminController {
   @RequirePermission('catalog.product.write')
   @RequireStepUp({ label: 'price is set', applies: (args) => args.price != null })
   editProduct() {
+    return 'ok';
+  }
+
+  @RequirePermission('catalog.product.write')
+  @RequirePermissionWhen({ label: 'price is set', applies: (args) => args.price != null }, 'catalog.price.write')
+  editVariant() {
     return 'ok';
   }
 
@@ -209,6 +215,26 @@ describe('AuthorizationGuard', () => {
     it('does not apply otherwise', async () => {
       await expect(guard.canActivate(context({ name: 'Renamed' }))).resolves.toBe(true);
       expect(stepUpStore.lastVerifiedAt).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('conditional permission (GraphQL arguments)', () => {
+    const clerk = staffAccessFor({ key: 'CLERK', permissions: ['catalog.product.write'], mfaRequired: false });
+    const pricer = staffAccessFor({
+      key: 'PRICER',
+      permissions: ['catalog.product.write', 'catalog.price.write'],
+      mfaRequired: false,
+    });
+    const context = (access: typeof clerk, args: object) =>
+      graphqlContext({ user: notEnrolled, access }, AdminController.prototype.editVariant, AdminController, args);
+
+    it('needs the extra permission only when the condition matches, and names it', async () => {
+      const error = await guard.canActivate(context(clerk, { price: '1.00' })).catch((e: unknown) => e);
+
+      expect(error).toBeInstanceOf(ForbiddenException);
+      expect((error as ForbiddenException).message).toMatch(/catalog\.price\.write/);
+      await expect(guard.canActivate(context(clerk, { name: 'Renamed' }))).resolves.toBe(true);
+      await expect(guard.canActivate(context(pricer, { price: '1.00' }))).resolves.toBe(true);
     });
   });
 });

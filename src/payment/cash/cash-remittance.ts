@@ -1,9 +1,10 @@
-import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { Prisma } from '../../generated/prisma/client';
 import { COLLECTED_AT_CLOCK_SKEW_MS, RIDER_NOT_STAFF } from './cash-collection';
 
 export const DISCREPANCY_NOTE_REQUIRED = 'DISCREPANCY_NOTE_REQUIRED';
 export const COLLECTION_ALREADY_REMITTED = 'COLLECTION_ALREADY_REMITTED';
+export const SELF_REMITTANCE = 'SELF_REMITTANCE';
 
 export enum DiscrepancyKind {
   SHORT = 'SHORT',
@@ -51,6 +52,17 @@ export function assertRemittanceNotEmpty(collectionIds: string[], amount: Prisma
   }
   if (new Set(collectionIds).size !== collectionIds.length) {
     throw new BadRequestException('A collection is listed more than once');
+  }
+}
+
+/** Separation of duties: whoever collected the cash never also confirms handing it in, so a shortfall has a witness. */
+export function assertSeparateReceiver(riderId: string, receivedById: string): void {
+  if (riderId === receivedById) {
+    throw new ForbiddenException({
+      message:
+        'You cannot receive your own cash: another staff member with cod.cash.manage must record this remittance',
+      extensions: { reason: SELF_REMITTANCE },
+    });
   }
 }
 

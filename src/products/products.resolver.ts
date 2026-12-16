@@ -21,7 +21,12 @@ import { VariantsLoader } from './loaders/variants.loader';
 import { ReviewsLoader } from './loaders/reviews.loader';
 import { Variant } from '../variant/entities/variant.entity';
 import { Review } from '../review/entities/review.entity';
-import { RequirePermission, RequireStepUp, StepUpCondition } from '../iam/authorization/policy.decorators';
+import {
+  RequirePermission,
+  RequirePermissionWhen,
+  RequireStepUp,
+  StepUpCondition,
+} from '../iam/authorization/policy.decorators';
 import { ProductType } from '../product-types/entities/product-type.entity';
 import { ProductTypesLoader } from '../product-types/product-types.loader';
 
@@ -62,7 +67,7 @@ export class ProductsResolver {
     private readonly productTypesLoader: ProductTypesLoader,
   ) {}
 
-  @RequirePermission('catalog.product.write')
+  @RequirePermission('catalog.product.write', 'catalog.price.write')
   @Mutation(() => Product)
   createProduct(
     @ActiveUser('id') actorId: string,
@@ -73,6 +78,7 @@ export class ProductsResolver {
   }
 
   @RequirePermission('catalog.product.write')
+  @RequirePermissionWhen(CHANGES_PRICES, 'catalog.price.write')
   @RequireStepUp(CHANGES_PRICES)
   @Mutation(() => Product)
   updateProduct(

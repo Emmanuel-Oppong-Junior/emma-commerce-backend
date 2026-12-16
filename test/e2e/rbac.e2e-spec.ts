@@ -242,6 +242,45 @@ describe('Permission-based RBAC (e2e)', () => {
     });
   });
 
+  describe('pricing (UAT-052)', () => {
+    it('keeps prices to catalog.price.write: an Inventory clerk, enrolled and stepped up, edits but never prices', async () => {
+      const clerk = await newCustomer('clerk-pricing@example.com');
+      expect((await assign(clerk.id, 'INVENTORY_CLERK', ownerToken)).body.errors).toBeUndefined();
+      const started = await gql('mutation { startMfaEnrollment { secret } }', clerk.token);
+      const confirmed = await gql(
+        'mutation C($code: String!) { confirmMfaEnrollment(code: $code) { recoveryCodes } }',
+        clerk.token,
+        { code: totp(base32Decode(started.body.data.startMfaEnrollment.secret), Date.now()) },
+      );
+      expect(confirmed.body.errors).toBeUndefined();
+
+      const reprice = await gql(
+        'mutation { updateVariant(input: { id: "seed_var1", basePrice: "1.00" }) { id } }',
+        clerk.token,
+      );
+      const create = await gql(
+        'mutation { createVariant(input: { productId: "seed_prod1", basePrice: "1.00", quantity: 0 }) { id } }',
+        clerk.token,
+      );
+      const taxability = await gql(
+        'mutation { updateProduct(productId: "seed_prod1", updateProductInput: { isTaxable: true }) { id } }',
+        clerk.token,
+      );
+      const plainEdit = await gql(
+        'mutation { updateVariant(input: { id: "seed_var1", lowStockThreshold: 7 }) { lowStockThreshold } }',
+        clerk.token,
+      );
+
+      for (const res of [reprice, create, taxability]) expect(res.body.errors[0].extensions.code).toBe('FORBIDDEN');
+      for (const res of [reprice, taxability]) expect(res.body.errors[0].message).toMatch(/catalog\.price\.write/);
+      expect(plainEdit.body.errors).toBeUndefined();
+      const variant = await prisma.variant.findUniqueOrThrow({ where: { id: 'seed_var1' } });
+      expect(variant.basePrice?.toFixed(2)).toBe('999.99');
+      const clerkRole = await prisma.staffRole.findUniqueOrThrow({ where: { key: 'INVENTORY_CLERK' } });
+      expect(clerkRole.permissions).not.toContain('catalog.price.write');
+    });
+  });
+
   describe('customers', () => {
     it('keep their self-service access and cannot reach staff operations', async () => {
       const own = await gql('{ userProfile { email } getMyPayments { id } }', customerToken);

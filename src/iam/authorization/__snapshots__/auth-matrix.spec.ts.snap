@@ -61,7 +61,7 @@ Mutation createOrder                     authenticated
 Mutation createPathRedirect              permission: content.manage
 Mutation createPickupLocation            permission: shipping.manage
 Mutation createPriceList                 permission: pricelist.manage; step-up
-Mutation createProduct                   permission: catalog.product.write
+Mutation createProduct                   permission: catalog.product.write + catalog.price.write
 Mutation createProductType               permission: catalog.taxonomy.write
 Mutation createPromotion                 permission: promotion.manage; step-up
 Mutation createPurchaseOrder             permission: purchasing.manage
@@ -78,7 +78,7 @@ Mutation createSupplier                  permission: purchasing.manage
 Mutation createTag                       permission: catalog.taxonomy.write
 Mutation createTax                       permission: tax.manage; step-up
 Mutation createUser                      permission: staff.manage; step-up when createUserInput.role is ADMIN (grants the Manager role)
-Mutation createVariant                   permission: catalog.product.write
+Mutation createVariant                   permission: catalog.product.write + catalog.price.write
 Mutation deArchiveUser                   permission: user.manage
 Mutation deleteAddress                   authenticated
 Mutation deleteBanner                    permission: content.manage
@@ -208,7 +208,7 @@ Mutation updateNotificationPreference    authenticated
 Mutation updatePaymentMethods            permission: payment.settings.manage; step-up
 Mutation updatePickupLocation            permission: shipping.manage
 Mutation updatePriceList                 permission: pricelist.manage; step-up
-Mutation updateProduct                   permission: catalog.product.write; step-up when updateProductInput.isTaxable is set
+Mutation updateProduct                   permission: catalog.product.write; catalog.price.write when updateProductInput.isTaxable is set; step-up when updateProductInput.isTaxable is set
 Mutation updateProductType               permission: catalog.taxonomy.write
 Mutation updatePromotion                 permission: promotion.manage; step-up
 Mutation updatePurchaseOrder             permission: purchasing.manage
@@ -226,7 +226,7 @@ Mutation updateSupplier                  permission: purchasing.manage
 Mutation updateTag                       permission: catalog.taxonomy.write
 Mutation updateTax                       permission: tax.manage; step-up
 Mutation updateUser                      permission: user.manage
-Mutation updateVariant                   permission: catalog.product.write; step-up when input.basePrice is set
+Mutation updateVariant                   permission: catalog.product.write; catalog.price.write when input.basePrice is set; step-up when input.basePrice is set
 Mutation updateVelocityLimits            permission: payment.settings.manage; step-up
 Mutation verifyEmail                     public
 Mutation verifyGuestPayment              public

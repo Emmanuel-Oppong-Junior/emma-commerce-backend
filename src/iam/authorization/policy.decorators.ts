@@ -6,6 +6,7 @@ import { CUSTOMER_ACCESS, StaffAccess } from './staff-access';
 export const PERMISSIONS_KEY = 'requiredPermissions';
 export const CUSTOMER_ONLY_KEY = 'customerOnly';
 export const STEP_UP_KEY = 'requireStepUp';
+export const CONDITIONAL_PERMISSIONS_KEY = 'conditionalPermissions';
 
 /** Limits step-up to calls whose GraphQL arguments make them sensitive (e.g. a price change in a product edit). */
 export interface StepUpCondition {
@@ -13,9 +14,18 @@ export interface StepUpCondition {
   applies: (args: Record<string, unknown>) => boolean;
 }
 
+export interface ConditionalPermissions {
+  condition: StepUpCondition;
+  permissions: Permission[];
+}
+
 /** The signed-in user needs every listed permission. Implies a Bearer token. */
 export const RequirePermission = (...permissions: [Permission, ...Permission[]]) =>
   SetMetadata(PERMISSIONS_KEY, permissions);
+
+/** On top of @RequirePermission: calls whose arguments match `condition` also need every listed permission. */
+export const RequirePermissionWhen = (condition: StepUpCondition, ...permissions: [Permission, ...Permission[]]) =>
+  SetMetadata(CONDITIONAL_PERMISSIONS_KEY, { condition, permissions } satisfies ConditionalPermissions);
 
 /**
  * Sensitive action (ADR-0013): the session must have passed a two-factor verification (stepUp, MFA sign-in or

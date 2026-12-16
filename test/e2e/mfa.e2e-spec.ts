@@ -218,6 +218,54 @@ describe('Two-factor authentication and step-up (e2e)', () => {
       expect(await prisma.auditLog.count({ where: { entityId: user.id, action: 'MFA_RECOVERY_CODE_USED' } })).toBe(1);
     });
 
+    describe('failed second-factor attempts (UAT-070)', () => {
+      const enrolledStaff = async (address: string) => {
+        const staff = await newStaff(address, 'MANAGER');
+        const { secret: staffSecret } = await enrol(staff.token);
+        await prisma.user.update({ where: { email: address }, data: { mfaLastUsedStep: null } });
+        return { token: staff.token, code: () => totp(base32Decode(staffSecret), Date.now()) };
+      };
+      const challengeOf = async (address: string) => (await signIn(address)).body.errors[0].extensions.mfaChallenge;
+      const wrongFor = (code: string) => (code === '000000' ? '111111' : '000000');
+
+      it('voids a challenge after three wrong codes, even for the right code', async () => {
+        const address = 'mfa-guess-challenge@example.com';
+        const staff = await enrolledStaff(address);
+        const mfaChallenge = await challengeOf(address);
+
+        for (let i = 0; i < 3; i++) await complete(mfaChallenge, wrongFor(staff.code()));
+        const voided = await complete(mfaChallenge, staff.code());
+        const fresh = await complete(await challengeOf(address), staff.code());
+
+        expect(voided.body.errors[0]).toMatchObject({
+          message: 'Invalid or expired challenge',
+          extensions: { code: 'UNAUTHENTICATED' },
+        });
+        expect(fresh.body.errors).toBeUndefined();
+      });
+
+      it('cools the account down after five wrong codes across challenges, for sign-in and step-up alike', async () => {
+        const address = 'mfa-guess-account@example.com';
+        const staff = await enrolledStaff(address);
+        const first = await challengeOf(address);
+        const second = await challengeOf(address);
+
+        for (let i = 0; i < 3; i++) await complete(first, wrongFor(staff.code()));
+        for (let i = 0; i < 2; i++) await complete(second, wrongFor(staff.code()));
+        const locked = await complete(await challengeOf(address), staff.code());
+        const lockedStepUp = await stepUp(staff.token, staff.code());
+
+        for (const res of [locked, lockedStepUp]) {
+          expect(res.body.errors[0]).toMatchObject({
+            extensions: { code: 'FORBIDDEN', reason: 'TOO_MANY_ATTEMPTS', retryAfterSeconds: expect.any(Number) },
+          });
+        }
+        expect(locked.body.errors[0].extensions.retryAfterSeconds).toBeGreaterThan(55 * 60);
+        const keys = await redis.keys('auth:attempts:*');
+        expect(keys.some((key) => key.includes(address))).toBe(false);
+      });
+    });
+
     describe('social sign-in', () => {
       let fetchMock: jest.SpyInstance;
 

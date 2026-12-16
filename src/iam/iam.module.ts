@@ -19,6 +19,7 @@ import { MfaService } from './mfa/mfa.service';
 import { MfaRepository } from './mfa/mfa.repository';
 import { MfaResolver } from './mfa/mfa.resolver';
 import { StepUpStore } from './mfa/step-up.store';
+import { AttemptCounter } from './attempts/attempt-counter';
 import { GuestOrderClaimsModule } from '../guest-checkout/guest-order-claims.service';
 import { ReferralsModule } from '../referrals/referrals.module';
 
@@ -43,6 +44,7 @@ import { ReferralsModule } from '../referrals/referrals.module';
     MfaRepository,
     MfaResolver,
     StepUpStore,
+    AttemptCounter,
     {
       provide: APP_GUARD,
       useClass: AuthenticationGuard,

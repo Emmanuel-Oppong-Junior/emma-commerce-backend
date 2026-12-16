@@ -10,6 +10,7 @@ import {
   assertReceivedAt,
   assertRemittanceNotEmpty,
   assertRemittingRider,
+  assertSeparateReceiver,
   discrepancyKind,
   remittanceNote,
   remittanceTotals,
@@ -70,6 +71,7 @@ export class CashService {
    */
   async recordRemittance(params: RecordRemittanceParams, receivedById: string): Promise<RemittanceRecord> {
     const { riderId, amount, collectionIds } = params;
+    assertSeparateReceiver(riderId, receivedById);
     assertRemittanceNotEmpty(collectionIds, amount);
     const now = new Date();
     const receivedAt = params.receivedAt ?? now;
