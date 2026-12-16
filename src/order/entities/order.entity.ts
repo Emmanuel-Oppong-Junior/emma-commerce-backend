@@ -124,8 +124,18 @@ export class Order {
   })
   contactName?: string | null;
 
-  @Field({ description: 'Contact phone number for delivery coordination' })
-  contactPhone: string;
+  @Field(() => String, {
+    nullable: true,
+    description: 'Contact phone number for delivery coordination; null only on a walk-in counter sale without one',
+  })
+  contactPhone: string | null;
+
+  @Field(() => ID, {
+    nullable: true,
+    description: 'Counter sales (paymentMethod IN_STORE): the cashier who sold it (staff with order.view)',
+    middleware: [staffWith('order.view')],
+  })
+  placedById?: string | null;
 
   @Field(() => ID, { nullable: true, description: 'Set when fulfillmentType is DELIVERY' })
   shippingAddressId?: string;

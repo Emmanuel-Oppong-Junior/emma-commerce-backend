@@ -88,7 +88,8 @@ export function toRiderDelivery(row: RiderDeliveryRow): RiderDelivery {
     status: row.status,
     orderNumber: order.orderNumber,
     recipientName: text(snapshot, 'recipientName'),
-    recipientPhone: text(snapshot, 'phone') ?? order.contactPhone,
+    // A delivery order always has a contact phone (CHECK Order_contact_phone: only counter sales lack one).
+    recipientPhone: text(snapshot, 'phone') ?? order.contactPhone!,
     address,
     items: row.items.map(({ quantity, orderItem }) => ({
       productName: orderItem.productName,

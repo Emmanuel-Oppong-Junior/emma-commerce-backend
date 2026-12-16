@@ -25,6 +25,8 @@ import { ShipmentsRepository } from './shipments.repository';
 import { ShipmentsResolver } from './shipments.resolver';
 import { OrderTrackingResolver } from './order-tracking.resolver';
 import { OrderCompletionModule } from './completion/order-completion.module';
+import { OrderReceiptRepository } from './receipt/order-receipt.repository';
+import { OrderReceiptResolver } from './receipt/order-receipt.resolver';
 
 @Module({
   providers: [
@@ -39,6 +41,8 @@ import { OrderCompletionModule } from './completion/order-completion.module';
     ShipmentsRepository,
     ShipmentsResolver,
     OrderTrackingResolver,
+    OrderReceiptRepository,
+    OrderReceiptResolver,
   ],
   imports: [
     CartModule,

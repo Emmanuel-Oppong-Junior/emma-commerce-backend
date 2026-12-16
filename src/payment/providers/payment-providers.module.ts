@@ -7,6 +7,7 @@ import { PaymentSettingsResolver } from '../settings/payment-settings.resolver';
 import { PaystackClient } from '../paystack.client';
 import { PaystackAdapter } from './paystack.adapter';
 import { CashOnDeliveryAdapter } from './cash-on-delivery.adapter';
+import { InStoreAdapter } from './in-store.adapter';
 import { PaymentProviderRegistry } from './payment-provider.registry';
 
 /**
@@ -19,6 +20,7 @@ import { PaymentProviderRegistry } from './payment-provider.registry';
     PaystackClient,
     PaystackAdapter,
     CashOnDeliveryAdapter,
+    InStoreAdapter,
     PaymentProviderRegistry,
     PaymentSettingsRepository,
     PaymentSettingsService,

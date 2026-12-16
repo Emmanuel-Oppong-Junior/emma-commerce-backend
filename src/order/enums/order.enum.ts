@@ -40,9 +40,13 @@ registerEnumType(PaymentIntentStatusEnum, { name: 'OrderPaymentStatus' });
 export enum OrderPaymentMethodEnum {
   ONLINE = 'ONLINE',
   CASH_ON_DELIVERY = 'CASH_ON_DELIVERY',
+  IN_STORE = 'IN_STORE',
 }
 
-registerEnumType(OrderPaymentMethodEnum, { name: 'OrderPaymentMethod' });
+registerEnumType(OrderPaymentMethodEnum, {
+  name: 'OrderPaymentMethod',
+  valuesMap: { IN_STORE: { description: 'A walk-in sale at the shop counter (recordCounterSale); never at checkout' } },
+});
 
 export enum FulfillmentTypeEnum {
   DELIVERY = 'DELIVERY',

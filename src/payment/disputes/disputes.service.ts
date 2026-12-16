@@ -8,6 +8,7 @@ import {
   Prisma,
 } from '../../generated/prisma/client';
 import { AuditService } from '../../commons/audit.service';
+import { paidInPerson } from '../providers/paid-in-person';
 import { LoggerService } from '../../commons/logger.service';
 import { OutboxService } from '../../outbox/outbox.service';
 import { capturedAmount, RefundLedger } from '../../returns/refund-cap';
@@ -285,8 +286,8 @@ function assertDisputable(
   amount: Prisma.Decimal,
 ): asserts attempt is DisputedAttempt {
   if (!attempt) throw new NotFoundException(`Payment "${paymentId}" not found`);
-  if (attempt.provider === PaymentProvider.CASH_ON_DELIVERY) {
-    throw new BadRequestException(`Payment "${paymentId}" is cash on delivery; only online payments can be disputed`);
+  if (paidInPerson(attempt.provider)) {
+    throw new BadRequestException(`Payment "${paymentId}" was paid in person; only online payments can be disputed`);
   }
   if (attempt.status !== PaymentStatus.CAPTURED) {
     throw new ConflictException(`Payment "${paymentId}" is ${attempt.status}; only a captured payment can be disputed`);

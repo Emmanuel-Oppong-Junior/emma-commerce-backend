@@ -14,6 +14,7 @@ import {
   ReturnStatus,
 } from '../generated/prisma/client';
 import { autoRefundKey } from '../payment/payment-verification';
+import { refundMethodFor } from '../payment/providers/paid-in-person';
 import { intentAllowedFrom, statusAfterRefunds } from '../payment/payment-intent-status';
 import { transitionOrder } from '../order/order-transition';
 import { OrderCompletion } from '../order/completion/order-completion.service';
@@ -145,8 +146,7 @@ export class RefundRepository {
       }
 
       const plan = planRefund(await this.refundableOrder(tx, request.orderId, ledger), request.parts);
-      const method =
-        ledger.attempt.provider === PaymentProvider.CASH_ON_DELIVERY ? RefundMethod.CASH : RefundMethod.PROVIDER;
+      const method = refundMethodFor(ledger.attempt.provider);
       await check(tx, ledger, plan, method);
       const refund = await tx.refund.create({
         data: {
@@ -234,7 +234,7 @@ export class RefundRepository {
       if (!payment) {
         throw new BadRequestException(`Order "${returnRequest.orderId}" has no captured payment to refund`);
       }
-      const method = payment.provider === PaymentProvider.CASH_ON_DELIVERY ? RefundMethod.CASH : RefundMethod.PROVIDER;
+      const method = refundMethodFor(payment.provider);
       const left = await transitionReturn(
         tx,
         returnRequest.id,

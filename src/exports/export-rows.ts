@@ -147,7 +147,7 @@ export interface OrderExportRow {
   customer: {
     name: string | null;
     email: string | null;
-    phone: string;
+    phone: string | null;
     address: Prisma.JsonValue | null;
   };
 }

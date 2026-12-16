@@ -125,7 +125,10 @@ export class OrdersRepository {
       couponCodeId?: string;
       paymentMethod?: PaymentMethod;
       contactEmail: string | null;
-      contactPhone: string;
+      /** Null only for a walk-in counter sale (P10-W.1). */
+      contactPhone: string | null;
+      /** The cashier of a counter sale (P10-W.1), who is also the actor of its first history event. */
+      placedById?: string;
       codPhone?: string;
       stockLocationId?: string;
       shippingZoneName?: string;
@@ -161,6 +164,7 @@ export class OrdersRepository {
         guestPhone: orderDetails.guestPhone,
         guestPhoneVerifiedAt: orderDetails.guestPhoneVerifiedAt,
         contactName: orderDetails.contactName,
+        placedById: orderDetails.placedById,
         loyaltyPointsRedeemed: snapshot.loyaltyRedemption?.points ?? 0,
         stockLocationId: orderDetails.stockLocationId,
         shippingZoneId: snapshot.shippingZoneId,
@@ -172,7 +176,7 @@ export class OrdersRepository {
         deliveryDate: snapshot.delivery?.slot ? new Date(`${snapshot.delivery.slot.date}T00:00:00Z`) : null,
         deliveryWindowStart: snapshot.delivery?.slot?.startMinute ?? null,
         deliveryWindowEnd: snapshot.delivery?.slot?.endMinute ?? null,
-        statusEvents: { create: { from: null, to: OrderStatus.PLACED, actorId: userId } },
+        statusEvents: { create: { from: null, to: OrderStatus.PLACED, actorId: orderDetails.placedById ?? userId } },
       },
     });
     for (const [index, line] of snapshot.lines.entries()) {

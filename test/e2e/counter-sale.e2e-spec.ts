@@ -1,0 +1,370 @@
+import { INestApplication } from '@nestjs/common';
+import { PrismaService } from '../../src/prisma/prisma.service';
+import { createTestApp } from '../helpers/app.helper';
+import { gqlRequest } from '../helpers/graphql.helper';
+import { resetDb, seedMinimal } from '../helpers/db.helper';
+import { signInAdmin, signInUser, signUpUser } from '../helpers/auth.helper';
+
+type GqlBody = {
+  data?: Record<string, any>;
+  errors?: { message: string; extensions?: { code?: string; reason?: string } }[];
+};
+
+const PICKUP = 'counter_pickup_osu';
+const SHOP_STOCK = 10;
+
+const RECEIPT_FIELDS = `orderNumber storeLegalName storeTin storeAddress customerName
+  lines { productName sku quantity unitPrice { amount } lineTotal { amount } tax { amount } }
+  taxes { name rate amount { amount } }
+  subtotal { amount } taxTotal { amount } grandTotal { amount }
+  paymentMethod paymentReference amountTendered { amount } change { amount } html`;
+
+// P10-W.1 on real Postgres: a cashier sells to a customer standing in the shop; the sale is priced by the checkout
+// engine, paid at once in cash or mobile money, takes the stock off the shop's location and ends COMPLETED.
+describe('Counter sales (P10-W.1, e2e)', () => {
+  let app: INestApplication;
+  let prisma: PrismaService;
+  let adminToken: string;
+  let cashier: { id: string; token: string };
+  let supportToken: string;
+  let customerToken: string;
+  let shopId: string;
+  let variantId: string;
+  let momoSeq = 0;
+
+  const gql = async (query: string, token: string, variables?: Record<string, unknown>): Promise<GqlBody> =>
+    (await gqlRequest(app, query, variables, token).expect(200)).body as GqlBody;
+  const codeOf = (body: GqlBody) => body.errors?.[0]?.extensions?.code;
+  const reasonOf = (body: GqlBody) => body.errors?.[0]?.extensions?.reason;
+
+  const staffMember = async (email: string, roleKey: string): Promise<{ id: string; token: string }> => {
+    const { accessToken } = await signUpUser(app, { email, password: 'Str0ng!Passw0rd', name: email.split('@')[0] });
+    const user = await prisma.user.findUniqueOrThrow({ where: { email } });
+    const [store, role] = await Promise.all([
+      prisma.store.findFirstOrThrow(),
+      prisma.staffRole.findUniqueOrThrow({ where: { key: roleKey } }),
+    ]);
+    await prisma.storeMembership.create({ data: { userId: user.id, storeId: store.id, roleId: role.id } });
+    return { id: user.id, token: accessToken };
+  };
+
+  const quote = (input: Record<string, unknown>, token = cashier.token) =>
+    gql(
+      `query($input: CounterSaleQuoteInput!) { counterSaleQuote(input: $input) {
+        quoteHash grandTotal { amount } taxTotal { amount } lines { lineIndex variantId quantity } } }`,
+      token,
+      { input: { pickupLocationId: PICKUP, ...input } },
+    );
+
+  const record = (
+    input: Record<string, unknown>,
+    token = cashier.token,
+    receipt = `receipt { ${RECEIPT_FIELDS} cashierName }`,
+  ) =>
+    gql(
+      `mutation($input: RecordCounterSaleInput!) { recordCounterSale(input: $input) {
+        id orderNumber status paymentMethod fulfillmentType stockLocationId grandTotal { amount } ${receipt} } }`,
+      token,
+      { input: { pickupLocationId: PICKUP, ...input } },
+    );
+
+  const sell = async (
+    lines: { variantId: string; quantity: number }[],
+    payment: Record<string, unknown>,
+    extra = {},
+  ) => {
+    const priced = await quote({ lines, ...extra });
+    expect(priced.errors).toBeUndefined();
+    const body = await record({ lines, quoteHash: priced.data!.counterSaleQuote.quoteHash, ...payment, ...extra });
+    expect(body.errors).toBeUndefined();
+    return body.data!.recordCounterSale as Record<string, any>;
+  };
+
+  const levelAt = async (locationId: string) =>
+    (await prisma.stockLevel.findUnique({
+      where: { variantId_locationId: { variantId, locationId } },
+      select: { onHand: true, reserved: true },
+    })) ?? { onHand: 0, reserved: 0 };
+
+  const nextMomoRef = () => `MP${Date.now()}${(momoSeq += 1)}`;
+
+  beforeAll(async () => {
+    ({ app, prisma } = await createTestApp());
+    await resetDb(prisma);
+    await seedMinimal(prisma);
+    await prisma.tax.create({ data: { id: 'counter_vat', name: 'VAT', rate: '0.15' } });
+    await prisma.store.updateMany({
+      data: {
+        legalName: 'Emma Retail Ltd',
+        tin: 'C0012345678',
+        addressStreet: '1 Oxford St',
+        addressCity: 'Accra',
+        addressRegion: 'GREATER_ACCRA',
+      },
+    });
+    await prisma.product.create({
+      data: {
+        id: 'counter_prod',
+        name: 'Counter <Speaker>',
+        images: [],
+        isActive: true,
+        isTaxable: true,
+        status: 'PUBLISHED',
+        variants: {
+          create: { id: 'counter_var', sku: 'CTR-001', price: 115, basePrice: 115, lowStockThreshold: 0 },
+        },
+      },
+    });
+    variantId = 'counter_var';
+    await prisma.pickupLocation.create({
+      data: {
+        id: PICKUP,
+        name: 'Osu shop',
+        address: '1 Oxford St',
+        city: 'Accra',
+        region: 'GREATER_ACCRA',
+        country: 'Ghana',
+      },
+    });
+
+    adminToken = await signInAdmin(app);
+    customerToken = await signInUser(app);
+    cashier = await staffMember('cashier-walkin@test.local', 'CASHIER');
+    supportToken = (await staffMember('support-walkin@test.local', 'SUPPORT')).token;
+
+    const created = await gql(
+      'mutation { createStockLocation(input: { name: "Osu shop floor", type: BRANCH }) { id } }',
+      adminToken,
+    );
+    expect(created.errors).toBeUndefined();
+    shopId = created.data!.createStockLocation.id as string;
+    const listed = await gql(
+      `mutation { setPickupLocationFulfilmentLocations(pickupLocationId: "${PICKUP}", input: { locationIds: ["${shopId}"] }) { id } }`,
+      adminToken,
+    );
+    expect(listed.errors).toBeUndefined();
+    const restocked = await gql(
+      `mutation { restockVariant(input: { variantId: "${variantId}", quantity: ${SHOP_STOCK}, locationId: "${shopId}" }) { id } }`,
+      adminToken,
+    );
+    expect(restocked.errors).toBeUndefined();
+  });
+
+  afterAll(() => app.close());
+
+  it('sells for cash with change: COMPLETED at once, stock off the shop location, cash collected by the cashier, audited', async () => {
+    const before = await levelAt(shopId);
+
+    const sale = await sell(
+      [{ variantId, quantity: 2 }],
+      { paymentMethod: 'CASH', amountTendered: '250.00' },
+      {
+        walkInName: 'Kojo Walk-in',
+      },
+    );
+
+    expect(sale).toMatchObject({
+      status: 'COMPLETED',
+      paymentMethod: 'IN_STORE',
+      fulfillmentType: 'PICKUP',
+      stockLocationId: shopId,
+      grandTotal: { amount: '230.00' },
+    });
+    expect(sale.receipt).toMatchObject({
+      orderNumber: sale.orderNumber,
+      storeLegalName: 'Emma Retail Ltd',
+      storeTin: 'C0012345678',
+      customerName: 'Kojo Walk-in',
+      cashierName: 'cashier-walkin',
+      lines: [
+        {
+          productName: 'Counter <Speaker>',
+          sku: 'CTR-001',
+          quantity: 2,
+          unitPrice: { amount: '115.00' },
+          lineTotal: { amount: '230.00' },
+          tax: { amount: '30.00' },
+        },
+      ],
+      taxes: [{ name: 'VAT', amount: { amount: '30.00' } }],
+      taxTotal: { amount: '30.00' },
+      grandTotal: { amount: '230.00' },
+      paymentMethod: 'CASH',
+      amountTendered: { amount: '250.00' },
+      change: { amount: '20.00' },
+    });
+    expect(sale.receipt.storeAddress).toContain('1 Oxford St');
+    expect(sale.receipt.html).toContain('Counter &lt;Speaker&gt;');
+    expect(sale.receipt.html).not.toContain('Counter <Speaker>');
+    expect(sale.receipt.html).toContain('cashier-walkin');
+
+    const order = await prisma.order.findUniqueOrThrow({
+      where: { id: sale.id },
+      select: {
+        userId: true,
+        placedById: true,
+        contactName: true,
+        contactPhone: true,
+        shipments: { select: { status: true } },
+      },
+    });
+    expect(order).toMatchObject({
+      userId: null,
+      placedById: cashier.id,
+      contactName: 'Kojo Walk-in',
+      contactPhone: null,
+    });
+    expect(order.shipments).toEqual([{ status: 'DELIVERED' }]);
+    expect(await levelAt(shopId)).toEqual({ onHand: before.onHand - 2, reserved: 0 });
+    expect(
+      await prisma.stockMovement.findMany({
+        where: { refType: 'Order', refId: sale.id, reason: 'SALE' },
+        select: { locationId: true, onHandDelta: true, reservedDelta: true },
+      }),
+    ).toEqual([{ locationId: shopId, onHandDelta: -2, reservedDelta: -2 }]);
+    const collection = await prisma.cashCollection.findFirstOrThrow({ where: { orderId: sale.id } });
+    expect(collection).toMatchObject({ riderId: cashier.id, recordedById: cashier.id });
+    expect(collection.amount.toFixed(2)).toBe('230.00');
+    expect(collection.amountTendered?.toFixed(2)).toBe('250.00');
+    expect(
+      await prisma.auditLog.count({
+        where: { entity: 'Order', entityId: sale.id, action: 'CREATE', userId: cashier.id },
+      }),
+    ).toBe(1);
+  });
+
+  it('puts the cashier’s takings in the cash report until they are remitted', async () => {
+    const from = new Date(Date.now() - 60 * 60 * 1000).toISOString();
+    const to = new Date(Date.now() + 60 * 60 * 1000).toISOString();
+
+    const report = await gql(
+      `{ codCashReport(input: { from: "${from}", to: "${to}", riderId: "${cashier.id}" }) {
+        riders { riderId collectionsCount collectedTotal { amount } outstandingCount } } }`,
+      adminToken,
+    );
+
+    expect(report.errors).toBeUndefined();
+    expect(report.data!.codCashReport.riders).toEqual([
+      { riderId: cashier.id, collectionsCount: 1, collectedTotal: { amount: '230.00' }, outstandingCount: 1 },
+    ]);
+  });
+
+  it('sells for mobile money with the payer’s reference, and refuses the same reference twice', async () => {
+    const reference = nextMomoRef();
+
+    const sale = await sell([{ variantId, quantity: 1 }], {
+      paymentMethod: 'MOBILE_MONEY',
+      mobileMoneyReference: reference,
+    });
+    const priced = await quote({ lines: [{ variantId, quantity: 1 }] });
+    const again = await record({
+      lines: [{ variantId, quantity: 1 }],
+      quoteHash: priced.data!.counterSaleQuote.quoteHash,
+      paymentMethod: 'MOBILE_MONEY',
+      mobileMoneyReference: reference,
+    });
+
+    expect(sale.status).toBe('COMPLETED');
+    expect(sale.receipt).toMatchObject({
+      paymentMethod: 'MOBILE_MONEY',
+      paymentReference: reference,
+      amountTendered: null,
+      change: null,
+    });
+    expect(await prisma.cashCollection.count({ where: { orderId: sale.id } })).toBe(0);
+    expect(
+      await prisma.paymentAttempt.findFirstOrThrow({
+        where: { intent: { orderId: sale.id } },
+        select: { provider: true, status: true },
+      }),
+    ).toEqual({ provider: 'IN_STORE', status: 'CAPTURED' });
+    expect([codeOf(again), reasonOf(again)]).toEqual(['CONFLICT', 'MOBILE_MONEY_REFERENCE_USED']);
+  });
+
+  it('refuses a stale quote, too little cash and a mobile money sale without a reference', async () => {
+    const lines = [{ variantId, quantity: 1 }];
+    const priced = await quote({ lines });
+    const quoteHash = priced.data!.counterSaleQuote.quoteHash as string;
+
+    const stale = await record({ lines, quoteHash: 'f'.repeat(64), paymentMethod: 'CASH' });
+    const short = await record({ lines, quoteHash, paymentMethod: 'CASH', amountTendered: '100.00' });
+    const noRef = await record({ lines, quoteHash, paymentMethod: 'MOBILE_MONEY' });
+
+    expect([codeOf(stale), reasonOf(stale)]).toEqual(['CONFLICT', 'QUOTE_CHANGED']);
+    expect([codeOf(short), reasonOf(short)]).toEqual(['BAD_REQUEST', 'CASH_TENDERED_TOO_LOW']);
+    expect([codeOf(noRef), reasonOf(noRef)]).toEqual(['BAD_REQUEST', 'MOBILE_MONEY_REFERENCE_REQUIRED']);
+  });
+
+  it('refuses more than the shop holds and writes nothing', async () => {
+    const level = await levelAt(shopId);
+    const orders = await prisma.order.count();
+    const lines = [{ variantId, quantity: level.onHand + 1 }];
+
+    const priced = await quote({ lines });
+    const recorded = await record({ lines, quoteHash: 'a'.repeat(64), paymentMethod: 'CASH' });
+
+    expect(codeOf(priced)).toBe('BAD_REQUEST');
+    expect(codeOf(recorded)).toBe('BAD_REQUEST');
+    expect(await prisma.order.count()).toBe(orders);
+    expect(await levelAt(shopId)).toEqual(level);
+  });
+
+  it('sells to a signed-in customer, who sees the receipt on their order without the cashier', async () => {
+    const sale = await sell([{ variantId, quantity: 1 }], { paymentMethod: 'CASH' }, { customerId: 'seed_user' });
+
+    const own = await gql(`{ order(orderId: "${sale.id}") { status receipt { ${RECEIPT_FIELDS} } } }`, customerToken);
+    const cashierField = await gql(`{ order(orderId: "${sale.id}") { receipt { cashierName } } }`, customerToken);
+
+    expect(own.errors).toBeUndefined();
+    expect(own.data!.order.status).toBe('COMPLETED');
+    expect(own.data!.order.receipt).toMatchObject({
+      customerName: 'Regular User',
+      paymentMethod: 'CASH',
+      amountTendered: { amount: '115.00' },
+      change: { amount: '0.00' },
+    });
+    expect(own.data!.order.receipt.html).not.toContain('cashier-walkin');
+    expect(codeOf(cashierField)).toBe('FORBIDDEN');
+    expect((await prisma.order.findUniqueOrThrow({ where: { id: sale.id } })).userId).toBe('seed_user');
+  });
+
+  it('refuses staff without order.counter_sale and customers', async () => {
+    const lines = [{ variantId, quantity: 1 }];
+    const results = [
+      await quote({ lines }, supportToken),
+      await quote({ lines }, customerToken),
+      await record({ lines, quoteHash: 'a'.repeat(64), paymentMethod: 'CASH' }, supportToken, ''),
+      await record({ lines, quoteHash: 'a'.repeat(64), paymentMethod: 'CASH' }, customerToken, ''),
+    ];
+
+    expect(results.map(codeOf)).toEqual(['FORBIDDEN', 'FORBIDDEN', 'FORBIDDEN', 'FORBIDDEN']);
+  });
+
+  it('refunds counter sales as cash handed back, for cash and for mobile money', async () => {
+    const cash = await sell([{ variantId, quantity: 2 }], { paymentMethod: 'CASH' });
+    const momo = await sell([{ variantId, quantity: 1 }], {
+      paymentMethod: 'MOBILE_MONEY',
+      mobileMoneyReference: nextMomoRef(),
+    });
+    const refund = async (orderId: string, key: string) => {
+      const item = await prisma.orderItem.findFirstOrThrow({ where: { orderId } });
+      return gql(
+        `mutation($input: RefundOrderInput!) { refundOrder(input: $input) { status method amount { amount } } }`,
+        adminToken,
+        { input: { orderId, idempotencyKey: key, reason: 'DAMAGED', lines: [{ orderItemId: item.id, quantity: 1 }] } },
+      );
+    };
+
+    const cashRefund = await refund(cash.id, `counter-cash-${cash.id}`);
+    const momoRefund = await refund(momo.id, `counter-momo-${momo.id}`);
+
+    expect(cashRefund.errors).toBeUndefined();
+    expect(momoRefund.errors).toBeUndefined();
+    expect(cashRefund.data!.refundOrder).toEqual({ status: 'PROCESSED', method: 'CASH', amount: { amount: '115.00' } });
+    expect(momoRefund.data!.refundOrder).toEqual({ status: 'PROCESSED', method: 'CASH', amount: { amount: '115.00' } });
+    expect((await prisma.paymentIntent.findUniqueOrThrow({ where: { orderId: cash.id } })).status).toBe(
+      'PARTIALLY_REFUNDED',
+    );
+    expect((await prisma.paymentIntent.findUniqueOrThrow({ where: { orderId: momo.id } })).status).toBe('REFUNDED');
+  });
+});

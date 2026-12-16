@@ -1,0 +1,201 @@
+import { PaymentProvider, Prisma } from '../../generated/prisma/client';
+
+type Decimal = Prisma.Decimal;
+
+/** How a receipt says the order was paid. */
+export enum ReceiptPaymentMethod {
+  CASH = 'CASH',
+  MOBILE_MONEY = 'MOBILE_MONEY',
+  CARD = 'CARD',
+  CASH_ON_DELIVERY = 'CASH_ON_DELIVERY',
+  /** An online payment whose channel is not recorded (older attempts). */
+  ONLINE = 'ONLINE',
+}
+
+export const RECEIPT_PAYMENT_LABELS: Record<ReceiptPaymentMethod, string> = {
+  [ReceiptPaymentMethod.CASH]: 'Cash',
+  [ReceiptPaymentMethod.MOBILE_MONEY]: 'Mobile money',
+  [ReceiptPaymentMethod.CARD]: 'Card',
+  [ReceiptPaymentMethod.CASH_ON_DELIVERY]: 'Cash on delivery',
+  [ReceiptPaymentMethod.ONLINE]: 'Online payment',
+};
+
+/** What a receipt is built from: the order's stored snapshot (never re-priced), the store and the accepted payment. */
+export interface ReceiptFacts {
+  order: {
+    id: string;
+    orderNumber: number;
+    currency: string;
+    contactName: string | null;
+    subtotal: Decimal | null;
+    discountTotal: Decimal | null;
+    shippingTotal: Decimal | null;
+    taxTotal: Decimal | null;
+    grandTotal: Decimal;
+  };
+  items: {
+    productName: string;
+    sku: string | null;
+    quantity: number;
+    unitListPrice: Decimal;
+    unitDiscount: Decimal;
+    lineTotal: Decimal;
+    taxLines: { name: string; rate: Decimal; amount: Decimal }[];
+  }[];
+  store: {
+    legalName: string;
+    tradingName: string;
+    tin: string | null;
+    vatRegistered: boolean;
+    addressStreet: string | null;
+    addressArea: string | null;
+    addressCity: string | null;
+    addressRegion: string | null;
+    supportPhone: string | null;
+    supportEmail: string | null;
+  };
+  payment: {
+    provider: PaymentProvider;
+    channel: string;
+    reference: string | null;
+    paidAt: Date;
+    /** Cash at the counter: what the customer handed over. */
+    amountTendered: Decimal | null;
+  };
+  /** Who sold it at the counter; null for other orders or when the viewer may not see it. */
+  cashierName: string | null;
+}
+
+export interface ReceiptLine {
+  productName: string;
+  sku: string | null;
+  quantity: number;
+  unitPrice: Decimal;
+  unitDiscount: Decimal;
+  lineTotal: Decimal;
+  /** VAT and levies included in the line total. */
+  tax: Decimal;
+}
+
+export interface ReceiptTax {
+  name: string;
+  rate: Decimal;
+  amount: Decimal;
+}
+
+export interface OrderReceipt {
+  orderId: string;
+  orderNumber: number;
+  currency: string;
+  issuedAt: Date;
+  storeLegalName: string;
+  storeTradingName: string;
+  storeTin: string | null;
+  storeVatRegistered: boolean;
+  storeAddress: string | null;
+  storePhone: string | null;
+  storeEmail: string | null;
+  customerName: string | null;
+  cashierName: string | null;
+  lines: ReceiptLine[];
+  taxes: ReceiptTax[];
+  subtotal: Decimal | null;
+  discountTotal: Decimal | null;
+  shippingTotal: Decimal | null;
+  taxTotal: Decimal | null;
+  grandTotal: Decimal;
+  paymentMethod: ReceiptPaymentMethod;
+  paymentReference: string | null;
+  amountTendered: Decimal | null;
+  change: Decimal | null;
+}
+
+const ZERO = new Prisma.Decimal(0);
+
+function paymentMethodOf(payment: ReceiptFacts['payment']): ReceiptPaymentMethod {
+  if (payment.provider === PaymentProvider.CASH_ON_DELIVERY) return ReceiptPaymentMethod.CASH_ON_DELIVERY;
+  if (payment.channel === 'CASH') return ReceiptPaymentMethod.CASH;
+  if (payment.channel === 'MOBILE_MONEY') return ReceiptPaymentMethod.MOBILE_MONEY;
+  if (payment.channel === 'CARD') return ReceiptPaymentMethod.CARD;
+  return ReceiptPaymentMethod.ONLINE;
+}
+
+/** The reference the payer recognises: their mobile money transaction, or the online payment reference. */
+function paymentReferenceOf(payment: ReceiptFacts['payment']): string | null {
+  if (payment.reference === null) return null;
+  return payment.provider === PaymentProvider.IN_STORE ? payment.reference.replace(/^momo:/, '') : payment.reference;
+}
+
+/** "GREATER_ACCRA" -> "Greater Accra". */
+function regionName(region: string): string {
+  return region
+    .split('_')
+    .map((word) => word.charAt(0) + word.slice(1).toLowerCase())
+    .join(' ');
+}
+
+function addressOf(store: ReceiptFacts['store']): string | null {
+  const parts = [
+    store.addressStreet,
+    store.addressArea,
+    store.addressCity,
+    store.addressRegion && regionName(store.addressRegion),
+  ];
+  const present = parts.filter((part): part is string => !!part);
+  return present.length === 0 ? null : present.join(', ');
+}
+
+/** Each tax summed over the lines, by name and rate, in the order first met. */
+function taxesOf(items: ReceiptFacts['items']): ReceiptTax[] {
+  const byKey = new Map<string, ReceiptTax>();
+  for (const line of items.flatMap((item) => item.taxLines)) {
+    const key = `${line.name}|${line.rate.toString()}`;
+    const known = byKey.get(key);
+    byKey.set(key, known ? { ...known, amount: known.amount.add(line.amount) } : { ...line });
+  }
+  return [...byKey.values()];
+}
+
+/**
+ * The receipt of a paid order (P10-W.1, UAT-038) from what the order stored when it was placed: lines with their unit
+ * price, discount, total and the tax they include, the tax summary, the totals and how it was paid (for cash at the
+ * counter, what was handed over and the change). Nothing is re-priced.
+ */
+export function buildReceipt(facts: ReceiptFacts): OrderReceipt {
+  const { order, store, payment } = facts;
+  const amountTendered = payment.amountTendered;
+  return {
+    orderId: order.id,
+    orderNumber: order.orderNumber,
+    currency: order.currency,
+    issuedAt: payment.paidAt,
+    storeLegalName: store.legalName,
+    storeTradingName: store.tradingName,
+    storeTin: store.tin,
+    storeVatRegistered: store.vatRegistered,
+    storeAddress: addressOf(store),
+    storePhone: store.supportPhone,
+    storeEmail: store.supportEmail,
+    customerName: order.contactName,
+    cashierName: facts.cashierName,
+    lines: facts.items.map((item) => ({
+      productName: item.productName,
+      sku: item.sku,
+      quantity: item.quantity,
+      unitPrice: item.unitListPrice,
+      unitDiscount: item.unitDiscount,
+      lineTotal: item.lineTotal,
+      tax: item.taxLines.reduce((sum, line) => sum.add(line.amount), ZERO),
+    })),
+    taxes: taxesOf(facts.items),
+    subtotal: order.subtotal,
+    discountTotal: order.discountTotal,
+    shippingTotal: order.shippingTotal,
+    taxTotal: order.taxTotal,
+    grandTotal: order.grandTotal,
+    paymentMethod: paymentMethodOf(payment),
+    paymentReference: paymentReferenceOf(payment),
+    amountTendered,
+    change: amountTendered && amountTendered.sub(order.grandTotal),
+  };
+}

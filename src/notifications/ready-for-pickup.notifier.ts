@@ -74,7 +74,7 @@ export class ReadyForPickupNotifier {
         ref,
       });
     }
-    const to = normaliseGhanaPhone(order.contactPhone);
+    const to = order.contactPhone && normaliseGhanaPhone(order.contactPhone);
     if (!to) {
       this.logger.warn(`No pickup SMS sent: the contact phone is not a Ghana number | orderId: ${orderId}`, CONTEXT);
       return;

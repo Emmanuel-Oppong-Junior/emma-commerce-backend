@@ -1,6 +1,7 @@
 import { PaystackClient } from '../../src/payment/paystack.client';
 import { PaystackAdapter } from '../../src/payment/providers/paystack.adapter';
 import { CashOnDeliveryAdapter } from '../../src/payment/providers/cash-on-delivery.adapter';
+import { InStoreAdapter } from '../../src/payment/providers/in-store.adapter';
 import { PaymentProviderRegistry } from '../../src/payment/providers/payment-provider.registry';
 
 export const TEST_PAYSTACK_SECRET = 'sk_test_webhook_secret';
@@ -28,5 +29,6 @@ export function providerRegistryWith(
   return new PaymentProviderRegistry(
     new PaystackAdapter(paystack as unknown as PaystackClient, stub as never),
     new CashOnDeliveryAdapter(),
+    new InStoreAdapter(),
   );
 }

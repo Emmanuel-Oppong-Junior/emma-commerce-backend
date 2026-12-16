@@ -129,6 +129,7 @@ const AUDITED: Record<string, string> = {
   completeMyDelivery: 'proof-of-delivery.service.spec (PROOF_OF_DELIVERY audit row), proof-of-delivery.e2e-spec',
   completeDelivery: 'proof-of-delivery.service.spec (PROOF_OF_DELIVERY audit row), proof-of-delivery.e2e-spec',
   recordCashRemittance: 'cash.service.spec (recordRemittance)',
+  recordCounterSale: 'counter-sale.e2e-spec (Order CREATE audit row by the cashier)',
   updateStoreSettings: 'store.service.spec',
   applyProductImport: 'imports.service.spec (STATUS_CHANGE audit row), imports.e2e-spec',
   applyPriceImport: 'imports.service.spec (STATUS_CHANGE audit row), imports.e2e-spec',

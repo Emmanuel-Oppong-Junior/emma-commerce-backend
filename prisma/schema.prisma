@@ -52,6 +52,7 @@ model User {
   returnRequests            ReturnRequest[]
   storeMemberships          StoreMembership[]
   cashCollected             CashCollection[]         @relation("CashCollectionRider")
+  counterSales              Order[]                  @relation("OrderPlacedBy")
   shipmentsRidden           Shipment[]               @relation("ShipmentRider")
   deliveriesConfirmed       ProofOfDelivery[]        @relation("ProofOfDeliveryActor")
   cashRemitted              CashRemittance[]         @relation("CashRemittanceRider")
@@ -666,7 +667,11 @@ model Order {
   paymentMethod           PaymentMethod         @default(ONLINE)
   /// Optional for guest orders only (CHECK)
   contactEmail            String?
-  contactPhone            String
+  /// Null only for a walk-in counter sale without a phone (CHECK)
+  contactPhone            String?
+  /// The cashier who sold it at the counter (P10-W.1); set exactly on IN_STORE orders (CHECK)
+  placedById              String?
+  placedBy                User?                 @relation("OrderPlacedBy", fields: [placedById], references: [id], onDelete: Restrict)
   createdAt               DateTime              @default(now())
   updatedAt               DateTime              @updatedAt
   deleted                 Boolean               @default(false)
@@ -723,6 +728,7 @@ model Order {
   @@index([createdAt])
   @@index([status, createdAt])
   @@index([deliveryDate])
+  @@index([placedById, createdAt])
 }
 
 model OrderItem {
@@ -937,22 +943,24 @@ model WebhookEvent {
 }
 
 model CashCollection {
-  id           String          @id @default(cuid())
-  orderId      String
-  order        Order           @relation(fields: [orderId], references: [id], onDelete: Restrict)
-  attemptId    String?         @unique
-  attempt      PaymentAttempt? @relation(fields: [attemptId], references: [id], onDelete: Restrict)
+  id             String          @id @default(cuid())
+  orderId        String
+  order          Order           @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  attemptId      String?         @unique
+  attempt        PaymentAttempt? @relation(fields: [attemptId], references: [id], onDelete: Restrict)
   /// The staff member who took the cash (P3-B.3); null on collections recorded before riders were tracked
-  riderId      String?
-  rider        User?           @relation("CashCollectionRider", fields: [riderId], references: [id], onDelete: Restrict)
-  recordedById String?
-  amount       Decimal         @db.Decimal(14, 2)
-  currency     String          @default("GHS")
-  collectedAt  DateTime        @default(now())
-  createdAt    DateTime        @default(now())
+  riderId        String?
+  rider          User?           @relation("CashCollectionRider", fields: [riderId], references: [id], onDelete: Restrict)
+  recordedById   String?
+  amount         Decimal         @db.Decimal(14, 2)
+  /// Counter sales (P10-W.1): the cash the customer handed over; change = amountTendered - amount (CHECK >= amount)
+  amountTendered Decimal?        @db.Decimal(14, 2)
+  currency       String          @default("GHS")
+  collectedAt    DateTime        @default(now())
+  createdAt      DateTime        @default(now())
   /// Set once, when the rider hands the cash to the store; a trigger refuses any other update
-  remittanceId String?
-  remittance   CashRemittance? @relation(fields: [remittanceId], references: [id], onDelete: Restrict)
+  remittanceId   String?
+  remittance     CashRemittance? @relation(fields: [remittanceId], references: [id], onDelete: Restrict)
 
   @@index([orderId])
   @@index([riderId, collectedAt])
@@ -1058,6 +1066,8 @@ enum PaymentReviewReason {
 enum PaymentProvider {
   PAYSTACK
   CASH_ON_DELIVERY
+  /// Paid at the shop counter (P10-W.1): cash or the shop's merchant mobile money, recorded by the cashier
+  IN_STORE
 }
 
 enum RefundStatus {
@@ -1091,6 +1101,8 @@ enum RefundMethod {
 enum PaymentMethod {
   ONLINE
   CASH_ON_DELIVERY
+  /// A walk-in sale at the shop counter (P10-W.1), paid at once; never chosen at checkout
+  IN_STORE
 }
 
 /// The order machine (src/order/order-status.ts).

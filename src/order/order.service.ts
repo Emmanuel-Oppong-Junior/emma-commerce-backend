@@ -73,6 +73,9 @@ const ORDER_EXPIRY_MAX_RUN_MS = 10 * 60 * 1000;
 /** `extensions.reason` of the CONFLICT createOrder fails with when the cart no longer prices to the client's quote. */
 export const QUOTE_CHANGED = 'QUOTE_CHANGED';
 
+/** A line to price and sell: a cart item, or a line of a counter sale (P10-W.1). */
+export type SaleLine = Pick<CartItem, 'variantId' | 'quantity'>;
+
 /** Who checks out: a signed-in customer, or a guest cart (P6-G.1) whose verified phone places the order. */
 export type Buyer = { userId: string } | { guestCartId: string };
 
@@ -142,7 +145,7 @@ export interface DeliveryQuote extends DeliveryFee {
   weightGrams: number;
 }
 
-interface Fulfilment {
+export interface Fulfilment {
   /** The delivery zone and its rate rules; null for pickup. */
   zone: DeliveryZone | null;
   /** The delivery zone; null for pickup. */
@@ -155,6 +158,16 @@ interface Fulfilment {
   pickupLocationSnapshot?: Record<string, unknown>;
   /** The stock locations that may fulfil the order, in the order they are tried. */
   fulfilmentLocationIds: string[];
+}
+
+/** A counter sale priced by priceSale (P10-W.1), as placeSale writes it. */
+export interface PricedSale {
+  lines: SaleLine[];
+  /** The customer it is sold to; null for a walk-in. */
+  customer: User | null;
+  snapshot: OrderSnapshot;
+  couponCode?: { id: string; promotionId: string };
+  fulfilment: Fulfilment;
 }
 
 interface PricedCheckout {
@@ -171,7 +184,7 @@ interface PricedCheckout {
   loyalty: PricingLoyalty | null;
 }
 
-function quoteChanged(): ConflictException {
+export function quoteChanged(): ConflictException {
   return new ConflictException({
     message: 'The price changed since the quote (prices, promotions, coupon, tax or shipping): get a new checkoutQuote',
     extensions: { reason: QUOTE_CHANGED },
@@ -394,7 +407,7 @@ export class OrdersService {
     if (tx) await this.ordersRepository.lockVariants(tx, [...new Set(cart.items.map((item) => item.variantId))]);
     const { snapshot, couponCode, delivery, loyalty } = await this.buildOrderDetails(
       cart.items,
-      buyer,
+      'userId' in buyer ? buyer.userId : null,
       fulfilment,
       params,
       tx,
@@ -635,8 +648,8 @@ export class OrdersService {
    * promotions still apply on top of it.
    */
   private async buildOrderDetails(
-    cartItems: CartItem[],
-    buyer: Buyer,
+    cartItems: SaleLine[],
+    customerId: string | null,
     shipping: Pick<Fulfilment, 'zone' | 'shippingZoneId' | 'fulfilmentLocationIds'>,
     params: Pick<CheckoutParams, 'couponCode' | 'serviceLevel' | 'deliverySlot' | 'redeemPoints'>,
     tx: Prisma.TransactionClient | undefined,
@@ -665,12 +678,12 @@ export class OrdersService {
         categoryIds: unique(variants.map((variant) => variant.product.categoryId)),
         brandIds: unique(variants.map((variant) => variant.product.brandId)),
       },
-      'userId' in buyer ? buyer.userId : null,
+      customerId,
       couponCode,
       now,
       tx,
     );
-    const promotions = 'userId' in buyer ? facts : guestPricingFacts(facts);
+    const promotions = customerId ? facts : guestPricingFacts(facts);
     const priceLists = await this.priceListsService.findForPricing(
       unique(variants.map((variant) => variant.id)),
       promotions.customer.groupIds,
@@ -679,7 +692,7 @@ export class OrdersService {
     );
     const taxes = await this.taxService.findActive(tx);
     // In the order transaction this locks the customer's loyalty account until the order commits.
-    const loyalty = 'userId' in buyer ? await this.loyalty.pricingFacts(buyer.userId, now, tx) : null;
+    const loyalty = customerId ? await this.loyalty.pricingFacts(customerId, now, tx) : null;
     const redeemPoints = params.redeemPoints ?? 0;
 
     const priceWith = (shippingFee: Decimal, delivery: Quote['delivery'], points: number) =>
@@ -760,7 +773,7 @@ export class OrdersService {
   private priceDelivery(
     zone: DeliveryZone,
     variants: VariantForSale[],
-    cartItems: CartItem[],
+    cartItems: SaleLine[],
     merchandise: Quote,
     params: Pick<CheckoutParams, 'serviceLevel'>,
   ): { quote: Omit<DeliveryQuote, 'slot'>; options: DeliveryFee[] } {
@@ -841,7 +854,7 @@ export class OrdersService {
   }
 
   private async checkVariantAvailability(
-    item: CartItem,
+    item: SaleLine,
     currency: Currency,
     locationIds: string[],
     now: Date,
@@ -876,7 +889,7 @@ export class OrdersService {
 
   /** Every line passed on its own; the whole order must also come from one location (see placeOrder). */
   private assertOneLocationFills(
-    cartItems: CartItem[],
+    cartItems: SaleLine[],
     variants: VariantForSale[],
     locationIds: string[],
     expired: ExpiredLotUnits[],
@@ -922,48 +935,14 @@ export class OrdersService {
     };
     const cartId = checkout.cart.id;
     const isCod = orderDetails.paymentMethod === PaymentMethod.CASH_ON_DELIVERY;
-    const chosen = await this.stockLocations.lockFulfilmentLocation(
-      tx,
-      fulfilment.fulfilmentLocationIds,
-      checkout.cart.items,
-    );
-    if (chosen.locationId === null) {
-      const { shortVariantId } = chosen;
-      const short = checkout.snapshot.lines.find((line) => line.variantId === shortVariantId);
-      throw short ? outOfStock(short.sku) : notAllAtOneLocation();
-    }
-    const stockLocationId: string = chosen.locationId;
+    const stockLocationId = await this.lockStockLocation(tx, fulfilment, checkout.cart.items, checkout.snapshot);
     const newOrder = await this.ordersRepository.create(tx, userId, { ...orderDetails, stockLocationId });
     const slot = checkout.delivery?.quote.slot;
     if (slot) await this.deliverySlots.book(tx, slot);
 
     // Cash on delivery holds its stock until dispatch; an online order's hold expires with the unpaid order.
     const expiresAt = isCod ? null : new Date(Date.now() + UNPAID_ORDER_EXPIRY_HOURS * 60 * 60 * 1000);
-    for (const item of newOrder.items) {
-      const reserved =
-        (await this.ordersRepository.lockSellableVariant(tx, item.variantId)) &&
-        (await this.stockLedger.reserve(
-          tx,
-          {
-            variantId: item.variantId,
-            quantity: item.quantity,
-            orderId: newOrder.id,
-            orderItemId: item.id,
-            expiresAt,
-            locationId: stockLocationId,
-          },
-          actorId,
-        ));
-      if (!reserved) throw outOfStock(item.sku);
-    }
-
-    await this.promotionsService.reserveRedemptions(
-      tx,
-      { orderId: newOrder.id, customerId: userId },
-      appliedPromotionIds(checkout.snapshot),
-      checkout.couponCode,
-      discountedUnits(checkout.snapshot),
-    );
+    await this.holdStockAndPromotions(tx, newOrder, checkout, { stockLocationId, expiresAt, actorId });
     const redemption = checkout.snapshot.loyaltyRedemption;
     if (redemption && userId) await this.loyalty.redeem(tx, userId, newOrder.id, redemption.points, new Date());
     await this.outbox.record(tx, {
@@ -984,6 +963,112 @@ export class OrdersService {
     );
     if (!confirmed) throw this.changedMeanwhile(newOrder.id);
     return confirmed;
+  }
+
+  /**
+   * Prices a counter sale (P10-W.1) exactly as checkout prices a cart for pickup at `pickupLocationId`: the same
+   * availability checks over the pickup point's fulfilment locations, engine and quoteHash. With a customer it is priced
+   * as that customer (groups, price lists, first-order and per-customer promotions); a walk-in as a visitor, like a
+   * guest. With `tx` the variants are share-locked before their prices are read, as in createOrder.
+   */
+  async priceSale(
+    sale: { lines: SaleLine[]; customerId: string | null; pickupLocationId: string; couponCode?: string },
+    tx?: Prisma.TransactionClient,
+  ): Promise<PricedSale> {
+    const customer = sale.customerId ? await this.ensureUserCanOrder(sale.customerId, tx) : null;
+    const fulfilment = await this.pickupAt(sale.pickupLocationId, tx);
+    if (tx) await this.ordersRepository.lockVariants(tx, [...new Set(sale.lines.map((line) => line.variantId))]);
+    const { snapshot, couponCode } = await this.buildOrderDetails(
+      sale.lines,
+      sale.customerId,
+      fulfilment,
+      { couponCode: sale.couponCode },
+      tx,
+    );
+    return { lines: sale.lines, customer, snapshot, couponCode, fulfilment };
+  }
+
+  /**
+   * Writes a priced counter sale as a PLACED IN_STORE pickup order on the caller's transaction, placed by `placedById`:
+   * the stock locked and reserved at the first of the pickup point's locations that fills every line (held until the
+   * caller consumes it; BAD_REQUEST when none can), and the promotion uses reserved. Nothing is announced:
+   * the caller takes the payment and completes the sale in the same transaction.
+   */
+  async placeSale(
+    tx: Prisma.TransactionClient,
+    sale: PricedSale,
+    details: { placedById: string; contactName: string | null; contactPhone: string | null },
+  ): Promise<Order & { items: OrderItem[] }> {
+    const { fulfilment, customer } = sale;
+    const stockLocationId = await this.lockStockLocation(tx, fulfilment, sale.lines, sale.snapshot);
+    const order = await this.ordersRepository.create(tx, customer?.id ?? null, {
+      snapshot: sale.snapshot,
+      couponCodeId: sale.couponCode?.id,
+      paymentMethod: PaymentMethod.IN_STORE,
+      placedById: details.placedById,
+      contactEmail: customer?.email ?? null,
+      contactPhone: details.contactPhone,
+      contactName: details.contactName ?? undefined,
+      fulfillmentType: FulfillmentType.PICKUP,
+      pickupLocationId: fulfilment.pickupLocationId,
+      pickupLocationSnapshot: fulfilment.pickupLocationSnapshot,
+      stockLocationId,
+    });
+    await this.holdStockAndPromotions(tx, order, sale, {
+      stockLocationId,
+      expiresAt: null,
+      actorId: details.placedById,
+    });
+    return order;
+  }
+
+  /** The first fulfilment location that fills every line, with its stock levels locked; BAD_REQUEST when none does. */
+  private async lockStockLocation(
+    tx: Prisma.TransactionClient,
+    fulfilment: Fulfilment,
+    lines: SaleLine[],
+    snapshot: OrderSnapshot,
+  ): Promise<string> {
+    const chosen = await this.stockLocations.lockFulfilmentLocation(tx, fulfilment.fulfilmentLocationIds, lines);
+    if (chosen.locationId === null) {
+      const { shortVariantId } = chosen;
+      const short = snapshot.lines.find((line) => line.variantId === shortVariantId);
+      throw short ? outOfStock(short.sku) : notAllAtOneLocation();
+    }
+    return chosen.locationId;
+  }
+
+  /** Reserves every line of the new order at its location and the uses of the promotions its snapshot applies. */
+  private async holdStockAndPromotions(
+    tx: Prisma.TransactionClient,
+    order: Order & { items: OrderItem[] },
+    priced: { snapshot: OrderSnapshot; couponCode?: { id: string; promotionId: string } },
+    hold: { stockLocationId: string; expiresAt: Date | null; actorId?: string },
+  ): Promise<void> {
+    for (const item of order.items) {
+      const reserved =
+        (await this.ordersRepository.lockSellableVariant(tx, item.variantId)) &&
+        (await this.stockLedger.reserve(
+          tx,
+          {
+            variantId: item.variantId,
+            quantity: item.quantity,
+            orderId: order.id,
+            orderItemId: item.id,
+            expiresAt: hold.expiresAt,
+            locationId: hold.stockLocationId,
+          },
+          hold.actorId,
+        ));
+      if (!reserved) throw outOfStock(item.sku);
+    }
+    await this.promotionsService.reserveRedemptions(
+      tx,
+      { orderId: order.id, customerId: order.userId },
+      appliedPromotionIds(priced.snapshot),
+      priced.couponCode,
+      discountedUnits(priced.snapshot),
+    );
   }
 
   private async retrieveUserOrder(userId: string, orderId: string): Promise<Order & { items: OrderItem[] }> {
