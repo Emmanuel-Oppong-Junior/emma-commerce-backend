@@ -6,7 +6,7 @@ import { Order } from './entities/order.entity';
 import { ActiveUser } from '../iam/authentication/decorators/active-user.decorator';
 import { CreateOrderInput } from './dto/create-order.input';
 import { CheckoutQuoteInput } from './dto/checkout-quote.input';
-import { OrdersArgs } from './dto/orders.args';
+import { OrderPageArgs, OrdersArgs } from './dto/orders.args';
 import { CheckoutQuote } from './entities/checkout-quote.entity';
 import { OrderStatusEvent } from './entities/order-status-event.entity';
 import { Shipment } from './entities/shipment.entity';
@@ -39,21 +39,25 @@ export class OrdersResolver {
   @Auth(AuthType.Bearer)
   @Query(() => [Order], {
     name: 'userOrders',
-    description: 'Retrieves all orders for the current user',
+    description:
+      "The current user's orders newest first, a page at a time: pass the last id as after. A page shorter than " +
+      'first is the last one',
   })
-  async getUserOrders(@ActiveUser('id') userId: string) {
-    return this.ordersService.getUserOrders(userId);
+  async getUserOrders(@ActiveUser('id') userId: string, @Args() { first, after }: OrderPageArgs) {
+    return this.ordersService.getUserOrders(userId, first, after);
   }
 
   @RequirePermission('order.view')
   @Query(() => [Order], {
     name: 'orders',
     description:
-      'Orders newest first, optionally of one status, a page at a time: pass the last id as after (staff). ' +
-      'A page shorter than first is the last one',
+      'Staff order search, newest first, a page at a time: pass the last id as after. Every criterion given must ' +
+      'match (status, order number, phone, email, name, placed date range, fulfilment type, payment method). ' +
+      'A page shorter than first is the last one. BAD_REQUEST for a date range that ends before it starts or a ' +
+      'name under 3 characters',
   })
-  async getOrders(@Args() { first, after, status }: OrdersArgs) {
-    return this.ordersService.getOrders({ status }, first, after);
+  async getOrders(@Args() { first, after, ...search }: OrdersArgs) {
+    return this.ordersService.getOrders(search, first, after);
   }
 
   @RequirePermission('order.view')

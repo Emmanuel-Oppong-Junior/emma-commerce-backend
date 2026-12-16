@@ -99,18 +99,10 @@ export class OrdersRepository {
     }) as Promise<OrderWithItems | null>;
   }
 
-  async findByUser(userId: string): Promise<OrderWithItems[]> {
-    return this.prisma.order.findMany({
-      where: { userId, deleted: false },
-      include: ORDER_INCLUDE,
-      orderBy: { createdAt: 'desc' },
-    }) as unknown as Promise<OrderWithItems[]>;
-  }
-
   /** Newest first; `after` is the id of the last order of the previous page. */
-  async findPage(filter: { status?: OrderStatus }, page: { take: number; after?: string }): Promise<Order[]> {
+  async findPage(where: Prisma.OrderWhereInput, page: { take: number; after?: string }): Promise<Order[]> {
     return this.prisma.order.findMany({
-      where: { deleted: false, status: filter.status },
+      where,
       include: ORDER_INCLUDE,
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take: page.take,
@@ -279,6 +271,7 @@ export class OrdersRepository {
         status: OrderStatus.PLACED,
         contactEmail: original.contactEmail,
         contactPhone: original.contactPhone,
+        contactName: original.contactName,
         stockLocationId,
         shippingZoneId: original.shippingZoneId,
         shippingZoneName: original.shippingZoneName,

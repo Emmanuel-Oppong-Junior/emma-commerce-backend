@@ -4336,7 +4336,9 @@ type Order {
   """
   contactEmail: String
 
-  """Guest orders (P6-G.1): the name the guest gave; null otherwise"""
+  """
+  Who the order is for: the name a guest gave, or the customer's account name when the order was placed; null when the account had no name
+  """
   contactName: String
 
   """Contact phone number for delivery coordination"""
@@ -6156,14 +6158,40 @@ type Query {
   orderShipments(orderId: ID!): [Shipment!]!
 
   """
-  Orders newest first, optionally of one status, a page at a time: pass the last id as after (staff). A page shorter than first is the last one
+  Staff order search, newest first, a page at a time: pass the last id as after. Every criterion given must match (status, order number, phone, email, name, placed date range, fulfilment type, payment method). A page shorter than first is the last one. BAD_REQUEST for a date range that ends before it starts or a name under 3 characters
   """
   orders(
     """Id of the last order of the previous page"""
     after: ID
 
+    """
+    The order's contact email or the customer's account email, ignoring case
+    """
+    email: String
+
     """1-100"""
     first: Int! = 20
+    fulfillmentType: FulfillmentType
+
+    """
+    Part of the order's contact name or the customer's account name, ignoring case; at least 3 characters
+    """
+    name: String
+
+    """The order number, e.g. 10170"""
+    orderNumber: Int
+    paymentMethod: OrderPaymentMethod
+
+    """
+    Any phone of the order (contact, guest, cash on delivery) or of the customer's account; a Ghana number matches in any format (0XXXXXXXXX, +233XXXXXXXXX, ...)
+    """
+    phone: String
+
+    """Placed at or after"""
+    placedFrom: DateTime
+
+    """Placed before"""
+    placedTo: DateTime
     status: OrderStatus
   ): [Order!]!
 
@@ -6653,8 +6681,16 @@ type Query {
   """Fetch a user by OAuth provider ID"""
   userByProviderId(providerId: String!): User!
 
-  """Retrieves all orders for the current user"""
-  userOrders: [Order!]!
+  """
+  The current user's orders newest first, a page at a time: pass the last id as after. A page shorter than first is the last one
+  """
+  userOrders(
+    """Id of the last order of the previous page"""
+    after: ID
+
+    """1-100"""
+    first: Int! = 20
+  ): [Order!]!
 
   """Fetch a user's profile with related data"""
   userProfile: User!

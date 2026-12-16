@@ -102,29 +102,16 @@ describe('OrdersRepository', () => {
     });
   });
 
-  describe('findByUser', () => {
-    it('should return all orders for a user', async () => {
-      mockPrismaOrder.findMany.mockResolvedValue([mockOrder]);
-
-      const result = await repository.findByUser('user1');
-
-      expect(result).toEqual([mockOrder]);
-      expect(mockPrismaOrder.findMany).toHaveBeenCalledWith(
-        expect.objectContaining({ where: { userId: 'user1', deleted: false } }),
-      );
-    });
-  });
-
   describe('findPage', () => {
-    it('reads at most one page of non-deleted orders, newest first', async () => {
+    it('reads at most one page of the matching orders, newest first', async () => {
       mockPrismaOrder.findMany.mockResolvedValue([mockOrder]);
 
-      const result = await repository.findPage({}, { take: 20 });
+      const result = await repository.findPage({ deleted: false }, { take: 20 });
 
       expect(result).toEqual([mockOrder]);
       expect(mockPrismaOrder.findMany).toHaveBeenCalledWith(
         expect.objectContaining({
-          where: { deleted: false, status: undefined },
+          where: { deleted: false },
           orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
           take: 20,
         }),
@@ -132,14 +119,14 @@ describe('OrdersRepository', () => {
       expect(mockPrismaOrder.findMany.mock.calls[0][0]).not.toHaveProperty('cursor');
     });
 
-    it('continues after the given order and filters by status', async () => {
+    it('continues after the given order', async () => {
       mockPrismaOrder.findMany.mockResolvedValue([]);
 
-      await repository.findPage({ status: 'CONFIRMED' }, { take: 50, after: 'order_9' });
+      await repository.findPage({ deleted: false, userId: 'user1' }, { take: 50, after: 'order_9' });
 
       expect(mockPrismaOrder.findMany).toHaveBeenCalledWith(
         expect.objectContaining({
-          where: { deleted: false, status: 'CONFIRMED' },
+          where: { deleted: false, userId: 'user1' },
           take: 50,
           cursor: { id: 'order_9' },
           skip: 1,

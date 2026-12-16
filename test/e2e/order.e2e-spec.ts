@@ -4,7 +4,7 @@ import { PrismaService } from '../../src/prisma/prisma.service';
 import { createTestApp } from '../helpers/app.helper';
 import { ghs, gqlRequest } from '../helpers/graphql.helper';
 import { resetDb, seedMinimal, setStock, stockOf } from '../helpers/db.helper';
-import { signInUser, signUpUser } from '../helpers/auth.helper';
+import { signInAdmin, signInUser, signUpUser } from '../helpers/auth.helper';
 import { quoteHashFor } from '../helpers/checkout.helper';
 import { createCoupon } from '../helpers/promotion.helper';
 
@@ -302,6 +302,26 @@ describe('Orders (e2e)', () => {
         await prisma.pickupLocation.update({ where: { id: 'e2e_pickup_osu' }, data: { name: 'Renamed Store' } });
         const stored = await prisma.order.findUniqueOrThrow({ where: { id: order.id } });
         expect(stored.pickupLocationSnapshot).toMatchObject({ name: 'Osu Store' });
+      });
+
+      // UAT-044: the counter checks the collector's ID against a name, and a pickup has no recipient name.
+      it("keeps the customer's name on the order for staff, unchanged by a later rename", async () => {
+        await addItemToCart(userToken);
+        const res = await createPickupOrder('e2e_pickup_osu');
+        expect(res.body.errors).toBeUndefined();
+        const orderId = res.body.data.createOrder.id as string;
+        await prisma.user.update({ where: { id: 'seed_user' }, data: { name: 'Renamed User' } });
+
+        const view = await gqlRequest(
+          app,
+          `{ viewOrder(id: "${orderId}") { contactName contactPhone } }`,
+          undefined,
+          await signInAdmin(app),
+        ).expect(200);
+
+        await prisma.user.update({ where: { id: 'seed_user' }, data: { name: 'Regular User' } });
+        expect(view.body.errors).toBeUndefined();
+        expect(view.body.data.viewOrder).toEqual({ contactName: 'Regular User', contactPhone: '+233244000000' });
       });
     });
 

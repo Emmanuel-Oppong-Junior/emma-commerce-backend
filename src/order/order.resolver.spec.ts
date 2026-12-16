@@ -97,23 +97,33 @@ describe('OrdersResolver', () => {
   });
 
   describe('getUserOrders', () => {
-    it('should retrieve all orders for the user', async () => {
+    it("reads a page of the user's orders", async () => {
       mockOrdersService.getUserOrders.mockResolvedValue([mockOrder]);
 
-      const result = await resolver.getUserOrders(mockUserId);
+      const result = await resolver.getUserOrders(mockUserId, { first: 10, after: 'order_9' });
 
-      expect(ordersService.getUserOrders).toHaveBeenCalledWith(mockUserId);
+      expect(ordersService.getUserOrders).toHaveBeenCalledWith(mockUserId, 10, 'order_9');
       expect(result).toEqual([mockOrder]);
     });
   });
 
   describe('getOrders', () => {
-    it('passes the page and status filter to the service', async () => {
+    it('passes the page and the search criteria to the service', async () => {
       mockOrdersService.getOrders.mockResolvedValue([mockOrder]);
 
-      const result = await resolver.getOrders({ first: 50, after: 'order_9', status: 'PLACED' });
+      const result = await resolver.getOrders({
+        first: 50,
+        after: 'order_9',
+        status: 'PLACED',
+        orderNumber: 10170,
+        phone: '0244123456',
+      });
 
-      expect(ordersService.getOrders).toHaveBeenCalledWith({ status: 'PLACED' }, 50, 'order_9');
+      expect(ordersService.getOrders).toHaveBeenCalledWith(
+        { status: 'PLACED', orderNumber: 10170, phone: '0244123456' },
+        50,
+        'order_9',
+      );
       expect(result).toEqual([mockOrder]);
     });
   });
