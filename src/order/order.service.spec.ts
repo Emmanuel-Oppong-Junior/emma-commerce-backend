@@ -117,7 +117,6 @@ const mockStoreService = { getCurrency: jest.fn() };
 
 const mockOrdersRepository = {
   findById: jest.fn(),
-  findByUser: jest.fn(),
   findPage: jest.fn(),
   create: jest.fn(),
   transitionStatus: jest.fn(),
@@ -1393,27 +1392,35 @@ describe('OrdersService', () => {
   });
 
   describe('getUserOrders', () => {
-    it('should retrieve all user orders', async () => {
-      mockOrdersRepository.findByUser.mockResolvedValue([mockOrder]);
+    it("reads one page of the user's live orders", async () => {
+      mockOrdersRepository.findPage.mockResolvedValue([mockOrder]);
 
-      const result = await ordersService.getUserOrders(mockUserId);
+      const result = await ordersService.getUserOrders(mockUserId, 10, 'order_9');
 
-      expect(ordersRepository.findByUser).toHaveBeenCalledWith(mockUserId);
+      expect(ordersRepository.findPage).toHaveBeenCalledWith(
+        { deleted: false, userId: mockUserId },
+        { take: 10, after: 'order_9' },
+      );
       expect(result).toEqual([mockOrder]);
     });
   });
 
   describe('getOrders (admin)', () => {
-    it('reads one page of orders of the status asked for', async () => {
+    it('reads one page of the orders matching the search', async () => {
       mockOrdersRepository.findPage.mockResolvedValue([mockOrder]);
 
       const result = await ordersService.getOrders({ status: OrderStatus.CONFIRMED }, 20, 'order_9');
 
       expect(ordersRepository.findPage).toHaveBeenCalledWith(
-        { status: OrderStatus.CONFIRMED },
+        { AND: [{ deleted: false }, { status: OrderStatus.CONFIRMED }] },
         { take: 20, after: 'order_9' },
       );
       expect(result).toEqual([mockOrder]);
+    });
+
+    it('refuses a search orderSearchProblem refuses, before reading', async () => {
+      await expect(ordersService.getOrders({ name: 'ab' }, 20)).rejects.toBeInstanceOf(BadRequestException);
+      expect(ordersRepository.findPage).not.toHaveBeenCalled();
     });
   });
 

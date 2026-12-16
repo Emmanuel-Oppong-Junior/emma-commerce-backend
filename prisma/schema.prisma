@@ -79,6 +79,9 @@ model User {
   phoneVerifiedAt           DateTime?
   phoneVerifiedNumber       String?
   codBlacklistEntries       CodBlacklistEntry[]
+
+  /// Staff order search by name (P10-O.2): ILIKE '%...%'
+  @@index([name(ops: raw("gin_trgm_ops"))], type: Gin, map: "User_name_trgm_idx")
 }
 
 /// Single-use MFA recovery code, stored as a keyed hash (src/iam/mfa/mfa-crypto.ts).
@@ -701,10 +704,11 @@ model Order {
   deliveryWindowStart     Int?
   deliveryWindowEnd       Int?
   deliverySlotReleasedAt  DateTime?
-  /// Guest checkout (P6-G.1): the phone verified by SMS code (E.164) and when, and the buyer's name. Kept after the
-  /// order is attached to an account. CHECKs: a guest order has a verified phone and is paid online
+  /// Guest checkout (P6-G.1): the phone verified by SMS code (E.164) and when. Kept after the order is attached to an
+  /// account. CHECKs: a guest order has a verified phone and a contact name, and is paid online
   guestPhone              String?
   guestPhoneVerifiedAt    DateTime?
+  /// Who the order is for: the name a guest gave, or the account's name at placement (P10-O.2; null if it had none)
   contactName             String?
   /// Loyalty points redeemed at placement (P6-L.1); their value is the LOYALTY_POINTS adjustment. CHECK >= 0
   loyaltyPointsRedeemed   Int                @default(0)
@@ -712,6 +716,10 @@ model Order {
   @@index([userId, status])
   @@index([guestPhone])
   @@index([codPhone])
+  /// Staff order search (P10-O.2): phone by equality, name and email ignoring case (ILIKE)
+  @@index([contactPhone])
+  @@index([contactName(ops: raw("gin_trgm_ops"))], type: Gin, map: "Order_contactName_trgm_idx")
+  @@index([contactEmail(ops: raw("gin_trgm_ops"))], type: Gin, map: "Order_contactEmail_trgm_idx")
   @@index([createdAt])
   @@index([status, createdAt])
   @@index([deliveryDate])

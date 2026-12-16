@@ -1822,16 +1822,28 @@ PAYMENT_REVIEW  — Money arrived after the order was cancelled or expired; it i
 #### `userOrders`
 - **Type**: Query
 - **Roles**: `USER`, `ADMIN`, `SUPER_ADMIN`
-- **Description**: All orders of the current user.
+- **Args**: `first: Int = 20` (1-100), `after: ID` (id of the last order of the previous page)
+- **Description**: The current user's orders, newest first (ties by id), one page at a time. A page shorter than `first` is the last one. `first` outside 1-100 is `BAD_USER_INPUT`.
 - **Response**: `[Order!]!`
+
+**Breaking change (P10-O.2)** `[breaking-api]`: `userOrders` returns one page (default 20, newest first) instead of every order; page with `first`/`after` (UAT-009).
 
 ---
 
 #### `orders` (staff: `order.view`)
 - **Type**: Query
-- **Args**: `first: Int = 20` (1-100), `after: ID` (id of the last order of the previous page), `status: OrderStatus`
-- **Description**: Orders newest first (ties by id), optionally of one status, one page at a time. A page shorter than `first` is the last one. `first` outside 1-100 is `BAD_USER_INPUT`.
+- **Args**: `first: Int = 20` (1-100), `after: ID` (id of the last order of the previous page), and search criteria (P10-O.2), all optional; every one given must match:
+  - `status: OrderStatus`
+  - `orderNumber: Int`: the order number, e.g. `10170`
+  - `phone: String` (max 32): the order's contact phone, a guest's verified phone, the cash-on-delivery phone or the customer's account phone. A Ghana number matches in any format (`0244123456`, `+233 24 412 3456`, `233244123456`; spaces, dashes, dots, parentheses ignored); any other number must match as stored, without separators
+  - `email: String` (max 254): the order's contact email or the customer's account email, ignoring case (whole address)
+  - `name: String` (3-100 characters): part of the order's `contactName` or the customer's account name, ignoring case
+  - `placedFrom: DateTime` (inclusive), `placedTo: DateTime` (exclusive)
+  - `fulfillmentType: FulfillmentType`, `paymentMethod: OrderPaymentMethod`
+- **Description**: Staff order search, newest first (ties by id), one page at a time. A page shorter than `first` is the last one. Errors: `first` outside 1-100 is `BAD_USER_INPUT`; `placedFrom` not before `placedTo`, a `name` under 3 characters or a blank `phone`/`email` is `BAD_REQUEST`.
 - **Response**: `[Order!]!`
+
+**New (P10-O.2):** the search criteria above (UAT-043). `Order.contactName` is now set on customer orders too: the account's name when the order was placed (orders placed before were filled with the account's current name; null when the account has no name), so the counter can check a collector's ID against it (UAT-044). A guest order keeps the name the guest gave.
 
 **Breaking change (P9-L)** `[breaking-api]`: `orders` returns one page (default 20 orders, newest first) instead of every order; page with `first`/`after`. Unpaginated, it failed outright (Prisma P2029) once the store held about 20,000 orders.
 

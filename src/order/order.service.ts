@@ -14,6 +14,7 @@ import {
   DeliveryServiceLevel,
   PaymentMethod,
   Prisma,
+  User,
 } from '../generated/prisma/client';
 import { AuditService } from '../commons/audit.service';
 import { abandonedOrderWhere, OrderSnapshot, OrderSnapshotLine, OrdersRepository } from './order.repository';
@@ -62,6 +63,7 @@ import { SerialUnitsService } from '../inventory/serials/serial-units.service';
 import { LOYALTY_BALANCE_CHANGED, LoyaltyLedger } from '../loyalty/loyalty-ledger.service';
 import { PointsNotRedeemableError, PointsRefusal, PricingLoyalty } from '../pricing/points-redemption';
 import { featureDisabled } from '../store-features/require-feature';
+import { OrderSearch, orderSearchProblem, orderSearchWhere } from './order-search';
 
 export const ORDER_EXPIRY_LOCK_KEY = 70_412_001;
 /** An unpaid online order, and the stock reserved for it, expires after this long without payment activity. */
@@ -158,6 +160,8 @@ interface Fulfilment {
 interface PricedCheckout {
   cart: Cart & { items: CartItem[] };
   buyer: Buyer;
+  /** The account's name; null for a guest or an account without one. */
+  customerName: string | null;
   snapshot: OrderSnapshot;
   delivery: { quote: DeliveryQuote; options: DeliveryFee[]; slots: AvailableSlot[]; slotRequired: boolean } | null;
   /** The coupon code entered, when its promotion applied. */
@@ -381,7 +385,7 @@ export class OrdersService {
         : this.ordersRepository.lockGuestCart(tx, buyer.guestCartId));
     }
     const cart = await this.ensureValidCart(buyer, tx);
-    if ('userId' in buyer) await this.ensureUserCanOrder(buyer.userId, tx);
+    const customer = 'userId' in buyer ? await this.ensureUserCanOrder(buyer.userId, tx) : null;
     if (cart.items.length > 50) throw new BadRequestException('Order exceeds maximum item limit of 50');
     const fulfilment =
       params.fulfillmentType === FulfillmentType.DELIVERY
@@ -395,7 +399,7 @@ export class OrdersService {
       params,
       tx,
     );
-    return { cart, buyer, snapshot, couponCode, fulfilment, delivery, loyalty };
+    return { cart, buyer, customerName: customer?.name ?? null, snapshot, couponCode, fulfilment, delivery, loyalty };
   }
 
   private async deliveryTo(
@@ -469,11 +473,9 @@ export class OrdersService {
     return this.ordersRepository.findById(orderId);
   }
 
-  /**
-   * Retrieves all orders placed by a specific user.
-   */
-  async getUserOrders(userId: string): Promise<(Order & { items: OrderItem[] })[]> {
-    return this.ordersRepository.findByUser(userId);
+  /** The user's orders newest first; `after` is the id of the last order of the previous page. */
+  async getUserOrders(userId: string, first: number, after?: string): Promise<Order[]> {
+    return this.ordersRepository.findPage({ deleted: false, userId }, { take: first, after });
   }
 
   async getTimeline(orderId: string) {
@@ -488,11 +490,11 @@ export class OrdersService {
     return this.ordersRepository.findPaymentStatus(orderId);
   }
 
-  /**
-   * Retrieves all orders in the system (admin only).
-   */
-  async getOrders(filter: { status?: OrderStatus }, first: number, after?: string): Promise<Order[]> {
-    return this.ordersRepository.findPage(filter, { take: first, after });
+  /** Staff order search (P10-O.2): BAD_REQUEST for a search orderSearchProblem refuses. */
+  async getOrders(search: OrderSearch, first: number, after?: string): Promise<Order[]> {
+    const problem = orderSearchProblem(search);
+    if (problem) throw new BadRequestException(problem);
+    return this.ordersRepository.findPage(orderSearchWhere(search), { take: first, after });
   }
 
   /**
@@ -619,9 +621,10 @@ export class OrdersService {
     return address;
   }
 
-  private async ensureUserCanOrder(userId: string, tx?: Prisma.TransactionClient): Promise<void> {
+  private async ensureUserCanOrder(userId: string, tx?: Prisma.TransactionClient): Promise<User> {
     const user = await this.ordersRepository.findUserById(userId, tx);
     if (!user || !user.isActive) throw new BadRequestException(`User "${userId}" is not eligible to place an order`);
+    return user;
   }
 
   /**
@@ -911,10 +914,10 @@ export class OrdersService {
       pickupLocationId: fulfilment.pickupLocationId,
       pickupLocationSnapshot: fulfilment.pickupLocationSnapshot,
       shippingZoneName: fulfilment.zone?.name,
+      contactName: userId === null ? params.contactName : (checkout.customerName ?? undefined),
       ...(userId === null && {
         guestPhone: params.contactPhone,
         guestPhoneVerifiedAt: checkout.cart.guestPhoneVerifiedAt,
-        contactName: params.contactName,
       }),
     };
     const cartId = checkout.cart.id;

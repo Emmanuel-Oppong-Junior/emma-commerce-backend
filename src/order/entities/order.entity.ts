@@ -118,7 +118,9 @@ export class Order {
 
   @Field(() => String, {
     nullable: true,
-    description: 'Guest orders (P6-G.1): the name the guest gave; null otherwise',
+    description:
+      "Who the order is for: the name a guest gave, or the customer's account name when the order was placed; null " +
+      'when the account had no name',
   })
   contactName?: string | null;
 
