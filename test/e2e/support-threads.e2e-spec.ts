@@ -41,6 +41,8 @@ describe('Support threads (e2e)', () => {
       prisma.staffRole.findUniqueOrThrow({ where: { key: roleKey } }),
     ]);
     await prisma.storeMembership.create({ data: { userId: user.id, storeId: store.id, roleId: role.id } });
+    // signUp stores names in lower case (UAT-025); staff accounts carry their name as written.
+    await prisma.user.update({ where: { id: user.id }, data: { name: 'Ama Serwaa Mensah' } });
     return accessToken;
   };
 
@@ -55,6 +57,7 @@ describe('Support threads (e2e)', () => {
         paymentMethod: 'ONLINE',
         status: 'CONFIRMED',
         contactPhone: '+233244500001',
+        contactEmail: 'buyer@support.test',
       },
     });
 
