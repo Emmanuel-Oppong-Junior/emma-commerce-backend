@@ -37,7 +37,7 @@ export interface OrderReceiptLine {
   lineTotal: string;
 }
 
-export type SecurityChange = 'PASSWORD_CHANGED' | 'PASSWORD_RESET' | 'MFA_ENABLED' | 'EMAIL_CHANGED';
+export type SecurityChange = 'PASSWORD_CHANGED' | 'PASSWORD_RESET' | 'MFA_ENABLED' | 'EMAIL_CHANGED' | 'ACCOUNT_CLOSED';
 
 /** The return statuses the customer is told about (a refund is told by refund.processed). */
 export type ReturnDecision = 'APPROVED' | 'REJECTED' | 'RECEIVED' | 'EXCHANGED';
@@ -354,13 +354,20 @@ const SECURITY_CHANGES: Record<SecurityChange, { subject: string; what: string }
     what: 'Two-factor authentication was turned on for your account.',
   },
   EMAIL_CHANGED: { subject: 'Your email address was changed', what: 'The email address of your account was changed' },
+  ACCOUNT_CLOSED: {
+    subject: 'Your account was closed',
+    what: 'Your account was closed and your personal details were removed. We keep your orders and payments for our tax records.',
+  },
 };
 
 function securityEmail({ change, maskedNewEmail }: TemplateData['account.security_changed']): EmailContent {
   const { subject, what } = SECURITY_CHANGES[change];
   const statement = change === 'EMAIL_CHANGED' ? `${what} to ${maskedNewEmail ?? 'a new address'}.` : what;
   const signedOut = change === 'MFA_ENABLED' ? 'Signing in now also needs a code from your authenticator app.' : null;
-  const warning = 'If this was not you, reset your password now and contact us.';
+  const warning =
+    change === 'ACCOUNT_CLOSED'
+      ? 'If this was not you, contact us at once.'
+      : 'If this was not you, reset your password now and contact us.';
   return plainEmail(`${BRAND}: ${subject.toLowerCase()}`, subject, [
     statement,
     ...(signedOut ? [signedOut] : []),
@@ -725,7 +732,7 @@ const NOTIFICATION_TEMPLATES: { [K in TemplateKey]: TemplateDefinition<TemplateD
     },
   },
   'account.security_changed': {
-    version: 1,
+    version: 2,
     category: NotificationCategory.TRANSACTIONAL,
     locales: { en: { email: securityEmail } },
   },

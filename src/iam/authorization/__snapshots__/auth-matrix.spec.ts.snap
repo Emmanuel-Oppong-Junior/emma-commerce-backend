@@ -41,6 +41,8 @@ Mutation changeUserPassword              authenticated
 Mutation clearCart                       authenticated
 Mutation clearOrderReviewFlags           permission: order.manage
 Mutation clearWishlist                   authenticated
+Mutation closeCustomerAccount            permission: user.manage; step-up
+Mutation closeMyAccount                  customer only
 Mutation closePurchaseOrder              permission: purchasing.manage
 Mutation completeDelivery                permission: order.fulfil
 Mutation completeMfaSignIn               public
@@ -289,6 +291,7 @@ Query homepageSections                   permission: content.view
 Query inventoryValuation                 permission: report.view + inventory.cost.view
 Query loyaltySettings                    public
 Query marginReport                       permission: report.view + inventory.cost.view
+Query myDataExport                       authenticated
 Query myDeliveries                       permission: delivery.ride
 Query myDelivery                         permission: delivery.ride
 Query myLoyalty                          authenticated

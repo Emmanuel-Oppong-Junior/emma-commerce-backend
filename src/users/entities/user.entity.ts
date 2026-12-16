@@ -47,6 +47,12 @@ export class User {
   @Field(() => Boolean, { description: 'Account activation status' })
   isActive: boolean;
 
+  @Field(() => Date, {
+    nullable: true,
+    description: 'When the account was closed (closeMyAccount / closeCustomerAccount); its personal data is cleared',
+  })
+  closedAt?: Date | null;
+
   @Field(() => String, { nullable: true, description: 'Profile picture URL' })
   profilePicture?: string;
 

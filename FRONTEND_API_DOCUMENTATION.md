@@ -628,8 +628,47 @@ query {
 - **Type**: Mutation
 - **Args**: `id: String!`
 - **Response**: `User!`
-- **Description**: Reactivates an archived account (`isActive = true`). The user signs in again.
-- **Possible Errors**: `NOT_FOUND`, `FORBIDDEN` (same target rules as `removeUser`).
+- **Description**: Reactivates an archived account (`isActive = true`). The user signs in again. A closed account (`closedAt` set) can never be restored.
+- **Possible Errors**: `NOT_FOUND`, `FORBIDDEN` (same target rules as `removeUser`), `CONFLICT` + `reason: ACCOUNT_CLOSED`.
+
+`updateUser` also refuses a closed account (`CONFLICT` + `reason: ACCOUNT_CLOSED`): its personal data was erased and must not be filled in again.
+
+---
+
+#### Closing an account and exporting one's data (P10-K.5)
+
+The Ghana Data Protection Act 2012 gives customers the right to a copy of what the store holds about them and to have it erased. Closing **anonymises** the account; it does not delete the orders.
+
+| Removed or cleared | Kept |
+|---|---|
+| Name, email (replaced by `closed-<userId>@closed.invalid`), phone and its verification, profile picture, password, two-factor secret and recovery codes, pending email and reset/verification tokens, referral code | Orders with their lines, totals, contact and address snapshots, payments, refunds, returns (tax and accounting records) |
+| Sign-in links to Google/Facebook, every session (refresh tokens) | Reviews and product questions: still shown, the author's `PublicProfile.displayName` becomes `"Customer"` |
+| Saved addresses (an address an order points at is kept with every detail replaced by `[removed]` or null; the order keeps its own snapshot) | Referral records (ids only), the audit log |
+| Cart, saved-for-later items, wishlist, recently viewed, customer group memberships, abandoned-cart reminders, the in-app feed | Email/SMS delivery records (no address in them; purged after 180 days) |
+| Marketing consent: every opt-in withdrawn, recorded in the consent ledger with `source: ACCOUNT_CLOSED` | |
+| Loyalty points: the whole balance forfeited (one `ADJUST` with reason "Account closed") | |
+
+After closing, `signIn`, `refreshToken`, social sign-in to the old account and every existing access token are refused; the email can sign up again as a **new** account. A security notice ("Your account was closed") is emailed to the old address.
+
+Refusals (both mutations): `CONFLICT` + `reason` `OPEN_ORDERS` (an order is `PLACED`, `CONFIRMED`, `IN_FULFILMENT` or `PAYMENT_REVIEW`: wait for it or cancel it), `OPEN_RETURNS` (a return not yet `REJECTED`, `CANCELLED`, `REFUNDED` or `EXCHANGED`), `OPEN_REFUNDS` (a refund `PENDING`, `SENDING` or `FAILED`), `ACCOUNT_ALREADY_CLOSED`; `FORBIDDEN` + `STAFF_ACCOUNT` for an account with a staff role (remove the role first).
+
+##### `closeMyAccount` (customer)
+- **Type**: Mutation · **Auth**: Bearer, customers only (`@CustomerOnly`) · throttled 5 per minute
+- **Args**: `input: CloseMyAccountInput` (`{ password?: String }`)
+- **Response**: `Boolean!` (`true`; the session is over: drop the tokens and go to the signed-out page)
+- **Re-authentication**: the current password (`BAD_REQUEST` + `PASSWORD_REQUIRED` when missing; `FORBIDDEN` + `WRONG_PASSWORD` when wrong). An account that signs in only with Google/Facebook has no password: it sets one with `forgotPassword` + `resetPassword` first (that proves it controls the email), as for an email change. With two-factor authentication on, the session also needs a `stepUp` in the last 10 minutes (`FORBIDDEN` + `STEP_UP_REQUIRED`).
+- **Description**: closes the caller's account with the effects above. Show the table above before asking for the password.
+
+##### `closeCustomerAccount` (staff)
+- **Type**: Mutation · **Auth**: `user.manage` + step-up
+- **Args**: `input: CloseCustomerAccountInput` (`{ userId: ID!, reason: String! }`, reason 1-500 characters: how and when the customer asked)
+- **Response**: `User!` (the anonymised account, `closedAt` set)
+- **Description**: the same closure on the customer's request (phone, in the shop). Audited (`ACCOUNT_CLOSE`, with the reason). No password is asked: staff confirm the customer's identity before acting.
+
+##### `myDataExport` (any signed-in user)
+- **Type**: Query · **Auth**: Bearer · at most 5 per hour (`dataExport` throttler)
+- **Response**: `JSONObject!`: one document, `formatVersion` 1, with `exportedAt`, `account` (profile, sign-in providers, customer groups), `addresses`, `orders` (summary, `items`, `payments` with their `refunds`), `returns` (with lines), `reviews`, `productQuestions`, `loyalty` (balance, debt, ledger `transactions`), `referrals` (`made`, `referredBy`), `notificationPreferences`, `consentHistory`, `cart`, `savedForLater`, `wishlist`, `recentlyViewed`. Money values are decimal strings, dates ISO 8601. Offer it as a file download (`JSON.stringify(data.myDataExport, null, 2)`).
+- **Not included**: secrets and hashes (password, two-factor, tokens), staff internal notes and moderation reasons, fraud signals, costs, the audit log.
 
 ---
 
@@ -646,6 +685,7 @@ query {
   authProvider?: string;   // Not populated today (always null).
   facebookId?: string;     // Not populated today (always null).
   isActive: boolean;
+  closedAt?: DateTime;     // Set once the account is closed (closeMyAccount / closeCustomerAccount); never active again.
   profilePicture?: string;
   role: string;            // DEPRECATED legacy role, kept in step: "SUPER_ADMIN" for an Owner, "ADMIN" for any
                            // other staff role, "USER" for customers. Use staffRole / permissions.
@@ -4799,7 +4839,7 @@ The token carries no role: the server loads the user (role, `isActive`) from the
 
 ### Events that end every session of a user
 
-Password change (`changeUserPassword`), password reset (`resetPassword`), a completed email change (`verifyEmail`), `archiveUser`, and replay of an already-rotated refresh token. Existing access tokens keep working until they expire (up to 1 hour), except for an archived user, whose access tokens stop working at once.
+Password change (`changeUserPassword`), password reset (`resetPassword`), a completed email change (`verifyEmail`), `archiveUser`, closing the account (`closeMyAccount`, `closeCustomerAccount`: access tokens stop at once too), and replay of an already-rotated refresh token. Existing access tokens keep working until they expire (up to 1 hour), except for an archived user, whose access tokens stop working at once.
 
 ### Guards
 
@@ -5487,7 +5527,7 @@ Not sent: refunds that failed or are still pending, other fulfilment steps, remi
 type NotificationPreferenceEntity { category: NotificationCategory!  channel: NotificationChannel!  enabled: Boolean!  locked: Boolean! }
 enum NotificationCategory { TRANSACTIONAL MARKETING }
 enum NotificationChannel { EMAIL SMS IN_APP }
-enum ConsentSource { CHECKOUT ACCOUNT_SETTINGS STAFF_REQUEST EMAIL_LINK }
+enum ConsentSource { CHECKOUT ACCOUNT_SETTINGS STAFF_REQUEST EMAIL_LINK ACCOUNT_CLOSED }
 
 query { myNotificationPreferences { category channel enabled locked } }          # any signed-in user
 mutation { updateNotificationPreference(input: {

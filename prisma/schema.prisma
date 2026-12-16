@@ -23,6 +23,8 @@ model User {
   phoneNumber               String?                  @unique
   role                      Role                     @default(USER)
   isActive                  Boolean                  @default(true)
+  /// Closed by the customer or by staff on request (P10-K.5): personal data cleared, never active again (CHECK)
+  closedAt                  DateTime?
   createdAt                 DateTime                 @default(now())
   updatedAt                 DateTime                 @updatedAt
   lastLoginAt               DateTime?
@@ -2716,6 +2718,7 @@ enum ConsentSource {
   ACCOUNT_SETTINGS
   STAFF_REQUEST
   EMAIL_LINK
+  ACCOUNT_CLOSED
 }
 
 /// The consent ledger (P6-N.1), append-only (a trigger refuses updates and direct deletes; deleting the user removes

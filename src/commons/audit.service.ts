@@ -22,7 +22,8 @@ export type AuditAction =
   | 'MFA_RECOVERY_CODE_USED'
   | 'STEP_UP'
   | 'EXPORT'
-  | 'GUEST_LINK_RESENT';
+  | 'GUEST_LINK_RESENT'
+  | 'ACCOUNT_CLOSE';
 
 export interface AuditEntry {
   entity: string;

@@ -12,6 +12,7 @@ const AUDITED: Record<string, string> = {
   removeUser: 'users.service.spec (audit trail)',
   archiveUser: 'users.service.spec (audit trail)',
   deArchiveUser: 'users.service.spec (audit trail)',
+  closeCustomerAccount: 'account-closure.e2e-spec (ACCOUNT_CLOSE row with the reason)',
   acceptReturnOutsidePolicy: 'returns.service.spec (CREATE audit row)',
   approveReturn: 'returns.service.spec',
   rejectReturn: 'returns.service.spec',

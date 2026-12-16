@@ -215,6 +215,25 @@ export class LoyaltyLedger {
     }
   }
 
+  /**
+   * A closed account forfeits its points (P10-K.5): one ADJUST taking the whole unexpired balance, so the lots still
+   * add up to it. No account, or nothing left, records nothing.
+   */
+  async forfeit(tx: Tx, userId: string, reason: string, actorId: string | null, now: Date): Promise<void> {
+    const account = await tx.loyaltyAccount.findUnique({ where: { userId }, select: { userId: true } });
+    if (!account) return;
+    await this.lockAccount(tx, userId);
+    const balance = await this.expireDue(tx, userId, now);
+    if (balance === 0) return;
+    await this.debit(tx, userId, now, {
+      type: LoyaltyTransactionType.ADJUST,
+      points: balance,
+      reason,
+      actorId: actorId ?? undefined,
+      allowDebt: false,
+    });
+  }
+
   /** Credits points as a new lot expiring after the store's expiry months; debt is paid off first. */
   async credit(tx: Tx, userId: string, now: Date, credit: Credit): Promise<void> {
     const { debt } = await this.lockAccount(tx, userId);

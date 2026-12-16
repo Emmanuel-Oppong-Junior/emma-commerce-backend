@@ -46,7 +46,7 @@ export const PERMISSION_CATALOGUE = {
   'review.moderate':
     'Moderate customer reviews and product questions: hide and unhide them, dismiss reports, reply and answer',
   'user.view': 'Read customer accounts and their addresses',
-  'user.manage': 'Edit, archive, restore and delete customer accounts',
+  'user.manage': 'Edit, archive, restore, close and delete customer accounts',
   'customer.data.export': 'Export every customer address at once',
   'staff.view': 'Read staff roles, permissions and memberships',
   'staff.manage': 'Create accounts, assign and remove staff roles, manage custom roles and staff accounts',

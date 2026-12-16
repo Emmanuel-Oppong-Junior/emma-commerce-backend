@@ -12,6 +12,7 @@ const mockUser: User = {
   password: 'hashed',
   role: Role.USER,
   isActive: true,
+  closedAt: null,
   profilePicture: null,
   phoneNumber: null,
   lastLoginAt: null,
