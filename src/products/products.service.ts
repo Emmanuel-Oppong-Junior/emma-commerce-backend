@@ -17,6 +17,7 @@ import {
 } from '../product-types/domain/attribute-validation';
 import { VariantOptions } from './products.repository';
 import { VariantService } from '../variant/variant.service';
+import { describeVariantHistory } from '../variant/variant-history';
 import { LotsService } from '../inventory/lots/lots.service';
 import { SerialUnitsService } from '../inventory/serials/serial-units.service';
 import { assertNoSerialisedOpeningStock } from '../inventory/serials/serial-rules';
@@ -149,12 +150,23 @@ export class ProductsService {
     );
   }
 
-  /** Deletes a product no cart or order refers to, with its variants and their stock movements. */
+  /**
+   * Deletes a product created by mistake, with its variants. One whose variants have sales, stock, purchasing or cost
+   * history (or sit in a cart) is archived instead (UAT-049); the foreign keys refuse it too.
+   */
   async remove(id: string, actorId: string): Promise<Product> {
     await this.ensureProductExist(id);
-    await this.checkProductDependencies(id);
     return this.auditService.record(
-      (tx) => this.productsRepository.delete(id, tx),
+      async (tx) => {
+        const references = describeVariantHistory(await this.productsRepository.countHistory(id, tx));
+        if (references) {
+          throw new ConflictException({
+            message: `Product "${id}" is referenced by ${references}; archive it instead of deleting it`,
+            extensions: { reason: 'PRODUCT_HAS_HISTORY' },
+          });
+        }
+        return this.productsRepository.delete(id, tx);
+      },
       (deleted) => ({
         entity: 'Product',
         entityId: id,
@@ -366,14 +378,6 @@ export class ProductsService {
   private async ensureProductExist(id: string): Promise<void> {
     const product = await this.findOne(id);
     if (!product) throw new NotFoundException('Product not found');
-  }
-
-  private async checkProductDependencies(id: string): Promise<void> {
-    const cartItemCount = await this.productsRepository.countCartItems(id);
-    const orderItemCount = await this.productsRepository.countOrderItems(id);
-    if (cartItemCount > 0 || orderItemCount > 0) {
-      throw new ConflictException('Cannot delete product referenced in active carts or orders');
-    }
   }
 
   private async ensureTagExists(tagId: string): Promise<void> {

@@ -1800,7 +1800,7 @@ model StockLevel {
   version    Int           @default(0)
   createdAt  DateTime      @default(now())
   updatedAt  DateTime      @updatedAt
-  variant    Variant       @relation(fields: [variantId], references: [id], onDelete: Cascade)
+  variant    Variant       @relation(fields: [variantId], references: [id], onDelete: Restrict)
   location   StockLocation @relation(fields: [locationId], references: [id], onDelete: Restrict)
 
   @@unique([variantId, locationId])
@@ -1827,7 +1827,7 @@ model StockReservation {
   expiresAt   DateTime?
   createdAt   DateTime               @default(now())
   updatedAt   DateTime               @updatedAt
-  variant     Variant                @relation(fields: [variantId], references: [id], onDelete: Cascade)
+  variant     Variant                @relation(fields: [variantId], references: [id], onDelete: Restrict)
   location    StockLocation          @relation(fields: [locationId], references: [id], onDelete: Restrict)
   order       Order                  @relation(fields: [orderId], references: [id], onDelete: Cascade)
   orderItem   OrderItem              @relation(fields: [orderItemId], references: [id], onDelete: Cascade)
@@ -1908,7 +1908,7 @@ model StockTransferLine {
   receivedQuantity Int?
   varianceNote     String?
   transfer         StockTransfer @relation(fields: [transferId], references: [id], onDelete: Cascade)
-  variant          Variant       @relation(fields: [variantId], references: [id], onDelete: Cascade)
+  variant          Variant       @relation(fields: [variantId], references: [id], onDelete: Restrict)
 
   @@unique([transferId, variantId])
   @@index([variantId])
@@ -1952,14 +1952,14 @@ model StockMovement {
   actorId          String?
   note             String?
   createdAt        DateTime               @default(now())
-  variant          Variant                @relation(fields: [variantId], references: [id], onDelete: Cascade)
+  variant          Variant                @relation(fields: [variantId], references: [id], onDelete: Restrict)
   location         StockLocation          @relation(fields: [locationId], references: [id], onDelete: Restrict)
   /// Why staff adjusted (P4-B.1): set on ADJUSTMENT movements only (a CHECK refuses it elsewhere); null before P4-B.1
   adjustmentReason StockAdjustmentReason?
   /// The lot the units came from or went to (P4-C.1): set on every on-hand change of a lot-tracked variant, one
   /// movement per lot; null for untracked variants and for RESERVE/RELEASE (a CHECK refuses it there)
   lotId            String?
-  lot              Lot?                   @relation(fields: [lotId], references: [id], onDelete: Cascade)
+  lot              Lot?                   @relation(fields: [lotId], references: [id], onDelete: Restrict)
   /// What one unit cost (P4-E.1): set on RECEIPT movements of a purchase-order receipt only (a CHECK refuses it on
   /// other reasons); null for every other movement
   unitCost         Decimal?               @db.Decimal(14, 4)
@@ -1980,7 +1980,7 @@ model Lot {
   expiresAt      DateTime
   manufacturedAt DateTime?
   createdAt      DateTime                   @default(now())
-  variant        Variant                    @relation(fields: [variantId], references: [id], onDelete: Cascade)
+  variant        Variant                    @relation(fields: [variantId], references: [id], onDelete: Restrict)
   stock          LotStock[]
   movements      StockMovement[]
   receiptLines   PurchaseOrderReceiptLine[]
@@ -2058,7 +2058,7 @@ model StockTakeLine {
   /// The STOCK_TAKE adjustment posted on approval (none for a zero variance)
   movementId       String?
   stockTake        StockTake @relation(fields: [stockTakeId], references: [id], onDelete: Cascade)
-  variant          Variant   @relation(fields: [variantId], references: [id], onDelete: Cascade)
+  variant          Variant   @relation(fields: [variantId], references: [id], onDelete: Restrict)
 
   @@unique([stockTakeId, variantId])
   @@index([variantId])
@@ -2417,7 +2417,7 @@ model SerialUnit {
   warrantyEndsAt   DateTime?
   createdAt        DateTime          @default(now())
   updatedAt        DateTime          @updatedAt
-  variant          Variant           @relation(fields: [variantId], references: [id], onDelete: Cascade)
+  variant          Variant           @relation(fields: [variantId], references: [id], onDelete: Restrict)
   location         StockLocation?    @relation(fields: [locationId], references: [id], onDelete: Restrict)
   orderItem        OrderItem?        @relation(fields: [orderItemId], references: [id], onDelete: Restrict)
   shipmentItem     ShipmentItem?     @relation(fields: [shipmentItemId], references: [id], onDelete: Restrict)
@@ -2530,7 +2530,7 @@ model PurchaseOrderLine {
   unitCost         Decimal                    @db.Decimal(14, 4)
   quantityReceived Int                        @default(0)
   purchaseOrder    PurchaseOrder              @relation(fields: [purchaseOrderId], references: [id], onDelete: Cascade)
-  variant          Variant                    @relation(fields: [variantId], references: [id], onDelete: Cascade)
+  variant          Variant                    @relation(fields: [variantId], references: [id], onDelete: Restrict)
   receiptLines     PurchaseOrderReceiptLine[]
 
   @@unique([purchaseOrderId, variantId])
@@ -2589,7 +2589,7 @@ model CostChange {
   reason    String?          @db.VarChar(500)
   actorId   String?
   createdAt DateTime         @default(now())
-  variant   Variant          @relation(fields: [variantId], references: [id], onDelete: Cascade)
+  variant   Variant          @relation(fields: [variantId], references: [id], onDelete: Restrict)
 
   @@index([variantId, createdAt])
 }

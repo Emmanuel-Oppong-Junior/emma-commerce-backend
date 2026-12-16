@@ -2,7 +2,7 @@ import { INestApplication } from '@nestjs/common';
 import { PrismaService } from '../../src/prisma/prisma.service';
 import { createTestApp } from '../helpers/app.helper';
 import { ghs, gqlRequest } from '../helpers/graphql.helper';
-import { resetDb, seedMinimal, stockOf } from '../helpers/db.helper';
+import { clearStockHistory, resetDb, seedMinimal, stockOf } from '../helpers/db.helper';
 import { signInAdmin, signInUser } from '../helpers/auth.helper';
 
 const VARIANT_FIELDS =
@@ -35,6 +35,7 @@ describe('Variants as SKUs: admin API (e2e)', () => {
   });
 
   afterEach(async () => {
+    await clearStockHistory(prisma);
     await prisma.variant.deleteMany({ where: { productId: SHIRT } });
   });
 

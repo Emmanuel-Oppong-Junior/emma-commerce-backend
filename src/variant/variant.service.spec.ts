@@ -5,6 +5,7 @@ import { VariantService } from './variant.service';
 import { CreateVariantInput } from './dto/create-variant.input';
 import { AUDIT_TX, createAuditServiceMock, withoutUndefined } from '../../test/helpers/audit.helper';
 import { PriceHistoryService } from '../price-history/price-history.service';
+import { VariantHistory } from './variant-history';
 
 const at = new Date('2026-11-20T00:00:00.000Z');
 const apparelAxes = [
@@ -77,6 +78,21 @@ function input(overrides: Partial<CreateVariantInput> = {}): CreateVariantInput 
   };
 }
 
+const history = (counts: Partial<VariantHistory> = {}): VariantHistory => ({
+  orderLines: 0,
+  cartLines: 0,
+  stockLevels: 0,
+  stockReservations: 0,
+  stockMovements: 0,
+  transferLines: 0,
+  stockTakeLines: 0,
+  lots: 0,
+  serialUnits: 0,
+  purchaseOrderLines: 0,
+  costChanges: 0,
+  ...counts,
+});
+
 describe('VariantService', () => {
   let repository: Record<string, jest.Mock>;
   let audit: ReturnType<typeof createAuditServiceMock>;
@@ -97,7 +113,7 @@ describe('VariantService', () => {
         .fn()
         .mockImplementation(async (id, data) => storedPrices({ ...existingVariant, id, ...withoutUndefined(data) })),
       lockPrices: jest.fn().mockResolvedValue({ price: existingVariant.price, basePrice: existingVariant.basePrice }),
-      countHistory: jest.fn().mockResolvedValue({ cartItems: 0, orderItems: 0, stockMovements: 0 }),
+      countHistory: jest.fn().mockResolvedValue(history()),
       countVariants: jest.fn().mockResolvedValue(2),
       delete: jest.fn().mockResolvedValue(existingVariant),
     };
@@ -323,18 +339,28 @@ describe('VariantService', () => {
 
   describe('deleteVariant', () => {
     it.each([
-      [{ cartItems: 0, orderItems: 2, stockMovements: 0 }, '2 order line(s)'],
-      [{ cartItems: 1, orderItems: 0, stockMovements: 3 }, '1 cart line(s), 3 stock movement(s)'],
-    ])('refuses with CONFLICT when history references it (VAR-07): %o', async (history, references) => {
-      repository.countHistory.mockResolvedValue(history);
+      [{ orderLines: 2 }, '2 order line(s)'],
+      [{ cartLines: 1, stockMovements: 3 }, '1 cart line(s), 3 stock movement(s)'],
+      [{ stockLevels: 1, lots: 2, serialUnits: 1 }, '1 stock level(s), 2 lot(s), 1 serial unit(s)'],
+      [
+        { transferLines: 1, stockTakeLines: 1, purchaseOrderLines: 1, costChanges: 2, stockReservations: 1 },
+        '1 stock reservation(s), 1 stock transfer line(s), 1 stock-take line(s), 1 purchase order line(s), 2 cost change(s)',
+      ],
+    ])(
+      'refuses with CONFLICT + VARIANT_HAS_HISTORY when history references it (VAR-07, UAT-049): %o',
+      async (counts, references) => {
+        repository.countHistory.mockResolvedValue(history(counts));
 
-      await expect(service.deleteVariant('var-m-red', 'admin-1')).rejects.toThrow(
-        new ConflictException(
+        const refused = service.deleteVariant('var-m-red', 'admin-1');
+
+        await expect(refused).rejects.toThrow(
           `Variant "var-m-red" is referenced by ${references}; archive it (isActive: false) instead of deleting it`,
-        ),
-      );
-      expect(repository.delete).not.toHaveBeenCalled();
-    });
+        );
+        await expect(refused).rejects.toMatchObject({ response: { extensions: { reason: 'VARIANT_HAS_HISTORY' } } });
+        expect(repository.countHistory).toHaveBeenCalledWith('var-m-red', AUDIT_TX);
+        expect(repository.delete).not.toHaveBeenCalled();
+      },
+    );
 
     it("refuses to delete a product's only variant", async () => {
       repository.countVariants.mockResolvedValue(1);
