@@ -12,9 +12,12 @@ import { SmsReceipt } from './sms/sms-provider.port';
 import { AppMetrics, SmsOutcome } from '../observability/metrics';
 import { NotificationErrorCode, NotificationRef, NotificationsRepository } from './notifications.repository';
 import { mayDeliver } from './preferences/notification-preferences';
-import { renderEmail, renderInApp, renderSms, TemplateData, TemplateKey } from './templates/templates';
+import { EmailContent, renderEmail, renderInApp, renderSms, TemplateData, TemplateKey } from './templates/templates';
+import { DevOutbox } from './dev-outbox/dev-outbox';
 
 const CONTEXT = 'NotificationDispatcher';
+
+type Outgoing = { channel: 'EMAIL'; email: EmailContent } | { channel: 'SMS'; text: string };
 
 export interface Delivery<K extends TemplateKey = TemplateKey> {
   /** Unique per message: a job that runs again finds the row and sends nothing more once it is SENT or SKIPPED. */
@@ -35,7 +38,8 @@ export interface Delivery<K extends TemplateKey = TemplateKey> {
 /**
  * Sends one message through its channel and keeps its Notification row: QUEUED → SENT (with the provider message id),
  * SKIPPED (no consent at send time, no address, no provider outside production) or FAILED (then rethrows, so the job
- * retries). Consent is read now, not when the message was queued, so a withdrawal is effective at once.
+ * retries). Consent is read now, not when the message was queued, so a withdrawal is effective at once. A message
+ * skipped for want of a provider is kept in the dev outbox (never in production).
  */
 @Injectable()
 export class NotificationDispatcher {
@@ -45,6 +49,7 @@ export class NotificationDispatcher {
     private readonly sms: SmsSender,
     private readonly logger: LoggerService,
     private readonly metrics: AppMetrics,
+    private readonly devOutbox: DevOutbox,
   ) {}
 
   async deliver<K extends TemplateKey>(delivery: Delivery<K>): Promise<NotificationStatus> {
@@ -68,29 +73,47 @@ export class NotificationDispatcher {
     }
     if (!delivery.to) return this.skip(row, 'NO_ADDRESS');
 
+    let outgoing: Outgoing;
     let sent: SmsReceipt | null;
     try {
-      sent = await this.send(delivery, delivery.to);
+      outgoing = this.render(delivery);
+      sent = await this.send(outgoing, delivery.to, delivery);
     } catch (error) {
       await this.notifications.markFailed(row.id, 'PROVIDER_ERROR', true);
       this.countSms(row, 'failed');
       throw error;
     }
-    if (!sent) return this.skip(row, 'NOT_CONFIGURED');
+    if (!sent) {
+      await this.devOutbox.capture({
+        notificationId: row.id,
+        channel: outgoing.channel,
+        template: delivery.template,
+        to: delivery.to,
+        subject: outgoing.channel === 'EMAIL' ? outgoing.email.subject : null,
+        text: outgoing.channel === 'EMAIL' ? outgoing.email.text : outgoing.text,
+      });
+      return this.skip(row, 'NOT_CONFIGURED');
+    }
     await this.notifications.markSent(row.id, sent.messageId || null, sent.status ?? null);
     this.countSms(row, 'sent');
     return NotificationStatus.SENT;
   }
 
-  private send<K extends TemplateKey>(delivery: Delivery<K>, to: string): Promise<SmsReceipt | null> {
+  private render<K extends TemplateKey>(delivery: Delivery<K>): Outgoing {
     switch (delivery.channel) {
       case NotificationChannel.EMAIL:
-        return this.email.send(to, renderEmail(delivery.template, delivery.data), delivery.idempotencyKey);
+        return { channel: 'EMAIL', email: renderEmail(delivery.template, delivery.data) };
       case NotificationChannel.SMS:
-        return this.sms.send(to, renderSms(delivery.template, delivery.data), delivery.template);
+        return { channel: 'SMS', text: renderSms(delivery.template, delivery.data) };
       default:
         throw new Error(`Channel ${delivery.channel} is not sent through the dispatcher`);
     }
+  }
+
+  private send(outgoing: Outgoing, to: string, delivery: Delivery): Promise<SmsReceipt | null> {
+    return outgoing.channel === 'EMAIL'
+      ? this.email.send(to, outgoing.email, delivery.idempotencyKey)
+      : this.sms.send(to, outgoing.text, delivery.template);
   }
 
   private countSms(row: Notification, outcome: SmsOutcome): void {

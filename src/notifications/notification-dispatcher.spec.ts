@@ -20,14 +20,16 @@ function build(row: Partial<{ status: string; category: string; channel: string;
   const sms = { send: jest.fn().mockResolvedValue({ messageId: 'sms-1', status: '0' }) };
   const logger = { log: jest.fn() };
   const metrics = { recordSms: jest.fn() };
+  const devOutbox = { capture: jest.fn().mockResolvedValue(true) };
   const dispatcher = new NotificationDispatcher(
     notifications as never,
     email as never,
     sms as never,
     logger as never,
     metrics as never,
+    devOutbox as never,
   );
-  return { dispatcher, notifications, email, sms, logger, metrics };
+  return { dispatcher, notifications, email, sms, logger, metrics, devOutbox };
 }
 
 const PAID = {
@@ -144,6 +146,65 @@ describe('NotificationDispatcher', () => {
     noProvider.email.send.mockResolvedValue(null);
     await expect(noProvider.dispatcher.deliver(PAID)).resolves.toBe('SKIPPED');
     expect(noProvider.notifications.markSkipped).toHaveBeenCalledWith('n1', 'NOT_CONFIGURED');
+  });
+
+  describe('dev outbox (UAT-011)', () => {
+    it('keeps an SMS no provider could send, with its rendered text (the code), then marks the row SKIPPED', async () => {
+      const { dispatcher, notifications, sms, devOutbox } = build({ channel: 'SMS', templateKey: 'account.phone_otp' });
+      sms.send.mockResolvedValue(null);
+
+      await expect(
+        dispatcher.deliver({
+          ...PAID,
+          template: 'account.phone_otp',
+          data: { code: '482913', expiresInMinutes: 10 },
+          channel: 'SMS',
+          to: '+233244123456',
+        }),
+      ).resolves.toBe('SKIPPED');
+
+      expect(devOutbox.capture).toHaveBeenCalledWith({
+        notificationId: 'n1',
+        channel: 'SMS',
+        template: 'account.phone_otp',
+        to: '+233244123456',
+        subject: null,
+        text: '482913 is your verification code. It expires in 10 minutes. Never share it with anyone.',
+      });
+      expect(notifications.markSkipped).toHaveBeenCalledWith('n1', 'NOT_CONFIGURED');
+    });
+
+    it('keeps an email no provider could send with its subject and plain-text part', async () => {
+      const { dispatcher, email, devOutbox } = build();
+      email.send.mockResolvedValue(null);
+
+      await dispatcher.deliver(PAID);
+
+      expect(devOutbox.capture).toHaveBeenCalledWith(
+        expect.objectContaining({
+          channel: 'EMAIL',
+          to: 'kwame@gmail.com',
+          subject: 'Payment received for order #10042',
+          text: expect.stringContaining('#10042'),
+        }),
+      );
+    });
+
+    it('keeps nothing when the provider sent it, nor when there is no address or consent', async () => {
+      const sent = build();
+      await sent.dispatcher.deliver(PAID);
+      expect(sent.devOutbox.capture).not.toHaveBeenCalled();
+
+      const noAddress = build();
+      noAddress.email.send.mockResolvedValue(null);
+      await noAddress.dispatcher.deliver({ ...PAID, to: null });
+      expect(noAddress.devOutbox.capture).not.toHaveBeenCalled();
+
+      const noConsent = build({ category: 'MARKETING' });
+      noConsent.email.send.mockResolvedValue(null);
+      await noConsent.dispatcher.deliver(PAID);
+      expect(noConsent.devOutbox.capture).not.toHaveBeenCalled();
+    });
   });
 
   it('counts failed and skipped SMS, and never counts other channels', async () => {

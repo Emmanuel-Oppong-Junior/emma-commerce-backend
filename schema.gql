@@ -2263,6 +2263,34 @@ type DeliveryWindow {
   startTime: String!
 }
 
+"""
+An SMS or email kept in the dev outbox because no provider is configured (never production)
+"""
+type DevOutboxEntry {
+  capturedAt: DateTime!
+
+  """SMS or EMAIL"""
+  channel: String!
+  id: ID!
+
+  """The Notification row (SKIPPED, NOT_CONFIGURED)"""
+  notificationId: ID!
+
+  """Email subject; null for SMS"""
+  subject: String
+
+  """
+  Template key, e.g. account.phone_otp, shipment.out_for_delivery, account.password_reset
+  """
+  template: String!
+
+  """The SMS text or the email plain-text part, with its codes and links"""
+  text: String!
+
+  """E.164 phone or email address"""
+  to: String!
+}
+
 input DispatchStockTransferInput {
   """
   The units sent on each line of a serial-tracked variant (required for those, refused for others)
@@ -5840,6 +5868,17 @@ type Query {
   The delivery slots booked on a date (YYYY-MM-DD), with the orders holding their places
   """
   deliveryBookings(date: String!, zoneId: ID): [DeliveryBooking!]!
+
+  """
+  Development and test only: SMS and emails not sent because no SMS/email provider is configured, newest first (the latest 200, kept 7 days). FORBIDDEN + reason DEV_OUTBOX_DISABLED in production.
+  """
+  devOutbox(
+    """How many to return, newest first, 1 to 200"""
+    first: Int! = 20
+
+    """Only messages to this exact E.164 phone or email address"""
+    to: String
+  ): [DevOutboxEntry!]!
 
   """One dispute with its notes and history (staff)"""
   dispute(id: ID!): DisputeEntity!

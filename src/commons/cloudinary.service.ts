@@ -1,5 +1,6 @@
 import { BadRequestException, HttpStatus, Injectable, ServiceUnavailableException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { randomUUID } from 'node:crypto';
 import { v2 as cloudinary } from 'cloudinary';
 import { sharp } from './sharp';
 import { LoggerService } from './logger.service';
@@ -8,12 +9,33 @@ import { describeErrorForLog } from './filters/error-classification';
 
 export const IMAGE_STORAGE_UNAVAILABLE = 'IMAGE_STORAGE_UNAVAILABLE';
 
+const CLOUDINARY_KEYS = ['CLOUDINARY_CLOUD_NAME', 'CLOUDINARY_API_KEY', 'CLOUDINARY_API_SECRET'] as const;
+
+/** RFC 2606 reserves .invalid, so a stub URL can never resolve to someone's server. */
+export const DEV_IMAGE_STUB_BASE_URL = 'https://dev-image-stub.invalid';
+
+/** Env validation makes the three all-or-none and requires them in production. */
+export function cloudinaryConfigured(config: Pick<ConfigService, 'get'>): boolean {
+  return CLOUDINARY_KEYS.every((key) => Boolean(config.get<string>(key)));
+}
+
+/**
+ * Uploads to Cloudinary. Without Cloudinary credentials outside production (a developer machine), uploads are checked
+ * and resized as usual but not stored: they return a placeholder URL under DEV_IMAGE_STUB_BASE_URL.
+ */
 @Injectable()
 export class CloudinaryService {
+  private readonly stub: boolean;
+
   constructor(
     private readonly logger: LoggerService,
     private readonly configService: ConfigService,
   ) {
+    this.stub = !cloudinaryConfigured(configService);
+    if (this.stub && configService.get<string>('NODE_ENV') === 'production') {
+      throw new Error(`Cloudinary is not configured: set ${CLOUDINARY_KEYS.join(', ')}`);
+    }
+    if (this.stub) return;
     cloudinary.config({
       cloud_name: this.configService.getOrThrow<string>('CLOUDINARY_CLOUD_NAME'),
       api_key: this.configService.getOrThrow<string>('CLOUDINARY_API_KEY'),
@@ -35,6 +57,12 @@ export class CloudinaryService {
       const reason = error instanceof Error ? error.message : String(error);
       this.logger.error('Error resizing image', reason);
       throw new BadRequestException(`File "${file.originalname}" could not be decoded as an image: ${reason}`);
+    }
+
+    if (this.stub) {
+      const publicId = `${folder}/dev-${randomUUID()}`;
+      this.logger.warn(`Image not stored (Cloudinary not configured) | publicId: ${publicId}`, 'CloudinaryService');
+      return { public_id: publicId, secure_url: this.urlFor(publicId) };
     }
 
     return new Promise((resolve, reject) => {
@@ -69,6 +97,7 @@ export class CloudinaryService {
 
   /** The HTTPS delivery URL of an uploaded image, built from its public id (no API call). */
   urlFor(publicId: string): string {
+    if (this.stub) return `${DEV_IMAGE_STUB_BASE_URL}/${publicId}.png`;
     return cloudinary.url(publicId, { secure: true, resource_type: 'image' });
   }
 

@@ -269,6 +269,7 @@ Query customerLoyalty                    permission: user.view
 Query customerReferrals                  permission: user.view
 Query dashboardSummary                   permission: report.view
 Query deliveryBookings                   permission: order.view
+Query devOutbox                          permission: jobs.manage
 Query dispute                            permission: payment.view
 Query disputes                           permission: payment.view
 Query expiringStock                      permission: inventory.view

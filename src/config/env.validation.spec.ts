@@ -227,6 +227,32 @@ describe('envValidationSchema', () => {
     });
   });
 
+  describe('Cloudinary', () => {
+    const withoutCloudinary = {
+      CLOUDINARY_CLOUD_NAME: undefined,
+      CLOUDINARY_API_KEY: undefined,
+      CLOUDINARY_API_SECRET: undefined,
+    };
+
+    it.each(['development', 'test'])('is optional in %s (uploads use the placeholder stub)', (nodeEnv) => {
+      expect(validate({ ...baseEnv, NODE_ENV: nodeEnv, ...withoutCloudinary }).error).toBeUndefined();
+    });
+
+    it.each(['CLOUDINARY_CLOUD_NAME', 'CLOUDINARY_API_KEY', 'CLOUDINARY_API_SECRET'])(
+      'requires %s in production',
+      (key) => {
+        expect(messageOf({ ...productionEnv, [key]: undefined })).toContain(`"${key}" is required`);
+      },
+    );
+
+    it.each(['CLOUDINARY_CLOUD_NAME', 'CLOUDINARY_API_KEY', 'CLOUDINARY_API_SECRET'])(
+      'refuses a set without %s outside production',
+      (missing) => {
+        expect(messageOf({ ...baseEnv, NODE_ENV: 'development', [missing]: undefined })).toContain('contains [');
+      },
+    );
+  });
+
   describe('email and frontend links', () => {
     it.each(['RESEND_API_KEY', 'RESEND_FROM_EMAIL', 'FRONTEND_URL'])('requires %s in production', (key) => {
       expect(messageOf({ ...productionEnv, [key]: undefined })).toContain(`"${key}" is required`);

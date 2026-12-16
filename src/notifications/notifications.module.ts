@@ -13,9 +13,10 @@ import { NotificationsRepository } from './notifications.repository';
 import { NotificationDispatcher } from './notification-dispatcher';
 import { MarketingLinks } from './marketing-links';
 import { GuestOrderAccessModule } from '../guest-checkout/guest-order-access';
+import { DevOutboxModule } from './dev-outbox/dev-outbox.module';
 
 @Module({
-  imports: [CommonsModule, InventoryModule, DeliveryCodeModule, GuestOrderAccessModule],
+  imports: [CommonsModule, InventoryModule, DeliveryCodeModule, GuestOrderAccessModule, DevOutboxModule],
   providers: [
     NotificationsService,
     NotificationSender,
