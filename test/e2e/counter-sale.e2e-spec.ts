@@ -71,11 +71,18 @@ describe('Counter sales (P10-W.1, e2e)', () => {
   const sell = async (
     lines: { variantId: string; quantity: number }[],
     payment: Record<string, unknown>,
-    extra = {},
+    extra: Record<string, unknown> = {},
+    walkIn: Record<string, unknown> = {},
   ) => {
     const priced = await quote({ lines, ...extra });
     expect(priced.errors).toBeUndefined();
-    const body = await record({ lines, quoteHash: priced.data!.counterSaleQuote.quoteHash, ...payment, ...extra });
+    const body = await record({
+      lines,
+      quoteHash: priced.data!.counterSaleQuote.quoteHash,
+      ...payment,
+      ...extra,
+      ...walkIn,
+    });
     expect(body.errors).toBeUndefined();
     return body.data!.recordCounterSale as Record<string, any>;
   };
@@ -158,9 +165,8 @@ describe('Counter sales (P10-W.1, e2e)', () => {
     const sale = await sell(
       [{ variantId, quantity: 2 }],
       { paymentMethod: 'CASH', amountTendered: '250.00' },
-      {
-        walkInName: 'Kojo Walk-in',
-      },
+      {},
+      { walkInName: 'Kojo Walk-in' },
     );
 
     expect(sale).toMatchObject({
