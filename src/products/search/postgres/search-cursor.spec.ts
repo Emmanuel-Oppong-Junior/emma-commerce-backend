@@ -8,6 +8,11 @@ describe('search cursor', () => {
     { sort: 'CREATED_AT', direction: 'DESC', key: '2026-01-01T00:00:00.123', id: 'p4' },
     { sort: 'UPDATED_AT', direction: 'ASC', key: '2026-01-01T00:00:00', id: 'p5' },
     { sort: 'POSITION', direction: 'ASC', key: 3, id: 'p6' },
+    { sort: 'PRICE', direction: 'ASC', key: 999999999999.99, id: 'p7' },
+    { sort: 'PRICE', direction: 'DESC', key: null, id: 'p8' },
+    { sort: 'RATING', direction: 'DESC', key: 4.67, id: 'p9' },
+    { sort: 'RATING', direction: 'ASC', key: null, id: 'p10' },
+    { sort: 'POPULARITY', direction: 'DESC', key: -2, id: 'p11' },
   ])('round-trips $sort $direction exactly', (cursor) => {
     const encoded = encodeCursor(cursor);
     expect(encoded).toMatch(/^[A-Za-z0-9_-]+$/);
@@ -34,6 +39,8 @@ describe('search cursor', () => {
       'DESC',
     ],
     ['a position that is not an integer', raw({ s: 'POSITION', d: 'ASC', k: 1.5, i: 'p' }), 'POSITION', 'ASC'],
+    ['a price that is text', raw({ s: 'PRICE', d: 'ASC', k: '10', i: 'p' }), 'PRICE', 'ASC'],
+    ['a missing units count', raw({ s: 'POPULARITY', d: 'DESC', k: null, i: 'p' }), 'POPULARITY', 'DESC'],
     ['an unknown match mode', raw({ s: 'RELEVANCE', d: 'DESC', m: 'OTHER', k: 1, i: 'p' }), 'RELEVANCE', 'DESC'],
   ])('refuses %s', (_case, cursor, sort, direction) => {
     expect(decodeCursor(cursor, sort, direction)).toBeNull();

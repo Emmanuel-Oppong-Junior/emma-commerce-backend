@@ -252,7 +252,7 @@ Query cashRemittances                    permission: cod.cash.manage
 Query catalogImportJob                   permission: catalog.import
 Query catalogImportJobs                  permission: catalog.import
 Query categories                         public, optional sign-in
-Query category                           authenticated
+Query category                           public, optional sign-in
 Query categoryBySlug                     public, optional sign-in
 Query checkoutQuote                      authenticated
 Query codBlacklist                       permission: payment.settings.manage
@@ -355,13 +355,13 @@ Query stockTransfer                      permission: inventory.view
 Query stockTransfers                     permission: inventory.view
 Query storeFeatures                      public
 Query storeSettings                      public
-Query subCategories                      authenticated
-Query subCategory                        authenticated
+Query subCategories                      public, optional sign-in
+Query subCategory                        public, optional sign-in
 Query subCategoryBySlug                  public, optional sign-in
 Query supplier                           permission: purchasing.view
 Query suppliers                          permission: purchasing.view
-Query tag                                authenticated
-Query tags                               authenticated
+Query tag                                public, optional sign-in
+Query tags                               public, optional sign-in
 Query tax                                permission: tax.manage
 Query taxes                              permission: tax.manage
 Query topCategories                      permission: report.view

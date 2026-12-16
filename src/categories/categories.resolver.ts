@@ -49,7 +49,7 @@ export class CategoriesResolver {
     return this.categoriesService.findAll(requestedFields);
   }
 
-  @Auth(AuthType.Bearer)
+  @Auth(AuthType.Optional)
   @Query(() => Category, {
     name: 'category',
     nullable: true,

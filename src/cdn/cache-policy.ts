@@ -28,6 +28,8 @@ export const PUBLIC_ROOT_FIELDS: ReadonlyMap<string, readonly string[]> = new Ma
     brands: [],
     brand: [],
     brandBySlug: [],
+    tags: [],
+    tag: [],
     collections: [],
     collection: [],
     banners: [],

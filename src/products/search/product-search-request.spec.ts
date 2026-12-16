@@ -142,6 +142,15 @@ describe('product search request', () => {
         direction: 'DESC',
       });
     });
+
+    it.each([
+      [ProductSortField.PRICE, 'PRICE'],
+      [ProductSortField.RATING, 'RATING'],
+      [ProductSortField.POPULARITY, 'POPULARITY'],
+    ])('sorts by %s in either direction (UAT-012)', (sortBy, key) => {
+      expect(toSearchSort({ sortBy, sortOrder: SortOrder.ASC }, withText)).toEqual({ key, direction: 'ASC' });
+      expect(toSearchSort({ sortBy }, withoutText)).toEqual({ key, direction: 'DESC' });
+    });
   });
 
   describe('toSearchRequest', () => {

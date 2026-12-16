@@ -6,8 +6,18 @@ import { Prisma } from '../../generated/prisma/client';
 /** PUBLIC: only active, PUBLISHED products. ADMIN: any, narrowed by isActive/status when given. */
 export type SearchVisibility = 'PUBLIC' | 'ADMIN';
 
-/** POSITION: the staff order of the manual collection named by the collectionId filter (P8-C). */
-export type ProductSortKey = 'RELEVANCE' | 'NAME' | 'CREATED_AT' | 'UPDATED_AT' | 'POSITION';
+/**
+ * POSITION: the staff order of the manual collection named by the collectionId filter (P8-C). PRICE: the lowest
+ * active variant price within the price bounds (sellable with inStock true). RATING: the average review rating.
+ * POPULARITY: units sold net of units refunded over the last POPULARITY_DAYS UTC days. PRICE and RATING may be
+ * missing; those products come last in either direction.
+ */
+export type ProductSortKey =
+  'RELEVANCE' | 'NAME' | 'CREATED_AT' | 'UPDATED_AT' | 'POSITION' | 'PRICE' | 'RATING' | 'POPULARITY';
+
+/** The POPULARITY window: this many UTC days, today included. */
+export const POPULARITY_DAYS = 30;
+
 export type SortDirection = 'ASC' | 'DESC';
 
 /** Products whose attribute `key` (on the product, or a variant axis of an active variant) is one of `values`. */

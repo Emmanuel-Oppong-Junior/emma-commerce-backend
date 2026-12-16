@@ -11,7 +11,7 @@ import { RequirePermission } from '../iam/authorization/policy.decorators';
 export class TagResolver {
   constructor(private readonly tagService: TagService) {}
 
-  @Auth(AuthType.Bearer)
+  @Auth(AuthType.Optional)
   @Query(() => Tag, {
     name: 'tag',
     description: 'Retrieves a specific tag by ID',
@@ -20,7 +20,7 @@ export class TagResolver {
     return this.tagService.getTag(tagId);
   }
 
-  @Auth(AuthType.Bearer)
+  @Auth(AuthType.Optional)
   @Query(() => [Tag], { name: 'tags', description: 'Retrieves all tags' })
   async getAllTags(): Promise<Tag[]> {
     return this.tagService.getAllTags();

@@ -16,6 +16,9 @@ const SORT_KEYS: Record<ProductSortField, ProductSortKey> = {
   [ProductSortField.NAME]: 'NAME',
   [ProductSortField.CREATED_AT]: 'CREATED_AT',
   [ProductSortField.UPDATED_AT]: 'UPDATED_AT',
+  [ProductSortField.PRICE]: 'PRICE',
+  [ProductSortField.RATING]: 'RATING',
+  [ProductSortField.POPULARITY]: 'POPULARITY',
 };
 
 /** Search text worth searching for: trimmed, and blank or punctuation-only text is no search at all. */

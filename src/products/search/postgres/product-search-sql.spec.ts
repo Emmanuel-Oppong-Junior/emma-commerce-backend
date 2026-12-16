@@ -8,7 +8,9 @@ import {
   filterConditions,
   fuzzyWords,
   pageQuery,
+  popularitySince,
   sortKey,
+  sortKeyMayBeNull,
   suggestionQuery,
   containsPattern,
   textMatch,
@@ -257,6 +259,62 @@ describe('product search SQL', () => {
       expect(sql).toContain('ORDER BY m."k" DESC, m."id" LIMIT ?');
       expect(sql).toContain('WHERE (m."k" < ?::timestamp(3) OR (m."k" = ?::timestamp(3) AND m."id" > ?))');
       expect(query.values).toEqual(['2026-01-01T00:00:00', '2026-01-01T00:00:00', 'p9', 11]);
+    });
+
+    it('sorts by the lowest active variant price within the price bounds, sellable with inStock true (UAT-012)', () => {
+      const plain = flat(sortKey('PRICE', undefined, undefined, { filters: { visibility: 'PUBLIC' }, now: NOW }));
+      expect(plain).toBe('(SELECT min(v."price") FROM "Variant" v WHERE v."productId" = p."id" AND v."isActive" )');
+      const bounded = sortKey('PRICE', undefined, undefined, {
+        filters: { visibility: 'PUBLIC', priceMin: new Decimal('50'), inStock: true },
+        now: NOW,
+      });
+      expect(flat(bounded)).toContain('AND v."price" >= ?::numeric AND EXISTS ( SELECT 1 FROM "StockLevel" sl');
+      expect(bounded.values[0]).toBe('50.00');
+      expect(() => sortKey('PRICE', undefined)).toThrow('PRICE sort needs the filters and the time');
+    });
+
+    it('sorts by the average rating and by units sold net of refunds over the last 30 UTC days (UAT-012)', () => {
+      expect(sortKey('RATING', undefined).sql).toBe('p."ratingAverage"');
+      const popularity = sortKey('POPULARITY', undefined, undefined, { filters: { visibility: 'PUBLIC' }, now: NOW });
+      expect(flat(popularity)).toBe(
+        '(SELECT COALESCE(sum(a."unitsSold" - a."unitsRefunded"), 0) FROM "AnalyticsDailyVariant" a ' +
+          'WHERE a."productId" = p."id" AND a."day" >= ?::date)::int',
+      );
+      expect(popularity.values).toEqual(['2026-10-26']);
+      expect(popularitySince(new Date('2026-03-01T23:59:59Z'))).toBe('2026-01-31');
+    });
+
+    it('puts rows without a price or rating last in either direction, and pages past them by id', () => {
+      expect(sortKeyMayBeNull('PRICE')).toBe(true);
+      expect(sortKeyMayBeNull('RATING')).toBe(true);
+      expect(sortKeyMayBeNull('POPULARITY')).toBe(false);
+      for (const direction of ['ASC', 'DESC'] as const) {
+        const sql = flat(
+          pageQuery({
+            conditions: [],
+            key: sortKey('RATING', undefined),
+            direction,
+            nullable: true,
+            cursor: { sort: 'RATING', direction, key: 4.5, id: 'p9' },
+            limit: 3,
+          }),
+        );
+        expect(sql).toContain(`ORDER BY m."k" ${direction} NULLS LAST, m."id" LIMIT ?`);
+        const beyond = direction === 'DESC' ? '<' : '>';
+        expect(sql).toContain(
+          `WHERE (m."k" ${beyond} ?::numeric OR (m."k" = ?::numeric AND m."id" > ?) OR m."k" IS NULL)`,
+        );
+      }
+      const afterNull = pageQuery({
+        conditions: [],
+        key: sortKey('RATING', undefined),
+        direction: 'DESC',
+        nullable: true,
+        cursor: { sort: 'RATING', direction: 'DESC', key: null, id: 'p9' },
+        limit: 3,
+      });
+      expect(flat(afterNull)).toContain('WHERE (m."k" IS NULL AND m."id" > ?)');
+      expect(afterNull.values).toEqual(['p9', 3]);
     });
 
     it('counts every match, not only those after the cursor', () => {
