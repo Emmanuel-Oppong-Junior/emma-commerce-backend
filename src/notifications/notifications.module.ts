@@ -14,6 +14,7 @@ import { NotificationDispatcher } from './notification-dispatcher';
 import { MarketingLinks } from './marketing-links';
 import { GuestOrderAccessModule } from '../guest-checkout/guest-order-access';
 import { DevOutboxModule } from './dev-outbox/dev-outbox.module';
+import { StaffAlerts } from './staff-alerts';
 
 @Module({
   imports: [CommonsModule, InventoryModule, DeliveryCodeModule, GuestOrderAccessModule, DevOutboxModule],
@@ -26,6 +27,7 @@ import { DevOutboxModule } from './dev-outbox/dev-outbox.module';
     NotificationsRepository,
     NotificationDispatcher,
     MarketingLinks,
+    StaffAlerts,
     { provide: SMS_PROVIDER, inject: [ConfigService], useFactory: smsProviderFrom },
   ],
   exports: [NotificationsService, NotificationSender, SmsSender, MarketingLinks],

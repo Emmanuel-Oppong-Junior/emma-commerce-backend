@@ -19,6 +19,8 @@ export interface SmsJobData {
    * (P6-G.1).
    */
   'sms.ready_for_pickup.v1': { to: string; notice: ReadyForPickupNotice; userId?: string; guestOrderId?: string };
+  /** A guest order's access link, re-sent (P10-K.2); the link and the phone are read when sending, never stored. */
+  'sms.guest_order_link.v1': DirectNotificationRef & { orderId: string };
 }
 
 export type SmsJobName = keyof SmsJobData;

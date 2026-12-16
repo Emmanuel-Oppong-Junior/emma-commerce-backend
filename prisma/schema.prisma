@@ -16,18 +16,18 @@ datasource db {
 }
 
 model User {
-  id                        String                  @id @default(cuid())
+  id                        String                   @id @default(cuid())
   name                      String?
-  email                     String                  @unique
+  email                     String                   @unique
   password                  String?
-  phoneNumber               String?                 @unique
-  role                      Role                    @default(USER)
-  isActive                  Boolean                 @default(true)
-  createdAt                 DateTime                @default(now())
-  updatedAt                 DateTime                @updatedAt
+  phoneNumber               String?                  @unique
+  role                      Role                     @default(USER)
+  isActive                  Boolean                  @default(true)
+  createdAt                 DateTime                 @default(now())
+  updatedAt                 DateTime                 @updatedAt
   lastLoginAt               DateTime?
   profilePicture            String?
-  failedLoginAttempts       Int                     @default(0)
+  failedLoginAttempts       Int                      @default(0)
   lockedUntil               DateTime?
   addresses                 Address[]
   reviews                   Review[]
@@ -45,17 +45,17 @@ model User {
   passwordResetTokenExp     DateTime?
   emailVerifiedAt           DateTime?
   pendingEmail              String?
-  emailVerificationToken    String?                 @unique
+  emailVerificationToken    String?                  @unique
   emailVerificationTokenExp DateTime?
   redemptions               Redemption[]
   customerGroups            CustomerGroupMember[]
   returnRequests            ReturnRequest[]
   storeMemberships          StoreMembership[]
-  cashCollected             CashCollection[]        @relation("CashCollectionRider")
-  shipmentsRidden           Shipment[]              @relation("ShipmentRider")
-  deliveriesConfirmed       ProofOfDelivery[]       @relation("ProofOfDeliveryActor")
-  cashRemitted              CashRemittance[]        @relation("CashRemittanceRider")
-  cashRemittancesReceived   CashRemittance[]        @relation("CashRemittanceReceiver")
+  cashCollected             CashCollection[]         @relation("CashCollectionRider")
+  shipmentsRidden           Shipment[]               @relation("ShipmentRider")
+  deliveriesConfirmed       ProofOfDelivery[]        @relation("ProofOfDeliveryActor")
+  cashRemitted              CashRemittance[]         @relation("CashRemittanceRider")
+  cashRemittancesReceived   CashRemittance[]         @relation("CashRemittanceReceiver")
   paymentProviderConfigs    PaymentProviderConfig[]
   notifications             Notification[]
   notificationPreferences   NotificationPreference[]
@@ -161,9 +161,9 @@ enum GhanaRegion {
 }
 
 model Category {
-  id               String        @id @default(cuid())
-  name             String        @unique
-  description      String?       @db.Text
+  id               String         @id @default(cuid())
+  name             String         @unique
+  description      String?        @db.Text
   image            String?
   products         Product[]
   subcategories    SubCategory[]
@@ -175,43 +175,43 @@ model Category {
   ogImageUrl       String?
   slugRedirects    SlugRedirect[]
   bannerLinks      Banner[]
-  createdAt        DateTime      @default(now())
-  updatedAt        DateTime      @updatedAt
-  promotions       Promotion[]   @relation("CategoryToPromotion")
-  rewardPromotions Promotion[]   @relation("PromotionRewardCategories")
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
+  promotions       Promotion[]    @relation("CategoryToPromotion")
+  rewardPromotions Promotion[]    @relation("PromotionRewardCategories")
 
   @@index([name(ops: raw("gin_trgm_ops"))], type: Gin, map: "Category_name_trgm_idx")
 }
 
 model SubCategory {
-  id          String    @id @default(cuid())
-  name        String
-  description String?   @db.Text
-  image       String?
-  categoryId  String
-  category    Category  @relation(fields: [categoryId], references: [id])
-  products    Product[]
+  id              String         @id @default(cuid())
+  name            String
+  description     String?        @db.Text
+  image           String?
+  categoryId      String
+  category        Category       @relation(fields: [categoryId], references: [id])
+  products        Product[]
   /// URL key (P8-C): unique, lower-case ASCII words joined by hyphens; filled from the name by a database trigger when
   /// not given; a change leaves a SlugRedirect from the old slug
-  slug             String         @unique @default("") @db.VarChar(100)
-  metaTitle        String?        @db.VarChar(120)
-  metaDescription  String?        @db.VarChar(320)
-  ogImageUrl       String?
-  slugRedirects    SlugRedirect[]
-  createdAt   DateTime  @default(now())
-  updatedAt   DateTime  @updatedAt
+  slug            String         @unique @default("") @db.VarChar(100)
+  metaTitle       String?        @db.VarChar(120)
+  metaDescription String?        @db.VarChar(320)
+  ogImageUrl      String?
+  slugRedirects   SlugRedirect[]
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
 
   @@unique([name, categoryId])
 }
 
 model Brand {
-  id               String      @id @default(cuid())
-  name             String      @unique @db.VarChar(255)
-  description      String?     @db.Text
+  id               String         @id @default(cuid())
+  name             String         @unique @db.VarChar(255)
+  description      String?        @db.Text
   logo             String?
   products         Product[]
-  promotions       Promotion[] @relation("BrandToPromotion")
-  rewardPromotions Promotion[] @relation("PromotionRewardBrands")
+  promotions       Promotion[]    @relation("BrandToPromotion")
+  rewardPromotions Promotion[]    @relation("PromotionRewardBrands")
   /// URL key (P8-C): unique, lower-case ASCII words joined by hyphens; filled from the name by a database trigger when
   /// not given; a change leaves a SlugRedirect from the old slug
   slug             String         @unique @default("") @db.VarChar(100)
@@ -219,8 +219,8 @@ model Brand {
   metaDescription  String?        @db.VarChar(320)
   ogImageUrl       String?
   slugRedirects    SlugRedirect[]
-  createdAt        DateTime    @default(now())
-  updatedAt        DateTime    @updatedAt
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
 
   @@index([name(ops: raw("gin_trgm_ops"))], type: Gin, map: "Brand_name_trgm_idx")
 }
@@ -287,18 +287,18 @@ model Variant {
 /// A kind of product (ADR-0002) owning the attribute definitions its products and variants are validated against.
 /// System types are seeded by migration and immutable.
 model ProductType {
-  id          String                @id @default(cuid())
-  key         String                @unique @db.VarChar(50)
-  name        String                @db.VarChar(100)
-  description String?               @db.VarChar(500)
-  isSystem    Boolean               @default(false)
-  createdAt   DateTime              @default(now())
-  updatedAt   DateTime              @updatedAt
-  attributes  AttributeDefinition[]
-  products    Product[]
+  id               String                @id @default(cuid())
+  key              String                @unique @db.VarChar(50)
+  name             String                @db.VarChar(100)
+  description      String?               @db.VarChar(500)
+  isSystem         Boolean               @default(false)
+  createdAt        DateTime              @default(now())
+  updatedAt        DateTime              @updatedAt
+  attributes       AttributeDefinition[]
+  products         Product[]
   /// Return policy (P6-R.1): false for goods that are never taken back (perishables, hygiene, digital), and the days
   /// after delivery its products may be returned in; null takes the store's returnWindowDays (CHECK 0-365)
-  returnable       Boolean @default(true)
+  returnable       Boolean               @default(true)
   returnWindowDays Int?
 }
 
@@ -407,30 +407,30 @@ model Product {
 
   /// URL key (P8-C): unique, lower-case ASCII words joined by hyphens; filled from the name by a database trigger when
   /// not given; a change leaves a SlugRedirect from the old slug
-  slug             String         @unique @default("") @db.VarChar(100)
-  metaTitle        String?        @db.VarChar(120)
-  metaDescription  String?        @db.VarChar(320)
+  slug             String                   @unique @default("") @db.VarChar(100)
+  metaTitle        String?                  @db.VarChar(120)
+  metaDescription  String?                  @db.VarChar(320)
   ogImageUrl       String?
   slugRedirects    SlugRedirect[]
   bannerLinks      Banner[]
   collections      CollectionProduct[]
-  createdAt        DateTime     @default(now())
-  updatedAt        DateTime     @updatedAt
+  createdAt        DateTime                 @default(now())
+  updatedAt        DateTime                 @updatedAt
   categoryId       String?
-  category         Category?    @relation(fields: [categoryId], references: [id])
+  category         Category?                @relation(fields: [categoryId], references: [id])
   subcategoryId    String?
-  subcategory      SubCategory? @relation(fields: [subcategoryId], references: [id])
+  subcategory      SubCategory?             @relation(fields: [subcategoryId], references: [id])
   tags             Tag[]
   reviews          Review[]
   variants         Variant[]
-  promotions       Promotion[]  @relation("ProductToPromotion")
-  rewardPromotions Promotion[]  @relation("PromotionRewardProducts")
+  promotions       Promotion[]              @relation("ProductToPromotion")
+  rewardPromotions Promotion[]              @relation("PromotionRewardProducts")
   cartItem         CartItem[]
   orderItem        OrderItem[]
   wishlist         WishList[]
   questions        ProductQuestion[]
   recentlyViewedBy RecentlyViewedProduct[]
-  brand            Brand?       @relation(fields: [brandId], references: [id], onDelete: Restrict)
+  brand            Brand?                   @relation(fields: [brandId], references: [id], onDelete: Restrict)
   brandId          String?
   /// Full-text document (P6-S.1, simple config): name weight A; brand, category, sub-category and tag names B;
   /// short description and description C. Kept up to date by database triggers, never written by the app.
@@ -631,42 +631,42 @@ model CartItem {
 }
 
 model Order {
-  id                      String             @id @default(cuid())
-  orderNumber             Int                @unique
+  id                      String                @id @default(cuid())
+  orderNumber             Int                   @unique
   /// Null for a guest order (P6-G.1) until it is attached to the account that verifies its phone
   userId                  String?
-  user                    User?              @relation(fields: [userId], references: [id], onDelete: Restrict)
+  user                    User?                 @relation(fields: [userId], references: [id], onDelete: Restrict)
   currency                Currency
   /// 1 for orders priced and snapshotted by createOrder since P1-O.1; 0 for older orders, whose totals are copied
   /// from what they stored (null where unknown) and which have no tax lines
   pricingVersion          Int
   /// Sum of unit list price x quantity, before any discount (prices include tax)
-  subtotal                Decimal?           @db.Decimal(14, 2)
+  subtotal                Decimal?              @db.Decimal(14, 2)
   /// Every discount: product discounts and the coupon (the negated sum of the adjustments)
-  discountTotal           Decimal?           @db.Decimal(14, 2)
+  discountTotal           Decimal?              @db.Decimal(14, 2)
   /// Tax included in the line totals (the sum of the line taxes)
-  taxTotal                Decimal?           @db.Decimal(14, 2)
-  shippingTotal           Decimal?           @db.Decimal(14, 2)
+  taxTotal                Decimal?              @db.Decimal(14, 2)
+  shippingTotal           Decimal?              @db.Decimal(14, 2)
   /// The amount charged: subtotal - discountTotal + shippingTotal
-  grandTotal              Decimal            @db.Decimal(14, 2)
-  status                  OrderStatus        @default(PLACED)
-  fulfillmentType         FulfillmentType    @default(DELIVERY)
+  grandTotal              Decimal               @db.Decimal(14, 2)
+  status                  OrderStatus           @default(PLACED)
+  fulfillmentType         FulfillmentType       @default(DELIVERY)
   shippingAddressId       String?
-  shippingAddress         Address?           @relation(fields: [shippingAddressId], references: [id], onDelete: Restrict)
+  shippingAddress         Address?              @relation(fields: [shippingAddressId], references: [id], onDelete: Restrict)
   pickupLocationId        String?
-  pickupLocation          PickupLocation?    @relation(fields: [pickupLocationId], references: [id], onDelete: Restrict)
+  pickupLocation          PickupLocation?       @relation(fields: [pickupLocationId], references: [id], onDelete: Restrict)
   shippingAddressSnapshot Json?
   pickupLocationSnapshot  Json?
   /// The coupon code entered at checkout
   couponCodeId            String?
-  couponCode              CouponCode?        @relation(fields: [couponCodeId], references: [id])
-  paymentMethod           PaymentMethod      @default(ONLINE)
+  couponCode              CouponCode?           @relation(fields: [couponCodeId], references: [id])
+  paymentMethod           PaymentMethod         @default(ONLINE)
   /// Optional for guest orders only (CHECK)
   contactEmail            String?
   contactPhone            String
-  createdAt               DateTime           @default(now())
-  updatedAt               DateTime           @updatedAt
-  deleted                 Boolean            @default(false)
+  createdAt               DateTime              @default(now())
+  updatedAt               DateTime              @updatedAt
+  deleted                 Boolean               @default(false)
   deletedAt               DateTime?
   items                   OrderItem[]
   adjustments             OrderAdjustment[]
@@ -675,7 +675,7 @@ model Order {
   cashCollections         CashCollection[]
   returnRequests          ReturnRequest[]
   /// Set on a replacement order created by an exchange (P6-R.1)
-  replacementFor          ReturnRequest?     @relation("ReturnReplacement")
+  replacementFor          ReturnRequest?        @relation("ReturnReplacement")
   stockReservations       StockReservation[]
   shipments               Shipment[]
   statusEvents            OrderStatusEvent[]
@@ -686,7 +686,7 @@ model Order {
   /// Where the order's stock is reserved and fulfilled from, chosen at placement (P4-A.1); null for orders without
   /// reservations
   stockLocationId         String?
-  stockLocation           StockLocation?     @relation(fields: [stockLocationId], references: [id], onDelete: Restrict)
+  stockLocation           StockLocation?        @relation(fields: [stockLocationId], references: [id], onDelete: Restrict)
   /// Delivery snapshot (P5-A.1), null for pickup and older orders. Ids without foreign keys: the zone or rule may
   /// change or be deleted later
   shippingZoneId          String?
@@ -694,10 +694,10 @@ model Order {
   rateRuleId              String?
   serviceLevel            DeliveryServiceLevel?
   /// The delivery fee before free-shipping promotions (shippingTotal is after them)
-  shippingFee             Decimal?           @db.Decimal(14, 2)
+  shippingFee             Decimal?              @db.Decimal(14, 2)
   /// The delivery slot booked (P5-A.2): a snapshot of the slot id, date and window; set when it was released
   deliverySlotId          String?
-  deliveryDate            DateTime?          @db.Date
+  deliveryDate            DateTime?             @db.Date
   deliveryWindowStart     Int?
   deliveryWindowEnd       Int?
   deliverySlotReleasedAt  DateTime?
@@ -707,7 +707,7 @@ model Order {
   guestPhoneVerifiedAt    DateTime?
   contactName             String?
   /// Loyalty points redeemed at placement (P6-L.1); their value is the LOYALTY_POINTS adjustment. CHECK >= 0
-  loyaltyPointsRedeemed   Int                @default(0)
+  loyaltyPointsRedeemed   Int                   @default(0)
 
   @@index([userId, status])
   @@index([guestPhone])
@@ -1506,50 +1506,50 @@ model RateWeightBand {
 }
 
 model Store {
-  id                         String                  @id @default(cuid())
-  singleton                  Boolean                 @unique @default(true)
-  legalName                  String
-  tradingName                String
-  tin                        String?
-  vatRegistered              Boolean                 @default(false)
-  pricesIncludeTax           Boolean                 @default(true)
-  currency                   Currency                @default(GHS)
-  supportEmail               String?
-  supportPhone               String?
-  nextOrderNumber            Int                     @default(10001)
+  id                              String                  @id @default(cuid())
+  singleton                       Boolean                 @unique @default(true)
+  legalName                       String
+  tradingName                     String
+  tin                             String?
+  vatRegistered                   Boolean                 @default(false)
+  pricesIncludeTax                Boolean                 @default(true)
+  currency                        Currency                @default(GHS)
+  supportEmail                    String?
+  supportPhone                    String?
+  nextOrderNumber                 Int                     @default(10001)
   /// Payment methods on offer (P3-A.2): online card and mobile money, each served by its provider, and pay on delivery.
-  cardPaymentsEnabled        Boolean                 @default(true)
-  mobileMoneyPaymentsEnabled Boolean                 @default(true)
-  cashOnDeliveryEnabled      Boolean                 @default(true)
+  cardPaymentsEnabled             Boolean                 @default(true)
+  mobileMoneyPaymentsEnabled      Boolean                 @default(true)
+  cashOnDeliveryEnabled           Boolean                 @default(true)
   /// An online provider; a CHECK constraint refuses CASH_ON_DELIVERY.
-  cardPaymentProvider        PaymentProvider         @default(PAYSTACK)
+  cardPaymentProvider             PaymentProvider         @default(PAYSTACK)
   /// An online provider; a CHECK constraint refuses CASH_ON_DELIVERY.
-  mobileMoneyPaymentProvider PaymentProvider         @default(PAYSTACK)
+  mobileMoneyPaymentProvider      PaymentProvider         @default(PAYSTACK)
   /// Cash-on-delivery risk gates (P3-B.2): open COD orders allowed per verified phone, and the highest COD grand total.
-  codMaxOpenOrdersPerPhone   Int                     @default(2)
-  codMaxOrderTotal           Decimal                 @default(2000) @db.Decimal(14, 2)
+  codMaxOpenOrdersPerPhone        Int                     @default(2)
+  codMaxOrderTotal                Decimal                 @default(2000) @db.Decimal(14, 2)
   /// Days after delivery goods may be returned in (P6-R.1), unless their product type sets its own (CHECK 0-365)
-  returnWindowDays           Int                     @default(14)
+  returnWindowDays                Int                     @default(14)
   /// Hours a signed-in customer's cart sits unchanged before the abandoned-cart reminder (P6-G.2); CHECK 1-72.
-  abandonedCartReminderDelayHours Int                @default(4)
+  abandonedCartReminderDelayHours Int                     @default(4)
   /// Loyalty points (P6-L.1; on/off is the LOYALTY StoreFeature since P8-F); CHECKs: earn 0-100 points per GHS 1, redeem 1-10000 points per GHS 1, minimum >= 1,
   /// cap 1-100 % of the goods after promotions, expiry 1-120 months
-  loyaltyEarnPointsPerCedi   Int                     @default(1)
-  loyaltyRedeemPointsPerCedi Int                     @default(100)
-  loyaltyMinRedeemPoints     Int                     @default(500)
-  loyaltyMaxRedeemPercent    Int                     @default(50)
-  loyaltyPointsExpiryMonths  Int                     @default(12)
+  loyaltyEarnPointsPerCedi        Int                     @default(1)
+  loyaltyRedeemPointsPerCedi      Int                     @default(100)
+  loyaltyMinRedeemPoints          Int                     @default(500)
+  loyaltyMaxRedeemPercent         Int                     @default(50)
+  loyaltyPointsExpiryMonths       Int                     @default(12)
   /// Referral rewards (P6-L.2): points for the referrer and for the new customer; CHECKs 0-100000
-  referralReferrerPoints     Int                     @default(500)
-  referralNewCustomerPoints  Int                     @default(500)
-  createdAt                  DateTime                @default(now())
-  updatedAt                  DateTime                @updatedAt
-  memberships                StoreMembership[]
-  stockLocations             StockLocation[]
-  paymentProviderConfigs     PaymentProviderConfig[]
-  velocityLimits             VelocityLimit[]
-  suppliers                  Supplier[]
-  features                   StoreFeature[]
+  referralReferrerPoints          Int                     @default(500)
+  referralNewCustomerPoints       Int                     @default(500)
+  createdAt                       DateTime                @default(now())
+  updatedAt                       DateTime                @updatedAt
+  memberships                     StoreMembership[]
+  stockLocations                  StockLocation[]
+  paymentProviderConfigs          PaymentProviderConfig[]
+  velocityLimits                  VelocityLimit[]
+  suppliers                       Supplier[]
+  features                        StoreFeature[]
 }
 
 /// Test or live keys, from the secret key's prefix (sk_test_ / sk_live_).
@@ -2778,15 +2778,17 @@ model LoyaltyAccount {
 /// Points credited together (an earn, a referral reward, a positive adjustment) and what is left of them; spent oldest
 /// expiry first. CHECK 0 <= remaining <= points.
 model LoyaltyLot {
-  id            String             @id @default(cuid())
-  userId        String
-  transactionId String             @unique
-  points        Int
-  remaining     Int
-  expiresAt     DateTime
-  createdAt     DateTime           @default(now())
-  account       LoyaltyAccount     @relation(fields: [userId], references: [userId], onDelete: Cascade)
-  transaction   LoyaltyTransaction @relation(fields: [transactionId], references: [id], onDelete: Cascade)
+  id                   String             @id @default(cuid())
+  userId               String
+  transactionId        String             @unique
+  points               Int
+  remaining            Int
+  expiresAt            DateTime
+  /// When the customer was told these points expire soon (P10-K.3); reminded once per lot
+  expiryReminderSentAt DateTime?
+  createdAt            DateTime           @default(now())
+  account              LoyaltyAccount     @relation(fields: [userId], references: [userId], onDelete: Cascade)
+  transaction          LoyaltyTransaction @relation(fields: [transactionId], references: [id], onDelete: Cascade)
 
   @@index([userId, expiresAt])
   @@index([expiresAt])
@@ -2796,22 +2798,22 @@ model LoyaltyLot {
 /// balance, `debtChange` the signed change to the debt. orderId has no foreign key (kept when an order is deleted);
 /// one EARN and one REDEEM per order (partial unique indexes). REDEEM keeps the lots it drew from (`draws`).
 model LoyaltyTransaction {
-  id         String                 @id @default(cuid())
-  userId     String
-  type       LoyaltyTransactionType
-  points     Int
-  debtChange Int                    @default(0)
-  orderId    String?
+  id          String                 @id @default(cuid())
+  userId      String
+  type        LoyaltyTransactionType
+  points      Int
+  debtChange  Int                    @default(0)
+  orderId     String?
   /// EXPIRE: the lot that expired
-  lotId      String?
+  lotId       String?
   /// REDEEM: [{ lotId, points, expiresAt }]
-  draws      Json?
+  draws       Json?
   /// REFERRAL and its REVERSE: the referral (P6-L.2); one REFERRAL per referral and account
-  referralId String?
-  reason     String?                @db.VarChar(500)
-  actorId    String?
-  createdAt  DateTime               @default(now())
-  account    LoyaltyAccount         @relation(fields: [userId], references: [userId], onDelete: Cascade)
+  referralId  String?
+  reason      String?                @db.VarChar(500)
+  actorId     String?
+  createdAt   DateTime               @default(now())
+  account     LoyaltyAccount         @relation(fields: [userId], references: [userId], onDelete: Cascade)
   creditedLot LoyaltyLot?
 
   @@unique([orderId], map: "LoyaltyTransaction_earn_per_order_key", where: raw("type = 'EARN'::\"LoyaltyTransactionType\""))

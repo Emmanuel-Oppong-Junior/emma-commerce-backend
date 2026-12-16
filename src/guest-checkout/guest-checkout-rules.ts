@@ -60,3 +60,22 @@ export function guestPayerEmail(orderId: string, frontendUrl: string): string {
 export function assertGuestPaymentMethod(method: PaymentMethod | undefined): void {
   if (method === PaymentMethod.CASH_ON_DELIVERY) throw codRefusalError(CodUnavailableReason.GUEST_CHECKOUT);
 }
+
+/** `extensions.reason` when staff resend the access link of an order that is not (or no longer) a guest order. */
+export const NOT_A_GUEST_ORDER = 'NOT_A_GUEST_ORDER';
+/** Links texted for one order per day at the guest's request; more requests are answered alike and send nothing. */
+export const GUEST_LINK_REQUESTS_PER_DAY = 3;
+
+/**
+ * Whether a guest's request for the order's link is honoured (UAT-013): a guest order not attached to an account, the
+ * phone given is its verified phone, and fewer than GUEST_LINK_REQUESTS_PER_DAY links were texted for it in the last
+ * day. The caller answers alike either way, so the outcome never leaves the server.
+ */
+export function guestLinkRequestHonoured(
+  order: { userId: string | null; guestPhone: string | null; deleted: boolean } | null,
+  phone: string,
+  linksSentToday: number,
+): boolean {
+  if (!order || order.deleted || order.userId !== null || order.guestPhone !== phone) return false;
+  return linksSentToday < GUEST_LINK_REQUESTS_PER_DAY;
+}

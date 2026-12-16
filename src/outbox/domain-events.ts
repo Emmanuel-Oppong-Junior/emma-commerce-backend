@@ -13,11 +13,14 @@ export interface DomainEventPayloads {
   'order.status_changed.v1': { orderId: string; status: string; trackingNumber: string | null };
   /** No longer recorded (P1-O.2, see shipment.tracking_updated.v1); consumed until the queue has drained. */
   'order.shipment_updated.v1': { orderId: string; trackingNumber: string };
-  /** An order moved through the order machine (recorded for the statuses the customer is emailed about). */
+  /**
+   * An order moved through the order machine, recorded for the statuses the customer is told about: COMPLETED, and
+   * since P10-K.3 CANCELLED and EXPIRED.
+   */
   'order.status_changed.v2': { orderId: string; from: OrderStatus; to: OrderStatus };
   /**
-   * A shipment was dispatched or delivered; the customer is emailed about dispatch. `carrier` and `items` were added
-   * in P5-B.1 (absent on events recorded before).
+   * A shipment was dispatched, delivered or (since P10-K.3) failed delivery; the customer is told. `carrier` and
+   * `items` were added in P5-B.1 (absent on events recorded before).
    */
   'shipment.status_changed.v1': {
     orderId: string;
@@ -31,17 +34,23 @@ export interface DomainEventPayloads {
   'payment.succeeded.v1': { orderId: string; paymentId: string; amount: string };
   /** A refund moved money back (the provider accepted it, or staff handed cash back); the customer is emailed. */
   'refund.succeeded.v1': { orderId: string; refundId: string };
-  /** A chargeback or dispute was opened on a payment (from the provider webhook or by staff). */
+  /** A chargeback or dispute was opened on a payment (from the provider webhook or by staff); staff are alerted. */
   'payment.dispute_opened.v1': { disputeId: string; paymentId: string; orderId: string; source: DisputeSource };
-  /** A rider's cash remittance did not match its collections (P3-B.3); the worker logs the ids. */
+  /** A rider's cash remittance did not match its collections (P3-B.3); staff are alerted when it is SHORT. */
   'cod.remittance_discrepancy.v1': { remittanceId: string; riderId: string; kind: 'SHORT' | 'OVER' };
+  /** The store first answered a customer's product question (P10-K.3); the asker is told. */
+  'product_question.answered.v1': { questionId: string };
+  /** The store first replied to a customer's review (P10-K.3); the author is told. */
+  'review.replied.v1': { reviewId: string };
+  /** Some of a customer's loyalty points expire soon (P10-K.3): the points of the lots reminded, earliest expiry. */
+  'loyalty.points_expiring.v1': { userId: string; points: number; expiresAt: string };
   /** Available stock of a variant at a location fell to its low-stock threshold (raised once per crossing). */
   'inventory.low_stock.v1': { variantId: string; locationId: string; available: number; movementId: string };
   /** One staff member's copy of a low-stock digest (P4-B.2); the email lists the digest's alerts. */
   'inventory.low_stock_digest.v1': { digestId: string; recipientId: string };
   /**
    * A return moved to a status the customer is told about (P6-R.1: APPROVED, REJECTED, RECEIVED, EXCHANGED; a refund
-   * is told by refund.succeeded.v1). The worker logs the ids until the customer email moves onto the template registry.
+   * is told by refund.succeeded.v1). The customer is emailed and gets a feed entry (P10-K.3).
    */
   'return.status_changed.v1': { returnRequestId: string; orderId: string; status: ReturnStatus };
   /** An abandoned-cart reminder was recorded (P6-G.2); the worker sends it (email, SMS) if consent still holds. */
@@ -73,6 +82,9 @@ export const DOMAIN_EVENT_QUEUES: Record<DomainEventType, JobQueue> = {
   'refund.succeeded.v1': JobQueue.NOTIFICATIONS,
   'payment.dispute_opened.v1': JobQueue.NOTIFICATIONS,
   'cod.remittance_discrepancy.v1': JobQueue.NOTIFICATIONS,
+  'product_question.answered.v1': JobQueue.NOTIFICATIONS,
+  'review.replied.v1': JobQueue.NOTIFICATIONS,
+  'loyalty.points_expiring.v1': JobQueue.NOTIFICATIONS,
   'inventory.low_stock.v1': JobQueue.NOTIFICATIONS,
   'inventory.low_stock_digest.v1': JobQueue.NOTIFICATIONS,
   'return.status_changed.v1': JobQueue.NOTIFICATIONS,

@@ -23,8 +23,10 @@ import {
   GuestOrder,
   GuestOrderPlacement,
   GuestPhoneInput,
+  RequestGuestOrderLinkInput,
 } from './guest-checkout.entities';
 import { RequireFeature } from '../store-features/require-feature';
+import { GuestOrderLinksService } from './guest-order-links.service';
 
 const SENSITIVE = { auth: { ttl: 60000, limit: 5 } };
 // Guests poll their order for tracking; the token is unguessable, so this only caps a misbehaving client.
@@ -45,6 +47,7 @@ export class GuestCheckoutResolver {
   constructor(
     private readonly guestCheckout: GuestCheckoutService,
     private readonly orders: OrdersService,
+    private readonly links: GuestOrderLinksService,
   ) {}
 
   @Throttle(SENSITIVE)
@@ -150,6 +153,18 @@ export class GuestCheckoutResolver {
   @Query(() => GuestOrder, { description: 'The guest order of the access token; NOT_FOUND for any other token' })
   guestOrder(@Args(ACCESS_ARG.name, { description: ACCESS_ARG.description }) orderAccessToken: string) {
     return this.guestCheckout.getOrder(orderAccessToken);
+  }
+
+  @Throttle(SENSITIVE)
+  @Mutation(() => Boolean, {
+    description:
+      "Lost the guest order's link? Texts it again to the phone the order was placed with (never returned here). " +
+      'Always true, whether or not the number and phone match a guest order, so it reveals nothing; at most 3 ' +
+      'links a day per order',
+  })
+  requestGuestOrderLink(@Args('input') input: RequestGuestOrderLinkInput): boolean {
+    this.links.requestLink(input.orderNumber, input.phone);
+    return true;
   }
 
   @Throttle(SENSITIVE)

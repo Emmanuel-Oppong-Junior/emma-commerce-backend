@@ -9,7 +9,7 @@ import { NotificationChannel } from '../generated/prisma/client';
 import { EmailJobData, EmailJobName, TOKEN_EMAIL_JOB_OPTIONS } from './email-jobs';
 import { PHONE_OTP_JOB_OPTIONS, READY_FOR_PICKUP_SMS_JOB_OPTIONS, SmsJobData } from './sms/sms-jobs';
 import { NotificationRef, NotificationsRepository } from './notifications.repository';
-import { TemplateKey } from './templates/templates';
+import { SecurityChange, TemplateKey } from './templates/templates';
 
 const CONTEXT = 'NotificationsService';
 
@@ -56,6 +56,18 @@ export class NotificationsService {
     this.enqueueEmail('email.change_requested.v1', 'account.email_change_requested', userId, { to, newEmail });
   }
 
+  /**
+   * Tells the account a sign-in setting changed (P10-K.3), so an owner who did not do it can react. EMAIL_CHANGED goes
+   * to the previous address (`to`), naming the new one masked.
+   */
+  sendSecurityNotice(userId: string, to: string, change: SecurityChange, newEmail?: string): void {
+    this.enqueueEmail('email.security_notice.v1', 'account.security_changed', userId, {
+      to,
+      change,
+      ...(newEmail && { newEmail }),
+    });
+  }
+
   /** Queues the phone verification SMS. Unlike the emails it fails the caller when it cannot be queued. */
   async queuePhoneOtpSms(userId: string, to: string, code: string, expiresInMinutes: number): Promise<void> {
     await this.queueDirect(
@@ -86,6 +98,18 @@ export class NotificationsService {
    */
   async queueShipmentSms(data: SmsJobData['sms.shipment_milestone.v1'], jobId: string): Promise<void> {
     await this.queue.add('sms.shipment_milestone.v1', withJobMeta(data), { jobId });
+  }
+
+  /** Queues a guest order's access link SMS (P10-K.2); the worker builds the link, so the job holds ids only. */
+  async queueGuestOrderLinkSms(orderId: string): Promise<void> {
+    await this.queueDirect(
+      'sms.guest_order_link.v1',
+      'order.guest_link',
+      NotificationChannel.SMS,
+      { type: 'Order', id: orderId },
+      { orderId },
+      { removeOnComplete: true },
+    );
   }
 
   /** Queues the ready-for-pickup SMS under `jobId`, so the same notice is queued (and sent) once. */

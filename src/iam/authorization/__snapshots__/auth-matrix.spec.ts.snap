@@ -152,9 +152,11 @@ Mutation removeUser                      permission: user.manage
 Mutation replyToReview                   permission: review.moderate
 Mutation reportProductQuestion           customer only
 Mutation reportReview                    customer only
+Mutation requestGuestOrderLink           public
 Mutation requestGuestPhoneVerification   public
 Mutation requestPhoneVerification        authenticated
 Mutation requestReturn                   customer only
+Mutation resendGuestOrderLink            permission: order.view
 Mutation resendVerificationEmail         authenticated
 Mutation resetPassword                   public
 Mutation restockVariant                  permission: inventory.adjust

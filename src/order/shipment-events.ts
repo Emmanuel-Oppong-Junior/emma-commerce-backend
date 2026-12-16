@@ -10,9 +10,9 @@ interface ShipmentForEvent {
   items: { orderItemId: string; quantity: number }[];
 }
 
-/** The shipment milestones `shipment.status_changed.v1` is recorded for: dispatch and delivery. */
+/** The shipment milestones `shipment.status_changed.v1` is recorded for: dispatch, delivery and a failed attempt. */
 export function isShipmentMilestone(status: ShipmentStatus): boolean {
-  return isDispatch(status) || status === ShipmentStatus.DELIVERED;
+  return isDispatch(status) || status === ShipmentStatus.DELIVERED || status === ShipmentStatus.FAILED_DELIVERY;
 }
 
 export function shipmentStatusChanged(

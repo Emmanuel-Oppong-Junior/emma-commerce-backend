@@ -12,7 +12,8 @@ import {
   referralDisplayName,
   referralEntryRefusal,
 } from './referral-rules';
-import { CustomerReferrals, MyReferrals, StaffReferral } from './referrals.entities';
+import { CustomerReferrals, MyReferrals, StaffReferral, YourReferral } from './referrals.entities';
+import { verifiedPhoneOf } from '../phone-verification/phone-otp';
 
 /** `extensions.reason` of the BAD_REQUEST for a referral code that names no customer. */
 export const INVALID_REFERRAL_CODE = 'INVALID_REFERRAL_CODE';
@@ -154,22 +155,54 @@ export class ReferralsService {
       }),
       this.prisma.referral.findUnique({
         where: { refereeId: userId },
-        include: { referrer: { select: { name: true } } },
+        include: {
+          referrer: { select: { name: true } },
+          referee: { select: { phoneNumber: true, phoneVerifiedAt: true, phoneVerifiedNumber: true } },
+        },
       }),
     ]);
     const rewarded = made.filter((referral) => referral.status === ReferralStatus.REWARDED);
     return {
       code,
-      referredBy: referredBy && referralDisplayName(referredBy.referrer.name),
+      referredBy: referredBy && (await this.yourReferral(referredBy)),
       pendingCount: made.filter((referral) => referral.status === ReferralStatus.PENDING).length,
       rewardedCount: rewarded.length,
       pointsEarned: rewarded.reduce((sum, referral) => sum + referral.referrerPoints, 0),
       referrals: made.map((referral) => ({
         displayName: referralDisplayName(referral.referee.name),
         status: referral.status,
+        disqualifiedReason: referral.disqualifiedReason,
         createdAt: referral.createdAt,
         rewardedAt: referral.rewardedAt,
+        reversedAt: referral.reversedAt,
       })),
+    };
+  }
+
+  /** The referee's view of their referral (UAT-041): its status and reason, the reward and its phone condition. */
+  private async yourReferral(
+    referral: Referral & {
+      referrer: { name: string | null };
+      referee: { phoneNumber: string | null; phoneVerifiedAt: Date | null; phoneVerifiedNumber: string | null };
+    },
+  ): Promise<YourReferral> {
+    const pending = referral.status === ReferralStatus.PENDING;
+    const rewardPoints = pending
+      ? (
+          await this.prisma.store.findFirstOrThrow({
+            where: { singleton: true },
+            select: { referralNewCustomerPoints: true },
+          })
+        ).referralNewCustomerPoints
+      : referral.refereePoints;
+    return {
+      referrerName: referralDisplayName(referral.referrer.name),
+      status: referral.status,
+      disqualifiedReason: referral.disqualifiedReason,
+      rewardPoints,
+      phoneVerificationRequired: pending && verifiedPhoneOf(referral.referee) === null,
+      createdAt: referral.createdAt,
+      rewardedAt: referral.rewardedAt,
     };
   }
 

@@ -9,6 +9,7 @@ import { ConfigService } from '@nestjs/config';
 import { randomBytes } from 'node:crypto';
 import { AuditService } from '../../commons/audit.service';
 import { MfaRepository } from './mfa.repository';
+import { NotificationsService } from '../../notifications/notifications.service';
 import { AttemptCounter } from '../attempts/attempt-counter';
 import { SECOND_FACTOR_ATTEMPTS, tooManyAttempts } from '../attempts/attempt-limits';
 import { StepUpStore, STEP_UP_WINDOW_MS } from './step-up.store';
@@ -38,6 +39,7 @@ export class MfaService {
     private readonly stepUpStore: StepUpStore,
     private readonly auditService: AuditService,
     private readonly attempts: AttemptCounter,
+    private readonly notifications: NotificationsService,
     configService: ConfigService,
   ) {
     this.key = parseMfaKey(configService.getOrThrow<string>('MFA_ENCRYPTION_KEY'));
@@ -84,6 +86,7 @@ export class MfaService {
       }),
     );
     if (sessionId) await this.stepUpStore.markVerified(userId, sessionId, now);
+    this.notifications.sendSecurityNotice(userId, state.email, 'MFA_ENABLED');
     return codes;
   }
 

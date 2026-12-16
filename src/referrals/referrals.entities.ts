@@ -13,6 +13,10 @@ registerEnumType(ReferralStatus, {
   },
 });
 
+const DISQUALIFIED_REASONS =
+  'DISQUALIFIED: PHONE_NOT_VERIFIED (the new customer had no verified phone when the first order completed), ' +
+  "SAME_PHONE (their verified phone is the referrer's), REFERRALS_DISABLED or LOYALTY_DISABLED";
+
 @ObjectType({ description: 'A friend you referred, as you may see them: a first name only' })
 export class ReferredFriend {
   @Field()
@@ -20,6 +24,42 @@ export class ReferredFriend {
 
   @Field(() => ReferralStatus)
   status: ReferralStatus;
+
+  @Field(() => String, { nullable: true, description: `Why it earned nothing. ${DISQUALIFIED_REASONS}` })
+  disqualifiedReason: string | null;
+
+  @Field(() => GraphQLISODateTime)
+  createdAt: Date;
+
+  @Field(() => GraphQLISODateTime, { nullable: true })
+  rewardedAt: Date | null;
+
+  @Field(() => GraphQLISODateTime, { nullable: true, description: 'REVERSED: when the rewards were taken back' })
+  reversedAt: Date | null;
+}
+
+@ObjectType({ description: 'The referral that brought you, and what it takes to earn its reward' })
+export class YourReferral {
+  @Field({ description: 'Who referred you (first name)' })
+  referrerName: string;
+
+  @Field(() => ReferralStatus)
+  status: ReferralStatus;
+
+  @Field(() => String, { nullable: true, description: `Why it earned nothing. ${DISQUALIFIED_REASONS}` })
+  disqualifiedReason: string | null;
+
+  @Field(() => Int, {
+    description: 'The points you earn when your first order completes (PENDING: at the current settings)',
+  })
+  rewardPoints: number;
+
+  @Field({
+    description:
+      'True while PENDING and your phone is not verified: verify it (requestPhoneVerification) before your first ' +
+      'order completes, or the referral is DISQUALIFIED with PHONE_NOT_VERIFIED for good',
+  })
+  phoneVerificationRequired: boolean;
 
   @Field(() => GraphQLISODateTime)
   createdAt: Date;
@@ -33,8 +73,8 @@ export class MyReferrals {
   @Field({ description: 'Share it: a new customer enters it at sign-up or before their first order' })
   code: string;
 
-  @Field(() => String, { nullable: true, description: 'Who referred you (first name), if anyone' })
-  referredBy: string | null;
+  @Field(() => YourReferral, { nullable: true, description: 'The referral that brought you, if any' })
+  referredBy: YourReferral | null;
 
   @Field(() => Int, { description: 'Friends whose first order has not completed yet' })
   pendingCount: number;
@@ -66,10 +106,7 @@ export class StaffReferral {
   @Field(() => ReferralStatus)
   status: ReferralStatus;
 
-  @Field(() => String, {
-    nullable: true,
-    description: 'DISQUALIFIED: PHONE_NOT_VERIFIED, SAME_PHONE, REFERRALS_DISABLED or LOYALTY_DISABLED',
-  })
+  @Field(() => String, { nullable: true, description: DISQUALIFIED_REASONS })
   disqualifiedReason: string | null;
 
   @Field({ description: "The referrer's sign-ups were over the soft velocity limit when this one was entered" })

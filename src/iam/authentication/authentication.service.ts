@@ -224,6 +224,7 @@ export class AuthenticationService {
     const hashedPassword = await this.passwordService.hash(newPassword);
     await this.usersRepository.updateAndRevokeSessions(user.id, { password: hashedPassword });
     await this.usersRepository.clearPasswordResetToken(user.id);
+    this.notificationsService.sendSecurityNotice(user.id, user.email, 'PASSWORD_RESET');
     return true;
   }
 

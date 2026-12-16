@@ -9,7 +9,7 @@ export type EmailVerificationOutcome =
   | { status: 'invalid' }
   | { status: 'email-taken' }
   | { status: 'verified'; user: User; firstVerification: boolean }
-  | { status: 'email-changed'; user: User };
+  | { status: 'email-changed'; user: User; previousEmail: string };
 
 // A replay this soon after the token was rotated is a simultaneous refresh (two tabs), not theft.
 const CONCURRENT_REFRESH_GRACE_MS = 10_000;
@@ -292,7 +292,7 @@ export class UsersRepository {
         const { count } = await tx.user.updateMany({ where: claim, data: changed });
         if (count !== 1) return { status: 'invalid' };
         await tx.refreshToken.updateMany({ where: { userId: user.id, revoked: false }, data: { revoked: true } });
-        return { status: 'email-changed', user: { ...user, ...changed } };
+        return { status: 'email-changed', user: { ...user, ...changed }, previousEmail: user.email };
       });
     } catch (e) {
       // Another account claimed the address between the check and the switch.

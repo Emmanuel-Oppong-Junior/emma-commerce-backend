@@ -166,6 +166,7 @@ const AUDITED: Record<string, string> = {
   removeStaffRole: 'staff.service.spec (audit trail)',
   createStaffRole: 'staff.service.spec (audit trail)',
   updateStaffRole: 'staff.service.spec (audit trail)',
+  resendGuestOrderLink: 'guest-checkout.e2e-spec (a lost access link: GUEST_LINK_RESENT audit row)',
 };
 
 // Privileged mutations deliberately left unaudited, with the reason. Adding to this list is a reviewed decision.

@@ -7,6 +7,7 @@ import { featureDisabled } from '../store-features/require-feature';
 import { AuditService } from '../commons/audit.service';
 import { Review } from '../generated/prisma/client';
 import { ReviewSort } from './dto/review-list.args';
+import { OutboxService } from '../outbox/outbox.service';
 
 describe('ReviewService', () => {
   let service: ReviewService;
@@ -65,6 +66,8 @@ describe('ReviewService', () => {
     refundedUnits: 0,
   };
 
+  const outbox = { record: jest.fn() };
+
   beforeEach(async () => {
     jest.resetAllMocks();
     repo.transaction.mockImplementation((work: (client: unknown) => unknown) => work(tx));
@@ -76,6 +79,7 @@ describe('ReviewService', () => {
         { provide: ReviewRepository, useValue: repo },
         { provide: AuditService, useValue: audit },
         { provide: StoreFeaturesService, useValue: features },
+        { provide: OutboxService, useValue: outbox },
       ],
     }).compile();
     service = module.get(ReviewService);
@@ -383,6 +387,20 @@ describe('ReviewService', () => {
         expect.objectContaining({ action: 'UPDATE', details: { reply: { from: null, to: 'Thanks' } } }),
         tx,
       );
+      expect(outbox.record).toHaveBeenCalledWith(tx, {
+        type: 'review.replied.v1',
+        aggregateId: 'rev1',
+        payload: { reviewId: 'rev1' },
+      });
+    });
+
+    it('tells the author only about the first reply (P10-K.3)', async () => {
+      repo.findById.mockResolvedValue(review({ reply: 'Thanks', repliedAt: new Date() }));
+      repo.update.mockResolvedValue(review({ reply: 'Thanks again', repliedAt: new Date() }));
+
+      await service.replyToReview('staff1', { reviewId: 'rev1', body: 'Thanks again' });
+
+      expect(outbox.record).not.toHaveBeenCalled();
     });
   });
 

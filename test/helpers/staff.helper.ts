@@ -33,6 +33,7 @@ export const MANAGER_PERMISSIONS: Permission[] = [
   'payment.manage',
   'payment.dispute.manage',
   'cod.cash.manage',
+  'payment.alerts',
   'promotion.manage',
   'customer.group.manage',
   'loyalty.manage',

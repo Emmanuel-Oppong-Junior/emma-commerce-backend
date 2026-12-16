@@ -16,6 +16,7 @@ import { EmailVerificationService } from './email-verification.service';
 import { AuditEntry, AuditService, fieldChanges } from '../commons/audit.service';
 import { StaffActor, StaffService } from './staff/staff.service';
 import { StaffRepository } from './staff/staff.repository';
+import { NotificationsService } from '../notifications/notifications.service';
 import { assertMayGrantRole, assertMayManageStaff } from '../iam/authorization/staff-rules';
 import { MANAGER_ROLE_KEY, OWNER_ROLE_KEY } from '../iam/authorization/permissions';
 
@@ -28,6 +29,7 @@ export class UsersService {
     private readonly auditService: AuditService,
     private readonly staffService: StaffService,
     private readonly staffRepository: StaffRepository,
+    private readonly notificationsService: NotificationsService,
   ) {}
 
   /**
@@ -101,7 +103,9 @@ export class UsersService {
     if (!isOldPasswordValid) throw new ForbiddenException('Old password is incorrect');
     await this.compareNewPasswordToOld(newPassword, user.password ?? '');
     const hashedNewPassword = await this.passwordService.hash(newPassword);
-    return this.usersRepository.updateAndRevokeSessions(id, { password: hashedNewPassword });
+    const updated = await this.usersRepository.updateAndRevokeSessions(id, { password: hashedNewPassword });
+    this.notificationsService.sendSecurityNotice(id, user.email, 'PASSWORD_CHANGED');
+    return updated;
   }
 
   /**

@@ -4,7 +4,15 @@ import { PrismaService } from '../prisma/prisma.service';
 import { LoggerService } from '../commons/logger.service';
 import { DirectNotificationRef, EmailJobData } from './email-jobs';
 import { DomainEventJobData } from '../outbox/domain-events';
-import { NotificationChannel, OrderStatus, PaymentMethod, ShipmentStatus } from '../generated/prisma/client';
+import {
+  FulfillmentType,
+  NotificationChannel,
+  OrderStatus,
+  PaymentMethod,
+  RefundStatus,
+  ReturnStatus,
+  ShipmentStatus,
+} from '../generated/prisma/client';
 import { REFUND_REASON_LABELS } from '../returns/refund-reason';
 import { SmsJobData } from './sms/sms-jobs';
 import { ReadyForPickupNotifier } from './ready-for-pickup.notifier';
@@ -15,11 +23,14 @@ import { SHIPMENT_SMS_STATUSES, shipmentSmsRecipient } from './sms/shipment-sms'
 import { DeliveryCodes } from '../delivery/code/delivery-codes.service';
 import { deliveryCodeDispatch } from '../delivery/code/delivery-code';
 import { NotificationDispatcher } from './notification-dispatcher';
-import { TemplateData, TemplateKey } from './templates/templates';
+import { ReturnDecision, TemplateData, TemplateKey } from './templates/templates';
+import { NotificationRef } from './notifications.repository';
 import { maskEmail } from './email/email.service';
 import { MarketingLinks } from './marketing-links';
 import { variantLabel } from '../cart/abandoned/abandoned-cart';
 import { GuestOrderAccess } from '../guest-checkout/guest-order-access';
+import { cancellationRefundKey } from '../returns/refund.repository';
+import { StaffAlerts } from './staff-alerts';
 
 /** The order fields a customer message needs: who it goes to (account, or guest contact) and what it says. */
 interface OrderRecipient {
@@ -31,8 +42,6 @@ interface OrderRecipient {
 }
 
 const CONTEXT = 'NotificationSender';
-/** The order and shipment statuses a customer is emailed about: dispatch and completion, as before P1-O.2. */
-const EMAILED_ORDER_STATUSES: OrderStatus[] = [OrderStatus.COMPLETED];
 // READY_FOR_PICKUP has its own email and SMS (ReadyForPickupNotifier, P5-E.1).
 const EMAILED_SHIPMENT_STATUSES: ShipmentStatus[] = [ShipmentStatus.OUT_FOR_DELIVERY];
 /**
@@ -40,6 +49,17 @@ const EMAILED_SHIPMENT_STATUSES: ShipmentStatus[] = [ShipmentStatus.OUT_FOR_DELI
  * ready for pickup (ReadyForPickupNotifier) and refund sent. Completion and tracking-number edits stay email only.
  */
 const IN_APP_SHIPMENT_STATUSES: ShipmentStatus[] = [ShipmentStatus.OUT_FOR_DELIVERY, ShipmentStatus.DELIVERED];
+
+const RETURN_DECISIONS: readonly ReturnStatus[] = [
+  ReturnStatus.APPROVED,
+  ReturnStatus.REJECTED,
+  ReturnStatus.RECEIVED,
+  ReturnStatus.EXCHANGED,
+];
+
+function isReturnDecision(status: ReturnStatus): status is ReturnDecision {
+  return RETURN_DECISIONS.includes(status);
+}
 
 /** Where the password-reset link sends the customer; the token goes in the fragment, which browsers never send on. */
 export function passwordResetUrl(frontendUrl: string, resetToken: string): string {
@@ -68,6 +88,7 @@ export class NotificationSender {
     private readonly deliveryCodes: DeliveryCodes,
     private readonly marketingLinks: MarketingLinks,
     private readonly guestOrderAccess: GuestOrderAccess,
+    private readonly staffAlerts: StaffAlerts,
     config: ConfigService,
   ) {
     this.frontendUrl = config.getOrThrow<string>('FRONTEND_URL');
@@ -127,7 +148,10 @@ export class NotificationSender {
       }
       case 'order.status_changed.v2': {
         const { payload } = data as DomainEventJobData<'order.status_changed.v2'>;
-        if (!EMAILED_ORDER_STATUSES.includes(payload.to)) return;
+        if (payload.to === OrderStatus.CANCELLED || payload.to === OrderStatus.EXPIRED) {
+          return this.sendOrderClosed(payload.orderId, payload.to, jobId, jobName);
+        }
+        if (payload.to !== OrderStatus.COMPLETED) return;
         const order = await this.findOrder(payload.orderId, jobName);
         if (!order) return;
         await this.emailOrder(order, jobId, 'order.completed', { orderNumber: order.orderNumber });
@@ -138,6 +162,7 @@ export class NotificationSender {
         if (payload.status === ShipmentStatus.READY_FOR_PICKUP) {
           return this.readyForPickup.notify(payload.orderId, jobId);
         }
+        if (payload.status === ShipmentStatus.FAILED_DELIVERY) return this.sendDeliveryFailed(payload, jobId, jobName);
         if (SHIPMENT_SMS_STATUSES.includes(payload.status)) {
           const { orderId, shipmentId, status } = payload;
           await this.notifications.queueShipmentSms({ orderId, shipmentId, status }, `${jobId}-sms`);
@@ -187,32 +212,28 @@ export class NotificationSender {
         await this.inAppOrder(order, jobId, 'refund.processed', processed);
         return;
       }
-      case 'payment.dispute_opened.v1': {
-        // No staff notification yet: a structured warning with ids only, for log-based alerting.
-        const { payload } = data as DomainEventJobData<'payment.dispute_opened.v1'>;
-        this.logger.warn(
-          `Dispute opened | disputeId: ${payload.disputeId} | paymentId: ${payload.paymentId} | orderId: ${payload.orderId} | source: ${payload.source}`,
-          CONTEXT,
+      case 'payment.dispute_opened.v1':
+        return this.staffAlerts.disputeOpened(data as DomainEventJobData<'payment.dispute_opened.v1'>, jobId);
+      case 'cod.remittance_discrepancy.v1':
+        return this.staffAlerts.remittanceDiscrepancy(
+          data as DomainEventJobData<'cod.remittance_discrepancy.v1'>,
+          jobId,
         );
-        return;
-      }
-      case 'cod.remittance_discrepancy.v1': {
-        // No staff notification yet: a structured warning with ids only, for log-based alerting.
-        const { payload } = data as DomainEventJobData<'cod.remittance_discrepancy.v1'>;
-        this.logger.warn(
-          `COD remittance discrepancy | remittanceId: ${payload.remittanceId} | riderId: ${payload.riderId} | kind: ${payload.kind}`,
-          CONTEXT,
-        );
-        return;
-      }
       case 'return.status_changed.v1': {
-        // No customer email yet (it comes with the template registry): a structured log line with ids only.
         const { payload } = data as DomainEventJobData<'return.status_changed.v1'>;
-        this.logger.log(
-          `Return status changed | returnRequestId: ${payload.returnRequestId} | orderId: ${payload.orderId} | status: ${payload.status}`,
-          CONTEXT,
-        );
-        return;
+        return this.sendReturnDecision(payload, jobId, jobName);
+      }
+      case 'product_question.answered.v1': {
+        const { payload } = data as DomainEventJobData<'product_question.answered.v1'>;
+        return this.sendQuestionAnswered(payload.questionId, jobId);
+      }
+      case 'review.replied.v1': {
+        const { payload } = data as DomainEventJobData<'review.replied.v1'>;
+        return this.sendReviewReplied(payload.reviewId, jobId);
+      }
+      case 'loyalty.points_expiring.v1': {
+        const { payload } = data as DomainEventJobData<'loyalty.points_expiring.v1'>;
+        return this.sendPointsExpiring(payload, jobId);
       }
       case 'inventory.low_stock.v1': {
         // Staff are emailed in the next digest (LowStockDigestTask), one pending alert per variant and location.
@@ -266,6 +287,13 @@ export class NotificationSender {
           maskedNewEmail: maskEmail(job.newEmail),
         });
       }
+      case 'email.security_notice.v1': {
+        const job = data as EmailJobData['email.security_notice.v1'];
+        return this.emailDirect(job, jobId, 'account.security_changed', {
+          change: job.change,
+          maskedNewEmail: job.newEmail ? maskEmail(job.newEmail) : null,
+        });
+      }
       case 'email.password_reset.v1': {
         const job = data as EmailJobData['email.password_reset.v1'];
         return this.emailDirect(job, jobId, 'account.password_reset', {
@@ -304,6 +332,25 @@ export class NotificationSender {
       }
       case 'sms.shipment_milestone.v1':
         return this.sendShipmentSms(data as SmsJobData['sms.shipment_milestone.v1'], jobId);
+      case 'sms.guest_order_link.v1': {
+        const job = data as SmsJobData['sms.guest_order_link.v1'];
+        const order = await this.prisma.order.findUnique({
+          where: { id: job.orderId },
+          select: { orderNumber: true, userId: true, guestPhone: true },
+        });
+        // Attached to an account (or gone) since it was queued: the row is skipped without an address.
+        const guestPhone = order?.userId === null ? order.guestPhone : null;
+        await this.dispatcher.deliver({
+          dedupeKey: job.dedupeKey ?? `${jobId}:${NotificationChannel.SMS}`,
+          userId: null,
+          template: 'order.guest_link',
+          data: { orderNumber: order?.orderNumber ?? 0, orderUrl: this.guestOrderAccess.urlFor(job.orderId) },
+          channel: NotificationChannel.SMS,
+          to: guestPhone,
+          ref: { type: 'Order', id: job.orderId },
+        });
+        return;
+      }
       case 'sms.ready_for_pickup.v1': {
         const { to, notice, userId, guestOrderId } = data as SmsJobData['sms.ready_for_pickup.v1'];
         if (guestOrderId) {
@@ -336,6 +383,167 @@ export class NotificationSender {
       default:
         throw new Error(`Unknown notification job "${jobName}"`);
     }
+  }
+
+  /**
+   * A cancelled or expired order (P10-K.3): email and feed for an account, email (if given) and SMS for a guest. A
+   * cancelled paid order names the refund opened with the cancellation; the refund itself is told when it is sent.
+   */
+  private async sendOrderClosed(
+    orderId: string,
+    to: typeof OrderStatus.CANCELLED | typeof OrderStatus.EXPIRED,
+    jobId: string,
+    jobName: string,
+  ): Promise<void> {
+    const order = await this.findOrder(orderId, jobName);
+    if (!order) return;
+    if (to === OrderStatus.EXPIRED) {
+      const expired = { orderNumber: order.orderNumber };
+      await this.emailOrder(order, jobId, 'order.expired', expired);
+      await this.inAppOrder(order, jobId, 'order.expired', expired);
+      await this.smsGuestOrder(order, jobId, 'order.expired', expired);
+      return;
+    }
+    const refund = await this.prisma.refund.findUnique({
+      where: { idempotencyKey: cancellationRefundKey(orderId) },
+      select: { amount: true, currency: true, status: true },
+    });
+    const cancelled = {
+      orderNumber: order.orderNumber,
+      refundAmount: refund && refund.status !== RefundStatus.FAILED ? refund.amount.toFixed(2) : null,
+      currency: refund?.currency ?? order.currency,
+    };
+    await this.emailOrder(order, jobId, 'order.cancelled', cancelled);
+    await this.inAppOrder(order, jobId, 'order.cancelled', cancelled);
+    await this.smsGuestOrder(order, jobId, 'order.cancelled', cancelled);
+  }
+
+  /** A failed delivery attempt (UAT-047): SMS, email and feed. Pickups never "fail delivery" to the customer. */
+  private async sendDeliveryFailed(
+    { orderId, shipmentId, status }: DomainEventJobData<'shipment.status_changed.v1'>['payload'],
+    jobId: string,
+    jobName: string,
+  ): Promise<void> {
+    const order = await this.findOrder(orderId, jobName);
+    if (!order) return;
+    if (order.fulfillmentType !== FulfillmentType.DELIVERY) {
+      this.logger.log(`No failed-delivery notice for a pickup order | orderId: ${orderId}`, CONTEXT);
+      return;
+    }
+    await this.notifications.queueShipmentSms({ orderId, shipmentId, status }, `${jobId}-sms`);
+    await this.emailOrder(order, jobId, 'shipment.delivery_failed', { orderNumber: order.orderNumber });
+    await this.inAppOrder(order, jobId, 'shipment.delivery_failed', { orderNumber: order.orderNumber });
+  }
+
+  /** A return decision the customer is told about (P10-K.3): email and feed, linking to the order. */
+  private async sendReturnDecision(
+    payload: DomainEventJobData<'return.status_changed.v1'>['payload'],
+    jobId: string,
+    jobName: string,
+  ): Promise<void> {
+    if (!isReturnDecision(payload.status)) return;
+    const [order, request] = await Promise.all([
+      this.findOrder(payload.orderId, jobName),
+      this.prisma.returnRequest.findUnique({
+        where: { id: payload.returnRequestId },
+        select: { rejectionReason: true, replacementOrder: { select: { orderNumber: true } } },
+      }),
+    ]);
+    if (!order || !request) return;
+    const decision: TemplateData['return.status_changed'] = {
+      orderNumber: order.orderNumber,
+      status: payload.status,
+      rejectionReason: payload.status === ReturnStatus.REJECTED ? request.rejectionReason : null,
+      replacementOrderNumber: request.replacementOrder?.orderNumber ?? null,
+    };
+    await this.emailOrder(order, jobId, 'return.status_changed', decision);
+    await this.inAppOrder(order, jobId, 'return.status_changed', decision);
+  }
+
+  /** The asker of a product question, told of the store's first answer (P10-K.3). */
+  private async sendQuestionAnswered(questionId: string, jobId: string): Promise<void> {
+    const question = await this.prisma.productQuestion.findUnique({
+      where: { id: questionId },
+      select: {
+        body: true,
+        answer: true,
+        userId: true,
+        user: { select: { email: true } },
+        product: { select: { name: true } },
+      },
+    });
+    if (!question?.answer) {
+      this.logger.warn(`No notice sent: question gone or unanswered | questionId: ${questionId}`, CONTEXT);
+      return;
+    }
+    const data = { productName: question.product.name, question: question.body, answer: question.answer };
+    await this.toAccount(question.userId, question.user.email, jobId, 'product_question.answered', data, {
+      type: 'ProductQuestion',
+      id: questionId,
+    });
+  }
+
+  /** The author of a review, told of the store's first reply (P10-K.3). */
+  private async sendReviewReplied(reviewId: string, jobId: string): Promise<void> {
+    const review = await this.prisma.review.findUnique({
+      where: { id: reviewId },
+      select: { reply: true, userId: true, user: { select: { email: true } }, product: { select: { name: true } } },
+    });
+    if (!review?.reply) {
+      this.logger.warn(`No notice sent: review gone or reply removed | reviewId: ${reviewId}`, CONTEXT);
+      return;
+    }
+    await this.toAccount(
+      review.userId,
+      review.user.email,
+      jobId,
+      'review.replied',
+      { productName: review.product.name, reply: review.reply },
+      { type: 'Review', id: reviewId },
+    );
+  }
+
+  /** Points about to expire (P10-K.3): email and feed, unless the account was deactivated since. */
+  private async sendPointsExpiring(
+    { userId, points, expiresAt }: DomainEventJobData<'loyalty.points_expiring.v1'>['payload'],
+    jobId: string,
+  ): Promise<void> {
+    const user = await this.prisma.user.findUnique({ where: { id: userId }, select: { email: true, isActive: true } });
+    if (!user?.isActive) {
+      this.logger.log(`No points-expiry notice: account gone or inactive | userId: ${userId}`, CONTEXT);
+      return;
+    }
+    await this.toAccount(userId, user.email, jobId, 'loyalty.points_expiring', { points, expiresOn: expiresAt });
+  }
+
+  /** An account's email and feed entry for the same event, keyed on the job. */
+  private async toAccount<K extends TemplateKey>(
+    userId: string,
+    email: string,
+    jobId: string,
+    template: K,
+    data: TemplateData[K],
+    ref?: NotificationRef,
+  ): Promise<void> {
+    await this.dispatcher.deliver({
+      dedupeKey: `${jobId}:${NotificationChannel.EMAIL}`,
+      userId,
+      template,
+      data,
+      channel: NotificationChannel.EMAIL,
+      to: email,
+      idempotencyKey: jobId,
+      ...(ref && { ref }),
+    });
+    await this.dispatcher.deliver({
+      dedupeKey: `${jobId}:${NotificationChannel.IN_APP}`,
+      userId,
+      template,
+      data,
+      channel: NotificationChannel.IN_APP,
+      to: null,
+      ...(ref && { ref }),
+    });
   }
 
   private async sendShipmentSms(
@@ -381,10 +589,10 @@ export class NotificationSender {
       to,
       ...(order.userId === null && { ref: { type: 'Order' as const, id: orderId } }),
     };
-    if (status === ShipmentStatus.DELIVERED) {
+    if (status === ShipmentStatus.DELIVERED || status === ShipmentStatus.FAILED_DELIVERY) {
       await this.dispatcher.deliver({
         ...sms,
-        template: 'shipment.delivered',
+        template: status === ShipmentStatus.DELIVERED ? 'shipment.delivered' : 'shipment.delivery_failed',
         data: { orderNumber: order.orderNumber },
       });
       return;
@@ -577,6 +785,7 @@ export class NotificationSender {
         shippingTotal: true,
         discountTotal: true,
         paymentMethod: true,
+        fulfillmentType: true,
         contactEmail: true,
         guestPhone: true,
         user: { select: { email: true } },

@@ -49,6 +49,18 @@ export function formatMoney(amount: Prisma.Decimal | string | number, currency =
   return `${currency} ${grouped}.${fraction}`;
 }
 
+const DATE_FORMAT = new Intl.DateTimeFormat('en-GB', {
+  day: 'numeric',
+  month: 'short',
+  year: 'numeric',
+  timeZone: 'UTC',
+});
+
+/** "16 Dec 2026" for an ISO date or timestamp, on the store's calendar (Africa/Accra = UTC). */
+export function formatDate(iso: string): string {
+  return DATE_FORMAT.format(new Date(iso));
+}
+
 /** At most `max` characters of a free-text value (names, addresses) in an SMS, ending in "..." when cut. */
 export function clip(value: string, max: number): string {
   const flat = value.replace(/\s+/g, ' ').trim();

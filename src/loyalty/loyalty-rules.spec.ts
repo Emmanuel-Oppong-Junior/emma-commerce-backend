@@ -6,6 +6,7 @@ import {
   earnedPoints,
   EarnRefusal,
   earnRefusal,
+  expiryReminders,
   giveBackDraws,
   orderSettlement,
   paidGoods,
@@ -123,5 +124,35 @@ describe('loyalty rules (P6-L.1)', () => {
       expect(addMonths(new Date('2027-01-31T00:00:00.000Z'), 1)).toEqual(new Date('2027-02-28T00:00:00.000Z'));
       expect(addMonths(new Date('2028-02-29T00:00:00.000Z'), 12)).toEqual(new Date('2029-02-28T00:00:00.000Z'));
     });
+  });
+});
+
+describe('points expiry reminders (P10-K.3)', () => {
+  const lot = (id: string, userId: string, remaining: number, expiresOn: string) => ({
+    id,
+    userId,
+    remaining,
+    expiresAt: day(expiresOn),
+  });
+
+  it('groups each customer’s lots into one reminder with the total and the earliest expiry', () => {
+    const reminders = expiryReminders(
+      [lot('a', 'u1', 100, '2026-12-20'), lot('b', 'u1', 50, '2026-12-18'), lot('c', 'u2', 30, '2026-12-25')],
+      new Set(),
+    );
+
+    expect(reminders).toEqual([
+      { userId: 'u1', lotIds: ['a', 'b'], points: 150, expiresAt: day('2026-12-18') },
+      { userId: 'u2', lotIds: ['c'], points: 30, expiresAt: day('2026-12-25') },
+    ]);
+  });
+
+  it('skips spent lots and customers reminded recently', () => {
+    const reminders = expiryReminders(
+      [lot('a', 'u1', 0, '2026-12-20'), lot('b', 'u2', 40, '2026-12-20'), lot('c', 'u3', 10, '2026-12-21')],
+      new Set(['u2']),
+    );
+
+    expect(reminders).toEqual([{ userId: 'u3', lotIds: ['c'], points: 10, expiresAt: day('2026-12-21') }]);
   });
 });

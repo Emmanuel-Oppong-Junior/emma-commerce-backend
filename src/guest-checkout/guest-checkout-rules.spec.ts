@@ -7,6 +7,7 @@ import {
   assertGuestPhoneVerified,
   COUPON_NEEDS_ACCOUNT,
   GUEST_PHONE_NOT_VERIFIED,
+  guestLinkRequestHonoured,
   guestPayerEmail,
   guestPricingFacts,
   openToGuests,
@@ -119,5 +120,22 @@ describe('assertGuestPhoneVerified', () => {
 describe('guestPayerEmail', () => {
   it("is an address at the storefront's own domain", () => {
     expect(guestPayerEmail('order1', 'https://shop.example.com/app')).toBe('guest-order-order1@shop.example.com');
+  });
+});
+
+describe('guestLinkRequestHonoured', () => {
+  const GUEST_ORDER = { userId: null, guestPhone: PHONE, deleted: false };
+
+  it('honours the verified phone of a guest order while under the daily limit', () => {
+    expect(guestLinkRequestHonoured(GUEST_ORDER, PHONE, 0)).toBe(true);
+    expect(guestLinkRequestHonoured(GUEST_ORDER, PHONE, 2)).toBe(true);
+    expect(guestLinkRequestHonoured(GUEST_ORDER, PHONE, 3)).toBe(false);
+  });
+
+  it('refuses another phone, an unknown, deleted or attached order', () => {
+    expect(guestLinkRequestHonoured(GUEST_ORDER, '+233244000000', 0)).toBe(false);
+    expect(guestLinkRequestHonoured(null, PHONE, 0)).toBe(false);
+    expect(guestLinkRequestHonoured({ ...GUEST_ORDER, deleted: true }, PHONE, 0)).toBe(false);
+    expect(guestLinkRequestHonoured({ ...GUEST_ORDER, userId: 'user1' }, PHONE, 0)).toBe(false);
   });
 });

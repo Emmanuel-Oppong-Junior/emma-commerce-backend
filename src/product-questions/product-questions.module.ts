@@ -6,10 +6,11 @@ import { UsersLoader } from '../users/loaders/users.loader';
 import { ProductQuestionsRepository } from './product-questions.repository';
 import { ProductQuestionsResolver } from './product-questions.resolver';
 import { ProductQuestionsService } from './product-questions.service';
+import { OutboxModule } from '../outbox/outbox.module';
 
 /** Product questions and the store's answers (P6-V.2). */
 @Module({
-  imports: [PrismaModule, CommonsModule],
+  imports: [PrismaModule, CommonsModule, OutboxModule],
   providers: [
     ProductQuestionsResolver,
     ProductQuestionsService,

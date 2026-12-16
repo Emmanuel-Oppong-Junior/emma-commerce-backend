@@ -1576,7 +1576,9 @@ type GuestOrder {                 # the guest's view: no account, staff or actor
 }
 ```
 
-**Messages to guests:** the order placed (with a link to `FRONTEND_URL/guest-order#token=<orderAccessToken>`: read the token from the URL fragment and call `guestOrder`), the payment received and the delivery milestones are texted to the verified phone, and emailed when `contactEmail` was given. Guests get no in-app feed and no marketing (no abandoned-cart reminders).
+**Messages to guests:** the order placed (with a link to `FRONTEND_URL/guest-order#token=<orderAccessToken>`: read the token from the URL fragment and call `guestOrder`), the payment received and the delivery milestones are texted to the verified phone, and emailed when `contactEmail` was given. Guests get no in-app feed and no marketing (no abandoned-cart reminders). A cancelled or expired guest order is texted too (P10-K.3).
+
+**A lost link (P10-K.2):** the guest-order page should offer "Text me my link": `requestGuestOrderLink(input: { orderNumber: Int!, phone: String! }): Boolean!` (public, rate-limited like sign-in). It always answers `true`, whether or not the order number and phone match, so it reveals nothing about orders; when they match an unattached guest order (the phone is the order's verified phone, any Ghana format) the link is texted to that phone, never returned. At most 3 link texts per order in 24 hours; further requests answer `true` and send nothing. Staff (`order.view`) re-send it with `resendGuestOrderLink(orderId: ID!): Boolean!` (audited `GUEST_LINK_RESENT`; `NOT_FOUND`, or `BAD_REQUEST` `NOT_A_GUEST_ORDER` for an order with an account). Neither is switched off with `GUEST_CHECKOUT`, so placed orders stay reachable.
 
 **Attaching guest orders to an account:** guest orders move to the account that holds their verified phone, never by email and never across a different phone:
 
@@ -2371,7 +2373,7 @@ CashRemittance {
 ```
 
 - `unremittedCashCollections(riderId: ID!): [CashCollection!]!`: the rider's collections not handed in yet, oldest first (what a remittance can cover).
-- `recordCashRemittance(input: { riderId: ID!, amount: Decimal!, collectionIds: [ID!]!, receivedAt: DateTime, note: String }): CashRemittance!` (audited): `amount` 0 or more; `collectionIds` up to 500 of that rider's unremitted collections; `receivedAt` defaults to now. When `amount` differs from the collections' sum the difference is recorded as a discrepancy and `note` is required (`BAD_REQUEST`, `reason: DISCREPANCY_NOTE_REQUIRED`, nothing saved). Remittances can never be edited or deleted: correct one with a new **adjusting entry**, a remittance with no collections (e.g. the GHS 20 a rider brings the next day after a short remittance), which counts entirely as `OVER` and needs a note. Errors: unknown collection → `NOT_FOUND`; another rider's collection, a collection listed twice, no collections and amount 0 → `BAD_REQUEST`; a rider who is neither active staff nor has collected cash before → `BAD_REQUEST` `RIDER_NOT_STAFF`; a collection already remitted (also when two remittances race for it: one wins) → `CONFLICT`, `reason: COLLECTION_ALREADY_REMITTED`; the caller is the `riderId` (receiving their own cash, e.g. a cashier who took cash at the counter) → `FORBIDDEN`, `reason: SELF_REMITTANCE` (P10-S.3: another staff member with `cod.cash.manage` must receive it, so a shortfall is always confirmed by someone else). A short or over remittance records `cod.remittance_discrepancy.v1` (logged by the worker) and counts in `cod_remittance_discrepancies_total`.
+- `recordCashRemittance(input: { riderId: ID!, amount: Decimal!, collectionIds: [ID!]!, receivedAt: DateTime, note: String }): CashRemittance!` (audited): `amount` 0 or more; `collectionIds` up to 500 of that rider's unremitted collections; `receivedAt` defaults to now. When `amount` differs from the collections' sum the difference is recorded as a discrepancy and `note` is required (`BAD_REQUEST`, `reason: DISCREPANCY_NOTE_REQUIRED`, nothing saved). Remittances can never be edited or deleted: correct one with a new **adjusting entry**, a remittance with no collections (e.g. the GHS 20 a rider brings the next day after a short remittance), which counts entirely as `OVER` and needs a note. Errors: unknown collection → `NOT_FOUND`; another rider's collection, a collection listed twice, no collections and amount 0 → `BAD_REQUEST`; a rider who is neither active staff nor has collected cash before → `BAD_REQUEST` `RIDER_NOT_STAFF`; a collection already remitted (also when two remittances race for it: one wins) → `CONFLICT`, `reason: COLLECTION_ALREADY_REMITTED`; the caller is the `riderId` (receiving their own cash, e.g. a cashier who took cash at the counter) → `FORBIDDEN`, `reason: SELF_REMITTANCE` (P10-S.3: another staff member with `cod.cash.manage` must receive it, so a shortfall is always confirmed by someone else). A short or over remittance records `cod.remittance_discrepancy.v1` (a short one alerts staff with `payment.alerts` by email and in the feed, P10-K.3; an over one is only logged) and counts in `cod_remittance_discrepancies_total`.
 - `cashRemittances(riderId: ID, first: Int = 20): [CashRemittance!]!` (1-100): newest first.
 - `codCashReport(input: { from: DateTime!, to: DateTime!, riderId: ID, first: Int = 20, after: ID }): CodCashReport!`: for `[from, to)` (`from` must be before `to`, else `BAD_REQUEST`). `riders` lists every rider with collections taken or remittances received in the range, ordered by id, paged with `first` (1-100) and `after` (the last `riderId` of the previous page); `totals` covers every rider of the range, not just the page.
 
@@ -2664,12 +2666,16 @@ Every customer has a **referral code** (8 characters, no look-alike letters or d
 
 | Operation | Who | Notes |
 |---|---|---|
-| `myReferrals` | signed in | `{ code referredBy pendingCount rewardedCount pointsEarned referrals { displayName status createdAt rewardedAt } }`; friends appear by first name only |
+| `myReferrals` | signed in | `{ code referredBy { referrerName status disqualifiedReason rewardPoints phoneVerificationRequired createdAt rewardedAt } pendingCount rewardedCount pointsEarned referrals { displayName status disqualifiedReason createdAt rewardedAt reversedAt } }`; friends appear by first name only. `referredBy.rewardPoints`: what the customer earns (PENDING: at the current settings). `phoneVerificationRequired`: true while PENDING without a verified phone: prompt them to verify before the first order completes |
 | `applyReferralCode(input: { code })` | customers | returns `MyReferrals`. `BAD_REQUEST` with `reason` `INVALID_REFERRAL_CODE`, `SELF_REFERRAL`, `ALREADY_REFERRED`, `HAS_ORDERS` (an order was already placed), `MUTUAL_REFERRAL` (the code's owner was referred by you); `FORBIDDEN` `VELOCITY_LIMIT` when the code was used too often in 24 hours |
 | `signUp(input: { ..., referralCode })` | public | `BAD_REQUEST` `INVALID_REFERRAL_CODE` or `FORBIDDEN` `VELOCITY_LIMIT` before the account is created |
 | `customerReferrals(userId)` | `user.view` | `{ code referredBy referrals }` with ids, status, `disqualifiedReason`, `velocityFlagged`, the qualifying `orderId` and the points given |
 
 `ReferralStatus`: `PENDING` → `REWARDED` → `REVERSED`, or `PENDING` → `DISQUALIFIED`. While the `REFERRALS` store feature is off (P8-F), `myReferrals`, `applyReferralCode` and a `signUp` with a `referralCode` fail with `BAD_REQUEST` `FEATURE_DISABLED`, and a referral whose first order completes meanwhile is `DISQUALIFIED` with `disqualifiedReason: "REFERRALS_DISABLED"`. A new velocity rule `REFERRALS_PER_REFERRER_24H` (defaults: flag above 5, refuse above 20 sign-ups per referrer in 24 hours) appears in `velocityLimits`.
+
+`disqualifiedReason` (`DISQUALIFIED` only): `PHONE_NOT_VERIFIED`, `SAME_PHONE` (the new customer's verified phone is the referrer's), `REFERRALS_DISABLED`, `LOYALTY_DISABLED`.
+
+**Breaking change (P10-K.3)** `[breaking-api]`: `MyReferrals.referredBy` is a `YourReferral` object (was the referrer's first name as a `String`; read `referredBy.referrerName`). New: `ReferredFriend.disqualifiedReason`, `ReferredFriend.reversedAt`.
 
 ---
 
@@ -4034,7 +4040,7 @@ A Pharmacist role comes with its vertical. The Owner can create **custom roles**
 | `purchasing.view` | `suppliers`, `supplier`, `purchaseOrders`, `purchaseOrder` (P4-E.1; held by Owner, Manager and Inventory clerk) |
 | `purchasing.manage` | `createSupplier`, `updateSupplier`, `deleteSupplier`, `createPurchaseOrder`, `updatePurchaseOrder`, `sendPurchaseOrder`, `cancelPurchaseOrder`, `closePurchaseOrder`, `setVariantCost` (P4-E.1; held by Owner and Manager) |
 | `purchasing.receive` | `receivePurchaseOrder` (P4-E.1; held by Owner, Manager and Inventory clerk) |
-| `order.view` | `getOrders`, `viewOrder`, `flaggedOrders` (P3-E.1) |
+| `order.view` | `getOrders`, `viewOrder`, `flaggedOrders` (P3-E.1), `resendGuestOrderLink` (P10-K.2) |
 | `order.manage` | `adminCancelOrder`, `deleteOrder`, `clearOrderReviewFlags` (P3-E.1) |
 | `order.fulfil` | `createShipment`, `cancelShipment`, `updateShipmentStatus`, `updateShipping`, `assignShipmentItemSerials`, `unassignShipmentItemSerials`, `riders`, `assignShipmentRider`, `unassignShipmentRider` (P1-O.2, P5-B.1, P5-C.1; held by Owner, Manager, Inventory clerk and Cashier) |
 | `delivery.ride` | `myDeliveries`, `myDelivery`, `startMyDelivery`, `failMyDelivery`, `completeMyDelivery`, `POST /delivery/my-shipments/:shipmentId/photo` (P5-C.1/C.2; held by the Rider role; the Owner holds it but is never assigned deliveries) |
@@ -4046,6 +4052,7 @@ A Pharmacist role comes with its vertical. The Owner can create **custom roles**
 | `payment.record` | `recordCodPayment` |
 | `cod.cash.manage` | `unremittedCashCollections`, `recordCashRemittance`, `cashRemittances`, `codCashReport` (P3-B.3; held by Owner, Manager and Cashier) |
 | `payment.manage` | `softDeletePayment`, `restorePayment` |
+| `payment.alerts` | No operation: holders are emailed and get a feed entry when a dispute is opened or a cash remittance is short (P10-K.3; held by Owner and Manager) |
 | `payment.dispute.manage` | `recordDispute`, `updateDisputeStatus`, `addDisputeNote` (P3-E.2; held by Owner and Manager) |
 | `promotion.manage` | `promotions`, `promotion`, `createPromotion`, `updatePromotion`, `deletePromotion`, `createCouponCode`, `updateCouponCode`, `deleteCouponCode`, `redemptions` (P2-B.1) |
 | `customer.group.manage` | `customerGroups`, `customerGroup` (with `members`), `createCustomerGroup`, `updateCustomerGroup`, `deleteCustomerGroup`, `addCustomerGroupMembers`, `removeCustomerGroupMembers` (P2-B.3; held by Owner and Manager) |
@@ -5375,8 +5382,17 @@ Messages go out by email (Resend) and SMS (Hubtel), rendered from versioned temp
 | Shipment `OUT_FOR_DELIVERY` (with the delivery code for a rider's shipment) or `DELIVERED`; one SMS per shipment and milestone | "Your order #1042 is out for delivery with DHL. Tracking number: …" / "… has been delivered" | SMS | The account's verified phone, else the delivery address phone, else the checkout contact phone (Ghana numbers only; none usable: the row is `SKIPPED`) |
 | Shipment `READY_FOR_PICKUP` | Ready for pickup: point, address, opening hours, contact | Email + SMS | Account email; the order's contact phone |
 | A refund processed | Refund: amount, reason label, refunded lines and delivery fee | Email | Account email |
+| Order `CANCELLED` (P10-K.3) | Cancelled; the refund to come when it was paid, else "you have not been charged". Never the staff reason | Email + feed (guests: SMS) | Account email |
+| Order `EXPIRED` (unpaid online order) | Expired, not charged | Email + feed (guests: SMS) | Account email |
+| Shipment `FAILED_DELIVERY` (delivery orders) | "Our rider could not deliver your order #…"; never the rider's reason | Email + SMS + feed | Account email; SMS as for the other milestones |
+| Return `APPROVED`, `REJECTED` (with the customer-facing reason), `RECEIVED`, `EXCHANGED` (with the replacement order number) | Return decision | Email + feed | Account email |
+| First store answer to a product question / first store reply to a review | The answer / reply | Email + feed | The asker / author |
+| Password changed (`changePassword`), password reset, MFA turned on, email changed | Security notice ("if this was not you…") | Email | The account email; for an email change the previous address, naming the new one masked |
+| Loyalty points expiring within 14 days (at most one notice per 7 days, sent by the 00:50 UTC job) | "N loyalty points expire on <date>" | Email + feed | Account email |
+| `requestGuestOrderLink` / `resendGuestOrderLink` (P10-K.2) | The guest order's link | SMS | The order's verified guest phone |
+| Dispute opened; cash remittance short (staff, P10-K.3) | Order number, amount, reason, evidence due date / rider, shortfall | Email + feed | Every active staff member with `payment.alerts` (Owner, Manager) |
 
-Not sent: cancellations, expiries, refunds that failed or are still pending, other fulfilment steps.
+Not sent: refunds that failed or are still pending, other fulfilment steps, remittances over the collected cash (logged only).
 
 ### Categories, preferences and consent (P6-N.1)
 
@@ -5405,13 +5421,13 @@ Every marketing change is written to an append-only consent ledger (channel, gra
 
 ### In-app feed (P6-N.4)
 
-Besides email/SMS, these events add an entry to the customer's feed: order placed, payment received, out for delivery, delivered, ready for pickup, refund sent. Poll it (no subscriptions); entries are kept 90 days. Every operation needs a signed-in user and sees only their own entries.
+Besides email/SMS, these events add an entry to the customer's feed: order placed, payment received, out for delivery, delivered, ready for pickup, refund sent, and since P10-K.3 order cancelled or expired, delivery failed, return decisions, product question answered, review replied, points expiring; staff with `payment.alerts` get disputes and short remittances. Poll it (no subscriptions); entries are kept 90 days. Every operation needs a signed-in user and sees only their own entries.
 
 ```graphql
 type InAppNotification {
   id: ID!  title: String!  body: String!
   templateKey: String!            # e.g. order.placed, payment.received, shipment.delivered, refund.processed
-  refType: String  refId: ID      # "Order" + the order id: link to the order page
+  refType: String  refId: ID      # "Order", "ProductQuestion", "Review", "Dispute" or "CashRemittance" + its id: link to that page
   readAt: DateTime                # null while unread
   createdAt: DateTime!
 }

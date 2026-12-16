@@ -326,3 +326,88 @@ describe('registry', () => {
     expect(templateChannels('order.placed')).toEqual([NotificationChannel.EMAIL, NotificationChannel.IN_APP]);
   });
 });
+
+describe('customer messages and staff alerts (P10-K)', () => {
+  it.each([
+    [
+      'return rejected (reason)',
+      () =>
+        renderEmail('return.status_changed', {
+          orderNumber: 1,
+          status: 'REJECTED',
+          rejectionReason: SCRIPT,
+          replacementOrderNumber: null,
+        }),
+    ],
+    [
+      'question answered',
+      () => renderEmail('product_question.answered', { productName: SCRIPT, question: SCRIPT, answer: SCRIPT }),
+    ],
+    ['review replied', () => renderEmail('review.replied', { productName: SCRIPT, reply: SCRIPT })],
+    [
+      'security notice',
+      () => renderEmail('account.security_changed', { change: 'EMAIL_CHANGED', maskedNewEmail: SCRIPT }),
+    ],
+    [
+      'dispute alert',
+      () =>
+        renderEmail('staff.dispute_opened', {
+          orderNumber: 1,
+          amount: '10',
+          currency: 'GHS',
+          reason: SCRIPT,
+          evidenceDueOn: null,
+        }),
+    ],
+    [
+      'remittance alert',
+      () =>
+        renderEmail('staff.remittance_short', {
+          riderName: SCRIPT,
+          shortBy: '20',
+          currency: 'GHS',
+          receivedOn: '2026-12-16T10:00:00.000Z',
+        }),
+    ],
+  ])('escapes interpolated values in the %s template', (_name, render) => {
+    const { html: body } = render();
+    expect(body).toContain(ESCAPED_SCRIPT);
+    expect(body).not.toContain('<script>');
+  });
+
+  it('tells a cancelled order’s refund, or that nothing was charged', () => {
+    expect(renderEmail('order.cancelled', { orderNumber: 7, refundAmount: '250.5', currency: 'GHS' }).text).toContain(
+      'GHS 250.50',
+    );
+    expect(renderEmail('order.cancelled', { orderNumber: 7, refundAmount: null, currency: 'GHS' }).text).toContain(
+      'You have not been charged',
+    );
+  });
+
+  it('keeps the guest link, cancellation, expiry and failed-delivery SMS within two segments', () => {
+    const orderUrl = `https://${'x'.repeat(100)}/guest-order#token=${'o'.repeat(25)}.${'s'.repeat(43)}`;
+    const texts = [
+      renderSms('order.guest_link', { orderNumber: 99999999, orderUrl }),
+      renderSms('order.cancelled', { orderNumber: 99999999, refundAmount: '1000000', currency: 'GHS' }),
+      renderSms('order.expired', { orderNumber: 99999999 }),
+      renderSms('shipment.delivery_failed', { orderNumber: 99999999 }),
+    ];
+    for (const text of texts) expect(text.length).toBeLessThanOrEqual(SMS_MAX_LENGTH);
+    expect(texts[0]).toContain(orderUrl);
+  });
+
+  it('names the security change in the subject', () => {
+    expect(renderEmail('account.security_changed', { change: 'PASSWORD_CHANGED', maskedNewEmail: null }).subject).toBe(
+      'Emma Commerce: your password was changed',
+    );
+  });
+
+  it('dates a points-expiry reminder and keeps it transactional', () => {
+    expect(renderEmail('loyalty.points_expiring', { points: 300, expiresOn: '2026-12-30T00:00:00.000Z' }).subject).toBe(
+      '300 loyalty points expire on 30 Dec 2026',
+    );
+    for (const key of ['loyalty.points_expiring', 'order.cancelled', 'account.security_changed'] as const) {
+      expect(templateDefinition(key).category).toBe(NotificationCategory.TRANSACTIONAL);
+    }
+  });
+});

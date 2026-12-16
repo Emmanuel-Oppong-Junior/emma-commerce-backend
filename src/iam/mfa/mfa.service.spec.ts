@@ -23,6 +23,7 @@ describe('MfaService', () => {
   const stepUpStore = { markVerified: jest.fn() };
   const attempts = { attempt: jest.fn(), clear: jest.fn() };
   const config = { getOrThrow: jest.fn(() => KEY_HEX) };
+  const notifications = { sendSecurityNotice: jest.fn() };
   let audit: ReturnType<typeof createAuditServiceMock>;
   let service: MfaService;
 
@@ -44,6 +45,7 @@ describe('MfaService', () => {
       stepUpStore as never,
       audit as never,
       attempts as never,
+      notifications as never,
       config as never,
     );
     attempts.attempt.mockResolvedValue({ allowed: true });
@@ -62,6 +64,7 @@ describe('MfaService', () => {
           stepUpStore as never,
           audit as never,
           attempts as never,
+          notifications as never,
           { getOrThrow: () => 'short' } as never,
         ),
     ).toThrow('MFA_ENCRYPTION_KEY must be 64 hexadecimal characters');
@@ -104,11 +107,13 @@ describe('MfaService', () => {
         AUDIT_TX,
       );
       expect(stepUpStore.markVerified).toHaveBeenCalledWith('u1', 'session-1', expect.any(Number));
+      expect(notifications.sendSecurityNotice).toHaveBeenCalledWith('u1', 'staff@example.com', 'MFA_ENABLED');
     });
 
     it('rejects a wrong code without enabling anything', async () => {
       await expect(service.confirmEnrollment('u1', 'session-1', '000000')).rejects.toThrow(BadRequestException);
       expect(repository.enable).not.toHaveBeenCalled();
+      expect(notifications.sendSecurityNotice).not.toHaveBeenCalled();
       expect(stepUpStore.markVerified).not.toHaveBeenCalled();
     });
 

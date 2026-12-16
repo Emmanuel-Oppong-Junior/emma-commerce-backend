@@ -30,7 +30,12 @@ export class InAppNotification {
   @Field({ description: 'The template it came from, e.g. order.placed, refund.processed' })
   templateKey: string;
 
-  @Field(() => String, { nullable: true, description: 'What it is about: Order (refId = the order id)' })
+  @Field(() => String, {
+    nullable: true,
+    description:
+      'What it is about (refId = its id): Order (also for returns), ProductQuestion, Review; for staff Dispute or ' +
+      'CashRemittance; null for account notices (loyalty points)',
+  })
   refType: string | null;
 
   @Field(() => ID, { nullable: true })

@@ -22,10 +22,12 @@ interface Operation {
 /** The resolvers and controllers each feature owns, and their operations that deliberately stay open while it is off. */
 const FEATURE_OWNERS: Record<StoreFeatureKey, { classes: string[]; open: Record<string, string> }> = {
   GUEST_CHECKOUT: {
-    classes: ['GuestCheckoutResolver', 'GuestPaymentController'],
+    classes: ['GuestCheckoutResolver', 'GuestPaymentController', 'GuestOrderLinksResolver'],
     open: {
       'Query guestCart': 'reads an existing cart',
       'Query guestOrder': 'orders already placed stay readable',
+      'Mutation requestGuestOrderLink': 'orders already placed stay reachable',
+      'Mutation resendGuestOrderLink': 'staff',
       'Mutation verifyGuestPayment': 'orders already placed can still be paid',
       'REST POST /payment/guest/initialize': 'orders already placed can still be paid',
     },
