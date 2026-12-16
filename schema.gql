@@ -2949,7 +2949,9 @@ type InAppNotification {
   readAt: DateTime
   refId: ID
 
-  """What it is about: Order (refId = the order id)"""
+  """
+  What it is about (refId = its id): Order (also for returns), ProductQuestion, Review; for staff Dispute or CashRemittance; null for account notices (loyalty points)
+  """
   refType: String
 
   """The template it came from, e.g. order.placed, refund.processed"""
@@ -3886,6 +3888,11 @@ type Mutation {
   reportReview(input: ReportContentInput!): Boolean!
 
   """
+  Lost the guest order's link? Texts it again to the phone the order was placed with (never returned here). Always true, whether or not the number and phone match a guest order, so it reveals nothing; at most 3 links a day per order
+  """
+  requestGuestOrderLink(input: RequestGuestOrderLinkInput!): Boolean!
+
+  """
   Text a 6-digit code to the phone the guest orders with (valid 10 minutes; same limits as requestPhoneVerification: BAD_REQUEST with reason OTP_RATE_LIMITED, PHONE_ALREADY_VERIFIED). A new number replaces a verified one
   """
   requestGuestPhoneVerification(
@@ -3903,6 +3910,11 @@ type Mutation {
   Return delivered units of your own order: per line a quantity and reason, optional photos, and for an exchange the variant wanted. BAD_REQUEST (reason NOT_RETURNABLE, OUTSIDE_RETURN_WINDOW, NOT_DELIVERED, EXCHANGE_NOT_ALLOWED) or CONFLICT (RETURN_QUANTITY_EXCEEDED)
   """
   requestReturn(input: RequestReturnInput!): CustomerReturn!
+
+  """
+  Text a guest order's access link again to the phone it was placed with (never shown to staff). NOT_FOUND for an unknown order; BAD_REQUEST with reason NOT_A_GUEST_ORDER for an order of (or attached to) an account. Audited
+  """
+  resendGuestOrderLink(orderId: ID!): Boolean!
 
   """
   Send a new verification email to the signed-in user: to the pending new email if a change is in progress, otherwise to the unverified current email
@@ -4257,8 +4269,8 @@ type MyReferrals {
   """Newest first"""
   referrals: [ReferredFriend!]!
 
-  """Who referred you (first name), if anyone"""
-  referredBy: String
+  """The referral that brought you, if any"""
+  referredBy: YourReferral
 
   """Friends whose first order completed and earned you both points"""
   rewardedCount: Int!
@@ -7115,6 +7127,14 @@ enum ReferralStatus {
 type ReferredFriend {
   createdAt: DateTime!
   displayName: String!
+
+  """
+  Why it earned nothing. DISQUALIFIED: PHONE_NOT_VERIFIED (the new customer had no verified phone when the first order completed), SAME_PHONE (their verified phone is the referrer's), REFERRALS_DISABLED or LOYALTY_DISABLED
+  """
+  disqualifiedReason: String
+
+  """REVERSED: when the rewards were taken back"""
+  reversedAt: DateTime
   rewardedAt: DateTime
   status: ReferralStatus!
 }
@@ -7345,6 +7365,17 @@ type ReportedProductQuestion {
 type ReportedReview {
   openReports: [ContentReport!]!
   review: Review!
+}
+
+"""A guest order to find by its number and the phone it was placed with"""
+input RequestGuestOrderLinkInput {
+  """The order number from the receipt (e.g. 10042)"""
+  orderNumber: Int!
+
+  """
+  The phone the order was placed with: Ghana number as 0XXXXXXXXX, 233XXXXXXXXX, +233XXXXXXXXX or 00233XXXXXXXXX (spaces, dashes, dots and parentheses are ignored); stored as +233XXXXXXXXX
+  """
+  phone: String!
 }
 
 input RequestReturnInput {
@@ -8191,7 +8222,7 @@ type StaffReferral {
   createdAt: DateTime!
 
   """
-  DISQUALIFIED: PHONE_NOT_VERIFIED, SAME_PHONE, REFERRALS_DISABLED or LOYALTY_DISABLED
+  DISQUALIFIED: PHONE_NOT_VERIFIED (the new customer had no verified phone when the first order completed), SAME_PHONE (their verified phone is the referrer's), REFERRALS_DISABLED or LOYALTY_DISABLED
   """
   disqualifiedReason: String
   id: ID!
@@ -10031,6 +10062,31 @@ type Wishlist {
   updatedAt: DateTime!
   user: User!
   userId: ID!
+}
+
+"""The referral that brought you, and what it takes to earn its reward"""
+type YourReferral {
+  createdAt: DateTime!
+
+  """
+  Why it earned nothing. DISQUALIFIED: PHONE_NOT_VERIFIED (the new customer had no verified phone when the first order completed), SAME_PHONE (their verified phone is the referrer's), REFERRALS_DISABLED or LOYALTY_DISABLED
+  """
+  disqualifiedReason: String
+
+  """
+  True while PENDING and your phone is not verified: verify it (requestPhoneVerification) before your first order completes, or the referral is DISQUALIFIED with PHONE_NOT_VERIFIED for good
+  """
+  phoneVerificationRequired: Boolean!
+
+  """Who referred you (first name)"""
+  referrerName: String!
+
+  """
+  The points you earn when your first order completes (PENDING: at the current settings)
+  """
+  rewardPoints: Int!
+  rewardedAt: DateTime
+  status: ReferralStatus!
 }
 
 """A region, a town, or an area within a town that a zone delivers to"""

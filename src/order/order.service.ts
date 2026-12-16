@@ -1051,6 +1051,11 @@ export class OrdersService {
       if (close.to === OrderStatus.CANCELLED && order.paymentMethod === PaymentMethod.ONLINE) {
         await this.refunds.openCancellationRefund(tx, order.id, close.actorId);
       }
+      await this.outbox.record(tx, {
+        type: 'order.status_changed.v2',
+        aggregateId: order.id,
+        payload: { orderId: order.id, from: order.status, to: close.to },
+      });
       return closed;
     });
   }

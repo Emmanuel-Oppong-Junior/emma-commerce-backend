@@ -6,6 +6,7 @@ import { ProductQuestionsRepository } from './product-questions.repository';
 import { ProductQuestionsService } from './product-questions.service';
 import { StoreFeaturesService } from '../store-features/store-features.service';
 import { featureDisabled } from '../store-features/require-feature';
+import { OutboxService } from '../outbox/outbox.service';
 
 describe('ProductQuestionsService', () => {
   let service: ProductQuestionsService;
@@ -44,6 +45,8 @@ describe('ProductQuestionsService', () => {
     ...overrides,
   });
 
+  const outbox = { record: jest.fn() };
+
   beforeEach(async () => {
     jest.resetAllMocks();
     repo.transaction.mockImplementation((work: (client: unknown) => unknown) => work(tx));
@@ -55,6 +58,7 @@ describe('ProductQuestionsService', () => {
         { provide: ProductQuestionsRepository, useValue: repo },
         { provide: AuditService, useValue: audit },
         { provide: StoreFeaturesService, useValue: features },
+        { provide: OutboxService, useValue: outbox },
       ],
     }).compile();
     service = module.get(ProductQuestionsService);
@@ -121,6 +125,20 @@ describe('ProductQuestionsService', () => {
       },
       tx,
     );
+    expect(outbox.record).toHaveBeenCalledWith(tx, {
+      type: 'product_question.answered.v1',
+      aggregateId: 'q1',
+      payload: { questionId: 'q1' },
+    });
+  });
+
+  it('tells the asker only about the first answer (P10-K.3)', async () => {
+    repo.lock.mockResolvedValue(question({ answer: 'Yes.', answeredAt: new Date() }));
+    repo.update.mockResolvedValue(question());
+
+    await service.answer('staff', { questionId: 'q1', answer: 'Yes, a 65 W charger.' });
+
+    expect(outbox.record).not.toHaveBeenCalled();
   });
 
   it('reports a public question once, never your own, and OTHER needs a note', async () => {

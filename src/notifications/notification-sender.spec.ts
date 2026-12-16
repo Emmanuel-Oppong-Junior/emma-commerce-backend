@@ -67,8 +67,13 @@ function buildSender(order: typeof ORDER | null = ORDER, refund: typeof REFUND |
     unsubscribeUrl: (userId: string) => `https://shop.example.com/unsubscribe?token=t-${userId}`,
   };
   const guestOrderAccess = { urlFor: (orderId: string) => `https://shop.example.com/guest-order#token=${orderId}.sig` };
+  const staffAlerts = {
+    disputeOpened: jest.fn().mockResolvedValue(undefined),
+    remittanceDiscrepancy: jest.fn().mockResolvedValue(undefined),
+  };
   return {
     lowStockAlerts,
+    staffAlerts,
     notifications,
     readyForPickup,
     deliveryCodes,
@@ -82,6 +87,7 @@ function buildSender(order: typeof ORDER | null = ORDER, refund: typeof REFUND |
       deliveryCodes as never,
       marketingLinks as never,
       guestOrderAccess as never,
+      staffAlerts as never,
       config as never,
     ),
     prisma,
@@ -167,7 +173,7 @@ describe('NotificationSender', () => {
     },
   );
 
-  it('emails a completed order for order.status_changed.v2 and nobody for other statuses', async () => {
+  it('emails a completed order for order.status_changed.v2 and nobody for statuses without a message', async () => {
     const { sender, dispatcher, prisma } = buildSender();
 
     await sender.send(
@@ -175,11 +181,46 @@ describe('NotificationSender', () => {
       event({ orderId: 'order1', from: 'IN_FULFILMENT', to: 'COMPLETED' }),
       'evt1',
     );
-    await sender.send('order.status_changed.v2', event({ orderId: 'order1', from: 'PLACED', to: 'CANCELLED' }), 'evt2');
+    await sender.send('order.status_changed.v2', event({ orderId: 'order1', from: 'PLACED', to: 'CONFIRMED' }), 'evt2');
 
     expect(dispatcher.deliver).toHaveBeenCalledTimes(1);
     expect(dispatcher.deliver).toHaveBeenCalledWith(orderEmail('order.completed', { orderNumber: 10042 }));
     expect(prisma.order.findUnique).toHaveBeenCalledTimes(1);
+  });
+
+  it('tells the customer an order was cancelled, with the refund recorded for it (UAT-081)', async () => {
+    const { sender, dispatcher, prisma } = buildSender();
+    prisma.refund.findUnique.mockResolvedValue({
+      amount: new Prisma.Decimal('250.5'),
+      currency: 'GHS',
+      status: 'PENDING',
+    });
+
+    await sender.send(
+      'order.status_changed.v2',
+      event({ orderId: 'order1', from: 'CONFIRMED', to: 'CANCELLED' }),
+      'evt1',
+    );
+
+    const data = { orderNumber: 10042, refundAmount: '250.50', currency: 'GHS' };
+    expect(prisma.refund.findUnique).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { idempotencyKey: 'cancel:order1' } }),
+    );
+    expect(dispatcher.deliver).toHaveBeenCalledWith(orderEmail('order.cancelled', data));
+    expect(dispatcher.deliver).toHaveBeenCalledWith(
+      expect.objectContaining({ dedupeKey: 'evt1:IN_APP', template: 'order.cancelled', channel: 'IN_APP' }),
+    );
+    expect(dispatcher.deliver).toHaveBeenCalledTimes(2);
+  });
+
+  it('tells the customer an unpaid order expired, with no refund line (UAT-081)', async () => {
+    const { sender, dispatcher, prisma } = buildSender();
+
+    await sender.send('order.status_changed.v2', event({ orderId: 'order1', from: 'PLACED', to: 'EXPIRED' }), 'evt1');
+
+    expect(prisma.refund.findUnique).not.toHaveBeenCalled();
+    expect(dispatcher.deliver).toHaveBeenCalledWith(orderEmail('order.expired', { orderNumber: 10042 }));
+    expect(dispatcher.deliver).toHaveBeenCalledTimes(2);
   });
 
   it('emails the dispatch for shipment.status_changed.v1 (OUT_FOR_DELIVERY) with its carrier and tracking number', async () => {
@@ -444,20 +485,16 @@ describe('NotificationSender', () => {
     expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('refundId: gone'), 'NotificationSender');
   });
 
-  it('logs a COD remittance discrepancy with ids only and notifies nobody', async () => {
-    const { sender, dispatcher, logger } = buildSender();
+  it('hands disputes and COD remittance discrepancies to the staff alerts (UAT-081)', async () => {
+    const { sender, staffAlerts } = buildSender();
+    const remittance = event({ remittanceId: 'rem1', riderId: 'rider1', kind: 'SHORT' });
+    const dispute = event({ disputeId: 'dsp1', orderId: 'order1' });
 
-    await sender.send(
-      'cod.remittance_discrepancy.v1',
-      event({ remittanceId: 'rem1', riderId: 'rider1', kind: 'SHORT' }),
-      'evt1',
-    );
+    await sender.send('cod.remittance_discrepancy.v1', remittance, 'evt1');
+    await sender.send('payment.dispute_opened.v1', dispute, 'evt2');
 
-    expect(logger.warn).toHaveBeenCalledWith(
-      'COD remittance discrepancy | remittanceId: rem1 | riderId: rider1 | kind: SHORT',
-      'NotificationSender',
-    );
-    expect(dispatcher.deliver).not.toHaveBeenCalled();
+    expect(staffAlerts.remittanceDiscrepancy).toHaveBeenCalledWith(remittance, 'evt1');
+    expect(staffAlerts.disputeOpened).toHaveBeenCalledWith(dispute, 'evt2');
   });
 
   it('skips with a warning, and does not fail, when the order no longer exists', async () => {
@@ -544,6 +581,32 @@ describe('NotificationSender', () => {
       channel: 'SMS',
       to: '+233244123456',
     });
+  });
+
+  it("texts a guest order's link to its verified phone, building the link when sending (P10-K.2)", async () => {
+    const { sender, dispatcher, prisma } = buildSender();
+    prisma.order.findUnique.mockResolvedValueOnce({ orderNumber: 10042, userId: null, guestPhone: '+233244777011' });
+
+    await sender.send('sms.guest_order_link.v1', { orderId: 'order1', dedupeKey: 'direct:link' }, 'job1');
+
+    expect(dispatcher.deliver).toHaveBeenCalledWith({
+      dedupeKey: 'direct:link',
+      userId: null,
+      template: 'order.guest_link',
+      data: { orderNumber: 10042, orderUrl: 'https://shop.example.com/guest-order#token=order1.sig' },
+      channel: 'SMS',
+      to: '+233244777011',
+      ref: { type: 'Order', id: 'order1' },
+    });
+  });
+
+  it('gives a guest link no number once the order is attached to an account (the row is skipped)', async () => {
+    const { sender, dispatcher, prisma } = buildSender();
+    prisma.order.findUnique.mockResolvedValueOnce({ orderNumber: 10042, userId: 'user1', guestPhone: '+233244777011' });
+
+    await sender.send('sms.guest_order_link.v1', { orderId: 'order1', dedupeKey: 'direct:link' }, 'job1');
+
+    expect(dispatcher.deliver).toHaveBeenCalledWith(expect.objectContaining({ to: null }));
   });
 
   it('stores inventory.low_stock.v1 as a pending alert keyed on the event id, and emails nobody yet', async () => {

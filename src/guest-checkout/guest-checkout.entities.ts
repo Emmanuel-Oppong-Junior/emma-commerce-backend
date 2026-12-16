@@ -1,6 +1,16 @@
 import { Field, ID, InputType, Int, ObjectType, OmitType } from '@nestjs/graphql';
 import { Type } from 'class-transformer';
-import { IsEmail, IsNotEmpty, IsOptional, IsString, Matches, MaxLength, ValidateNested } from 'class-validator';
+import {
+  IsEmail,
+  IsInt,
+  IsNotEmpty,
+  IsOptional,
+  IsString,
+  Matches,
+  MaxLength,
+  Min,
+  ValidateNested,
+} from 'class-validator';
 import { Decimal } from '@prisma/client/runtime/client';
 import GraphQLJSON from 'graphql-type-json';
 import { Currency, FulfillmentType, OrderStatus, PaymentMethod } from '../generated/prisma/client';
@@ -49,6 +59,18 @@ export class GuestCartSession {
 
   @Field(() => GuestCart)
   cart: GuestCart;
+}
+
+@InputType({ description: 'A guest order to find by its number and the phone it was placed with' })
+export class RequestGuestOrderLinkInput {
+  @Field(() => Int, { description: 'The order number from the receipt (e.g. 10042)' })
+  @IsInt()
+  @Min(1)
+  orderNumber: number;
+
+  @Field({ description: `The phone the order was placed with: ${GHANA_PHONE_FORMATS_DESCRIPTION}` })
+  @IsGhanaPhone()
+  phone: string;
 }
 
 @InputType()

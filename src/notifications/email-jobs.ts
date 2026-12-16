@@ -1,4 +1,5 @@
 import { JobsOptions } from 'bullmq';
+import type { SecurityChange } from './templates/templates';
 
 /**
  * Who a directly queued message is for: the account, and the key of the Notification row written when it was queued.
@@ -18,6 +19,8 @@ export interface EmailJobData {
   'email.verification.v1': DirectNotificationRef & { to: string; verificationToken: string; expiresInHours: number };
   'email.change_requested.v1': DirectNotificationRef & { to: string; newEmail: string };
   'email.password_reset.v1': DirectNotificationRef & { to: string; resetToken: string };
+  /** A sign-in setting changed (P10-K.3); for EMAIL_CHANGED `to` is the previous address and `newEmail` the new one. */
+  'email.security_notice.v1': DirectNotificationRef & { to: string; change: SecurityChange; newEmail?: string };
 }
 
 export type EmailJobName = keyof EmailJobData;

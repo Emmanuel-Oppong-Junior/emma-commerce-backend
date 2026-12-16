@@ -8,10 +8,21 @@ import { GuestOrderAccessModule } from './guest-order-access';
 import { GuestCheckoutService } from './guest-checkout.service';
 import { GuestCheckoutResolver } from './guest-checkout.resolver';
 import { GuestPaymentController } from './guest-payment.controller';
+import { NotificationsModule } from '../notifications/notifications.module';
+import { GuestOrderLinksService } from './guest-order-links.service';
+import { GuestOrderLinksResolver } from './guest-order-links.resolver';
 
 @Module({
-  imports: [CommonsModule, CartModule, OrderModule, PaymentModule, PhoneVerificationModule, GuestOrderAccessModule],
-  providers: [GuestCheckoutService, GuestCheckoutResolver],
+  imports: [
+    CommonsModule,
+    CartModule,
+    OrderModule,
+    PaymentModule,
+    PhoneVerificationModule,
+    GuestOrderAccessModule,
+    NotificationsModule,
+  ],
+  providers: [GuestCheckoutService, GuestCheckoutResolver, GuestOrderLinksService, GuestOrderLinksResolver],
   controllers: [GuestPaymentController],
 })
 export class GuestCheckoutModule {}

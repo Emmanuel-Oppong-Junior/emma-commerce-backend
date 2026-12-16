@@ -12,7 +12,9 @@ interface GqlResult {
   errors?: { message: string; extensions: { code: string; reason?: string } }[];
 }
 
-const MINE = 'code referredBy pendingCount rewardedCount pointsEarned referrals { displayName status }';
+const REFERRED_BY =
+  'referredBy { referrerName status disqualifiedReason rewardPoints phoneVerificationRequired rewardedAt }';
+const MINE = 'code pendingCount rewardedCount pointsEarned referrals { displayName status }';
 
 describe('Referrals (P6-L.2, e2e)', () => {
   let app: INestApplication;
@@ -156,7 +158,14 @@ describe('Referrals (P6-L.2, e2e)', () => {
       pendingCount: 1,
       referrals: [{ displayName: 'Kofi', status: 'PENDING' }],
     });
-    expect((await gql(`{ myReferrals { referredBy } }`, friend.token)).data!.myReferrals.referredBy).toBe('Regular');
+    expect((await gql(`{ myReferrals { ${REFERRED_BY} } }`, friend.token)).data!.myReferrals.referredBy).toEqual({
+      referrerName: 'Regular',
+      status: 'PENDING',
+      disqualifiedReason: null,
+      rewardPoints: 500,
+      phoneVerificationRequired: false,
+      rewardedAt: null,
+    });
 
     const first = await completedOrder(friend);
     expect(await referralOf(friend.userId)).toMatchObject({
@@ -218,8 +227,27 @@ describe('Referrals (P6-L.2, e2e)', () => {
 
   it('does not qualify a first order without a verified phone, nor any later order', async () => {
     const friend = await newCustomer('efua', referrerCode, false);
+    expect((await gql(`{ myReferrals { ${REFERRED_BY} } }`, friend.token)).data!.myReferrals.referredBy).toMatchObject({
+      status: 'PENDING',
+      phoneVerificationRequired: true,
+    });
     await completedOrder(friend);
     expect(await referralOf(friend.userId)).toMatchObject({
+      status: 'DISQUALIFIED',
+      disqualifiedReason: 'PHONE_NOT_VERIFIED',
+    });
+    // UAT-041: both sides see why the referral earned nothing.
+    expect((await gql(`{ myReferrals { ${REFERRED_BY} } }`, friend.token)).data!.myReferrals.referredBy).toMatchObject({
+      status: 'DISQUALIFIED',
+      disqualifiedReason: 'PHONE_NOT_VERIFIED',
+      rewardPoints: 0,
+      phoneVerificationRequired: false,
+    });
+    const referrerView = (
+      await gql(`{ myReferrals { referrals { displayName status disqualifiedReason } } }`, referrerToken)
+    ).data!.myReferrals.referrals as { displayName: string; status: string; disqualifiedReason: string | null }[];
+    expect(referrerView).toContainEqual({
+      displayName: 'Efua',
       status: 'DISQUALIFIED',
       disqualifiedReason: 'PHONE_NOT_VERIFIED',
     });

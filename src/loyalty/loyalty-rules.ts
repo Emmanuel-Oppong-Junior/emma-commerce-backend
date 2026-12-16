@@ -156,3 +156,43 @@ export function addMonths(from: Date, months: number): Date {
   target.setUTCDate(Math.min(day, lastDay));
   return target;
 }
+
+/** How far ahead customers are reminded of points about to expire (P10-K.3). */
+export const EXPIRY_REMINDER_DAYS = 14;
+/** At most one reminder per customer in this many days; lots not reminded yet wait for the next one. */
+export const EXPIRY_REMINDER_GAP_DAYS = 7;
+
+export interface ExpiringLot {
+  id: string;
+  userId: string;
+  remaining: number;
+  expiresAt: Date;
+}
+
+export interface ExpiryReminder {
+  userId: string;
+  lotIds: string[];
+  points: number;
+  /** The earliest expiry among the lots. */
+  expiresAt: Date;
+}
+
+/**
+ * One reminder per customer for their lots expiring soon and not reminded yet (lots with points left, expiring
+ * within EXPIRY_REMINDER_DAYS), skipping customers reminded within EXPIRY_REMINDER_GAP_DAYS.
+ */
+export function expiryReminders(lots: readonly ExpiringLot[], recentlyReminded: ReadonlySet<string>): ExpiryReminder[] {
+  const byUser = new Map<string, ExpiryReminder>();
+  for (const lot of lots) {
+    if (lot.remaining <= 0 || recentlyReminded.has(lot.userId)) continue;
+    const reminder = byUser.get(lot.userId);
+    if (!reminder) {
+      byUser.set(lot.userId, { userId: lot.userId, lotIds: [lot.id], points: lot.remaining, expiresAt: lot.expiresAt });
+      continue;
+    }
+    reminder.lotIds.push(lot.id);
+    reminder.points += lot.remaining;
+    if (lot.expiresAt < reminder.expiresAt) reminder.expiresAt = lot.expiresAt;
+  }
+  return [...byUser.values()];
+}

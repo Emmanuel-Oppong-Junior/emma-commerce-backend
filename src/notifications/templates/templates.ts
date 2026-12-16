@@ -1,6 +1,6 @@
 import { NotificationCategory, NotificationChannel } from '../../generated/prisma/client';
 import { withDeliveryCode } from '../../delivery/code/delivery-code';
-import { clip, formatMoney, markup, SafeHtml, SMS_MAX_LENGTH } from './render';
+import { clip, formatDate, formatMoney, markup, SafeHtml, SMS_MAX_LENGTH } from './render';
 
 export type Locale = 'en';
 export const DEFAULT_LOCALE: Locale = 'en';
@@ -37,6 +37,11 @@ export interface OrderReceiptLine {
   lineTotal: string;
 }
 
+export type SecurityChange = 'PASSWORD_CHANGED' | 'PASSWORD_RESET' | 'MFA_ENABLED' | 'EMAIL_CHANGED';
+
+/** The return statuses the customer is told about (a refund is told by refund.processed). */
+export type ReturnDecision = 'APPROVED' | 'REJECTED' | 'RECEIVED' | 'EXCHANGED';
+
 /** The data each template renders. Amounts are decimal strings in `currency`; orders go by their order number. */
 export interface TemplateData {
   'account.welcome': { name: string | null };
@@ -55,6 +60,8 @@ export interface TemplateData {
   };
   /** A guest order (P6-G.1): the receipt plus the link to view, pay and track it without an account. */
   'order.guest_placed': TemplateData['order.placed'] & { orderUrl: string };
+  /** A guest order's access link, re-sent by SMS at the guest's or staff's request (P10-K.2). */
+  'order.guest_link': { orderNumber: number; orderUrl: string };
   /** Events recorded before P1-O.2 (order.status_changed.v1), with the old status names. */
   'order.updated': { orderNumber: number; status: string; trackingNumber: string | null };
   'order.completed': { orderNumber: number };
@@ -86,6 +93,35 @@ export interface TemplateData {
     currency: string;
     reasonLabel: string;
   };
+  /** P10-K.3 below. A cancelled order; `refundAmount` when its payment is (to be) refunded. */
+  'order.cancelled': { orderNumber: number; refundAmount: string | null; currency: string };
+  /** An unpaid online order that expired. */
+  'order.expired': { orderNumber: number };
+  /** A rider could not deliver (the rider's own reason is staff-only and never sent). */
+  'shipment.delivery_failed': { orderNumber: number };
+  'return.status_changed': {
+    orderNumber: number;
+    status: ReturnDecision;
+    /** REJECTED: the reason staff gave the customer. */
+    rejectionReason: string | null;
+    /** EXCHANGED: the replacement order. */
+    replacementOrderNumber: number | null;
+  };
+  'product_question.answered': { productName: string; question: string; answer: string };
+  'review.replied': { productName: string; reply: string };
+  /** Sent to the account's address; for EMAIL_CHANGED to the previous one, naming the new one masked. */
+  'account.security_changed': { change: SecurityChange; maskedNewEmail: string | null };
+  /** `expiresOn`: an ISO date, the earliest expiry of the points reminded. */
+  'loyalty.points_expiring': { points: number; expiresOn: string };
+  /** Staff alerts (payment.alerts). `reason` is the provider's text, if any. */
+  'staff.dispute_opened': {
+    orderNumber: number;
+    amount: string;
+    currency: string;
+    reason: string | null;
+    evidenceDueOn: string | null;
+  };
+  'staff.remittance_short': { riderName: string; shortBy: string; currency: string; receivedOn: string };
   /** Marketing (P6-G.2): only with the customer's consent for the channel. */
   'cart.abandoned': {
     items: { productName: string; variantLabel: string; quantity: number }[];
@@ -256,6 +292,82 @@ function lowStockDigestEmail({ sections }: TemplateData['inventory.low_stock_dig
   ]);
 }
 
+/** A one-paragraph email whose text part is the same sentences. */
+function plainEmail(subject: string, title: string, paragraphs: string[]): EmailContent {
+  return email(subject, title, markup`${paragraphs.map((paragraph) => markup`<p>${paragraph}</p>`)}`, paragraphs);
+}
+
+function cancelledText({ orderNumber, refundAmount, currency }: TemplateData['order.cancelled']): string[] {
+  return [
+    `Your order ${order(orderNumber)} has been cancelled.`,
+    refundAmount
+      ? `We will refund ${formatMoney(refundAmount, currency)} to the account you paid with and tell you once it is sent.`
+      : 'You have not been charged for it.',
+  ];
+}
+
+function expiredText({ orderNumber }: TemplateData['order.expired']): string {
+  return `Your order ${order(orderNumber)} was not paid in time, so it has expired and its items were released. You have not been charged; you can order again at any time.`;
+}
+
+const DELIVERY_FAILED_TEXT = (orderNumber: number) =>
+  `Our rider could not deliver your order ${order(orderNumber)}. We will contact you to arrange another delivery; you can also call the store.`;
+
+function returnDecisionText(data: TemplateData['return.status_changed']): { title: string; lines: string[] } {
+  const number = order(data.orderNumber);
+  switch (data.status) {
+    case 'APPROVED':
+      return {
+        title: 'Return approved',
+        lines: [`Your return for order ${number} was approved. Please send or bring the items back as agreed.`],
+      };
+    case 'REJECTED':
+      return {
+        title: 'Return not accepted',
+        lines: [
+          `Your return request for order ${number} was not accepted.`,
+          ...(data.rejectionReason ? [`Reason: ${data.rejectionReason}`] : []),
+        ],
+      };
+    case 'RECEIVED':
+      return {
+        title: 'Return received',
+        lines: [`We received the items you returned from order ${number}. We will inspect them and let you know.`],
+      };
+    case 'EXCHANGED': {
+      const replacement = data.replacementOrderNumber ? ` ${order(data.replacementOrderNumber)}` : '';
+      return {
+        title: 'Exchange placed',
+        lines: [
+          `We placed replacement order${replacement} for the items you returned from order ${number}, at no charge. We will send it to you as usual.`,
+        ],
+      };
+    }
+  }
+}
+
+const SECURITY_CHANGES: Record<SecurityChange, { subject: string; what: string }> = {
+  PASSWORD_CHANGED: { subject: 'Your password was changed', what: 'The password of your account was changed.' },
+  PASSWORD_RESET: { subject: 'Your password was reset', what: 'The password of your account was reset.' },
+  MFA_ENABLED: {
+    subject: 'Two-factor authentication turned on',
+    what: 'Two-factor authentication was turned on for your account.',
+  },
+  EMAIL_CHANGED: { subject: 'Your email address was changed', what: 'The email address of your account was changed' },
+};
+
+function securityEmail({ change, maskedNewEmail }: TemplateData['account.security_changed']): EmailContent {
+  const { subject, what } = SECURITY_CHANGES[change];
+  const statement = change === 'EMAIL_CHANGED' ? `${what} to ${maskedNewEmail ?? 'a new address'}.` : what;
+  const signedOut = change === 'MFA_ENABLED' ? 'Signing in now also needs a code from your authenticator app.' : null;
+  const warning = 'If this was not you, reset your password now and contact us.';
+  return plainEmail(`${BRAND}: ${subject.toLowerCase()}`, subject, [
+    statement,
+    ...(signedOut ? [signedOut] : []),
+    warning,
+  ]);
+}
+
 const NOTIFICATION_TEMPLATES: { [K in TemplateKey]: TemplateDefinition<TemplateData[K]> } = {
   'account.welcome': {
     version: 2,
@@ -357,6 +469,16 @@ const NOTIFICATION_TEMPLATES: { [K in TemplateKey]: TemplateDefinition<TemplateD
         email: (data) => placedEmail(data, data.orderUrl),
         sms: ({ orderNumber, grandTotal, currency, orderUrl }) =>
           `Order ${order(orderNumber)} placed: ${formatMoney(grandTotal, currency)}. Pay and track it at ${orderUrl}`,
+      },
+    },
+  },
+  'order.guest_link': {
+    version: 1,
+    category: NotificationCategory.TRANSACTIONAL,
+    locales: {
+      en: {
+        sms: ({ orderNumber, orderUrl }) =>
+          `Your link for order ${order(orderNumber)}: ${orderUrl} (view, pay and track it; do not share it)`,
       },
     },
   },
@@ -514,6 +636,151 @@ const NOTIFICATION_TEMPLATES: { [K in TemplateKey]: TemplateDefinition<TemplateD
     version: 1,
     category: NotificationCategory.TRANSACTIONAL,
     locales: { en: { email: refundAwaitingEmail } },
+  },
+  'order.cancelled': {
+    version: 1,
+    category: NotificationCategory.TRANSACTIONAL,
+    locales: {
+      en: {
+        email: (data) =>
+          plainEmail(`Your order ${order(data.orderNumber)} was cancelled`, 'Order cancelled', cancelledText(data)),
+        sms: (data) => cancelledText(data).join(' '),
+        inApp: (data) => ({ title: 'Order cancelled', body: cancelledText(data).join(' ') }),
+      },
+    },
+  },
+  'order.expired': {
+    version: 1,
+    category: NotificationCategory.TRANSACTIONAL,
+    locales: {
+      en: {
+        email: (data) =>
+          plainEmail(`Your order ${order(data.orderNumber)} has expired`, 'Order expired', [expiredText(data)]),
+        sms: expiredText,
+        inApp: (data) => ({ title: 'Order expired', body: expiredText(data) }),
+      },
+    },
+  },
+  'shipment.delivery_failed': {
+    version: 1,
+    category: NotificationCategory.TRANSACTIONAL,
+    locales: {
+      en: {
+        email: ({ orderNumber }) =>
+          plainEmail(`We could not deliver your order ${order(orderNumber)}`, 'Delivery not completed', [
+            DELIVERY_FAILED_TEXT(orderNumber),
+          ]),
+        sms: ({ orderNumber }) => DELIVERY_FAILED_TEXT(orderNumber),
+        inApp: ({ orderNumber }) => ({ title: 'Delivery not completed', body: DELIVERY_FAILED_TEXT(orderNumber) }),
+      },
+    },
+  },
+  'return.status_changed': {
+    version: 1,
+    category: NotificationCategory.TRANSACTIONAL,
+    locales: {
+      en: {
+        email: (data) => {
+          const { title, lines } = returnDecisionText(data);
+          return plainEmail(`${title}: order ${order(data.orderNumber)}`, title, lines);
+        },
+        inApp: (data) => {
+          const { title, lines } = returnDecisionText(data);
+          return { title, body: clip(lines.join(' '), 300) };
+        },
+      },
+    },
+  },
+  'product_question.answered': {
+    version: 1,
+    category: NotificationCategory.TRANSACTIONAL,
+    locales: {
+      en: {
+        email: ({ productName, question, answer }) =>
+          plainEmail(`Your question about ${clip(productName, 60)} was answered`, 'Your question was answered', [
+            `You asked about ${productName}: "${question}"`,
+            `Our answer: ${answer}`,
+          ]),
+        inApp: ({ productName, answer }) => ({
+          title: 'Your question was answered',
+          body: clip(`${productName}: ${answer}`, 300),
+        }),
+      },
+    },
+  },
+  'review.replied': {
+    version: 1,
+    category: NotificationCategory.TRANSACTIONAL,
+    locales: {
+      en: {
+        email: ({ productName, reply }) =>
+          plainEmail(`We replied to your review of ${clip(productName, 60)}`, 'We replied to your review', [
+            `Thank you for reviewing ${productName}. Our reply: ${reply}`,
+          ]),
+        inApp: ({ productName, reply }) => ({
+          title: 'We replied to your review',
+          body: clip(`${productName}: ${reply}`, 300),
+        }),
+      },
+    },
+  },
+  'account.security_changed': {
+    version: 1,
+    category: NotificationCategory.TRANSACTIONAL,
+    locales: { en: { email: securityEmail } },
+  },
+  // Transactional: it states the customer's own balance, with no offer (P10-K.3 decision to confirm).
+  'loyalty.points_expiring': {
+    version: 1,
+    category: NotificationCategory.TRANSACTIONAL,
+    locales: {
+      en: {
+        email: ({ points, expiresOn }) =>
+          plainEmail(`${points} loyalty points expire on ${formatDate(expiresOn)}`, 'Points expiring soon', [
+            `${points} of your loyalty points expire on ${formatDate(expiresOn)}. Points you redeem at checkout before then are not lost.`,
+          ]),
+        inApp: ({ points, expiresOn }) => ({
+          title: 'Points expiring soon',
+          body: `${points} of your loyalty points expire on ${formatDate(expiresOn)}.`,
+        }),
+      },
+    },
+  },
+  'staff.dispute_opened': {
+    version: 1,
+    category: NotificationCategory.TRANSACTIONAL,
+    locales: {
+      en: {
+        email: ({ orderNumber, amount, currency, reason, evidenceDueOn }) =>
+          plainEmail(`Dispute opened on order ${order(orderNumber)}`, 'Payment dispute opened', [
+            `A dispute of ${formatMoney(amount, currency)} was opened on the payment of order ${order(orderNumber)}.`,
+            ...(reason ? [`Reason given: ${reason}`] : []),
+            ...(evidenceDueOn ? [`Evidence is due by ${formatDate(evidenceDueOn)}.`] : []),
+            'Refunds of this payment are blocked until it is resolved. Review it in the disputes list.',
+          ]),
+        inApp: ({ orderNumber, amount, currency }) => ({
+          title: 'Payment dispute opened',
+          body: `A dispute of ${formatMoney(amount, currency)} was opened on order ${order(orderNumber)}.`,
+        }),
+      },
+    },
+  },
+  'staff.remittance_short': {
+    version: 1,
+    category: NotificationCategory.TRANSACTIONAL,
+    locales: {
+      en: {
+        email: ({ riderName, shortBy, currency, receivedOn }) =>
+          plainEmail(`Cash short: ${clip(riderName, 40)}`, 'Cash remittance short', [
+            `${riderName} handed in ${formatMoney(shortBy, currency)} less cash than they collected (remittance of ${formatDate(receivedOn)}).`,
+            'See the note on the remittance and the cash-on-delivery cash report.',
+          ]),
+        inApp: ({ riderName, shortBy, currency }) => ({
+          title: 'Cash remittance short',
+          body: clip(`${riderName} handed in ${formatMoney(shortBy, currency)} less than collected.`, 300),
+        }),
+      },
+    },
   },
   'cart.abandoned': {
     version: 1,

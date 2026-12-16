@@ -47,6 +47,7 @@ function buildService() {
     sendEmailVerification: jest.fn(),
     sendEmailChangeRequested: jest.fn(),
     sendWelcomeEmail: jest.fn(),
+    sendSecurityNotice: jest.fn(),
   };
   const logger = { error: jest.fn() };
   const service = new EmailVerificationService(repository as never, notifications as never, logger as never);
@@ -199,6 +200,24 @@ describe('EmailVerificationService', () => {
       await expect(service.verify('raw-token')).resolves.toBe(true);
 
       expect(repository.consumeEmailVerificationToken).toHaveBeenCalledWith(sha256('raw-token'));
+    });
+
+    it('tells the previous address that the email was changed (P10-K.3)', async () => {
+      const { service, repository, notifications } = buildService();
+      repository.consumeEmailVerificationToken.mockResolvedValue({
+        status: 'email-changed',
+        user,
+        previousEmail: 'old@example.com',
+      });
+
+      await service.verify('raw-token');
+
+      expect(notifications.sendSecurityNotice).toHaveBeenCalledWith(
+        user.id,
+        'old@example.com',
+        'EMAIL_CHANGED',
+        user.email,
+      );
     });
 
     it('sends the welcome email after the first verification of a new account', async () => {

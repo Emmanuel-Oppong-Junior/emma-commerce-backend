@@ -14,10 +14,13 @@ import { AuditService } from '../commons/audit.service';
 import { AUDIT_TX, createAuditServiceMock } from '../../test/helpers/audit.helper';
 import { StaffService } from './staff/staff.service';
 import { StaffRepository } from './staff/staff.repository';
+import { NotificationsService } from '../notifications/notifications.service';
 import { MANAGER_ACCESS, MANAGER_ROLE, OWNER_ACCESS, OWNER_ROLE } from '../../test/helpers/staff.helper';
 
 const MANAGER = { id: 'admin1', access: MANAGER_ACCESS };
 const OWNER = { id: 'super1', access: OWNER_ACCESS };
+
+const mockNotificationsService = { sendSecurityNotice: jest.fn() };
 
 const mockStaffRepository = {
   findMembership: jest.fn(),
@@ -98,6 +101,7 @@ describe('UsersService', () => {
         { provide: AuditService, useValue: mockAuditService },
         { provide: StaffService, useValue: mockStaffService },
         { provide: StaffRepository, useValue: mockStaffRepository },
+        { provide: NotificationsService, useValue: mockNotificationsService },
       ],
     }).compile();
 
@@ -431,6 +435,7 @@ describe('UsersService', () => {
       expect(hashingService.hash).toHaveBeenCalledWith('NewPass123');
       expect(usersRepository.updateAndRevokeSessions).toHaveBeenCalledWith('1', { password: 'hashedNewPass' });
       expect(result).toEqual(updatedUser);
+      expect(mockNotificationsService.sendSecurityNotice).toHaveBeenCalledWith('1', mockUser.email, 'PASSWORD_CHANGED');
     });
 
     it('should throw if old password is incorrect', async () => {

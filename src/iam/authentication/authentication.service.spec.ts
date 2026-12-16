@@ -68,6 +68,7 @@ const mockJwtConfig = {
 const mockNotificationsService = {
   sendWelcomeEmail: jest.fn(),
   sendPasswordReset: jest.fn(),
+  sendSecurityNotice: jest.fn(),
 };
 
 const mockEmailVerificationService = {
@@ -531,6 +532,11 @@ describe('AuthenticationService', () => {
       expect(mockUsersRepository.updateAndRevokeSessions).toHaveBeenCalledWith(baseUser.id, {
         password: 'newHashedPass',
       });
+      expect(mockNotificationsService.sendSecurityNotice).toHaveBeenCalledWith(
+        baseUser.id,
+        baseUser.email,
+        'PASSWORD_RESET',
+      );
     });
 
     it('should throw UnauthorizedException when token verification fails', async () => {

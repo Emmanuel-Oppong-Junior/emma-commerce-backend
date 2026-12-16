@@ -8,6 +8,7 @@ import { cleanText, ModerationAction, moderationRefusal, reportRefusal } from '.
 import { ALREADY_REPORTED } from '../review/review.service';
 import { AnswerProductQuestionInput, AskProductQuestionInput, ProductQuestionsArgs } from './product-questions.inputs';
 import { ProductQuestionsRepository } from './product-questions.repository';
+import { OutboxService } from '../outbox/outbox.service';
 
 export interface QuestionViewer {
   userId?: string;
@@ -20,6 +21,7 @@ export class ProductQuestionsService {
     private readonly repository: ProductQuestionsRepository,
     private readonly audit: AuditService,
     private readonly features: StoreFeaturesService,
+    private readonly outbox: OutboxService,
   ) {}
 
   /** A signed-in customer's question on a public product; it shows publicly once staff answer it. */
@@ -61,7 +63,7 @@ export class ProductQuestionsService {
     return this.repository.findReported(page.first, page.after);
   }
 
-  /** Sets or replaces the store's answer (audited). */
+  /** Sets or replaces the store's answer (audited); the first answer is told to the asker. */
   async answer(actorId: string, input: AnswerProductQuestionInput): Promise<ProductQuestion> {
     return this.repository.transaction(async (tx) => {
       const current = await this.repository.lock(tx, input.questionId);
@@ -77,6 +79,13 @@ export class ProductQuestionsService {
         },
         tx,
       );
+      if (current.answer === null) {
+        await this.outbox.record(tx, {
+          type: 'product_question.answered.v1',
+          aggregateId: current.id,
+          payload: { questionId: current.id },
+        });
+      }
       return question;
     });
   }

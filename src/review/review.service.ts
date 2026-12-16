@@ -13,6 +13,7 @@ import { UpdateReviewInput } from './dto/update-review.input';
 import { ModerateContentInput, ReplyToReviewInput, ReportContentInput } from './dto/review-moderation.inputs';
 import { ProductReviewsArgs, ContentPageArgs } from './dto/review-list.args';
 import { ReviewRepository } from './review.repository';
+import { OutboxService } from '../outbox/outbox.service';
 import { cleanText, MAX_REVIEW_PHOTOS, moderationRefusal, reportRefusal, verifyingLine } from './review-rules';
 
 export const REVIEW_NOT_VERIFIED_PURCHASE = 'REVIEW_NOT_VERIFIED_PURCHASE';
@@ -31,6 +32,7 @@ export class ReviewService {
     private readonly reviewRepository: ReviewRepository,
     private readonly audit: AuditService,
     private readonly features: StoreFeaturesService,
+    private readonly outbox: OutboxService,
   ) {}
 
   /** A verified buyer's one review of a public product, published at once; the product's rating follows. */
@@ -187,6 +189,13 @@ export class ReviewService {
         },
         tx,
       );
+      if (existing.reply === null) {
+        await this.outbox.record(tx, {
+          type: 'review.replied.v1',
+          aggregateId: review.id,
+          payload: { reviewId: review.id },
+        });
+      }
       return review;
     });
   }

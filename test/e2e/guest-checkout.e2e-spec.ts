@@ -12,7 +12,7 @@ import { guestOtpSubject } from '../../src/guest-checkout/guest-cart-token';
 import { createTestApp } from '../helpers/app.helper';
 import { clearQueues, createTestWorker } from '../helpers/worker.helper';
 import { gqlRequest } from '../helpers/graphql.helper';
-import { signInUser } from '../helpers/auth.helper';
+import { signInAdmin, signInUser } from '../helpers/auth.helper';
 import { relaxVelocityLimits, resetDb, seedMinimal, setStock } from '../helpers/db.helper';
 
 interface GqlResult {
@@ -325,6 +325,78 @@ describe('Guest checkout with phone verification (P6-G.1, e2e)', () => {
         { a: other.orderAccessToken, r: reference },
       );
       expect(errorOf(res)).toMatchObject({ code: 'FORBIDDEN' });
+    });
+  });
+
+  describe('a lost access link (UAT-013)', () => {
+    const LINK_PHONE = '+233244777011';
+    let placed: { orderAccessToken: string; order: { id: string; orderNumber: number } };
+
+    const requestLink = (orderNumber: number, phone: string) =>
+      gql(`mutation ($n: Int!, $p: String!) { requestGuestOrderLink(input: { orderNumber: $n, phone: $p }) }`, {
+        n: orderNumber,
+        p: phone,
+      });
+    const resendLink = (orderId: string, token: string) =>
+      gql(`mutation ($id: ID!) { resendGuestOrderLink(orderId: $id) }`, { id: orderId }, token);
+    const linkTexts = () =>
+      sms.send.mock.calls.filter(([to, text]) => to === LINK_PHONE && text.startsWith('Your link')).map(([, t]) => t);
+
+    beforeAll(async () => {
+      placed = await placeGuestOrder(LINK_PHONE);
+    });
+
+    it('texts the link again to the verified phone, never in the response', async () => {
+      const res = await requestLink(placed.order.orderNumber, '024 4777 011');
+
+      expect(res).toEqual({ data: { requestGuestOrderLink: true } });
+      await waitUntil(() => linkTexts().length === 1);
+      expect(linkTexts()[0]).toContain(`/guest-order#token=${encodeURIComponent(placed.orderAccessToken)}`);
+      expect(linkTexts()[0]).toContain(`#${placed.order.orderNumber}`);
+    });
+
+    it('answers alike for a wrong phone or an unknown order, and texts nobody', async () => {
+      const before = sms.send.mock.calls.length;
+
+      expect(await requestLink(placed.order.orderNumber, '+233244777099')).toEqual({
+        data: { requestGuestOrderLink: true },
+      });
+      expect(await requestLink(placed.order.orderNumber + 1000, LINK_PHONE)).toEqual({
+        data: { requestGuestOrderLink: true },
+      });
+      await sleep(1_500);
+      expect(sms.send.mock.calls.length).toBe(before);
+    });
+
+    it('texts at most three links a day for an order', async () => {
+      for (let i = 0; i < 4; i++) {
+        expect((await requestLink(placed.order.orderNumber, LINK_PHONE)).errors).toBeUndefined();
+      }
+      await waitUntil(() => linkTexts().length === 3);
+      await sleep(1_500);
+      expect(linkTexts()).toHaveLength(3);
+    });
+
+    it('lets staff resend it (audited), but not a customer, and only for an order still a guest one', async () => {
+      const staff = await signInAdmin(app);
+      expect(errorOf(await resendLink(placed.order.id, await signInUser(app)))).toMatchObject({ code: 'FORBIDDEN' });
+
+      expect(await resendLink(placed.order.id, staff)).toEqual({ data: { resendGuestOrderLink: true } });
+      await waitUntil(() => linkTexts().length === 4);
+      expect(
+        await prisma.auditLog.count({
+          where: { entity: 'Order', entityId: placed.order.id, action: 'GUEST_LINK_RESENT' },
+        }),
+      ).toBe(1);
+
+      // Attached to an account (as signUp or verifyPhone do): the customer reads it in their account instead.
+      const attached = (await placeGuestOrder('+233244777012')).order;
+      await prisma.order.update({ where: { id: attached.id }, data: { userId: 'seed_user' } });
+      expect(errorOf(await resendLink(attached.id, staff))).toMatchObject({
+        code: 'BAD_REQUEST',
+        reason: 'NOT_A_GUEST_ORDER',
+      });
+      expect(errorOf(await resendLink('no-such-order', staff))).toMatchObject({ code: 'NOT_FOUND' });
     });
   });
 

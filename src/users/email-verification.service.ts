@@ -90,6 +90,12 @@ export class EmailVerificationService {
         }
         return true;
       case 'email-changed':
+        this.notificationsService.sendSecurityNotice(
+          outcome.user.id,
+          outcome.previousEmail,
+          'EMAIL_CHANGED',
+          outcome.user.email,
+        );
         return true;
     }
   }

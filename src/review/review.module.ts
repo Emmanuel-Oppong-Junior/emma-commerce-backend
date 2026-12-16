@@ -9,10 +9,11 @@ import { CommonsModule } from '../commons/commons.module';
 import { ProductRatingLoader, ReviewPhotosLoader } from './review.loaders';
 import { ProductRatingResolver } from './product-rating.resolver';
 import { ReviewPhotoController } from './review-photo.controller';
+import { OutboxModule } from '../outbox/outbox.module';
 
 /** Verified-purchase reviews with photos, moderation and the product rating (P6-V.1). */
 @Module({
-  imports: [PrismaModule, CommonsModule],
+  imports: [PrismaModule, CommonsModule, OutboxModule],
   controllers: [ReviewPhotoController],
   providers: [
     ReviewResolver,

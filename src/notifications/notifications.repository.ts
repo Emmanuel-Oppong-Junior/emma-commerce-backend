@@ -12,9 +12,12 @@ import { DEFAULT_LOCALE, InAppContent, TemplateKey, templateDefinition } from '.
 /** Why a notification was skipped or failed; stored in Notification.errorCode. */
 export type NotificationErrorCode = 'NO_CONSENT' | 'NO_ADDRESS' | 'NOT_CONFIGURED' | 'PROVIDER_ERROR' | 'QUEUE_ERROR';
 
-/** What a notification is about: an order (the in-app feed links to it), or a guest cart (a guest's phone code). */
+/**
+ * What a notification is about, which the in-app feed links to: an order (returns too), a product question, a review,
+ * a dispute or a cash remittance (staff alerts), or a guest cart (a guest's phone code).
+ */
 export interface NotificationRef {
-  type: 'Order' | 'GuestCart';
+  type: 'Order' | 'GuestCart' | 'ProductQuestion' | 'Review' | 'Dispute' | 'CashRemittance';
   id: string;
 }
 
