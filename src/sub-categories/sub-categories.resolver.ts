@@ -36,7 +36,7 @@ export class SubCategoriesResolver {
     return this.subCategoriesService.create(input);
   }
 
-  @Auth(AuthType.Bearer)
+  @Auth(AuthType.Optional)
   @Query(() => [SubCategory], {
     name: 'subCategories',
     description: 'Retrieves a list of all subcategories, sorted alphabetically by name',
@@ -45,7 +45,7 @@ export class SubCategoriesResolver {
     return this.subCategoriesService.findAll();
   }
 
-  @Auth(AuthType.Bearer)
+  @Auth(AuthType.Optional)
   @Query(() => SubCategory, {
     name: 'subCategory',
     nullable: true,

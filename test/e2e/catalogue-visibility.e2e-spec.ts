@@ -67,6 +67,39 @@ describe('Catalogue visibility (e2e)', () => {
     expectOnlyPublished(res.body);
   });
 
+  describe('storefront taxonomy reads (UAT-002)', () => {
+    beforeAll(async () => {
+      await prisma.tag.create({ data: { id: 'seed_tag', name: 'Bestseller' } });
+    });
+
+    it.each([
+      ['categories', '{ categories { id name } }'],
+      ['category', '{ category(id: "seed_cat") { id name } }'],
+      ['categoryBySlug', '{ categoryBySlug(slug: "electronics") { id name } }'],
+      ['subCategories', '{ subCategories { id name } }'],
+      ['subCategory', '{ subCategory(id: "seed_sub") { id name } }'],
+      ['subCategoryBySlug', '{ subCategoryBySlug(slug: "laptops") { id name } }'],
+      ['brands', '{ brands { id name } }'],
+      ['brand', '{ brand(id: "seed_brand") { id name } }'],
+      ['brandBySlug', '{ brandBySlug(slug: "test-brand") { id name } }'],
+      ['tags', '{ tags { id name } }'],
+      ['tag', '{ tag(tagId: "seed_tag") { id name } }'],
+    ])('answers %s to an anonymous visitor', async (field, query) => {
+      const res = await gqlRequest(app, query).expect(200);
+
+      expect(res.body.errors).toBeUndefined();
+      const value = res.body.data[field] as { id: string } | { id: string }[];
+      expect(Array.isArray(value) ? value.length : value?.id).toBeTruthy();
+    });
+
+    it('nests only published products under a sub-category for a visitor', async () => {
+      const res = await gqlRequest(app, '{ subCategory(id: "seed_sub") { products { name } } }').expect(200);
+
+      expect(res.body.errors).toBeUndefined();
+      expectOnlyPublished(res.body);
+    });
+  });
+
   it('only nests published products under subCategories for a logged-in customer', async () => {
     const res = await gqlRequest(app, '{ subCategories { name products { name } } }', undefined, userToken).expect(200);
 
