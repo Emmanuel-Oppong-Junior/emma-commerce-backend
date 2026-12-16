@@ -380,6 +380,15 @@ export class PaymentRepository {
     return attempts.map(toPaymentRecord);
   }
 
+  async findAllByOrder(orderId: string): Promise<PaymentRecord[]> {
+    const attempts = await this.prisma.paymentAttempt.findMany({
+      where: { intent: { orderId }, deleted: false },
+      include: WITH_ORDER,
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    });
+    return attempts.map(toPaymentRecord);
+  }
+
   async findByUser(userId: string): Promise<PaymentRecord[]> {
     const attempts = await this.prisma.paymentAttempt.findMany({
       where: { intent: { order: { userId } }, deleted: false },
@@ -527,6 +536,11 @@ export class PaymentRepository {
           },
         });
         refundId = refund.id;
+        await this.outbox.record(tx, {
+          type: 'refund.awaiting_staff.v1',
+          aggregateId: intent.orderId,
+          payload: { orderId: intent.orderId, refundId },
+        });
       }
 
       const settled = await tx.paymentAttempt.findUniqueOrThrow({ where: { id: attemptId }, include: WITH_ORDER });

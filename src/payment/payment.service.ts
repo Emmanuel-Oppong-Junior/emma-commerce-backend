@@ -12,7 +12,12 @@ import { PaymentSettingsService } from './settings/payment-settings.service';
 import { randomBytes } from 'node:crypto';
 import { LoggerService } from '../commons/logger.service';
 import { PaymentRecord, PaymentRepository } from './payment.repository';
-import { assertOrderPayable, checkoutUrlForReplay } from './payment-initiation';
+import {
+  assertOrderPayable,
+  checkoutUrlForReplay,
+  InitializedPayment,
+  toInitializedPayment,
+} from './payment-initiation';
 import { awaitsProviderVerdict, decideVerification, ProviderVerification } from './payment-verification';
 import { assertCodCollectable, collectableShipment } from './cash-on-delivery';
 import { assertCollectedAmount, assertCollectedAt, assertCollector } from './cash/cash-collection';
@@ -53,7 +58,7 @@ export class PaymentService {
     userId: string,
     createPaymentDto: CreatePaymentDto,
     clientIp?: string,
-  ): Promise<PaymentRecord & { authorizationUrl: string }> {
+  ): Promise<InitializedPayment> {
     const order = await this.paymentRepository.findOrderWithUser(createPaymentDto.orderId);
     return this.openPayment(order, userId, createPaymentDto, velocitySubjects({ customerId: userId, ip: clientIp }));
   }
@@ -67,7 +72,7 @@ export class PaymentService {
     createPaymentDto: Omit<CreatePaymentDto, 'orderId'>,
     payerEmailFallback: string,
     clientIp?: string,
-  ): Promise<PaymentRecord & { authorizationUrl: string }> {
+  ): Promise<InitializedPayment> {
     const order = await this.paymentRepository.findOrderWithUser(orderId);
     const subjects = velocitySubjects({ phone: order?.guestPhone ?? undefined, ip: clientIp });
     return this.openPayment(order, null, { ...createPaymentDto, orderId }, subjects, payerEmailFallback);
@@ -86,7 +91,7 @@ export class PaymentService {
     createPaymentDto: CreatePaymentDto,
     subjects: ReturnType<typeof velocitySubjects>,
     payerEmailFallback?: string,
-  ): Promise<PaymentRecord & { authorizationUrl: string }> {
+  ): Promise<InitializedPayment> {
     const { orderId, idempotencyKey, paymentMethod } = createPaymentDto;
     await this.assertStoreCurrency(createPaymentDto.currency);
     assertOrderPayable(order, orderId, userId);
@@ -109,7 +114,7 @@ export class PaymentService {
         status: opened.attempt.status,
         authorizationUrl: opened.authorizationUrl,
       });
-      return { ...opened.attempt, authorizationUrl };
+      return toInitializedPayment(opened.attempt, authorizationUrl);
     }
     await this.velocity.flagOrder(orderId, softHits);
     await this.velocity.record(VelocityEvent.PAYMENT_STARTED, subjects);
@@ -117,7 +122,7 @@ export class PaymentService {
     const email = order.user?.email ?? order.contactEmail ?? payerEmailFallback;
     if (!email) throw new Error(`Order "${orderId}" has no email to open a checkout with`);
     const authorizationUrl = await this.openCheckout(provider, paymentMethod, opened.attempt, reference, email);
-    return { ...opened.attempt, authorizationUrl };
+    return toInitializedPayment(opened.attempt, authorizationUrl);
   }
 
   /**
@@ -163,6 +168,11 @@ export class PaymentService {
 
   async getAllPayments(): Promise<PaymentRecord[]> {
     return this.paymentRepository.findAll();
+  }
+
+  /** Every attempt of the order, oldest first (staff, any order: guest orders have no user to list them by). */
+  async getOrderPayments(orderId: string): Promise<PaymentRecord[]> {
+    return this.paymentRepository.findAllByOrder(orderId);
   }
 
   /**

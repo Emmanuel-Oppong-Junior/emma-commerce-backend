@@ -58,8 +58,18 @@ export class PaystackSettings {
   @Field(() => String, { nullable: true })
   publicKey: string | null;
 
-  @Field(() => String, { nullable: true, description: 'Where Paystack sends the customer after paying' })
+  @Field(() => String, {
+    nullable: true,
+    description: 'The callback URL configured here (the store config, else PAYSTACK_CALLBACK_URL); null when none is',
+  })
   callbackUrl: string | null;
+
+  @Field({
+    description:
+      'Where Paystack sends the customer after paying: callbackUrl, else the storefront page FRONTEND_URL + ' +
+      '/payment/callback (Paystack appends ?trxref=&reference=; the page verifies the payment)',
+  })
+  effectiveCallbackUrl: string;
 
   @Field(() => GraphQLISODateTime, { nullable: true, description: 'Null unless the config is stored in the database' })
   updatedAt: Date | null;
@@ -133,7 +143,11 @@ export class SetPaystackConfigInput {
   @MaxLength(200)
   publicKey?: string | null;
 
-  @Field(() => String, { nullable: true, description: 'Overrides PAYSTACK_CALLBACK_URL when set' })
+  @Field(() => String, {
+    nullable: true,
+    description:
+      'Overrides PAYSTACK_CALLBACK_URL when set; with neither, Paystack returns the customer to FRONTEND_URL + /payment/callback',
+  })
   @IsOptional()
   @IsUrl({ protocols: ['https', 'http'], require_protocol: true, require_tld: false })
   @MaxLength(2000)

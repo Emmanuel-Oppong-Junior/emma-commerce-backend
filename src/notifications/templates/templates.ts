@@ -78,6 +78,14 @@ export interface TemplateData {
     includesShipping: boolean;
   };
   'inventory.low_stock_digest': { sections: LowStockDigestSection[] };
+  /** Staff (order.refund, P10-P.3): a refund the system recorded waits for someone to send it. */
+  'staff.refund_awaiting': {
+    orderNumber: number;
+    refundId: string;
+    amount: string;
+    currency: string;
+    reasonLabel: string;
+  };
   /** Marketing (P6-G.2): only with the customer's consent for the channel. */
   'cart.abandoned': {
     items: { productName: string; variantLabel: string; quantity: number }[];
@@ -186,6 +194,25 @@ function refundEmail(refund: TemplateData['refund.processed']): EmailContent {
       `Reason: ${refund.reasonLabel}`,
       ...items.map((item) => `- ${item}`),
     ],
+  );
+}
+
+function refundAwaitingEmail({
+  orderNumber,
+  refundId,
+  amount,
+  currency,
+  reasonLabel,
+}: TemplateData['staff.refund_awaiting']): EmailContent {
+  const number = order(orderNumber);
+  const money = formatMoney(amount, currency);
+  const intro = `A refund of ${money} for order ${number} is waiting to be sent. The customer's money stays held until it is.`;
+  const action = `Send it from the refund queue (refundQueue, then processPendingRefund). Refund id: ${refundId}`;
+  return email(
+    `Refund waiting: ${money} for order ${number}`,
+    'Refund waiting to be sent',
+    markup`<p>${intro}</p><p>Reason: ${reasonLabel}</p><p>${action}</p>`,
+    [intro, `Reason: ${reasonLabel}`, action],
   );
 }
 
@@ -482,6 +509,11 @@ const NOTIFICATION_TEMPLATES: { [K in TemplateKey]: TemplateDefinition<TemplateD
     version: 2,
     category: NotificationCategory.TRANSACTIONAL,
     locales: { en: { email: lowStockDigestEmail } },
+  },
+  'staff.refund_awaiting': {
+    version: 1,
+    category: NotificationCategory.TRANSACTIONAL,
+    locales: { en: { email: refundAwaitingEmail } },
   },
   'cart.abandoned': {
     version: 1,

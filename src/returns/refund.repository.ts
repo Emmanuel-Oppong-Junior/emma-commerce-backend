@@ -70,9 +70,16 @@ export interface OpenedRefund {
   replayed: boolean;
 }
 
+/** A refund with the order it belongs to, for staff lists. */
+export type RefundOfOrder = Refund & { orderId: string };
+
 export type RefundWithOrderLines = Refund & {
   lines: (RefundLine & { orderItem: { productName: string } })[];
 };
+
+const REFUND_ORDER_LINES = {
+  lines: { include: { orderItem: { select: { productName: true } } }, orderBy: { id: 'asc' } },
+} as const satisfies Prisma.RefundInclude;
 
 @Injectable()
 export class RefundRepository {
@@ -99,7 +106,7 @@ export class RefundRepository {
   async findForOrder(orderId: string): Promise<RefundWithOrderLines[]> {
     return this.prisma.refund.findMany({
       where: { attempt: { intent: { orderId } } },
-      include: { lines: { include: { orderItem: { select: { productName: true } } }, orderBy: { id: 'asc' } } },
+      include: REFUND_ORDER_LINES,
       orderBy: { createdAt: 'asc' },
     });
   }
@@ -266,8 +273,9 @@ export class RefundRepository {
 
   /**
    * Records, on the cancel transaction of a paid online order, a PENDING refund of everything still refundable on its
-   * payment (reason ORDER_CANCELLED), for staff to send with processPendingRefund. Nothing when the order has no
-   * accepted capture, nothing is left to refund, or its cancellation refund already exists.
+   * payment (reason ORDER_CANCELLED), for staff to send with processPendingRefund, announced to them by
+   * `refund.awaiting_staff.v1`. Nothing when the order has no accepted capture, nothing is left to refund, or its
+   * cancellation refund already exists.
    */
   async openForCancelledOrder(
     tx: Tx,
@@ -297,6 +305,11 @@ export class RefundRepository {
         idempotencyKey: cancellationRefundKey(orderId),
         reason: RefundReason.ORDER_CANCELLED,
       },
+    });
+    await this.outbox.record(tx, {
+      type: 'refund.awaiting_staff.v1',
+      aggregateId: orderId,
+      payload: { orderId, refundId: refund.id },
     });
     await onOpened(tx, refund);
     return refund;
@@ -388,6 +401,48 @@ export class RefundRepository {
       orderBy: [{ providerCheckedAt: { sort: 'asc', nulls: 'first' } }, { id: 'asc' }],
       take: limit,
     });
+  }
+
+  /**
+   * Refunds only staff can move on, oldest first: never sent (PENDING), refused by the provider (FAILED), or SENDING
+   * without a provider id and untouched since `unknownBefore` (the send lost its answer).
+   */
+  async findAwaitingStaff(unknownBefore: Date, limit: number): Promise<RefundOfOrder[]> {
+    const refunds = await this.prisma.refund.findMany({
+      where: {
+        OR: [
+          { status: { in: SENDABLE_REFUND_STATUSES } },
+          { status: RefundStatus.SENDING, providerRef: null, updatedAt: { lt: unknownBefore } },
+        ],
+      },
+      include: { attempt: { select: { intent: { select: { orderId: true } } } } },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      take: limit,
+    });
+    return refunds.map(({ attempt, ...refund }) => ({ ...refund, orderId: attempt.intent.orderId }));
+  }
+
+  /** The order a payment attempt belongs to. */
+  async findOrderIdOfAttempt(attemptId: string): Promise<string> {
+    const { intent } = await this.prisma.paymentAttempt.findUniqueOrThrow({
+      where: { id: attemptId },
+      select: { intent: { select: { orderId: true } } },
+    });
+    return intent.orderId;
+  }
+
+  /** The refunds of one payment attempt, oldest first, with the product name of each refunded line. */
+  async findForAttempt(attemptId: string): Promise<RefundWithOrderLines[]> {
+    return this.prisma.refund.findMany({
+      where: { attemptId },
+      include: REFUND_ORDER_LINES,
+      orderBy: { createdAt: 'asc' },
+    });
+  }
+
+  /** The refund of a return request, with the product name of each refunded line. */
+  async findForReturnWithLines(returnRequestId: string): Promise<RefundWithOrderLines | null> {
+    return this.prisma.refund.findUnique({ where: { returnRequestId }, include: REFUND_ORDER_LINES });
   }
 
   /** SENDING refunds without a provider id, untouched since `updatedBefore`: only staff can settle them. */

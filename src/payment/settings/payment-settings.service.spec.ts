@@ -56,7 +56,11 @@ describe('PaymentSettingsService', () => {
     entries: [] as unknown[],
   };
   const build = (env: Record<string, string | undefined> = {}) => {
-    const values: Record<string, string | undefined> = { PAYMENT_CONFIG_ENCRYPTION_KEY: KEY_HEX, ...env };
+    const values: Record<string, string | undefined> = {
+      PAYMENT_CONFIG_ENCRYPTION_KEY: KEY_HEX,
+      FRONTEND_URL: 'https://shop.test/',
+      ...env,
+    };
     const config = {
       get: (key: string) => values[key],
       getOrThrow: (key: string) => {
@@ -100,9 +104,21 @@ describe('PaymentSettingsService', () => {
       });
     });
 
-    it('uses the environment while the store has no config', async () => {
+    it('uses the environment while the store has no config, returning the customer to the storefront (UAT-021)', async () => {
       const service = build({ PAYSTACK_SECRET_KEY: ENV_SECRET });
-      await expect(service.paystackCredentials()).resolves.toEqual({ secretKey: ENV_SECRET, callbackUrl: undefined });
+      await expect(service.paystackCredentials()).resolves.toEqual({
+        secretKey: ENV_SECRET,
+        callbackUrl: 'https://shop.test/payment/callback',
+      });
+    });
+
+    it('returns the customer to the storefront callback page when the store config names no callback URL either', async () => {
+      repository.find.mockResolvedValue(store({ paymentProviderConfigs: [dbConfig()] }));
+
+      await expect(build().paystackCredentials()).resolves.toEqual({
+        secretKey: DB_SECRET,
+        callbackUrl: 'https://shop.test/payment/callback',
+      });
     });
 
     it('has none without either, and refuses with 503 when they are required', async () => {
@@ -220,6 +236,7 @@ describe('PaymentSettingsService', () => {
         secretKeyLast4: '1234',
         publicKey: null,
         callbackUrl: null,
+        effectiveCallbackUrl: 'https://shop.test/payment/callback',
         updatedAt: null,
         updatedById: null,
       });

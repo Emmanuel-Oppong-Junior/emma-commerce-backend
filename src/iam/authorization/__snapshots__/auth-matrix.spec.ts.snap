@@ -297,6 +297,7 @@ Query myProductQuestions                 authenticated
 Query myReferrals                        authenticated
 Query myReturns                          customer only
 Query order                              authenticated
+Query orderPayments                      permission: payment.view
 Query orders                             permission: order.view
 Query orderShipments                     permission: order.view
 Query pathRedirects                      permission: content.view
@@ -323,6 +324,7 @@ Query purchaseOrder                      permission: purchasing.view
 Query purchaseOrders                     permission: purchasing.view
 Query recentlyViewed                     authenticated
 Query redemptions                        permission: promotion.manage
+Query refundQueue                        permission: payment.view
 Query refunds                            permission: payment.view
 Query reportedProductQuestions           permission: review.moderate
 Query reportedReviews                    permission: review.moderate

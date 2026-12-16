@@ -270,7 +270,7 @@ describe('Guest checkout with phone verification (P6-G.1, e2e)', () => {
       const res = await initializePayment(orderAccessToken).expect(201);
 
       expect(res.body.authorizationUrl).toMatch(/^https:\/\/checkout\.test\//);
-      reference = res.body.transactionId;
+      reference = res.body.reference;
       expect(paystack.initializeTransaction).toHaveBeenCalledWith(
         expect.objectContaining({ email: 'kofi.guest@example.com', amount: 101498 }),
       );

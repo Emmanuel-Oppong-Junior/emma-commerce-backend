@@ -689,13 +689,29 @@ describe('PaymentRepository', () => {
       ['already settled (repeat webhook, racing request)', { kind: 'settled' }],
       ['undecided', { kind: 'unresolved' }],
       ['failed', { kind: 'failed' }],
-      ['sent to review', { kind: 'review', reason: 'AMOUNT_MISMATCH', attemptStatus: 'FAILED' }],
     ])('records no payment event when the attempt is %s', async (_label, outcome) => {
       mockPrismaAttempt.update.mockResolvedValue({ ...mockAttempt, rawStatus: 'ongoing' });
 
       await repository.settleAttempt('pay1', { ...success, status: 'ongoing' }, details, () => outcome as never);
 
       expect(mockOutbox.record).not.toHaveBeenCalled();
+    });
+
+    it('records no payment event but announces the queued refund to staff when the attempt is sent to review (UAT-079)', async () => {
+      const outcome = { kind: 'review', reason: 'AMOUNT_MISMATCH', attemptStatus: 'FAILED' };
+
+      await repository.settleAttempt('pay1', success, details, () => outcome as never);
+
+      expect(mockOutbox.record.mock.calls).toEqual([
+        [
+          mockTx,
+          {
+            type: 'refund.awaiting_staff.v1',
+            aggregateId: 'order1',
+            payload: { orderId: 'order1', refundId: 'refund1' },
+          },
+        ],
+      ]);
     });
 
     it('records no payment event when the order left PLACED, so the rollback leaves nothing to send', async () => {

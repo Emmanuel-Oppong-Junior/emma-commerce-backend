@@ -2141,6 +2141,9 @@ type CustomerReturn {
   lines: [ReturnLine!]!
   orderId: ID!
 
+  """The refund of this return, once recorded"""
+  refund: OrderRefund
+
   """Why staff refused it"""
   rejectionReason: String
 
@@ -4730,6 +4733,14 @@ type Payment {
   """Transaction audit data from the payment provider"""
   paymentDetails: JSON
   paymentMethod: String!
+
+  """
+  What the refunds of this payment have sent back so far (PROCESSED ones); 0.00 when none
+  """
+  refundedAmount: Money!
+
+  """Refunds of this payment, oldest first"""
+  refunds: [OrderRefund!]!
   status: PaymentStatus!
   transactionId: String
   updatedAt: DateTime!
@@ -4783,9 +4794,16 @@ enum PaymentStatus {
 The Paystack config in use. The secret key is write-only: only its last 4 characters show
 """
 type PaystackSettings {
-  """Where Paystack sends the customer after paying"""
+  """
+  The callback URL configured here (the store config, else PAYSTACK_CALLBACK_URL); null when none is
+  """
   callbackUrl: String
   configured: Boolean!
+
+  """
+  Where Paystack sends the customer after paying: callbackUrl, else the storefront page FRONTEND_URL + /payment/callback (Paystack appends ?trxref=&reference=; the page verifies the payment)
+  """
+  effectiveCallbackUrl: String!
 
   """Null for an environment key without sk_test_/sk_live_"""
   mode: PaymentProviderMode
@@ -6153,6 +6171,11 @@ type Query {
   order(orderId: String!): Order!
 
   """
+  Every payment attempt of an order, oldest first, guest orders included: declined, cancelled and flagged ones too (staff)
+  """
+  orderPayments(orderId: ID!): [Payment!]!
+
+  """
   An order's shipments with their items and history, oldest first (staff)
   """
   orderShipments(orderId: ID!): [Shipment!]!
@@ -6357,6 +6380,14 @@ type Query {
     promotionId: ID
     status: RedemptionStatus
   ): RedemptionPage!
+
+  """
+  Refunds waiting on staff, oldest first: PENDING (recorded by the system for a payment it could not accept or a paid order that was cancelled; send with processPendingRefund), FAILED (send again) and SENDING refunds whose send lost its answer more than 15 minutes ago (check Paystack, then settleRefund). Staff holding order.refund are emailed when the system records a PENDING refund
+  """
+  refundQueue(
+    """1-100"""
+    first: Int! = 50
+  ): [RefundEntity!]!
 
   """List refunds, optionally by status, newest first (admin only)"""
   refunds(status: RefundStatusEnum): [RefundEntity!]!
@@ -7113,6 +7144,9 @@ type RefundEntity {
 
   """Internal staff note; never shown to the customer"""
   note: String
+
+  """The order the refunded payment belongs to"""
+  orderId: ID!
 
   """When providerStatus was last read from the provider"""
   providerCheckedAt: DateTime
@@ -7890,7 +7924,9 @@ enum SerialUnitStatus {
 
 """The whole Paystack config; it replaces the current one"""
 input SetPaystackConfigInput {
-  """Overrides PAYSTACK_CALLBACK_URL when set"""
+  """
+  Overrides PAYSTACK_CALLBACK_URL when set; with neither, Paystack returns the customer to FRONTEND_URL + /payment/callback
+  """
   callbackUrl: String
 
   """Public key (pk_test_... or pk_live_...) of the same mode"""

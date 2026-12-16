@@ -8,6 +8,7 @@ import { RefundsService } from './refunds.service';
 import { RefundsResolver } from './refunds.resolver';
 import { RefundRepository } from './refund.repository';
 import { OrderRefundsResolver } from './order-refunds.resolver';
+import { CustomerReturnRefundResolver, PaymentRefundsResolver } from './customer-refunds.resolver';
 import { OrderCompletionModule } from '../order/completion/order-completion.module';
 
 /**
@@ -23,7 +24,14 @@ import { OrderCompletionModule } from '../order/completion/order-completion.modu
     LoyaltyLedgerModule,
     OrderCompletionModule,
   ],
-  providers: [RefundsService, RefundsResolver, RefundRepository, OrderRefundsResolver],
+  providers: [
+    RefundsService,
+    RefundsResolver,
+    RefundRepository,
+    OrderRefundsResolver,
+    PaymentRefundsResolver,
+    CustomerReturnRefundResolver,
+  ],
   exports: [RefundsService, RefundRepository],
 })
 export class RefundsModule {}

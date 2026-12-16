@@ -89,6 +89,27 @@ describe('Payment initiation (e2e)', () => {
     expect(attempt.amount.toString()).toBe('100');
   });
 
+  it('answers with the documented payment shape and sends Paystack back to the storefront callback page (UAT-022, UAT-021)', async () => {
+    const orderId = await createOrder();
+
+    const res = await initiate({ orderId }).expect(201);
+
+    const [attempt] = await attemptsOf(orderId);
+    expect(res.body).toEqual({
+      id: attempt.id,
+      orderId,
+      reference: attempt.reference,
+      authorizationUrl: `https://checkout.test/${attempt.reference}`,
+      status: PaymentStatus.PENDING,
+      paymentMethod: 'CARD',
+      amount: { amount: '100.00', currency: 'GHS' },
+      createdAt: attempt.createdAt.toISOString(),
+    });
+    expect(paystack.initializeTransaction).toHaveBeenCalledWith(
+      expect.objectContaining({ callback_url: 'http://localhost:3001/payment/callback' }),
+    );
+  });
+
   it('rejects a client-supplied amount', async () => {
     const orderId = await createOrder();
 

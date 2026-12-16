@@ -1,5 +1,6 @@
 import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { OrderStatus, PaymentIntentStatus, PaymentMethod, PaymentStatus } from '../generated/prisma/client';
+import { Decimal } from '@prisma/client/runtime/client';
 import { PAID_INTENT_STATUSES } from './payment-intent-status';
 
 /**
@@ -58,4 +59,42 @@ export function checkoutUrlForReplay(attempt: KeyedAttempt): string {
     throw new ConflictException('A payment attempt with this idempotency key is still being set up; retry shortly');
   }
   return attempt.authorizationUrl;
+}
+
+/** What POST /payment/initialize (and its guest twin) answers: the checkout to open and the attempt it belongs to. */
+export interface InitializedPayment {
+  id: string;
+  orderId: string;
+  /** The provider reference: what verifyPayment / verifyGuestPayment take and Paystack appends to the callback URL. */
+  reference: string | null;
+  authorizationUrl: string;
+  status: PaymentStatus;
+  paymentMethod: string;
+  amount: { amount: string; currency: string };
+  createdAt: Date;
+}
+
+export function toInitializedPayment(
+  attempt: {
+    id: string;
+    orderId: string;
+    transactionId: string | null;
+    status: PaymentStatus;
+    paymentMethod: string;
+    amount: Decimal;
+    currency: string;
+    createdAt: Date;
+  },
+  authorizationUrl: string,
+): InitializedPayment {
+  return {
+    id: attempt.id,
+    orderId: attempt.orderId,
+    reference: attempt.transactionId,
+    authorizationUrl,
+    status: attempt.status,
+    paymentMethod: attempt.paymentMethod,
+    amount: { amount: attempt.amount.toFixed(2), currency: attempt.currency },
+    createdAt: attempt.createdAt,
+  };
 }
