@@ -81,7 +81,7 @@ describe('ImportsService', () => {
     await service.apply('imp1', CATALOG_IMPORT_KINDS, 'staff2');
 
     expect(tx.importJob.updateMany).toHaveBeenCalledWith({
-      where: { id: 'imp1', status: { in: ['VALIDATED', 'FAILED'] }, validatedAt: { not: null } },
+      where: { id: 'imp1', status: { in: ['VALIDATED', 'APPLYING', 'FAILED'] }, validatedAt: { not: null } },
       data: { status: 'APPLYING', applyRuns: { increment: 1 }, appliedById: 'staff2', error: null },
     });
     expect(logged).toEqual([
@@ -105,13 +105,13 @@ describe('ImportsService', () => {
     expect(queue.add).not.toHaveBeenCalled();
   });
 
-  it('cancels a queued or validated job, dropping its file, with an audit row', async () => {
+  it('cancels a job not yet finished, dropping its file, with an audit row', async () => {
     const { service, tx, logged } = build();
 
     await service.cancel('imp1', CATALOG_IMPORT_KINDS, 'staff3');
 
     expect(tx.importJob.updateMany).toHaveBeenCalledWith({
-      where: { id: 'imp1', status: { in: ['QUEUED', 'VALIDATED'] } },
+      where: { id: 'imp1', status: { in: ['QUEUED', 'VALIDATING', 'VALIDATED', 'APPLYING'] } },
       data: { status: 'CANCELLED', cancelledAt: expect.any(Date), file: null },
     });
     expect(logged).toEqual([

@@ -7,6 +7,7 @@ import { ImportJobStatus } from '../../src/generated/prisma/client';
 import { PrismaService } from '../../src/prisma/prisma.service';
 import { REDIS_CLIENT } from '../../src/redis/redis.module';
 import { ImportApplier } from '../../src/imports/import-applier';
+import { ImportValidator } from '../../src/imports/import-validator';
 import { createTestApp } from '../helpers/app.helper';
 import { gqlRequest } from '../helpers/graphql.helper';
 import { resetDb, seedMinimal, setStock, stockOf } from '../helpers/db.helper';
@@ -465,6 +466,63 @@ describe('Bulk imports and exports (P8-I, e2e)', () => {
 
       expect(cancelled.data!.cancelStockImport.status).toBe('CANCELLED');
       expect(applied.errors![0].extensions!.code).toBe('CONFLICT');
+    });
+
+    describe('a job whose queue job was lost (UAT-080)', () => {
+      const stuckJob = async (fields: Record<string, string> = {}) => {
+        const job = await uploadAndWait(
+          'stock',
+          csvFile([
+            ['sku', 'delta', 'reason'],
+            ['SEED-LAP-001', '1', 'FOUND'],
+          ]),
+          'stuck.csv',
+          clerkToken,
+          fields,
+          ['VALIDATED', 'COMPLETED', 'FAILED'],
+        );
+        await waitForJob(job.id, ['VALIDATED']);
+        // As if the apply had been started and its queue job never added or lost.
+        await prisma.importJob.update({ where: { id: job.id }, data: { status: 'APPLYING', applyRuns: 1 } });
+        return job;
+      };
+
+      it('applies a job stuck in APPLYING again on request, each row once', async () => {
+        const job = await stuckJob();
+        const before = await stockOf(prisma, 'seed_var1');
+
+        const applied = await gql(`mutation { applyStockImport(id: "${job.id}") { status } }`, clerkToken);
+
+        expect(applied.data!.applyStockImport).toEqual({ status: 'APPLYING' });
+        expect(await waitForJob(job.id, ['COMPLETED'])).toMatchObject({ appliedRows: 1, applyRuns: 2 });
+        expect((await stockOf(prisma, 'seed_var1')).onHand).toBe(before.onHand + 1);
+      });
+
+      it('cancels a job stuck in APPLYING; a late apply run then changes nothing', async () => {
+        const job = await stuckJob();
+        const movements = await prisma.stockMovement.count({ where: { refId: job.id } });
+
+        const cancelled = await gql(`mutation { cancelStockImport(id: "${job.id}") { status } }`, clerkToken);
+        await worker.get(ImportApplier).apply(job.id);
+
+        expect(cancelled.data!.cancelStockImport.status).toBe('CANCELLED');
+        expect(await prisma.stockMovement.count({ where: { refId: job.id } })).toBe(movements);
+        expect(await prisma.importJob.findUniqueOrThrow({ where: { id: job.id } })).toMatchObject({
+          status: 'CANCELLED',
+        });
+      });
+
+      it('queues the missing apply run when the validation job is retried', async () => {
+        const job = await stuckJob();
+        await prisma.importJob.update({ where: { id: job.id }, data: { applyAfterValidation: true } });
+
+        await worker.get(ImportValidator).validate(job.id);
+
+        expect(await waitForJob(job.id, ['COMPLETED', 'FAILED'])).toMatchObject({
+          status: 'COMPLETED',
+          appliedRows: 1,
+        });
+      });
     });
   });
 

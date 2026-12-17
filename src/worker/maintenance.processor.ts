@@ -4,6 +4,7 @@ import { LoggerService } from '../commons/logger.service';
 import { JobQueue } from '../jobs/job-queues';
 import { logFailedJob } from '../jobs/failed-job-log';
 import { runJobInContext } from '../jobs/job-context';
+import { retryTransientDatabaseErrors } from '../jobs/transient-retry';
 import { reportFailedJob } from '../observability/error-reporting';
 import { AppMetrics } from '../observability/metrics';
 import { ExpiredOrdersTask } from '../order/tasks/expired-orders.task';
@@ -26,6 +27,12 @@ import { CDN_FLUSH_JOB, CdnPurges } from '../cdn/cdn-purges';
 import { DomainEventJobData } from '../outbox/domain-events';
 
 const CONTEXT = 'MaintenanceProcessor';
+
+/**
+ * A run that cannot get a database connection (pool busy, database restarting) waits and runs again inside the same
+ * job, before it counts as failed: the next tick can be a day away (payments.diff-previous-day).
+ */
+export const TRANSIENT_RETRY_DELAYS_MS: readonly number[] = [10_000, 30_000];
 
 /**
  * Runs the repeatable maintenance jobs. Each tick is one job, taken by one worker. The tasks keep their Postgres
@@ -52,8 +59,21 @@ export class MaintenanceProcessor extends WorkerHost {
     super();
   }
 
+  retryDelaysMs = TRANSIENT_RETRY_DELAYS_MS;
+
   process(job: Job): Promise<void> {
-    return runJobInContext(job, () => this.metrics.observeJob(job, () => this.run(job)));
+    return runJobInContext(job, () =>
+      this.metrics.observeJob(job, () =>
+        retryTransientDatabaseErrors(() => this.run(job), {
+          delaysMs: this.retryDelaysMs,
+          onRetry: (error, retry) =>
+            this.logger.warn(
+              `Maintenance job ${job.name} (${job.id}) could not reach the database; retry ${retry}/${this.retryDelaysMs.length} | ${error.message.slice(0, 200)}`,
+              CONTEXT,
+            ),
+        }),
+      ),
+    );
   }
 
   private async run(job: Job): Promise<void> {

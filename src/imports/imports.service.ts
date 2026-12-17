@@ -165,7 +165,8 @@ export class ImportsService {
   }
 
   /**
-   * Starts applying a validated job (or re-runs an apply that failed: rows already applied are skipped).
+   * Starts applying a validated job, or re-runs an apply that failed or whose queue job was lost (still APPLYING):
+   * rows already applied are skipped.
    * @throws NotFoundException for an unknown job or one of another kind; ConflictException when it is not validated.
    */
   async apply(id: string, kinds: readonly ImportKind[], actorId: string): Promise<ImportJobRecord> {
@@ -177,7 +178,9 @@ export class ImportsService {
           data: { status: ImportJobStatus.APPLYING, applyRuns: { increment: 1 }, appliedById: actorId, error: null },
         });
         if (moved.count === 0) {
-          throw new ConflictException(`Import job "${id}" is ${current.status}; only a validated job can be applied`);
+          throw new ConflictException(
+            `Import job "${id}" is ${current.status}; only a validated, applying or failed job can be applied`,
+          );
         }
         return tx.importJob.findUniqueOrThrow({ where: { id }, select: IMPORT_JOB_FIELDS });
       },
@@ -193,7 +196,11 @@ export class ImportsService {
     return job;
   }
 
-  /** @throws ConflictException unless the job is still queued or validated (not yet applied). */
+  /**
+   * Cancels a job not yet finished. An apply in progress stops before its next batch; rows already applied stay
+   * applied.
+   * @throws ConflictException when the job is completed, failed or already cancelled.
+   */
   async cancel(id: string, kinds: readonly ImportKind[], actorId: string): Promise<ImportJobRecord> {
     const current = await this.get(id, kinds);
     return this.auditService.record(
@@ -204,7 +211,7 @@ export class ImportsService {
         });
         if (moved.count === 0) {
           throw new ConflictException(
-            `Import job "${id}" is ${current.status}; only a queued or validated job can be cancelled`,
+            `Import job "${id}" is ${current.status}; only a job not yet completed, failed or cancelled can be cancelled`,
           );
         }
         return tx.importJob.findUniqueOrThrow({ where: { id }, select: IMPORT_JOB_FIELDS });

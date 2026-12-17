@@ -4547,7 +4547,7 @@ Staff: `homepageSections` (`content.view`, all), `createHomepageSection(input: {
 
 P8-I. Staff import products, prices and stock from **CSV** (UTF-8, header row, comma or semicolon separated; Excel's "CSV UTF-8") or **Excel .xlsx** (first sheet, or the sheet named in `sheet`), and export catalogue, stock and orders. Files go over REST (below); jobs are read, applied and cancelled in GraphQL. Nothing here is breaking (all new).
 
-**Flow**: `POST /imports/<kind>` (multipart) → the job is `QUEUED` → the worker validates every row (dry run, nothing changes) → `VALIDATED` with a per-row report → staff call the apply mutation → `APPLYING` → `COMPLETED`. Upload with `apply=true` to skip the review: the valid rows are applied as soon as validation ends. `FAILED` with `error` set means the file could not be read (wrong columns, unreadable workbook) or a run used up its retries; a failed apply can be re-run with the same apply mutation (rows already applied are never applied twice). `CANCELLED`: cancel a `QUEUED` or `VALIDATED` job. Poll `catalogImportJob(id)` / `stockImportJob(id)` for progress.
+**Flow**: `POST /imports/<kind>` (multipart) → the job is `QUEUED` → the worker validates every row (dry run, nothing changes) → `VALIDATED` with a per-row report → staff call the apply mutation → `APPLYING` → `COMPLETED`. Upload with `apply=true` to skip the review: the valid rows are applied as soon as validation ends. `FAILED` with `error` set means the file could not be read (wrong columns, unreadable workbook) or a run used up its retries; a failed apply can be re-run with the same apply mutation (rows already applied are never applied twice). `CANCELLED`: cancel a job that is not `COMPLETED`, `FAILED` or `CANCELLED`; a job stuck in `VALIDATING` or `APPLYING` (its worker job lost) can be cancelled too, and an apply in progress stops before its next batch (rows already applied stay applied). A job stuck in `APPLYING` can also be applied again (P10-A.3). Poll `catalogImportJob(id)` / `stockImportJob(id)` for progress.
 
 **Limits**: 10 MB per file (`413` above), 10,000 data rows, 100 columns. The type is read from the bytes, never the file name: macro-enabled workbooks (.xlsm), legacy .xls and anything that is not UTF-8 text or an .xlsx workbook are refused with `400`. The file is stored privately (in the database, never on Cloudinary) only until validation has read it; jobs and their reports are deleted after 30 days.
 
@@ -4574,10 +4574,10 @@ P8-I. Staff import products, prices and stock from **CSV** (UTF-8, header row, c
 ```
 
 #### `applyProductImport(id)` / `applyPriceImport(id)` / `applyStockImport(id)` (Mutation)
-**Auth**: `catalog.import` (prices: also step-up) / `inventory.import`. Starts applying a `VALIDATED` job (or re-runs a `FAILED` apply). **Returns** the `ImportJob` (`APPLYING`). **Errors**: `NOT_FOUND`, `CONFLICT` (not validated), `FORBIDDEN` + `STEP_UP_REQUIRED`. Audited.
+**Auth**: `catalog.import` (prices: also step-up) / `inventory.import`. Starts applying a `VALIDATED` job, or re-runs a `FAILED` apply or one stuck in `APPLYING` (rows already applied are skipped; `applyRuns` goes up). **Returns** the `ImportJob` (`APPLYING`). **Errors**: `NOT_FOUND`, `CONFLICT` (not validated), `FORBIDDEN` + `STEP_UP_REQUIRED`. Audited.
 
 #### `cancelCatalogImport(id)` / `cancelStockImport(id)` (Mutation)
-**Auth**: `catalog.import` / `inventory.import`. Cancels a `QUEUED` or `VALIDATED` job. **Errors**: `NOT_FOUND`, `CONFLICT`. Audited.
+**Auth**: `catalog.import` / `inventory.import`. Cancels a `QUEUED`, `VALIDATING`, `VALIDATED` or `APPLYING` job (an apply in progress stops before its next batch; rows already applied stay applied). **Errors**: `NOT_FOUND`, `CONFLICT` (completed, failed or cancelled). Audited.
 
 #### REST: uploads, templates, reports and exports
 All need a Bearer token; downloads take `?format=csv` (default) or `xlsx` and are sent as attachments. Text cells starting with `=`, `+`, `-`, `@`, tab or carriage return get a leading `'` in every download (formula injection), except plain numbers such as `-3`.
