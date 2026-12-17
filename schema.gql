@@ -4173,7 +4173,9 @@ type Mutation {
   """Sign in or register with a Google ID token"""
   signInWithGoogle(input: SocialLoginInput!): AuthEntity!
 
-  """Revoke the provided refresh token, signing the user out"""
+  """
+  Revoke the provided refresh token and end the caller's session: its access token stops working at once
+  """
   signOut(input: SignOutInput!): Boolean!
 
   """Register a new user with email and password"""

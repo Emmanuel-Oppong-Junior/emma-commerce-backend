@@ -15,9 +15,12 @@ import { StaffRepository } from './staff/staff.repository';
 import { StaffService } from './staff/staff.service';
 import { StaffResolver, UserStaffFieldsResolver } from './staff/staff.resolver';
 import { StaffRolesLoader } from './staff/staff-roles.loader';
+import { ConfigModule } from '@nestjs/config';
+import jwtConfig from '../iam/config/jwt.config';
+import { SessionRevocations } from '../iam/authentication/session-revocations';
 
 @Module({
-  imports: [CommonsModule, PrismaModule, NotificationsModule],
+  imports: [CommonsModule, PrismaModule, NotificationsModule, ConfigModule.forFeature(jwtConfig)],
   providers: [
     UsersResolver,
     UsersService,
@@ -32,7 +35,8 @@ import { StaffRolesLoader } from './staff/staff-roles.loader';
     StaffResolver,
     UserStaffFieldsResolver,
     StaffRolesLoader,
+    SessionRevocations,
   ],
-  exports: [UsersService, UsersRepository, UsersLoader, EmailVerificationService],
+  exports: [UsersService, UsersRepository, UsersLoader, EmailVerificationService, SessionRevocations],
 })
 export class UsersModule {}

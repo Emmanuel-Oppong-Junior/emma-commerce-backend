@@ -1,3 +1,4 @@
+import { SessionRevocations } from '../iam/authentication/session-revocations';
 import { Test, TestingModule } from '@nestjs/testing';
 import { UsersService } from './users.service';
 import { UsersRepository } from './users.repository';
@@ -87,6 +88,8 @@ const mockUser: User = {
   referralCode: null,
 };
 
+const mockSessionRevocations = { revokeAllSessions: jest.fn() };
+
 describe('UsersService', () => {
   let service: UsersService;
   let usersRepository: jest.Mocked<UsersRepository>;
@@ -103,6 +106,7 @@ describe('UsersService', () => {
         { provide: StaffService, useValue: mockStaffService },
         { provide: StaffRepository, useValue: mockStaffRepository },
         { provide: NotificationsService, useValue: mockNotificationsService },
+        { provide: SessionRevocations, useValue: mockSessionRevocations },
       ],
     }).compile();
 
@@ -435,6 +439,7 @@ describe('UsersService', () => {
       expect(hashingService.compare).toHaveBeenCalledWith('oldPass123', mockUser.password);
       expect(hashingService.hash).toHaveBeenCalledWith('NewPass123');
       expect(usersRepository.updateAndRevokeSessions).toHaveBeenCalledWith('1', { password: 'hashedNewPass' });
+      expect(mockSessionRevocations.revokeAllSessions).toHaveBeenCalledWith('1');
       expect(result).toEqual(updatedUser);
       expect(mockNotificationsService.sendSecurityNotice).toHaveBeenCalledWith('1', mockUser.email, 'PASSWORD_CHANGED');
     });

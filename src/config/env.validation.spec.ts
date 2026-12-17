@@ -72,6 +72,20 @@ describe('envValidationSchema', () => {
     });
   });
 
+  describe('TRUST_PROXY', () => {
+    it('defaults to loopback', () => {
+      expect(validate({ ...baseEnv, NODE_ENV: 'test' }).value.TRUST_PROXY).toBe('loopback');
+    });
+
+    it.each(['1', '0', '10.0.0.0/8, loopback', '2001:db8::1'])('accepts %s', (trustProxy) => {
+      expect(validate({ ...baseEnv, NODE_ENV: 'test', TRUST_PROXY: trustProxy }).error).toBeUndefined();
+    });
+
+    it.each(['true', '11', '10.0.0.0/33', 'proxy.internal', ''])('rejects %s', (trustProxy) => {
+      expect(messageOf({ ...baseEnv, NODE_ENV: 'test', TRUST_PROXY: trustProxy })).toContain('TRUST_PROXY');
+    });
+  });
+
   describe('development and test', () => {
     it('allows placeholder-looking and reused secrets outside production', () => {
       const env = {

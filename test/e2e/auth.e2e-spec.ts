@@ -307,6 +307,8 @@ describe('Authentication (e2e)', () => {
     let accountCounter = 0;
 
     const refresh = (refreshToken: string) => gqlRequest(app, REFRESH, { input: { refreshToken } }).expect(200);
+    const profileWith = (accessToken: string) =>
+      gqlRequest(app, `query { userProfile { id } }`, undefined, accessToken).expect(200);
 
     const newAccount = async () => {
       accountCounter += 1;
@@ -316,39 +318,36 @@ describe('Authentication (e2e)', () => {
       return { ...tokens, userId: user.id, email };
     };
 
-    it('lets exactly one of several concurrent refreshes with the same token succeed', async () => {
+    it('lets exactly one of several concurrent refreshes with the same token rotate it; the replays end the session (UAT-072)', async () => {
       const { refreshToken, userId } = await newAccount();
 
       const responses = await Promise.all(Array.from({ length: 5 }, () => refresh(refreshToken)));
 
       const succeeded = responses.filter((res) => res.body.errors === undefined);
       expect(succeeded).toHaveLength(1);
-      expect(succeeded[0].body.data.refreshToken.refreshToken).toEqual(expect.any(String));
       responses
         .filter((res) => res.body.errors !== undefined)
         .forEach((res) => expect(res.body.errors[0].message).toMatch(/invalid or expired/i));
-      // Losers of a simultaneous refresh (e.g. two tabs) are refused without ending the winner's session.
-      expect(await prisma.refreshToken.count({ where: { userId, revoked: false } })).toBe(1);
-      const next = await refresh(succeeded[0].body.data.refreshToken.refreshToken);
-      expect(next.body.errors).toBeUndefined();
+      // A rotated token presented again is theft, however soon: clients must refresh one request at a time.
+      expect(await prisma.refreshToken.count({ where: { userId, revoked: false } })).toBe(0);
+      const winner = succeeded[0].body.data.refreshToken;
+      expect((await refresh(winner.refreshToken)).body.errors[0].message).toMatch(/invalid or expired/i);
+      expect((await profileWith(winner.accessToken)).body.errors[0].extensions.code).toBe('UNAUTHENTICATED');
     });
 
-    it('kills the session when an already-rotated token is presented again', async () => {
-      const { refreshToken: original, userId } = await newAccount();
+    it('ends the whole session when an already-rotated token is presented again, at once (UAT-072)', async () => {
+      const { refreshToken: original, accessToken: firstAccess } = await newAccount();
       const rotated = await refresh(original);
       expect(rotated.body.errors).toBeUndefined();
-      const current = rotated.body.data.refreshToken.refreshToken as string;
-      // Move the rotation outside the concurrent-refresh grace window, as a later replay would be.
-      await prisma.refreshToken.updateMany({
-        where: { userId, revoked: false },
-        data: { createdAt: new Date(Date.now() - 60_000) },
-      });
+      const current = rotated.body.data.refreshToken;
 
       const replay = await refresh(original);
       expect(replay.body.errors[0].message).toMatch(/invalid or expired/i);
 
-      const afterReplay = await refresh(current);
+      const afterReplay = await refresh(current.refreshToken);
       expect(afterReplay.body.errors[0].message).toMatch(/invalid or expired/i);
+      expect((await profileWith(current.accessToken)).body.errors[0].extensions.code).toBe('UNAUTHENTICATED');
+      expect((await profileWith(firstAccess)).body.errors[0].extensions.code).toBe('UNAUTHENTICATED');
     });
 
     it('refuses to refresh a session older than the absolute lifetime', async () => {
@@ -379,7 +378,7 @@ describe('Authentication (e2e)', () => {
     });
 
     it('revokes every session when the user changes their password', async () => {
-      const { accessToken, refreshToken } = await newAccount();
+      const { accessToken, refreshToken, email } = await newAccount();
       const mutation = `
         mutation Change($input: ChangeUserPasswordInput!) {
           changeUserPassword(input: $input) { id }
@@ -396,6 +395,10 @@ describe('Authentication (e2e)', () => {
 
       const res = await refresh(refreshToken);
       expect(res.body.errors[0].message).toMatch(/invalid or expired/i);
+      // The access tokens of every session stop working too (UAT-028); a new sign-in works at once.
+      expect((await profileWith(accessToken)).body.errors[0].extensions.code).toBe('UNAUTHENTICATED');
+      const fresh = await signInWithPassword(app, email, 'Changed@123');
+      expect((await profileWith(fresh.accessToken)).body.errors).toBeUndefined();
     });
 
     it('revokes every session when the user changes their email', async () => {
@@ -471,6 +474,10 @@ describe('Authentication (e2e)', () => {
       // Assert — signOut reports success
       expect(signOutRes.body.errors).toBeUndefined();
       expect(signOutRes.body.data.signOut).toBe(true);
+
+      // Assert — the session's access token stops working at once (UAT-028)
+      const profile = await gqlRequest(app, `query { userProfile { id } }`, undefined, accessToken).expect(200);
+      expect(profile.body.errors[0].extensions.code).toBe('UNAUTHENTICATED');
 
       // Assert — the revoked token can no longer be used to refresh
       const refreshMutation = `

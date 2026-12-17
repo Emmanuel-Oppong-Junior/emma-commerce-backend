@@ -11,9 +11,6 @@ export type EmailVerificationOutcome =
   | { status: 'verified'; user: User; firstVerification: boolean }
   | { status: 'email-changed'; user: User; previousEmail: string };
 
-// A replay this soon after the token was rotated is a simultaneous refresh (two tabs), not theft.
-const CONCURRENT_REFRESH_GRACE_MS = 10_000;
-
 const PHONE_IN_USE_MESSAGE = 'Phone number is already in use';
 
 function isPhoneNumberTaken(error: unknown): boolean {
@@ -146,8 +143,9 @@ export class UsersRepository {
 
   /**
    * Revokes the presented token and stores its replacement in one transaction, but only if the presented
-   * token is still live. A token that was already rotated or revoked is treated as stolen: every refresh
-   * token the user holds is revoked.
+   * token is still live. A token that was already rotated or revoked is treated as stolen, however soon it comes
+   * back (a grace window would let a thief who refreshed first keep the session): every refresh token the user holds
+   * is revoked.
    */
   async rotateRefreshToken(
     oldTokenHash: string,
@@ -165,10 +163,6 @@ export class UsersRepository {
       if (count === 0) {
         const presented = await tx.refreshToken.findUnique({ where: { tokenHash: oldTokenHash } });
         if (!presented?.revoked || presented.userId !== userId) return 'invalid';
-        const justRotated = await tx.refreshToken.count({
-          where: { userId, revoked: false, createdAt: { gte: new Date(now.getTime() - CONCURRENT_REFRESH_GRACE_MS) } },
-        });
-        if (justRotated > 0) return 'invalid';
         await tx.refreshToken.updateMany({ where: { userId, revoked: false }, data: { revoked: true } });
         return 'reused';
       }

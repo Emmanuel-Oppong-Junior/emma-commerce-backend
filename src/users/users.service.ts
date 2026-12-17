@@ -19,6 +19,7 @@ import { StaffRepository } from './staff/staff.repository';
 import { NotificationsService } from '../notifications/notifications.service';
 import { assertMayGrantRole, assertMayManageStaff } from '../iam/authorization/staff-rules';
 import { MANAGER_ROLE_KEY, OWNER_ROLE_KEY } from '../iam/authorization/permissions';
+import { SessionRevocations } from '../iam/authentication/session-revocations';
 
 /** A closed account (P10-K.5) had its personal data erased: staff must not bring it back or refill it. */
 function assertNotClosed(user: User, action: string): void {
@@ -40,6 +41,7 @@ export class UsersService {
     private readonly staffService: StaffService,
     private readonly staffRepository: StaffRepository,
     private readonly notificationsService: NotificationsService,
+    private readonly sessionRevocations: SessionRevocations,
   ) {}
 
   /**
@@ -114,6 +116,7 @@ export class UsersService {
     await this.compareNewPasswordToOld(newPassword, user.password ?? '');
     const hashedNewPassword = await this.passwordService.hash(newPassword);
     const updated = await this.usersRepository.updateAndRevokeSessions(id, { password: hashedNewPassword });
+    await this.sessionRevocations.revokeAllSessions(id);
     this.notificationsService.sendSecurityNotice(id, user.email, 'PASSWORD_CHANGED');
     return updated;
   }
@@ -378,13 +381,16 @@ export class UsersService {
   async archiveUser(id: string, actor: StaffActor) {
     const user = await this.findUserByIdOrThrow(id);
     const staffRole = await this.ensureActorMayManage(user, actor, 'archived');
-    return this.auditService.record(
+    const archived = await this.auditService.record(
       async (tx) => {
         if (staffRole?.key === OWNER_ROLE_KEY) await this.staffService.assertAnotherOwnerRemains(tx, id);
         return this.usersRepository.updateAndRevokeSessions(id, { isActive: false }, tx);
       },
       (archived) => this.activeFlagChange(user, archived, 'ARCHIVE', actor.id),
     );
+    // Otherwise access tokens issued before the archive would work again after deArchiveUser.
+    await this.sessionRevocations.revokeAllSessions(id);
+    return archived;
   }
 
   /**

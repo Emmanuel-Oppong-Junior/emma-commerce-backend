@@ -21,6 +21,7 @@ import { GuestOrderClaims } from '../../guest-checkout/guest-order-claims.servic
 import { ReferralsService } from '../../referrals/referrals.service';
 import { AttemptCounter } from '../attempts/attempt-counter';
 import { MFA_CHALLENGE_ATTEMPTS, SIGN_IN_ATTEMPTS, tooManyAttempts } from '../attempts/attempt-limits';
+import { SessionRevocations } from './session-revocations';
 
 const MFA_CHALLENGE_TTL_SECONDS = 300;
 const MFA_CHALLENGE_PURPOSE = 'mfa-challenge';
@@ -44,6 +45,7 @@ export class AuthenticationService {
     private readonly guestOrderClaims: GuestOrderClaims,
     private readonly referrals: ReferralsService,
     private readonly attempts: AttemptCounter,
+    private readonly sessionRevocations: SessionRevocations,
     @Inject(jwtConfig.KEY)
     private readonly jwtConfiguration: ConfigType<typeof jwtConfig>,
   ) {}
@@ -100,7 +102,8 @@ export class AuthenticationService {
 
   /**
    * Issues new tokens using a valid refresh token (rotation).
-   * The supplied refresh token is revoked and replaced; presenting it again revokes all of the user's sessions.
+   * The supplied refresh token is revoked and replaced; presenting it again (even seconds later, so clients refresh one
+   * at a time) is taken as theft: every refresh token of the user is revoked and their access tokens stop working.
    * A session cannot be refreshed past `sessionMaxTtl` from its original sign-in.
    *
    * @throws UnauthorizedException - If the token is invalid, already used, the session is too old, or the user is inactive.
@@ -115,8 +118,12 @@ export class AuthenticationService {
     if (!user.isActive) throw accountInactive();
 
     const refreshTtl = Math.min(this.jwtConfiguration.refreshTokenTtl, sessionSecondsLeft);
+    const sgen = await this.sessionRevocations.generation(user.id);
     const [accessToken, newRefreshToken] = await Promise.all([
-      this.signToken(user.id, this.jwtConfiguration.accessTokenTtl, this.jwtConfiguration.secret!, { sid: sessionId }),
+      this.signToken(user.id, this.jwtConfiguration.accessTokenTtl, this.jwtConfiguration.secret!, {
+        sid: sessionId,
+        sgen,
+      }),
       this.signToken(user.id, refreshTtl, this.jwtConfiguration.refreshSecret!, { sessionStart, sid: sessionId }),
     ]);
 
@@ -127,6 +134,10 @@ export class AuthenticationService {
       new Date(Date.now() + refreshTtl * 1000),
     );
     if (outcome === 'reused') {
+      await Promise.all([
+        this.sessionRevocations.revokeSession(sessionId),
+        this.sessionRevocations.revokeAllSessions(user.id),
+      ]);
       this.logger.warn(
         `Refresh token reuse detected; revoked all sessions of user ${user.id}`,
         AuthenticationService.name,
@@ -162,14 +173,16 @@ export class AuthenticationService {
   }
 
   /**
-   * Revokes a refresh token, effectively signing the user out.
-   * Silent success if the token is not found — idempotent by design.
+   * Signs the caller's session out: revokes the refresh token and ends the session, so its access token stops working
+   * at once. Silent success if the token is not found — idempotent by design.
    *
    * @param refreshToken - The raw refresh token string to revoke.
+   * @param sessionId - The `sid` of the caller's access token (none on tokens from before sessions had ids).
    */
-  async signOut(refreshToken: string): Promise<boolean> {
+  async signOut(refreshToken: string, sessionId: string | undefined): Promise<boolean> {
     const tokenHash = this.hashToken(refreshToken);
     await this.usersRepository.revokeRefreshTokensByHash(tokenHash);
+    if (sessionId) await this.sessionRevocations.revokeSession(sessionId);
     return true;
   }
 
@@ -223,6 +236,7 @@ export class AuthenticationService {
 
     const hashedPassword = await this.passwordService.hash(newPassword);
     await this.usersRepository.updateAndRevokeSessions(user.id, { password: hashedPassword });
+    await this.sessionRevocations.revokeAllSessions(user.id);
     await this.usersRepository.clearPasswordResetToken(user.id);
     this.notificationsService.sendSecurityNotice(user.id, user.email, 'PASSWORD_RESET');
     return true;
@@ -258,12 +272,16 @@ export class AuthenticationService {
     return this.issueTokens(user, true);
   }
 
-  /** Persists the refresh token hash, purges expired tokens and gives the session an id (`sid`) for step-up. */
+  /**
+   * Persists the refresh token hash, purges expired tokens and gives the session an id (`sid`, for step-up and
+   * sign-out) and the user's session generation (`sgen`, so ending every session ends this one).
+   */
   private async issueTokens(user: User, secondFactorVerified: boolean) {
     const sessionStart = Math.floor(Date.now() / 1000);
     const sid = randomUUID();
+    const sgen = await this.sessionRevocations.generation(user.id);
     const [accessToken, refreshToken] = await Promise.all([
-      this.signToken(user.id, this.jwtConfiguration.accessTokenTtl, this.jwtConfiguration.secret!, { sid }),
+      this.signToken(user.id, this.jwtConfiguration.accessTokenTtl, this.jwtConfiguration.secret!, { sid, sgen }),
       this.signToken(user.id, this.jwtConfiguration.refreshTokenTtl, this.jwtConfiguration.refreshSecret!, {
         sessionStart,
         sid,

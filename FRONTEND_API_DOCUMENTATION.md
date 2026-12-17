@@ -269,8 +269,10 @@ All auth mutations are `@Auth(AuthType.None)` — **no token required** unless n
 - **Description**: Issue new access + refresh token pair. Old refresh token is immediately revoked (rotation). Account must be active.
 - **Rules**:
   - Send each refresh token once. Serialise refresh calls per client (one in flight, shared across tabs) and store the new pair before using it.
-  - Presenting an already-rotated token is treated as theft: if no other token of the user was issued in the last 10 seconds, **every session of the user is revoked**. Inside those 10 seconds (two tabs racing) the late call just fails.
+  - Presenting an already-rotated token is treated as theft, however soon it comes back: **every session of the user is ended** (refresh tokens revoked, access tokens refused at once). Two tabs refreshing with the same token therefore sign the user out: keep one refresh in flight per device (P10-S.2, UAT-072; the 10-second grace window is gone).
   - The new refresh token never outlives the session: 30 days after the original sign-in, refresh fails with "Session has expired, please sign in again".
+
+**Breaking changes (P10-S.2)** `[breaking-api]` (behaviour only, no schema change): a refresh token presented twice ends every session of the user even within seconds (the 10-second grace for racing tabs is gone); `signOut`, a password change or reset, a completed email change and `archiveUser` make existing access tokens fail with `UNAUTHENTICATED` at once instead of at expiry.
 
 **Input: `RefreshTokenInput`**
 
@@ -292,7 +294,7 @@ All auth mutations are `@Auth(AuthType.None)` — **no token required** unless n
 - **Args**: `input: SignOutInput!`
 - **Auth Required**: Yes (Bearer)
 - **Rate Limit**: Not throttled
-- **Description**: Revoke the provided refresh token. Idempotent — succeeds even if token not found. The access token stays valid until it expires (up to 1 hour); discard it client-side.
+- **Description**: Revoke the provided refresh token and end the caller's session: the access token sent with the call stops working at once (P10-S.2, UAT-028). Idempotent — succeeds even if token not found.
 
 **Input: `SignOutInput`**
 
@@ -592,7 +594,7 @@ query {
 - **Type**: Mutation
 - **Auth Required**: Yes
 - **Args**: `input: ChangeUserPasswordInput!`
-- **Response**: `User!`. On success every session of the user is revoked; the current access token keeps working until it expires (up to 1 hour), but the next refresh fails, so sign the user in again.
+- **Response**: `User!`. On success every session of the user is ended, this one included: refresh tokens are revoked and access tokens (the one that made the call too) are refused at once, so sign the user in again with the new password.
 
 **Input: `ChangeUserPasswordInput`**
 
@@ -4932,9 +4934,13 @@ The access token payload (decoded):
   "iss": "JWT_TOKEN_ISSUER value",
   "jti": "random UUID",
   "iat": 1704067200,
-  "exp": 1704070800
+  "exp": 1704070800,
+  "sid": "session UUID",
+  "sgen": 0
 }
 ```
+
+`sid` names the session (kept across refreshes; step-up and sign-out use it). `sgen` is the user's session generation when the token was issued: ending every session of the user moves the generation on, so older access tokens are refused.
 
 The token carries no role: the server loads the user (role, `isActive`) from the database on every request. The refresh token has the same claims plus `sessionStart` (sign-in time, seconds), signed with `JWT_REFRESH_SECRET`. The reset token adds `"purpose": "password-reset"` and is signed with `JWT_RESET_SECRET`.
 
@@ -4950,7 +4956,7 @@ The token carries no role: the server loads the user (role, `isActive`) from the
 
 ### Events that end every session of a user
 
-Password change (`changeUserPassword`), password reset (`resetPassword`), a completed email change (`verifyEmail`), `archiveUser`, closing the account (`closeMyAccount`, `closeCustomerAccount`: access tokens stop at once too), and replay of an already-rotated refresh token. Existing access tokens keep working until they expire (up to 1 hour), except for an archived user, whose access tokens stop working at once.
+Password change (`changeUserPassword`), password reset (`resetPassword`), a completed email change (`verifyEmail`), `archiveUser`, closing the account (`closeMyAccount`, `closeCustomerAccount`), and replay of an already-rotated refresh token. Since P10-S.2 (UAT-028) the access tokens of every session stop working at once too (the check is a Redis lookup on every request), and `signOut` ends the caller's own session the same way. An access token issued before sessions had ids (no `sid`) is ended only by these events, not by `signOut`.
 
 ### Guards
 
@@ -5721,6 +5727,7 @@ Backend configuration, validated at startup (`src/config/env.validation.ts`); li
 | `NODE_ENV` | ✅ | — | `development`, `production` or `test`; the app refuses to start without it |
 | `ROLE` | ❌ | `api` | `api` serves GraphQL/REST; `worker` runs the background jobs (emails, webhook processing, repeatable jobs) from the same image and serves only `/health/live` and `/health/ready` on `PORT`. Run at least one of each. |
 | `ALLOWED_ORIGINS` | Production only | — | Comma-separated allowed CORS origins (your frontend URLs). |
+| `TRUST_PROXY` | ❌ | `loopback` | Express `trust proxy`: the number of proxy hops in front of the API (0-10), or a comma-separated list of proxy IPs/CIDRs (`loopback`, `linklocal`, `uniquelocal` allowed). The client address every per-IP rate limit uses comes from `X-Forwarded-For` only through these proxies; `true` is refused. Set it to the real hops of the deployment (P10-S.2, UAT-071). |
 
 ### JWT
 

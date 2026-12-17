@@ -4,7 +4,7 @@ import exec from 'k6/execution';
 
 export const BASE_URL = __ENV.BASE_URL || 'http://localhost:3100';
 
-// The API sits behind one trusted proxy (main.ts: trust proxy 1), so it rate-limits by the last X-Forwarded-For
+// The stack trusts one proxy hop (TRUST_PROXY=1 in docker-compose.yml), so it rate-limits by the last X-Forwarded-For
 // address, as it would behind the production load balancer. Each virtual user is its own shopper on its own address;
 // the global limit (120 requests/min per address) still applies to each of them unchanged.
 export function shopperIp(offset = 0) {

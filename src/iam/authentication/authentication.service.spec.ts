@@ -1,4 +1,5 @@
 import { Test, TestingModule } from '@nestjs/testing';
+import { SessionRevocations } from './session-revocations';
 import { AuthenticationService } from './authentication.service';
 import { UsersService } from '../../users/users.service';
 import { UsersRepository } from '../../users/users.repository';
@@ -92,6 +93,12 @@ const mockReferrals = { check: jest.fn(), enter: jest.fn() };
 
 const mockAttempts = { attempt: jest.fn(), clear: jest.fn() };
 
+const mockSessionRevocations = {
+  revokeSession: jest.fn(),
+  revokeAllSessions: jest.fn(),
+  generation: jest.fn().mockResolvedValue(0),
+};
+
 const mockGuestOrderClaims = {
   phoneClaimForSignUp: jest.fn(),
   attachToAccount: jest.fn().mockResolvedValue([]),
@@ -132,6 +139,7 @@ describe('AuthenticationService', () => {
         { provide: GuestOrderClaims, useValue: mockGuestOrderClaims },
         { provide: ReferralsService, useValue: mockReferrals },
         { provide: AttemptCounter, useValue: mockAttempts },
+        { provide: SessionRevocations, useValue: mockSessionRevocations },
       ],
     }).compile();
 
@@ -396,12 +404,14 @@ describe('AuthenticationService', () => {
       expect((expiresAt as Date).getTime()).toBeLessThanOrEqual(Date.now() + secondsLeft * 1000);
     });
 
-    it('rejects a reused token and logs the reuse', async () => {
-      arrangeValidRefresh({ sessionStart: nowSeconds() }, 'reused');
+    it('rejects a reused token, ends its session and every access token of the user, and logs the reuse', async () => {
+      arrangeValidRefresh({ sessionStart: nowSeconds(), sid: 'session-1' }, 'reused');
 
       await expect(service.refreshToken({ refreshToken: rawToken })).rejects.toThrow(
         'Invalid or expired refresh token',
       );
+      expect(mockSessionRevocations.revokeSession).toHaveBeenCalledWith('session-1');
+      expect(mockSessionRevocations.revokeAllSessions).toHaveBeenCalledWith('1');
       expect(mockLogger.warn).toHaveBeenCalledWith(expect.stringContaining('reuse'), AuthenticationService.name);
       expect(usersService.updateLastLogin).not.toHaveBeenCalled();
     });
@@ -434,21 +444,22 @@ describe('AuthenticationService', () => {
   });
 
   describe('signOut', () => {
-    it('should revoke the refresh token and return true', async () => {
+    it("revokes the refresh token and ends the caller's session, so its access token stops working", async () => {
       mockUsersRepository.revokeRefreshTokensByHash.mockResolvedValue(undefined);
 
-      const result = await service.signOut('some-refresh-token');
+      const result = await service.signOut('some-refresh-token', 'session-1');
 
       expect(usersRepository.revokeRefreshTokensByHash).toHaveBeenCalledWith(
         createHash('sha256').update('some-refresh-token').digest('hex'),
       );
+      expect(mockSessionRevocations.revokeSession).toHaveBeenCalledWith('session-1');
       expect(result).toBe(true);
     });
 
     it('should return true even if the token is not found (idempotent)', async () => {
       mockUsersRepository.revokeRefreshTokensByHash.mockResolvedValue(undefined);
 
-      const result = await service.signOut('unknown-token');
+      const result = await service.signOut('unknown-token', undefined);
 
       expect(result).toBe(true);
     });
@@ -532,6 +543,7 @@ describe('AuthenticationService', () => {
       expect(mockUsersRepository.updateAndRevokeSessions).toHaveBeenCalledWith(baseUser.id, {
         password: 'newHashedPass',
       });
+      expect(mockSessionRevocations.revokeAllSessions).toHaveBeenCalledWith(baseUser.id);
       expect(mockNotificationsService.sendSecurityNotice).toHaveBeenCalledWith(
         baseUser.id,
         baseUser.email,

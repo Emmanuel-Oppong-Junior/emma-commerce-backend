@@ -17,6 +17,7 @@ import { trackForgotPasswordByEmail } from './forgot-password-email.tracker';
 import { VerifyEmailInput } from './dto/verify-email.input';
 import { EmailVerificationService } from '../../users/email-verification.service';
 import { ActiveUser } from './decorators/active-user.decorator';
+import { ActiveSession } from './decorators/active-session.decorator';
 import { CompleteMfaSignInInput } from '../mfa/mfa.entities';
 import { MFA_THROTTLE } from '../mfa/mfa.resolver';
 
@@ -66,10 +67,14 @@ export class AuthenticationResolver {
   @SkipThrottle()
   @Auth(AuthType.Bearer)
   @Mutation(() => Boolean, {
-    description: 'Revoke the provided refresh token, signing the user out',
+    description:
+      "Revoke the provided refresh token and end the caller's session: its access token stops working at once",
   })
-  signOut(@Args('input', { type: () => SignOutInput }) input: SignOutInput) {
-    return this.authService.signOut(input.refreshToken);
+  signOut(
+    @Args('input', { type: () => SignOutInput }) input: SignOutInput,
+    @ActiveSession() sessionId: string | undefined,
+  ) {
+    return this.authService.signOut(input.refreshToken, sessionId);
   }
 
   @Throttle({ auth: { ttl: 60000, limit: 5 } })

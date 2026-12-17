@@ -34,6 +34,7 @@ describe('REST requests (audit repro: PLAT-01, IAM-07)', () => {
       { verifyAsync: async () => ({ sub: 'user-1' }) } as never,
       {} as never,
       { findWithStaffRole: async () => ({ id: 'user-1', isActive: true, storeMemberships: [] }) } as never,
+      { isRevoked: async () => false } as never,
     );
     const guard = new AuthenticationGuard(new Reflector(), accessTokenGuard);
     const request = { headers: { authorization: 'Bearer token' } };

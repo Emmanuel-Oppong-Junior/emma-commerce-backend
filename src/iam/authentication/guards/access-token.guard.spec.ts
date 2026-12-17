@@ -6,22 +6,26 @@ import jwtConfig from '../../config/jwt.config';
 import { UsersService } from '../../../users/users.service';
 import { graphqlContext, httpContext } from '../../../../test/helpers/execution-context.helper';
 import { CUSTOMER_ACCESS } from '../../authorization/staff-access';
+import { SessionRevocations } from '../session-revocations';
 
 describe('AccessTokenGuard', () => {
   let guard: AccessTokenGuard;
   const jwtService = { verifyAsync: jest.fn() };
   const usersService = { findWithStaffRole: jest.fn() };
+  const sessionRevocations = { isRevoked: jest.fn() };
   const activeUser = { id: 'user-1', isActive: true };
   const managerRole = { key: 'MANAGER', permissions: ['order.view'], mfaRequired: true };
 
   beforeEach(async () => {
     jest.resetAllMocks();
+    sessionRevocations.isRevoked.mockResolvedValue(false);
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         AccessTokenGuard,
         { provide: JwtService, useValue: jwtService },
         { provide: jwtConfig.KEY, useValue: {} },
         { provide: UsersService, useValue: usersService },
+        { provide: SessionRevocations, useValue: sessionRevocations },
       ],
     }).compile();
 
@@ -71,6 +75,26 @@ describe('AccessTokenGuard', () => {
       await expect(guard.canActivate(buildContext({ headers: { authorization: 'Bearer expired' } }))).rejects.toThrow(
         UnauthorizedException,
       );
+    });
+
+    it('rejects a token of an ended session before loading the user', async () => {
+      jwtService.verifyAsync.mockResolvedValue({ sub: 'user-1', iat: 1_000, sid: 'session-1', sgen: 1 });
+      sessionRevocations.isRevoked.mockResolvedValue(true);
+
+      await expect(
+        guard.canActivate(buildContext({ headers: { authorization: 'Bearer valid-token' } })),
+      ).rejects.toThrow(UnauthorizedException);
+      expect(sessionRevocations.isRevoked).toHaveBeenCalledWith({ sub: 'user-1', sid: 'session-1', sgen: 1 });
+      expect(usersService.findWithStaffRole).not.toHaveBeenCalled();
+    });
+
+    it('lets a revocation-store failure through as a server error, not a bad token', async () => {
+      jwtService.verifyAsync.mockResolvedValue({ sub: 'user-1', iat: 1_000 });
+      sessionRevocations.isRevoked.mockRejectedValue(new Error('redis down'));
+
+      await expect(
+        guard.canActivate(buildContext({ headers: { authorization: 'Bearer valid-token' } })),
+      ).rejects.toThrow('redis down');
     });
 
     it('rejects a token for an inactive user', async () => {
