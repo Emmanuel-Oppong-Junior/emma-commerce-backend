@@ -4,8 +4,9 @@ import { GhanaRegion } from '../../addresses/enums/ghana-region.enum';
 
 @InputType({
   description:
-    'A place a zone delivers to: a region alone, a town alone, or an area within a town. Towns and areas are matched ' +
-    'without regard to case, accents, punctuation or repeated spaces',
+    'A place a zone delivers to: a region alone, or a town (optionally with its region, so a town name found in ' +
+    'several regions can belong to a different zone in each) and optionally an area within it. Towns and areas are ' +
+    'matched without regard to case, accents, punctuation or repeated spaces',
 })
 export class ZoneAreaInput {
   @Field(() => GhanaRegion, { nullable: true })

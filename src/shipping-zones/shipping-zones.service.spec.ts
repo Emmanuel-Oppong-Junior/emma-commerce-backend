@@ -144,7 +144,7 @@ describe('ShippingZonesService', () => {
     it.each([
       ['a blank town', { town: ' !! ' }],
       ['an area without a town', { area: 'Osu' }],
-      ['a region with a town', { region: 'VOLTA' as const, town: 'Ho' }],
+      ['a region with an area but no town', { region: 'VOLTA' as const, area: 'Bankoe' }],
       ['nothing', {}],
     ])('refuses %s', async (_name, area) => {
       await expect(service.create({ name: 'Bad', areas: [area] }, 'admin1')).rejects.toThrow(BadRequestException);
@@ -196,7 +196,13 @@ describe('ShippingZonesService', () => {
 
       await expect(service.deliveryZoneFor(accraAddress)).resolves.toMatchObject({ id: 'zone-osu' });
       expect(repository.findMatchableAreas).toHaveBeenCalledWith(
-        ['AREA:accra|osu', 'TOWN:accra', 'REGION:GREATER_ACCRA'],
+        [
+          'AREA:GREATER_ACCRA|accra|osu',
+          'AREA:accra|osu',
+          'TOWN:GREATER_ACCRA|accra',
+          'TOWN:accra',
+          'REGION:GREATER_ACCRA',
+        ],
         undefined,
       );
     });

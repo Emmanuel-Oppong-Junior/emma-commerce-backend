@@ -47,6 +47,14 @@ describe('toZoneArea', () => {
       { town: 'Accra', area: 'Osu-RE' },
       { level: 'AREA', region: null, town: 'accra', area: 'osu re' },
     ],
+    [
+      { region: 'VOLTA' as const, town: 'Ho' },
+      { level: 'TOWN', region: 'VOLTA', town: 'ho', area: null },
+    ],
+    [
+      { region: 'VOLTA' as const, town: 'Ho', area: 'Bankoe' },
+      { level: 'AREA', region: 'VOLTA', town: 'ho', area: 'bankoe' },
+    ],
   ])('turns %p into its stored form', (spec, stored) => {
     expect(toZoneArea(spec)).toEqual(stored);
   });
@@ -54,7 +62,7 @@ describe('toZoneArea', () => {
   it.each([
     [{}],
     [{ area: 'Osu' }],
-    [{ region: 'VOLTA' as const, town: 'Ho' }],
+    [{ region: 'VOLTA' as const, area: 'Bankoe' }],
     [{ town: '...' }],
     [{ town: 'Accra', area: '' }],
   ])('explains why %p is not an entry', (spec) => {
@@ -68,12 +76,23 @@ describe('toZoneArea', () => {
       'AREA:accra|osu',
     ]);
   });
+
+  it('keys a town or area in a region apart from the same name in any region', () => {
+    expect(
+      [
+        entry('z', { level: 'TOWN', region: 'GREATER_ACCRA', town: 'accra', area: null }),
+        entry('z', { level: 'AREA', region: 'GREATER_ACCRA', town: 'accra', area: 'osu' }),
+      ].map(matchKey),
+    ).toEqual(['TOWN:GREATER_ACCRA|accra', 'AREA:GREATER_ACCRA|accra|osu']);
+  });
 });
 
 describe('candidateKeys', () => {
   it('lists the area of the town, the town and the region, most specific first', () => {
     expect(candidateKeys({ region: 'GREATER_ACCRA', city: ' ACCRA ', area: 'Osu' })).toEqual([
+      'AREA:GREATER_ACCRA|accra|osu',
       'AREA:accra|osu',
+      'TOWN:GREATER_ACCRA|accra',
       'TOWN:accra',
       'REGION:GREATER_ACCRA',
     ]);
@@ -97,6 +116,33 @@ describe('matchZone', () => {
 
   it('refuses an address outside Ghana even when its city matches', () => {
     expect(matchZone([town('t')], { ...osu, country: 'NG' })).toBeNull();
+  });
+
+  it('sends a town name found in two regions to the zone of each region (UAT-061)', () => {
+    const inRegion = (zoneId: string, name: 'GREATER_ACCRA' | 'UPPER_EAST') =>
+      entry(zoneId, { level: 'TOWN', region: name, town: 'uatville', area: null });
+    const entries = [
+      inRegion('accra', 'GREATER_ACCRA'),
+      entry('north', { level: 'REGION', region: 'UPPER_EAST', town: null, area: null }),
+    ];
+    const address = (name: 'GREATER_ACCRA' | 'UPPER_EAST') => ({
+      country: 'GH',
+      region: name,
+      city: 'Uatville',
+      area: null,
+    });
+
+    expect(matchZone(entries, address('GREATER_ACCRA'))?.zoneId).toBe('accra');
+    expect(matchZone(entries, address('UPPER_EAST'))?.zoneId).toBe('north');
+    expect(matchZone([...entries, inRegion('ue', 'UPPER_EAST')], address('UPPER_EAST'))?.zoneId).toBe('ue');
+  });
+
+  it('prefers a town in the address region over the same town in any region', () => {
+    const scoped = entry('scoped', { level: 'TOWN', region: 'GREATER_ACCRA', town: 'accra', area: null });
+
+    expect(matchZone([town('any'), scoped], osu)?.zoneId).toBe('scoped');
+    expect(matchZone([town('any'), scoped], { ...osu, region: 'VOLTA' })?.zoneId).toBe('any');
+    expect(matchZone([area('a'), scoped], osu)?.zoneId).toBe('a');
   });
 
   it('matches regardless of how the customer spelt the town and area', () => {

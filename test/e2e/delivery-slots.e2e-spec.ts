@@ -223,6 +223,16 @@ describe('Delivery slots (P5-A.2, e2e)', () => {
     expect(await bookedIn(afternoon)).toBe(booked - 1);
   });
 
+  it('refuses a closure on a past date, with nothing stored (UAT-062)', async () => {
+    const res = await adminGql(
+      `mutation { addDeliveryClosure(zoneId: "seed_zone_accra", input: { date: "${dateIn(-1)}" }) { id } }`,
+    );
+
+    expect(res.body.errors[0].extensions.code).toBe('BAD_REQUEST');
+    expect(res.body.errors[0].message).toContain('is in the past');
+    expect(await prisma.deliveryClosure.count({ where: { date: new Date(`${dateIn(-1)}T00:00:00Z`) } })).toBe(0);
+  });
+
   it('does not offer a closed date or a slot past its cutoff', async () => {
     const shopper = await newShopper();
     await prisma.deliverySlot.update({ where: { id: afternoon }, data: { cutoffHours: 48 } });

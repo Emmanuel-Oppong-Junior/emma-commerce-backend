@@ -135,7 +135,13 @@ describe('DeliverySlotsService', () => {
       ['deleteDeliverySlot', () => service.deleteSlot('slot1', 'admin1'), { entity: 'DeliverySlot', action: 'DELETE' }],
       [
         'addDeliveryClosure',
-        () => service.addClosure('zone1', { date: '2026-12-25', reason: 'Christmas' }, 'admin1'),
+        () =>
+          service.addClosure(
+            'zone1',
+            { date: '2026-12-25', reason: 'Christmas' },
+            'admin1',
+            new Date('2026-12-15T10:00:00Z'),
+          ),
         {
           entity: 'DeliveryClosure',
           action: 'CREATE',
