@@ -23,7 +23,6 @@ Mutation applyReferralCode               customer only
 Mutation applyStockImport                permission: inventory.import
 Mutation approveReturn                   permission: return.manage
 Mutation approveStockTake                permission: inventory.stocktake.approve
-Mutation archiveProduct                  permission: catalog.product.write
 Mutation archiveUser                     permission: user.manage
 Mutation askProductQuestion              customer only
 Mutation assignShipmentItemSerials       permission: order.fulfil
@@ -162,7 +161,6 @@ Mutation resendVerificationEmail         authenticated
 Mutation resetPassword                   public
 Mutation restockVariant                  permission: inventory.adjust
 Mutation restorePayment                  permission: payment.manage
-Mutation restoreProduct                  permission: catalog.product.write
 Mutation retryFailedJob                  permission: jobs.manage
 Mutation saveCartItemForLater            authenticated
 Mutation sendPurchaseOrder               permission: purchasing.manage
@@ -170,6 +168,7 @@ Mutation setCollectionProducts           permission: content.manage
 Mutation setPaystackConfig               permission: payment.settings.manage; step-up
 Mutation setPickupLocationFulfilmentLocations permission: inventory.location.manage
 Mutation setPriceListEntries             permission: pricelist.manage; step-up
+Mutation setProductStatus                permission: catalog.product.write
 Mutation setProductTypeReturnPolicy      permission: catalog.taxonomy.write
 Mutation setShippingZoneCashOnDelivery   permission: payment.settings.manage; step-up
 Mutation setShippingZoneFulfilmentLocations permission: inventory.location.manage

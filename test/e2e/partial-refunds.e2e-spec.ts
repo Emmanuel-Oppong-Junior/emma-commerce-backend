@@ -441,7 +441,6 @@ describe('Partial refunds (e2e)', () => {
         id: 'partial_kente',
         name: 'Kente cloth',
         images: [],
-        isActive: true,
         status: 'PUBLISHED',
         variants: { create: [{ id: 'partial_kente_var', sku: 'KENTE-PARTIAL', optionsKey: '', price: '33.33' }] },
       },

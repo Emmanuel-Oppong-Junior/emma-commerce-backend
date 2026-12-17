@@ -21,6 +21,9 @@ export function tsQuery(text: string): Prisma.Sql {
   return Prisma.sql`websearch_to_tsquery('simple', ${text})`;
 }
 
+/** Customers see only PUBLISHED products (P10-C.2: the status alone decides). */
+const PUBLISHED_PRODUCT = Prisma.sql`p."status" = 'PUBLISHED'`;
+
 const WORD = /[\p{L}\p{N}]+/gu;
 const MAX_FUZZY_WORDS = 8;
 
@@ -93,11 +96,8 @@ function variantConditions(filters: ProductSearchFilters, now: Date): Prisma.Sql
 }
 
 function visibilityConditions(filters: ProductSearchFilters): Prisma.Sql[] {
-  if (filters.visibility === 'PUBLIC') return [Prisma.sql`p."isActive" AND p."status" = 'PUBLISHED'`];
-  const conditions: Prisma.Sql[] = [];
-  if (filters.isActive !== undefined) conditions.push(Prisma.sql`p."isActive" = ${filters.isActive}`);
-  if (filters.status) conditions.push(Prisma.sql`p."status" = ${filters.status}::"ProductStatus"`);
-  return conditions;
+  if (filters.visibility === 'PUBLIC') return [PUBLISHED_PRODUCT];
+  return filters.status ? [Prisma.sql`p."status" = ${filters.status}::"ProductStatus"`] : [];
 }
 
 const nameIs = (table: string, idColumn: string, name: string) =>
@@ -413,8 +413,6 @@ export function containsPattern(text: string): string {
   return `%${text.replace(/[\\%_]/g, (character) => `\\${character}`)}%`;
 }
 
-const PUBLISHED_PRODUCT = Prisma.sql`p."isActive" AND p."status" = 'PUBLISHED'`;
-
 /**
  * Autocomplete in one statement (run with the fuzzy threshold set): names containing the prefix (trigram index) or
  * resembling it by word similarity (typos). Names starting with the prefix come first, then by similarity, name, id.
@@ -440,7 +438,7 @@ export function suggestionQuery(prefix: string, limit: number): Prisma.Sql {
   const hasPublished = (column: string) =>
     Prisma.sql`EXISTS (SELECT 1 FROM "Product" p WHERE p.${Prisma.raw(`"${column}"`)} = x."id" AND ${PUBLISHED_PRODUCT})`;
   return Prisma.sql`SELECT
-    ${suggestions('Product', Prisma.sql`x."isActive" AND x."status" = 'PUBLISHED'`)} AS "products",
+    ${suggestions('Product', Prisma.sql`x."status" = 'PUBLISHED'`)} AS "products",
     ${suggestions('Brand', hasPublished('brandId'))} AS "brands",
     ${suggestions('Category', hasPublished('categoryId'))} AS "categories"`;
 }

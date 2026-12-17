@@ -27,7 +27,6 @@ describe('CartService', () => {
   const mockProduct = {
     id: 'prod1',
     name: 'T-Shirt',
-    isActive: true,
     status: 'PUBLISHED',
     categoryId: 'cat1',
     createdAt: fixedDate,
@@ -178,10 +177,10 @@ describe('CartService', () => {
       expect(cartRepository.upsertCartItem).not.toHaveBeenCalled();
     });
 
-    it('should throw BadRequestException if product is inactive', async () => {
+    it('should throw BadRequestException if product is archived', async () => {
       mockCartRepository.findVariant.mockResolvedValue({
         ...mockVariant,
-        product: { ...mockProduct, isActive: false },
+        product: { ...mockProduct, status: 'ARCHIVED' },
       });
 
       await expect(service.addToCart(mockUserId, addInput)).rejects.toThrow(BadRequestException);

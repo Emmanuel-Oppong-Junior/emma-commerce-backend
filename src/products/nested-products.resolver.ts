@@ -11,7 +11,7 @@ const firstArg = {
   defaultValue: DEFAULT_NESTED_PRODUCTS,
   description: 'Maximum number of products to return (1–100), newest first',
 };
-const description = 'Active, PUBLISHED products only';
+const description = 'PUBLISHED products only';
 
 @Resolver(() => Category)
 export class CategoryProductsResolver {

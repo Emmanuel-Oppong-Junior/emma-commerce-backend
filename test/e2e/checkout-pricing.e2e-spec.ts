@@ -151,7 +151,6 @@ describe('Checkout pricing (e2e)', () => {
           create: { id: 'pricing_kettle_var', sku: 'PRICING-KETTLE', price: 200, basePrice: 200 },
         },
         images: [],
-        isActive: true,
         status: 'PUBLISHED',
         categoryId: 'pricing_cat',
       },
@@ -201,7 +200,6 @@ describe('Checkout pricing (e2e)', () => {
           id: 'pricing_shirt',
           name: 'Linen Shirt',
           images: [],
-          isActive: true,
           status: 'PUBLISHED',
           variants: {
             create: [

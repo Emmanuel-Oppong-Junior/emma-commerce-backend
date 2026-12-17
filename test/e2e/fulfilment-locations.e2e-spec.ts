@@ -74,7 +74,6 @@ describe('Fulfilment locations (P4-A.1, e2e)', () => {
         id: `loc_prod_${seq}`,
         name: `Location item ${seq}`,
         images: [],
-        isActive: true,
         status: 'PUBLISHED',
         variants: { create: { id, sku: `LOC-${seq}`, price: 10, basePrice: 10, lowStockThreshold: 0 } },
       },

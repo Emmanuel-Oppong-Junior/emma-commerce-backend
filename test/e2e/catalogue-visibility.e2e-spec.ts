@@ -34,10 +34,10 @@ describe('Catalogue visibility (e2e)', () => {
     expect(text).toContain('Laptop');
   };
 
-  it('hides drafts and inactive products from the public products list, whatever filter is sent', async () => {
+  it('hides drafts and archived products from the public products list, whatever filter is sent', async () => {
     const res = await gqlRequest(
       app,
-      `{ products(paginationArgs: { first: 50 }, filterArgs: { isActive: false, status: DRAFT }) { edges { node { name } } } }`,
+      `{ products(paginationArgs: { first: 50 }, filterArgs: { status: DRAFT }) { edges { node { name } } } }`,
     ).expect(200);
 
     expect(res.body.errors).toBeUndefined();
@@ -47,7 +47,7 @@ describe('Catalogue visibility (e2e)', () => {
 
   it.each([
     ['draft', 'seed_prod_draft'],
-    ['inactive', 'seed_prod_inactive'],
+    ['archived', 'seed_prod_inactive'],
   ])('returns null for a %s product by id', async (_kind, id) => {
     const res = await gqlRequest(app, `{ product(productId: "${id}") { id name } }`).expect(200);
 
@@ -137,7 +137,7 @@ describe('Catalogue visibility (e2e)', () => {
   it('shows admins every product through adminProducts', async () => {
     const res = await gqlRequest(
       app,
-      '{ adminProducts(paginationArgs: { first: 50 }) { edges { node { name status isActive } } } }',
+      '{ adminProducts(paginationArgs: { first: 50 }) { edges { node { name status } } } }',
       undefined,
       adminToken,
     ).expect(200);
@@ -148,10 +148,11 @@ describe('Catalogue visibility (e2e)', () => {
   });
 
   it.each([
-    ['isActive: null', ['Discontinued Watch', 'Laptop', 'Phone', 'Unreleased Tablet']],
+    ['status: null', ['Discontinued Watch', 'Laptop', 'Phone', 'Unreleased Tablet']],
     ['search: null', ['Discontinued Watch', 'Laptop', 'Phone', 'Unreleased Tablet']],
-    ['isActive: true', ['Laptop', 'Phone', 'Unreleased Tablet']],
-    ['isActive: false', ['Discontinued Watch']],
+    ['status: PUBLISHED', ['Laptop', 'Phone']],
+    ['status: DRAFT', ['Unreleased Tablet']],
+    ['status: ARCHIVED', ['Discontinued Watch']],
   ])('adminProducts with filterArgs { %s } returns %j', async (filter, expected) => {
     const res = await gqlRequest(
       app,

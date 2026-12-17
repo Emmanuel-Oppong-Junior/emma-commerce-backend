@@ -327,13 +327,13 @@ export class AnalyticsService {
       this.prisma.$queryRaw<[{ count: number }]>`
         SELECT COUNT(DISTINCT p.id)::int AS count
         FROM "Product" p JOIN "Variant" v ON v."productId" = p.id
-        WHERE p."isActive" AND v."isActive"
+        WHERE p."status" <> 'ARCHIVED' AND v."isActive"
           AND ${AVAILABLE_STOCK} <= COALESCE(v."lowStockThreshold", ${DEFAULT_LOW_STOCK_THRESHOLD})
       `.then((rows) => rows[0].count),
       this.prisma.$queryRaw<[{ count: number }]>`
         SELECT COUNT(*)::int AS count
         FROM "Variant" v JOIN "Product" p ON p.id = v."productId"
-        WHERE p."isActive" AND v."isActive"
+        WHERE p."status" <> 'ARCHIVED' AND v."isActive"
           AND ${AVAILABLE_STOCK} <= COALESCE(v."lowStockThreshold", ${DEFAULT_LOW_STOCK_THRESHOLD})
       `.then((rows) => rows[0].count),
     ]);

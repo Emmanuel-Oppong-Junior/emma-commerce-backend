@@ -27,7 +27,7 @@ const AUDITED_FIELDS = [
 ] as const satisfies readonly (keyof BannerRow)[];
 
 const WITH_TARGETS = {
-  linkProduct: { select: { slug: true, isActive: true, status: true } },
+  linkProduct: { select: { slug: true, status: true } },
   linkCategory: { select: { slug: true } },
   linkCollection: { select: { slug: true, isActive: true, startsAt: true, endsAt: true } },
 } satisfies Prisma.BannerInclude;
@@ -159,7 +159,7 @@ function toLink(row: BannerWithTargets, publicView: boolean, now: Date): BannerL
   switch (link.type) {
     case BannerLinkType.PRODUCT: {
       const product = row.linkProduct;
-      const visible = product && product.isActive && product.status === 'PUBLISHED';
+      const visible = product?.status === 'PUBLISHED';
       return publicView && !visible ? null : { ...link, slug: product?.slug ?? null };
     }
     case BannerLinkType.CATEGORY:

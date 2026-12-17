@@ -29,6 +29,7 @@ import {
 } from '../iam/authorization/policy.decorators';
 import { ProductType } from '../product-types/entities/product-type.entity';
 import { ProductTypesLoader } from '../product-types/product-types.loader';
+import { ProductStatusEnum } from './enums/product.enum';
 
 // Turning tax on or off reprices every variant of the product.
 const CHANGES_PRICES: StepUpCondition = {
@@ -100,15 +101,18 @@ export class ProductsResolver {
   }
 
   @RequirePermission('catalog.product.write')
-  @Mutation(() => Product)
-  archiveProduct(@ActiveUser('id') actorId: string, @Args('productId', { type: () => String }) productId: string) {
-    return this.productsService.archiveProduct(productId, actorId);
-  }
-
-  @RequirePermission('catalog.product.write')
-  @Mutation(() => Product)
-  restoreProduct(@ActiveUser('id') actorId: string, @Args('productId', { type: () => String }) productId: string) {
-    return this.productsService.restoreProduct(productId, actorId);
+  @Mutation(() => Product, {
+    description:
+      'Moves a product between DRAFT, PUBLISHED and ARCHIVED; only PUBLISHED products are on the shop. Allowed: ' +
+      'DRAFT -> PUBLISHED | ARCHIVED, PUBLISHED -> DRAFT | ARCHIVED, ARCHIVED -> DRAFT (CONFLICT + ' +
+      'PRODUCT_STATUS_TRANSITION_REFUSED otherwise). publishedAt is set the first time it is published.',
+  })
+  setProductStatus(
+    @ActiveUser('id') actorId: string,
+    @Args('productId', { type: () => String }) productId: string,
+    @Args('status', { type: () => ProductStatusEnum }) status: ProductStatusEnum,
+  ) {
+    return this.productsService.setStatus(productId, status, actorId);
   }
 
   @RequirePermission('catalog.product.write')
@@ -134,7 +138,7 @@ export class ProductsResolver {
   @Auth(AuthType.Optional)
   @Query(() => ProductConnection, {
     name: 'products',
-    description: 'Public catalogue: only active, PUBLISHED products, whatever filter is sent',
+    description: 'Public catalogue: only PUBLISHED products, whatever filter is sent',
   })
   findAll(
     @Args('paginationArgs', { type: () => PaginationArgs, nullable: true })
@@ -173,7 +177,7 @@ export class ProductsResolver {
   @Query(() => Product, {
     name: 'product',
     nullable: true,
-    description: 'Public catalogue: null unless the product is active and PUBLISHED',
+    description: 'Public catalogue: null unless the product is PUBLISHED',
   })
   findOne(@Args('productId', { type: () => String }) productId: string, @Info() requestInfo?: GraphQLResolveInfo) {
     return this.productsService.findPublishedById(productId, productSelect(requestInfo));
@@ -183,8 +187,7 @@ export class ProductsResolver {
   @Query(() => Product, {
     name: 'productBySlug',
     nullable: true,
-    description:
-      'Public catalogue: the active, PUBLISHED product with this current slug, else null (an old slug: resolveSlug)',
+    description: 'Public catalogue: the PUBLISHED product with this current slug, else null (an old slug: resolveSlug)',
   })
   findOneBySlug(@Args('slug', { type: () => String }) slug: string, @Info() requestInfo?: GraphQLResolveInfo) {
     return this.productsService.findPublishedBySlug(slug, productSelect(requestInfo));
@@ -193,7 +196,7 @@ export class ProductsResolver {
   @RequirePermission('catalog.product.read')
   @Query(() => ProductConnection, {
     name: 'adminProducts',
-    description: 'Admin: all products in any status, including DRAFT, ARCHIVED and inactive',
+    description: 'Admin: products in every status (DRAFT, PUBLISHED, ARCHIVED); filterArgs.status narrows to one',
   })
   adminFindAll(
     @Args('paginationArgs', { type: () => PaginationArgs, nullable: true })

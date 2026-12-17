@@ -47,7 +47,6 @@ describe('Item-level returns (P6-R.1, e2e)', () => {
         id: productId,
         name: `Return item ${seq}`,
         images: [],
-        isActive: true,
         status: 'PUBLISHED',
         categoryId: 'seed_cat',
         productTypeId,

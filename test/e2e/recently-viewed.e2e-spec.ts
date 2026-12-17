@@ -35,7 +35,6 @@ describe('Recently viewed (e2e)', () => {
         id: `rv_prod_${String(i + 1).padStart(2, '0')}`,
         name: `Viewed ${i + 1}`,
         images: [],
-        isActive: true,
         status: 'PUBLISHED' as const,
       })),
     });
@@ -85,7 +84,7 @@ describe('Recently viewed (e2e)', () => {
   it('leaves out products that are no longer on sale', async () => {
     await view('rv_prod_10');
     await prisma.product.update({ where: { id: 'rv_prod_10' }, data: { status: 'ARCHIVED' } });
-    await prisma.product.update({ where: { id: 'rv_prod_11' }, data: { isActive: false } });
+    await prisma.product.update({ where: { id: 'rv_prod_11' }, data: { status: 'ARCHIVED' } });
 
     const ids = await recent();
     expect(ids).not.toContain('rv_prod_10');

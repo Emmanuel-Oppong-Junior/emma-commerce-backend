@@ -12,7 +12,7 @@ const mockProduct = {
   sku: 'TSHIRT001',
   quantity: 10,
   images: [],
-  isActive: true,
+  status: 'PUBLISHED',
   categoryId: 'cat1',
   subcategoryId: null,
   brandId: null,
@@ -207,11 +207,11 @@ describe('ProductsRepository', () => {
     it('should return products with pagination options', async () => {
       mockPrismaProduct.findMany.mockResolvedValue([mockProduct]);
 
-      const result = await repository.findMany({ take: 10, skip: 0 }, { isActive: true }, { createdAt: 'desc' });
+      const result = await repository.findMany({ take: 10, skip: 0 }, { status: 'PUBLISHED' }, { createdAt: 'desc' });
 
       expect(result).toEqual([mockProduct]);
       expect(mockPrismaProduct.findMany).toHaveBeenCalledWith(
-        expect.objectContaining({ take: 10, skip: 0, where: { isActive: true }, orderBy: { createdAt: 'desc' } }),
+        expect.objectContaining({ take: 10, skip: 0, where: { status: 'PUBLISHED' }, orderBy: { createdAt: 'desc' } }),
       );
     });
 
@@ -231,7 +231,7 @@ describe('ProductsRepository', () => {
     it('should count products matching the condition', async () => {
       mockPrismaProduct.count.mockResolvedValue(5);
 
-      const result = await repository.count({ isActive: true });
+      const result = await repository.count({ status: 'PUBLISHED' });
 
       expect(result).toBe(5);
     });

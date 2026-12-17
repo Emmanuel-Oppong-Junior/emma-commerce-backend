@@ -68,7 +68,6 @@ describe('Buying variants (SKUs) end to end (e2e)', () => {
       {
         input: {
           name: 'Kente shirt',
-          isActive: true,
           status: 'PUBLISHED',
           isTaxable: true,
           productTypeId: 'product_type_apparel',

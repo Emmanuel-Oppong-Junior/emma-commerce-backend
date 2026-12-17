@@ -50,7 +50,6 @@ describe('Stock transfers (P4-A.2, e2e)', () => {
         id: `xfer_prod_${seq}`,
         name: `Transfer item ${seq}`,
         images: [],
-        isActive: true,
         status: 'PUBLISHED',
         variants: { create: { id, sku: `XFER-${seq}`, price: 10, basePrice: 10, lowStockThreshold: 0 } },
       },

@@ -135,8 +135,8 @@ async function createProducts() {
     products.push({
       id,
       name: faker.commerce.productName(),
-      isActive: true,
       status: 'PUBLISHED',
+      publishedAt: new Date(),
       description: faker.lorem.paragraph({ min: 3, max: 10 }),
       categoryId,
       subcategoryId:

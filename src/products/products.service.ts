@@ -3,7 +3,7 @@ import { CreateProductInput } from './dto/create-product.input';
 import { UpdateProductInput } from './dto/update-product.input';
 import { ProductFilterArgs } from './dto/product-filter.args';
 import { ProductSortArgs } from './dto/product-sort.args';
-import { PriceChangeSource, Prisma, Product } from '../generated/prisma/client';
+import { PriceChangeSource, Prisma, Product, ProductStatus } from '../generated/prisma/client';
 import { PaginationArgs } from '../commons/dto/paginate.args';
 import { ProductConnection } from './entities/product-connection.entity';
 import { ProductsRepository } from './products.repository';
@@ -30,10 +30,11 @@ import {
 } from './search/product-search.port';
 import { searchFiltersProblem, toSearchFilters, toSearchRequest } from './search/product-search-request';
 import { SlugsService } from '../seo/slugs.service';
+import { initialProductStatusRefusal, productStatusRefusal, publishedAtAfter } from './product-status';
 
 export const GENERAL_PRODUCT_TYPE_ID = 'product_type_general';
 
-export const PUBLIC_PRODUCT_WHERE = { isActive: true, status: 'PUBLISHED' } satisfies Prisma.ProductWhereInput;
+export const PUBLIC_PRODUCT_WHERE = { status: ProductStatus.PUBLISHED } satisfies Prisma.ProductWhereInput;
 export const MAX_NESTED_PRODUCTS = 100;
 const AUDITED_PRODUCT_FIELDS = [
   'name',
@@ -41,7 +42,7 @@ const AUDITED_PRODUCT_FIELDS = [
   'attributes',
   'isTaxable',
   'status',
-  'isActive',
+  'publishedAt',
   'categoryId',
   'subcategoryId',
   'brandId',
@@ -82,6 +83,9 @@ export class ProductsService {
     await this.validateProductInput(createProductInput);
     await this.slugs.assertAvailable('PRODUCT', createProductInput.slug);
     const { variants, isTaxable, productTypeId, attributes: rawAttributes, ...rest } = createProductInput;
+    const status = rest.status ?? ProductStatus.DRAFT;
+    const statusRefusal = initialProductStatusRefusal(status);
+    if (statusRefusal) throw new BadRequestException(statusRefusal);
     const productType = await this.findProductType(productTypeId ?? GENERAL_PRODUCT_TYPE_ID);
     const attributes = this.checkAttributes(productType, rawAttributes);
     assertNoSerialisedOpeningStock(rest.trackSerials ?? false, variants);
@@ -89,7 +93,14 @@ export class ProductsService {
     return this.auditService.record(
       async (tx) => {
         const product = await this.productsRepository.create(
-          { ...rest, productTypeId: productType.id, attributes, isTaxable: isTaxable ?? false },
+          {
+            ...rest,
+            status,
+            publishedAt: publishedAtAfter(status, null, new Date()),
+            productTypeId: productType.id,
+            attributes,
+            isTaxable: isTaxable ?? false,
+          },
           { category: true, subcategory: true },
           tx,
         );
@@ -194,7 +205,7 @@ export class ProductsService {
     return this.searchPage('ADMIN', paginate, filter, sort, requestedData);
   }
 
-  /** Public list: only active, PUBLISHED products, whatever isActive/status the filter carries. */
+  /** Public list: only PUBLISHED products, whatever status the filter carries. */
   async findAllPublished(
     paginate: PaginationArgs,
     filter: ProductFilterArgs = {},
@@ -208,7 +219,7 @@ export class ProductsService {
     return this.productsRepository.findFirst({ id, ...PUBLIC_PRODUCT_WHERE }, requestedFields);
   }
 
-  /** The active, PUBLISHED product whose current slug this is; an old slug finds nothing (resolveSlug follows it). */
+  /** The PUBLISHED product whose current slug this is; an old slug finds nothing (resolveSlug follows it). */
   async findPublishedBySlug(slug: string, requestedFields: Prisma.ProductSelect = {}): Promise<Product | null> {
     return this.productsRepository.findFirst({ slug, ...PUBLIC_PRODUCT_WHERE }, requestedFields);
   }
@@ -286,25 +297,30 @@ export class ProductsService {
     return this.productsRepository.findById(id, requestedFields);
   }
 
-  async archiveProduct(id: string, actorId: string): Promise<Product> {
-    return this.setActive(id, false, actorId);
-  }
-
-  async restoreProduct(id: string, actorId: string): Promise<Product> {
-    return this.setActive(id, true, actorId);
-  }
-
-  private async setActive(id: string, isActive: boolean, actorId: string): Promise<Product> {
+  /**
+   * Moves the product through the status machine (product-status.ts): only PUBLISHED is on the shop, publishedAt is
+   * stamped the first time. The move is conditional on the status read, so a concurrent move gets CONFLICT.
+   */
+  async setStatus(id: string, status: ProductStatus, actorId: string): Promise<Product> {
     const existing = await this.productsRepository.findById(id);
     if (!existing) throw new NotFoundException('Product not found');
+    const refusal = productStatusRefusal(existing.status, status);
+    if (refusal) {
+      throw new ConflictException({ message: refusal, extensions: { reason: 'PRODUCT_STATUS_TRANSITION_REFUSED' } });
+    }
+    const publishedAt = publishedAtAfter(status, existing.publishedAt, new Date());
     return this.auditService.record(
-      (tx) => this.productsRepository.update(id, { isActive }, undefined, tx),
+      async (tx) => {
+        const moved = await this.productsRepository.moveStatus(tx, id, existing.status, status, publishedAt);
+        if (!moved) throw new ConflictException(`Product "${id}" changed status meanwhile; read it again`);
+        return moved;
+      },
       (updated) => ({
         entity: 'Product',
         entityId: id,
-        action: isActive ? 'RESTORE' : 'ARCHIVE',
+        action: 'STATUS_CHANGE',
         userId: actorId,
-        details: { changes: fieldChanges(existing, updated, ['isActive']) },
+        details: { changes: fieldChanges(existing, updated, ['status', 'publishedAt']) },
       }),
     );
   }

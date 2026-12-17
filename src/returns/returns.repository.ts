@@ -115,7 +115,7 @@ export class ReturnsRepository {
         optionValues: true,
         price: true,
         isActive: true,
-        product: { select: { name: true, isActive: true, status: true } },
+        product: { select: { name: true, status: true } },
       },
     });
   }

@@ -46,7 +46,6 @@ describe('Stock-takes (P4-B.1, e2e)', () => {
         id: `st_prod_${seq}`,
         name: `Counted item ${seq}`,
         images: [],
-        isActive: true,
         status: 'PUBLISHED',
         variants: {
           create: { id, sku: `ST-${String(seq).padStart(3, '0')}`, price, basePrice: price, lowStockThreshold: 0 },

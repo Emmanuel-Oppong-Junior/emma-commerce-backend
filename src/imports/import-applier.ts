@@ -7,6 +7,7 @@ import {
   ImportRowStatus,
   PriceChangeSource,
   Prisma,
+  ProductStatus,
 } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService, fieldValues } from '../commons/audit.service';
@@ -247,7 +248,9 @@ export class ImportApplier {
   private async writeProduct(tx: Tx, job: ApplyingJob, plan: ProductGroupPlan): Promise<string> {
     const tags = plan.tagIds.length ? { tags: { connect: plan.tagIds.map((id) => ({ id })) } } : {};
     if (plan.product.kind === 'create') {
-      const product = await tx.product.create({ data: { ...plan.product.data, ...tags } });
+      const { data } = plan.product;
+      const publishedAt = data.status === ProductStatus.PUBLISHED ? new Date() : null;
+      const product = await tx.product.create({ data: { ...data, publishedAt, ...tags } });
       await this.auditService.log(
         {
           entity: 'Product',
@@ -267,6 +270,9 @@ export class ImportApplier {
     const { id, data } = plan.product;
     if (Object.keys(data).length > 0 || plan.tagIds.length > 0) {
       await tx.product.update({ where: { id }, data: { ...data, ...tags } });
+      if (data.status === ProductStatus.PUBLISHED) {
+        await tx.product.updateMany({ where: { id, publishedAt: null }, data: { publishedAt: new Date() } });
+      }
       await this.auditService.log(
         {
           entity: 'Product',

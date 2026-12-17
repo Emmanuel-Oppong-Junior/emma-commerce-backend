@@ -85,7 +85,6 @@ describe('Order totals, line snapshots and tax lines (P1-O.1, e2e)', () => {
         id: 'totals_kente',
         name: 'Kente cloth',
         images: [],
-        isActive: true,
         isTaxable: true,
         status: 'PUBLISHED',
         variants: {

@@ -74,7 +74,7 @@ describe('Storefront content and SEO (P8-C, e2e)', () => {
     it('makes a slug on create, with a suffix on a clash, and looks products up by slug among published ones', async () => {
       const create = (name: string, extra = '') =>
         admin(`mutation { createProduct(createProductInput: {
-          name: "${name}", status: PUBLISHED, isActive: true, variants: [{ basePrice: "10.00", quantity: 1 }] ${extra}
+          name: "${name}", status: PUBLISHED, variants: [{ basePrice: "10.00", quantity: 1 }] ${extra}
         }) { id slug } }`);
       const first = (await create('Crème Brûlée & Co.')).createProduct;
       const second = (await create('Creme Brulee and Co')).createProduct;

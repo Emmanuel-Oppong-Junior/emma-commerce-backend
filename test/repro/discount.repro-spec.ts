@@ -134,7 +134,6 @@ describe('Discounts (audit repro: DISC-01, DISC-02)', () => {
         id: 'product-1',
         name: 'Kettle',
         currency: 'GHS',
-        isActive: true,
         status: 'PUBLISHED',
         categoryId: null,
         brandId: null,

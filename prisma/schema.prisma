@@ -370,8 +370,9 @@ model Product {
   images      String[]
   attachments String[]
 
-  isActive    Boolean        @default(true)
-  status      ProductStatus? @default(DRAFT)
+  /// The one visibility state (P10-C.2): only PUBLISHED products are on the shop; moves through product-status.ts
+  status      ProductStatus @default(DRAFT)
+  /// When the product was first published; kept when it leaves the shop
   publishedAt DateTime?
 
   deliveryOptions         DeliveryOptions[] @default([LOCAL_DELIVERY])
@@ -442,7 +443,7 @@ model Product {
   @@index([brandId])
   @@index([categoryId])
   @@index([subcategoryId])
-  @@index([isActive, status])
+  @@index([status])
   @@index([productTypeId])
   @@index([attributes(ops: JsonbPathOps)], type: Gin)
   @@index([searchVector], type: Gin)

@@ -23,16 +23,17 @@ const all = (conditions: Prisma.Sql[]) => Prisma.join(conditions, ' AND ');
 
 describe('product search SQL', () => {
   describe('filterConditions', () => {
-    it('limits a public search to active, PUBLISHED products and ignores isActive/status', () => {
-      const conditions = filterConditions({ visibility: 'PUBLIC', isActive: false, status: 'DRAFT' }, NOW);
-      expect(conditions.map(flat)).toEqual([`p."isActive" AND p."status" = 'PUBLISHED'`]);
+    it('limits a public search to PUBLISHED products and ignores the status filter', () => {
+      const conditions = filterConditions({ visibility: 'PUBLIC', status: 'DRAFT' }, NOW);
+      expect(conditions.map(flat)).toEqual([`p."status" = 'PUBLISHED'`]);
       expect(all(conditions).values).toEqual([]);
     });
 
-    it('lets staff narrow by isActive and status, or see everything', () => {
+    it('lets staff narrow by status, or see everything', () => {
       expect(filterConditions({ visibility: 'ADMIN' }, NOW)).toEqual([]);
-      const conditions = filterConditions({ visibility: 'ADMIN', isActive: false, status: 'ARCHIVED' }, NOW);
-      expect(all(conditions).values).toEqual([false, 'ARCHIVED']);
+      const conditions = filterConditions({ visibility: 'ADMIN', status: 'ARCHIVED' }, NOW);
+      expect(conditions.map(flat)).toEqual([`p."status" = ?::"ProductStatus"`]);
+      expect(all(conditions).values).toEqual(['ARCHIVED']);
     });
 
     it('keeps the products of a manual collection, bound by id (P8-C)', () => {
@@ -152,7 +153,8 @@ describe('product search SQL', () => {
         facetQuery(filters, NOW, Prisma.sql`p."searchVector" @@ websearch_to_tsquery('simple', ${'x'})`),
       );
       const baseWhere = sql.slice(sql.indexOf('FROM "Product" p WHERE'), sql.indexOf('), attribute_values'));
-      expect(baseWhere).toContain(`p."isActive" AND p."status" = 'PUBLISHED'`);
+      expect(baseWhere).toContain(`p."status" = 'PUBLISHED'`);
+      expect(baseWhere).not.toContain('isActive" AND p."status"');
       expect(baseWhere).toContain('lower(t."name") = lower(?)');
       expect(baseWhere).toContain('p."searchVector" @@');
       expect(baseWhere).not.toContain('p."categoryId" = ?');
@@ -226,7 +228,7 @@ describe('product search SQL', () => {
       const sql = flat(query);
       expect(sql).toContain('ORDER BY (x."name" ILIKE ?) DESC, word_similarity(?, x."name") DESC, x."name", x."id"');
       expect(sql).toContain('WHERE (x."name" ILIKE ? OR ? <% x."name")');
-      expect(sql).toContain(`x."isActive" AND x."status" = 'PUBLISHED'`);
+      expect(sql).toContain(`x."status" = 'PUBLISHED'`);
       expect(sql).toContain('p."brandId" = x."id"');
       expect(sql).toContain('p."categoryId" = x."id"');
       expect(query.values.filter((value) => value === 5)).toHaveLength(3);

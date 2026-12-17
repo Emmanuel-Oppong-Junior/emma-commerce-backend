@@ -44,19 +44,12 @@ export class ProductFilterArgs {
 
   @Field(() => ProductStatusEnum, {
     nullable: true,
-    description: 'Filter by publishing status (admin queries only; public queries always return PUBLISHED)',
+    description:
+      'Admin queries only: products in this status (absent: every status); public queries always return PUBLISHED',
   })
   @IsOptional()
   @IsEnum(ProductStatusEnum)
   status?: ProductStatusEnum;
-
-  @Field(() => Boolean, {
-    nullable: true,
-    description: 'Admin queries only: filter by active status; absent or null matches active and archived products',
-  })
-  @IsOptional()
-  @IsBoolean()
-  isActive?: boolean;
 
   @Field(() => String, {
     nullable: true,

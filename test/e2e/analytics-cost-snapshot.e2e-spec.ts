@@ -31,7 +31,6 @@ describe('Order line cost snapshot (P8-A, e2e)', () => {
         id: `cost_prod_${variantSeq}`,
         name: `Cost item ${variantSeq}`,
         images: [],
-        isActive: true,
         status: 'PUBLISHED',
         variants: { create: { id, sku: `COST-${variantSeq}`, price: 10, basePrice: 10, costPrice } },
       },

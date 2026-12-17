@@ -199,7 +199,6 @@ describe('Analytics reports (P8-A, e2e)', () => {
           id: `ana_prod${index + 1}`,
           name: `Analytics product ${index + 1}`,
           images: [],
-          isActive: true,
           status: index === 1 ? 'ARCHIVED' : 'PUBLISHED',
           categoryId,
           variants: { create: { id: `ana_var${index + 1}`, sku: `ANA-${index + 1}`, price: 50, basePrice: 40 } },

@@ -116,7 +116,6 @@ describe('Analytics revenue (e2e)', () => {
           create: { id: VARIANT_OF[NOVEL], sku: 'ANALYTICS-NOVEL', price: 30, basePrice: 30 },
         },
         images: ['novel.jpg'],
-        isActive: true,
         status: 'PUBLISHED',
         categoryId: 'analytics_books',
         brandId: 'seed_brand',

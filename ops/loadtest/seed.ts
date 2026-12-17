@@ -199,7 +199,6 @@ async function seedCatalogue(defaultLocationId: string, currency: Prisma.PriceCh
       slug: productSlug(i),
       description: `${name}: a load-test product in ${CATEGORY_NAMES[category]}. Durable, affordable and sold across Ghana.`,
       shortDescription: `${name} for everyday use`,
-      isActive: true,
       status: 'PUBLISHED',
       publishedAt: new Date(Date.now() - between(1, 365) * DAY_MS),
       categoryId: `load_cat_${category}`,

@@ -7,6 +7,7 @@ import {
   describeProblems,
 } from '../../product-types/domain/attribute-validation';
 import { sellingPrice } from '../../tax/tax-inclusive-price';
+import { initialProductStatusRefusal, productStatusRefusal } from '../../products/product-status';
 import {
   ImportColumns,
   ParsedRow,
@@ -109,7 +110,7 @@ export interface ExistingProduct {
   shortDescription: string | null;
   productTypeId: string;
   isTaxable: boolean;
-  status: ProductStatus | null;
+  status: ProductStatus;
   attributes: Prisma.JsonValue;
   categoryId: string | null;
   subcategoryId: string | null;
@@ -297,8 +298,17 @@ export function planProductGroup(rows: readonly ParsedRow[], facts: CatalogueFac
   if (merged.short_description) data.shortDescription = merged.short_description.value;
   if (merged.status) {
     const status = merged.status.value.toUpperCase() as ProductStatus;
-    if (Object.values(ProductStatus).includes(status)) data.status = status;
-    else fail(rowOf('status'), `status must be one of ${Object.values(ProductStatus).join(', ')}`);
+    if (!Object.values(ProductStatus).includes(status)) {
+      fail(rowOf('status'), `status must be one of ${Object.values(ProductStatus).join(', ')}`);
+    } else {
+      const refusal = !existing
+        ? initialProductStatusRefusal(status)
+        : status === existing.status
+          ? null
+          : productStatusRefusal(existing.status, status);
+      if (refusal) fail(rowOf('status'), refusal);
+      else data.status = status;
+    }
   }
   let isTaxable = existing?.isTaxable ?? false;
   if (merged.is_taxable) {

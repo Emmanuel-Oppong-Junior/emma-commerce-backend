@@ -150,7 +150,6 @@ const mockProduct = {
   id: 'prod1',
   name: 'T-Shirt',
   currency: 'GHS',
-  isActive: true,
   status: 'PUBLISHED',
   categoryId: 'cat1',
   isTaxable: false,
@@ -929,7 +928,7 @@ describe('OrdersService', () => {
 
     it.each([
       ['a variant of an unpublished product', { product: { ...mockProduct, status: 'DRAFT' } }, 'is not on sale'],
-      ['a variant of an inactive product', { product: { ...mockProduct, isActive: false } }, 'is not on sale'],
+      ['a variant of an archived product', { product: { ...mockProduct, status: 'ARCHIVED' } }, 'is not on sale'],
       ['an archived variant', { isActive: false }, 'is no longer sold'],
     ])('rejects checkout of %s, without reserving stock', async (_case, change, reason) => {
       mockCartService.getCartOrThrow.mockResolvedValue(mockCart);

@@ -500,7 +500,7 @@ export class OrdersRepository {
   async lockSellableVariant(tx: Prisma.TransactionClient, variantId: string): Promise<boolean> {
     const rows = await tx.$queryRaw<{ id: string }[]>`
       SELECT v.id FROM "Variant" v JOIN "Product" p ON p.id = v."productId"
-      WHERE v.id = ${variantId} AND v."isActive" AND p."isActive" AND p.status = 'PUBLISHED'
+      WHERE v.id = ${variantId} AND v."isActive" AND p.status = 'PUBLISHED'
       FOR SHARE OF v, p`;
     return rows.length === 1;
   }

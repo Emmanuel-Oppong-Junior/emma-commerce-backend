@@ -35,7 +35,6 @@ describe('Stock ledger: reservations and movements (P1-N.2, e2e)', () => {
         id: `ledger_prod_${variantSeq}`,
         name: `Ledger item ${variantSeq}`,
         images: [],
-        isActive: true,
         status: 'PUBLISHED',
         variants: { create: { id, sku: `LEDGER-${variantSeq}`, price: 10, basePrice: 10, lowStockThreshold } },
       },
