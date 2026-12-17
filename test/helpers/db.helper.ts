@@ -80,6 +80,7 @@ export async function resetDb(prisma: PrismaService): Promise<void> {
   await prisma.banner.deleteMany();
   await prisma.collection.deleteMany();
   await prisma.pathRedirect.deleteMany();
+  await prisma.contentPage.deleteMany();
 
   // Catalogue
   await prisma.priceList.deleteMany();

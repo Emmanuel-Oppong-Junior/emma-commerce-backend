@@ -4568,6 +4568,8 @@ Staff: `homepageSections` (`content.view`, all), `createHomepageSection(input: {
 
 **Path redirects.** `resolvePath(path)` (public): `{ toPath statusCode }` after following up to 10 redirects (query and trailing `/` of the asked path ignored), `301` only when every hop is permanent, else `302`; null when no redirect starts there. Staff: `pathRedirects` (`content.view`), `createPathRedirect(input: { fromPath toPath statusCode })` (`content.manage`; internal paths only, `fromPath` without query; `statusCode` 301 (default) or 302; `fromPath` already redirecting: `CONFLICT`; a loop: `CONFLICT` with `reason: REDIRECT_LOOP`), `deletePathRedirect(id)`.
 
+**Content pages (P10-K.6, UAT-017).** Terms, privacy (Data Protection Act), returns, delivery, FAQ, about and any other page the store writes, each at its own storefront path. `contentPage(path)` (public, optional sign-in): the live page at the path (trailing `/` ignored) as `ContentPage { id path title body metaTitle metaDescription isActive startsAt endsAt createdAt updatedAt }`, or null; `contentPages` (public): every live page by path, for footer links. `body` is markdown under the homepage RICH_TEXT rules (headings, emphasis, lists, links to an internal path or an https URL; no HTML, images or control characters), up to 50,000 characters: render it as markdown with HTML off. A page is live when `isActive` and inside its schedule (`startsAt` <= now < `endsAt`). Staff: `adminContentPages` (`content.view`), `createContentPage(input: { path title body metaTitle metaDescription isActive startsAt endsAt })`, `updateContentPage(id, input)` (any of those fields; null on `path`, `title`, `body` or `isActive` is `BAD_REQUEST`), `deleteContentPage(id)` (`content.manage`, audited; the body is audited by length). `path`: an internal path, no query or fragment, not `/`, unique (`CONFLICT`); a bad path, body or schedule is `BAD_REQUEST`. Suggested paths: `/terms`, `/privacy`, `/returns`, `/delivery`, `/faq`, `/about`. A path redirect from the same path wins if the storefront checks `resolvePath` first; do not create both.
+
 
 ---
 
@@ -4643,12 +4645,12 @@ P9-C. No schema change and nothing breaking: POST requests behave as before. Wha
 |---|---|
 | Products | `products`, `product`, `productBySlug`, `productFacets`, `searchSuggestions` |
 | Categories and brands | `categories`, `category`, `categoryBySlug`, `subCategories`, `subCategory`, `subCategoryBySlug`, `brands`, `brand`, `brandBySlug` |
-| Content | `collections`, `collection`, `homepage`, `banners`, `resolveSlug`, `resolvePath` |
+| Content | `collections`, `collection`, `homepage`, `banners`, `resolveSlug`, `resolvePath`, `contentPage`, `contentPages` |
 | Store | `storeFeatures`, `loyaltySettings` |
 
 Selecting any of these makes the response uncacheable even for a visitor: `Variant.customerPrice`, `Variant.priceTiers` (customer-specific), `Product.reviews` (use `productReviews` with POST), `Variant.priceHistory` and `Variant.stockLevels` (staff). So for cached product pages, query prices with `price`, `discountedPrice` and `appliedPromotion` (the visitor's view) anonymously, and fetch `customerPrice`/`priceTiers` separately with the customer's token. Mixing a public query with anything else in one document makes the whole response `private, no-store`.
 
-**Freshness.** At most 60 seconds (plus 30 seconds served stale while the CDN revalidates). Catalogue changes (products, variants and prices, stock running out or coming back, categories, brands, tags, product types, collections, banners, the homepage, slugs and redirects, promotions, store settings and features) also purge the CDN within a few seconds once a CDN is configured. Cacheable responses carry `Surrogate-Key` (space separated) and `Cache-Tag` (comma separated) headers naming what they show (`catalogue`, `product:<id>`, `products`, `category:<id>`, `homepage`, ...) and `Vary: Authorization`; the frontend can ignore them.
+**Freshness.** At most 60 seconds (plus 30 seconds served stale while the CDN revalidates). Catalogue changes (products, variants and prices, stock running out or coming back, categories, brands, tags, product types, collections, banners, content pages, the homepage, slugs and redirects, promotions, store settings and features) also purge the CDN within a few seconds once a CDN is configured. Cacheable responses carry `Surrogate-Key` (space separated) and `Cache-Tag` (comma separated) headers naming what they show (`catalogue`, `product:<id>`, `products`, `category:<id>`, `homepage`, ...) and `Vary: Authorization`; the frontend can ignore them.
 
 ---
 

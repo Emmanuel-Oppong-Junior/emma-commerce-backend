@@ -1180,6 +1180,34 @@ enum ConsentSource {
   STAFF_REQUEST
 }
 
+"""
+A storefront content page (P10-K.6): terms, privacy, returns, delivery, FAQ, about, read by its path
+"""
+type ContentPage {
+  """
+  Markdown: render with HTML off. No HTML or images; links go to an internal path or an https URL
+  """
+  body: String!
+  createdAt: DateTime!
+
+  """Exclusive"""
+  endsAt: DateTime
+  id: ID!
+  isActive: Boolean!
+
+  """Page description for search engines"""
+  metaDescription: String
+
+  """Page title for search engines"""
+  metaTitle: String
+
+  """Storefront path, e.g. /terms (no query, no trailing "/"); unique"""
+  path: String!
+  startsAt: DateTime
+  title: String!
+  updatedAt: DateTime!
+}
+
 """A customer report, without the reporter"""
 type ContentReport {
   createdAt: DateTime!
@@ -1568,6 +1596,36 @@ input CreateCollectionInput {
 
   """Cannot change later"""
   type: CollectionType!
+}
+
+input CreateContentPageInput {
+  """
+  Markdown, 1-50000 characters, under the homepage RICH_TEXT rules: headings, emphasis, lists and links to an internal path or an https URL; no HTML, images or control characters
+  """
+  body: String!
+
+  """Live until just before this instant (after startsAt); null: open-ended"""
+  endsAt: DateTime
+
+  """Shown to customers inside its schedule; default true"""
+  isActive: Boolean
+
+  """Max 320 characters"""
+  metaDescription: String
+
+  """Max 120 characters"""
+  metaTitle: String
+
+  """
+  Storefront path: an internal path starting with one "/", no query or fragment, max 500 characters, not "/"; a trailing "/" is dropped. Unique
+  """
+  path: String!
+
+  """Live from this instant; null: at once"""
+  startsAt: DateTime
+
+  """Max 200 characters"""
+  title: String!
 }
 
 input CreateCouponCodeInput {
@@ -3666,6 +3724,11 @@ type Mutation {
   """Admin: create a collection (audited)"""
   createCollection(input: CreateCollectionInput!): Collection!
 
+  """
+  Admin: create a content page (audited). BAD_REQUEST for a path that is not internal or a body that breaks the markdown rules; CONFLICT when the path is taken
+  """
+  createContentPage(input: CreateContentPageInput!): ContentPage!
+
   """Admin: add a coupon code that unlocks a promotion"""
   createCouponCode(input: CreateCouponCodeInput!): CouponCode!
 
@@ -3789,6 +3852,9 @@ type Mutation {
   Admin: delete a collection (audited); banners linking to it lose their link, homepage sections showing it stop showing
   """
   deleteCollection(id: ID!): Collection!
+
+  """Admin: delete a content page (audited)"""
+  deleteContentPage(id: ID!): ContentPage!
 
   """Admin: delete a coupon code no order has used (deactivate a used one)"""
   deleteCouponCode(id: ID!): CouponCode!
@@ -4309,6 +4375,9 @@ type Mutation {
   Admin: change a collection (audited); a new slug keeps the old one as a redirect
   """
   updateCollection(id: ID!, input: UpdateCollectionInput!): Collection!
+
+  """Admin: change a content page (audited)"""
+  updateContentPage(id: ID!, input: UpdateContentPageInput!): ContentPage!
 
   """Admin: change a coupon code"""
   updateCouponCode(id: ID!, input: UpdateCouponCodeInput!): CouponCode!
@@ -6151,6 +6220,9 @@ type Query {
   """Admin: every collection, live or not, by name"""
   adminCollections: [Collection!]!
 
+  """Admin: every content page, live or not, by path"""
+  adminContentPages: [ContentPage!]!
+
   """Admin: a product in any status"""
   adminProduct(productId: String!): Product
 
@@ -6277,6 +6349,14 @@ type Query {
 
   """The live collections by name (at most 100)"""
   collections: [Collection!]!
+
+  """
+  The live content page at a storefront path (e.g. /terms, /privacy; trailing "/" ignored); null when there is none
+  """
+  contentPage(path: String!): ContentPage
+
+  """Every live content page, by path (for footer links)"""
+  contentPages: [ContentPage!]!
 
   """
   The checkout funnel per day, week or month. BAD_REQUEST for a day that does not exist, a last day before the first or more than 731 days
@@ -9652,6 +9732,36 @@ input UpdateCollectionInput {
 
   """Live from this instant; null: at once"""
   startsAt: DateTime
+}
+
+input UpdateContentPageInput {
+  """
+  Markdown, 1-50000 characters, under the homepage RICH_TEXT rules: headings, emphasis, lists and links to an internal path or an https URL; no HTML, images or control characters
+  """
+  body: String
+
+  """Live until just before this instant (after startsAt); null: open-ended"""
+  endsAt: DateTime
+
+  """Shown to customers inside its schedule; default true"""
+  isActive: Boolean
+
+  """Max 320 characters"""
+  metaDescription: String
+
+  """Max 120 characters"""
+  metaTitle: String
+
+  """
+  Storefront path: an internal path starting with one "/", no query or fragment, max 500 characters, not "/"; a trailing "/" is dropped. Unique
+  """
+  path: String
+
+  """Live from this instant; null: at once"""
+  startsAt: DateTime
+
+  """Max 200 characters"""
+  title: String
 }
 
 """

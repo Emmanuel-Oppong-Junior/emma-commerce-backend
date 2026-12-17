@@ -103,13 +103,13 @@ const REFERENCE_LINK = /^\s*\[[^\]]+\]:\s*<?(\S*?)>?(\s|$)/gm;
 
 /**
  * Why the text is not acceptable rich text, or null. Allowed: plain text with limited markdown (headings, bold,
- * italics, lists, line breaks and links to an internal path or an https URL), 1-5000 characters. Refused: HTML,
- * images, control characters and any other link target (javascript:, http:, data:, "//host"). Clients render it as
- * markdown with HTML off.
+ * italics, lists, line breaks and links to an internal path or an https URL), 1-5000 characters (`maxLength`: content
+ * pages allow more, P10-K.6). Refused: HTML, images, control characters and any other link target (javascript:, http:,
+ * data:, "//host"). Clients render it as markdown with HTML off.
  */
-export function richTextProblem(text: string): string | null {
+export function richTextProblem(text: string, maxLength = MAX_RICH_TEXT_LENGTH): string | null {
   if (!text) return 'A RICH_TEXT section needs text';
-  if (text.length > MAX_RICH_TEXT_LENGTH) return `text is longer than ${MAX_RICH_TEXT_LENGTH} characters`;
+  if (text.length > maxLength) return `text is longer than ${maxLength} characters`;
   if (CONTROL.test(text)) return 'text must not contain control characters';
   if (HTML.test(text)) return 'text must not contain HTML; use markdown';
   if (text.includes('![')) return 'text must not contain images';

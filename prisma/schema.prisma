@@ -3140,6 +3140,23 @@ model CollectionProduct {
 /// A promotional image in a storefront slot (P8-C). Customers see it while active and inside its schedule, by position
 /// within its placement. At most one link (CHECK): a product, category, collection, internal path or https URL; a
 /// linked product, category or collection that is deleted leaves the banner without a link.
+/// Storefront content pages (P10-K.6, UAT-017): terms, privacy, returns, delivery, FAQ, about, read by path
+model ContentPage {
+  id              String    @id @default(cuid())
+  /// Internal storefront path without query or trailing "/", e.g. /terms
+  path            String    @unique @db.VarChar(500)
+  title           String    @db.VarChar(200)
+  /// Markdown under the RICH_TEXT rules (no HTML or images; internal or https links), at most 50,000 characters
+  body            String
+  metaTitle       String?   @db.VarChar(120)
+  metaDescription String?   @db.VarChar(320)
+  isActive        Boolean   @default(true)
+  startsAt        DateTime?
+  endsAt          DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+}
+
 model Banner {
   id               String      @id @default(cuid())
   title            String      @db.VarChar(120)

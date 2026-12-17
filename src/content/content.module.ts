@@ -10,8 +10,10 @@ import { HomepageService } from './homepage/homepage.service';
 import { HomepageResolver } from './homepage/homepage.resolver';
 import { PathRedirectsService } from './redirects/path-redirects.service';
 import { PathRedirectsResolver } from './redirects/path-redirects.resolver';
+import { ContentPagesService } from './pages/content-pages.service';
+import { ContentPagesResolver } from './pages/content-pages.resolver';
 
-// Storefront content (P8-C): collections, banners, homepage sections and path redirects. Public reads are not cached:
+// Storefront content (P8-C): collections, banners, homepage sections, path redirects and content pages (P10-K.6). Public reads are not cached:
 // the homepage resolves products whose visibility changes outside this module, so a cached copy could show a product
 // that was just unpublished.
 @Module({
@@ -25,6 +27,8 @@ import { PathRedirectsResolver } from './redirects/path-redirects.resolver';
     HomepageResolver,
     PathRedirectsService,
     PathRedirectsResolver,
+    ContentPagesService,
+    ContentPagesResolver,
   ],
 })
 export class ContentModule {}

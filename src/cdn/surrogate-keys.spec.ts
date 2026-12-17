@@ -71,6 +71,7 @@ describe('surrogate keys', () => {
       ['product-type', ['product-type:c1', 'product-types', 'products']],
       ['collection', ['collection:c1', 'collections', 'slugs']],
       ['banner', ['banner:c1', 'banners']],
+      ['content-page', ['content-page:c1', 'content-pages']],
     ] as const)('purges the entity, its family and dependants for a %s change', (reason, keys) => {
       expect(purgeKeysFor(reason, ['c1']).sort()).toEqual([...keys].sort());
     });
