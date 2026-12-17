@@ -32,6 +32,7 @@ export function renderReceiptHtml(receipt: OrderReceipt): string {
 ${receipt.storeAddress && markup`<p>${receipt.storeAddress}</p>`}
 ${receipt.storePhone && markup`<p>Tel: ${receipt.storePhone}</p>`}
 ${receipt.storeTin && markup`<p>TIN: ${receipt.storeTin}</p>`}
+${receipt.invoiceNumber !== null && markup`<p>${receipt.storeVatRegistered ? 'Tax invoice' : 'Invoice'} no. ${receipt.invoiceNumber}</p>`}
 <p>Receipt for order #${receipt.orderNumber}</p>
 <p>${TIMESTAMP.format(receipt.issuedAt)}</p>
 ${receipt.customerName && markup`<p>Customer: ${receipt.customerName}</p>`}
@@ -45,8 +46,11 @@ ${receipt.lines.map(
     }</td><td>${line.quantity}</td><td class="amount">${money(line.unitPrice)}</td><td class="amount">${money(line.lineTotal)}</td></tr>`,
 )}
 ${total('Subtotal', receipt.subtotal)}
-${receipt.discountTotal?.gt(0) && total('Discounts', receipt.discountTotal.neg())}
+${receipt.discounts.filter((discount) => !discount.onDelivery).map((discount) => total(discount.label, discount.amount))}
 ${receipt.shippingTotal?.gt(0) && total('Delivery', receipt.shippingTotal)}
+${receipt.discounts
+  .filter((discount) => discount.onDelivery)
+  .map((discount) => total(`Delivery incl. ${discount.label}`, discount.amount))}
 ${total('Total', receipt.grandTotal)}
 ${receipt.taxes.map(
   (tax) =>

@@ -18,6 +18,7 @@ export class OrderReceiptRepository {
         where: { id: orderId },
         include: {
           items: { include: { taxLines: { orderBy: { name: 'asc' } } }, orderBy: { id: 'asc' } },
+          adjustments: { orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] },
           placedBy: withCashier ? { select: { name: true } } : false,
           paymentIntent: {
             select: {
@@ -38,6 +39,7 @@ export class OrderReceiptRepository {
     return {
       order,
       items: order.items,
+      adjustments: order.adjustments,
       store,
       payment: {
         provider: attempt.provider,

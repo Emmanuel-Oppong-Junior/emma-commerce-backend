@@ -28,6 +28,8 @@ import { OrderCompletionModule } from './completion/order-completion.module';
 import { OrderReceiptRepository } from './receipt/order-receipt.repository';
 import { OrderReceiptResolver } from './receipt/order-receipt.resolver';
 import { CartSummaryResolver, GuestCartSummaryResolver } from './cart-summary.resolver';
+import { BuyAgainService } from './buy-again/buy-again.service';
+import { BuyAgainResolver } from './buy-again/buy-again.resolver';
 
 @Module({
   providers: [
@@ -46,6 +48,8 @@ import { CartSummaryResolver, GuestCartSummaryResolver } from './cart-summary.re
     OrderReceiptResolver,
     CartSummaryResolver,
     GuestCartSummaryResolver,
+    BuyAgainService,
+    BuyAgainResolver,
   ],
   imports: [
     CartModule,

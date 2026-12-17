@@ -28,6 +28,7 @@ Mutation askProductQuestion              customer only
 Mutation assignShipmentItemSerials       permission: order.fulfil
 Mutation assignShipmentRider             permission: order.fulfil
 Mutation assignStaffRole                 permission: staff.manage; step-up
+Mutation buyAgain                        customer only
 Mutation cancelCatalogImport             permission: catalog.import
 Mutation cancelOrder                     customer only
 Mutation cancelPurchaseOrder             permission: purchasing.manage

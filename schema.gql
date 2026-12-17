@@ -439,6 +439,24 @@ type Brand {
   updatedAt: DateTime!
 }
 
+"""A variant of the past order, with the units ordered"""
+type BuyAgainLine {
+  """The product name when ordered"""
+  productName: String!
+  quantity: Int!
+  sku: String
+  variantId: ID!
+}
+
+"""What buyAgain put back in the cart and what it could not"""
+type BuyAgainResult {
+  added: [BuyAgainLine!]!
+
+  """The cart now; null when nothing was added and there is no cart"""
+  cart: Cart
+  skipped: [SkippedBuyAgainLine!]!
+}
+
 input CancelPurchaseOrderInput {
   reason: String
 }
@@ -3572,6 +3590,11 @@ type Mutation {
   """
   assignStaffRole(roleKey: String!, userId: ID!): StaffMember!
 
+  """
+  Buy again (P10-O.5): adds each variant of the customer's own past order to their cart with the quantity ordered, with the checks of addToCart; the lines it refuses are listed in skipped with the reason. NOT_FOUND for an order that is not theirs
+  """
+  buyAgain(orderId: ID!): BuyAgainResult!
+
   """Staff (catalog.import): cancels a queued or validated catalogue import"""
   cancelCatalogImport(id: ID!): ImportJob!
 
@@ -4854,7 +4877,7 @@ enum OrderPaymentStatus {
 }
 
 """
-The receipt of a paid order (P10-W.1): from the order snapshot as placed, never re-priced. A VAT invoice with its own numbering comes later (P10-O.5)
+The receipt and invoice of a paid order (P10-W.1, P10-O.5): from the order snapshot as placed, never re-priced, numbered with the invoice number its payment took
 """
 type OrderReceipt {
   """Cash at the counter: what the customer handed over"""
@@ -4871,10 +4894,18 @@ type OrderReceipt {
   """The order's contact name (account name or walk-in name)"""
   customerName: String
   discountTotal: Money
+
+  """Each promotion, coupon and the points, named (P10-O.5)"""
+  discounts: [OrderReceiptDiscount!]!
   grandTotal: Money!
 
   """The receipt as a printable HTML document (every value escaped)"""
   html: String!
+
+  """
+  The invoice number (P10-O.5): the store's next one, taken without gaps when the payment was accepted; a tax invoice when storeVatRegistered
+  """
+  invoiceNumber: Int
 
   """When it was paid: the cash collection time, else the payment time"""
   issuedAt: DateTime!
@@ -4887,6 +4918,9 @@ type OrderReceipt {
   The payer's mobile money reference at the counter, or the online payment reference
   """
   paymentReference: String
+
+  """When the order was placed"""
+  placedAt: DateTime!
   shippingTotal: Money
 
   """Street, area, town and region; null when the store has none"""
@@ -4902,6 +4936,25 @@ type OrderReceipt {
   subtotal: Money
   taxTotal: Money
   taxes: [OrderReceiptTax!]!
+}
+
+"""
+A discount on the receipt: a promotion summed over the lines it reduced, or the points
+"""
+type OrderReceiptDiscount {
+  """Negative"""
+  amount: Money!
+
+  """The coupon code that unlocked it"""
+  code: String
+
+  """
+  The promotion's name when ordered; "Loyalty points" for redeemed points
+  """
+  label: String!
+
+  """Taken off the delivery fee (already in shippingTotal), not the goods"""
+  onDelivery: Boolean!
 }
 
 type OrderReceiptLine {
@@ -8586,6 +8639,19 @@ input SignUpInput {
   A friend's referral code (P6-L.2; case, spaces and hyphens ignored): both get loyalty points when your first order completes. BAD_REQUEST with reason INVALID_REFERRAL_CODE, FORBIDDEN with reason VELOCITY_LIMIT; no account is created then
   """
   referralCode: String
+}
+
+type SkippedBuyAgainLine {
+  """The product name when ordered"""
+  productName: String!
+  quantity: Int!
+
+  """
+  Why it was not added: addToCart's refusal (gone, no longer sold, not enough stock)
+  """
+  reason: String!
+  sku: String
+  variantId: ID!
 }
 
 """

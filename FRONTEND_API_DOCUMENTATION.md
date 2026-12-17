@@ -2263,11 +2263,14 @@ On any order the viewer may read (customers their own, staff with `order.view`),
 ```graphql
 type OrderReceipt {
   orderId: ID! orderNumber: Int! issuedAt: DateTime!          # issuedAt: when it was paid
+  invoiceNumber: Int                   # P10-O.5: the store's invoice number (a tax invoice when storeVatRegistered)
+  placedAt: DateTime!                  # P10-O.5: when the order was placed
   storeLegalName: String! storeTradingName: String! storeTin: String storeVatRegistered: Boolean!
   storeAddress: String storePhone: String storeEmail: String
   customerName: String
   cashierName: String                  # staff with order.view only (FORBIDDEN for customers: do not select it)
   lines: [OrderReceiptLine!]!          # productName sku quantity unitPrice unitDiscount lineTotal tax (Money, tax included)
+  discounts: [OrderReceiptDiscount!]!  # P10-O.5: label (promotion name, coupon code or "Loyalty points"), code, onDelivery, amount (negative); each promotion once
   taxes: [OrderReceiptTax!]!           # name rate amount, summed over the lines
   subtotal: Money discountTotal: Money shippingTotal: Money taxTotal: Money grandTotal: Money!
   paymentMethod: ReceiptPaymentMethod! # CASH | MOBILE_MONEY | CARD | CASH_ON_DELIVERY | ONLINE
@@ -2276,7 +2279,13 @@ type OrderReceipt {
   html: String!                        # printable HTML, every value escaped; names the cashier only for staff
 }
 ```
-A VAT invoice with its own numbering comes later (P10-O.5).
+**Invoice numbers (P10-O.5):** every order gets the store's next invoice number (1, 2, 3, ... without gaps, separate from order numbers) in the transaction that accepts its payment, whichever way it is paid: online, cash on delivery, at the counter. Orders paid before were numbered in the order of their payment. The html is headed "Tax invoice no. N" for a VAT-registered store (`StoreSettings.vatRegistered`), "Invoice no. N" otherwise, lists each discount by name and stays the printable document (print or save as PDF in the browser; no server PDF).
+
+#### `buyAgain` (P10-O.5)
+- **Type**: Mutation · **Auth**: customer only (`@CustomerOnly`; staff get `FORBIDDEN`)
+- **Args**: `orderId: ID!` (one of the caller's orders, any status; another's or unknown: `NOT_FOUND`)
+- **Response**: `BuyAgainResult! { cart: Cart; added: [BuyAgainLine!]!; skipped: [SkippedBuyAgainLine!]! }` with `BuyAgainLine { variantId productName sku quantity }` and `SkippedBuyAgainLine` adding `reason`.
+- **Behaviour**: each variant of the order (its lines summed) is added to the cart with the quantity ordered through `addToCart` (added to a line already there), so the same checks apply; a variant it refuses (gone, no longer sold, not enough stock for the whole quantity) is listed in `skipped` with `addToCart`'s message and the rest still go in. Prices are today's (show `cart.summary`).
 
 **Breaking changes (P10-W.1)** `[breaking-api]`: `Order.contactPhone` is nullable (null on a counter sale to an anonymous walk-in). `OrderPaymentMethod` gains `IN_STORE` (checkout refuses it: `BAD_REQUEST` `PAYMENT_METHOD_UNAVAILABLE`); `PaymentProvider` gains `IN_STORE` (stores cannot configure it for card or mobile money). New permission `order.counter_sale` (Owner, Manager, Cashier).
 
