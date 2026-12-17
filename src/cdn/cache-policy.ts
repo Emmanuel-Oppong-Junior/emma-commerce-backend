@@ -56,6 +56,8 @@ export const PUBLIC_TYPES: ReadonlySet<string> = new Set([
   'PriceRange',
   'Money',
   'PublicPromotion',
+  'VariantOffer',
+  'VariantOfferTier',
   'ProductRating',
   'RatingBucket',
   'ProductType',

@@ -4,6 +4,7 @@ import { OutboxService } from '../../outbox/outbox.service';
 import { DomainEventPayloads } from '../../outbox/domain-events';
 import { LowStockAlertsRepository } from './low-stock-alerts.repository';
 import { DigestSection, digestSections, planDigest } from './low-stock-digest';
+import { LowStockLine } from './entities/low-stock-line.entity';
 
 export const LOW_STOCK_DIGEST_LOCK_KEY = 70_412_005;
 const MAX_RUN_MS = 2 * 60 * 1000;
@@ -14,6 +15,8 @@ export interface DigestRun {
   listed: number;
   dropped: number;
   recipients: number;
+  /** Still low but kept PENDING because no active staff member holds inventory.alerts */
+  held: number;
 }
 
 /**
@@ -35,7 +38,9 @@ export class LowStockAlertsService {
 
   /**
    * Lists the pending alerts still low under `digestId`, drops the recovered ones and records one
-   * `inventory.low_stock_digest.v1` per recipient, in one transaction. Null when another run holds the lock.
+   * `inventory.low_stock_digest.v1` per recipient, in one transaction. With no recipient the alerts still low stay
+   * PENDING for a later digest (and the staff low-stock list), never used up unseen. Null when another run holds the
+   * lock.
    */
   async sendDigest(digestId: string, now: Date): Promise<DigestRun | null> {
     return this.prisma.$transaction(
@@ -49,9 +54,11 @@ export class LowStockAlertsService {
             now,
           );
         }
-        if (plan.send.length === 0) return { digestId: null, listed: 0, dropped: plan.drop.length, recipients: 0 };
-        await this.repository.markSent(tx, digestId, plan.send, now);
+        const unsent = { digestId: null, listed: 0, dropped: plan.drop.length, recipients: 0 };
+        if (plan.send.length === 0) return { ...unsent, held: 0 };
         const recipients = await this.repository.alertRecipientIds(tx);
+        if (recipients.length === 0) return { ...unsent, held: plan.send.length };
+        await this.repository.markSent(tx, digestId, plan.send, now);
         for (const recipientId of recipients) {
           await this.outbox.record(tx, {
             type: 'inventory.low_stock_digest.v1',
@@ -59,10 +66,20 @@ export class LowStockAlertsService {
             payload: { digestId, recipientId },
           });
         }
-        return { digestId, listed: plan.send.length, dropped: plan.drop.length, recipients: recipients.length };
+        return {
+          digestId,
+          listed: plan.send.length,
+          dropped: plan.drop.length,
+          recipients: recipients.length,
+          held: 0,
+        };
       },
       { timeout: MAX_RUN_MS },
     );
+  }
+
+  lowStock(filter: { locationId?: string; first: number }): Promise<LowStockLine[]> {
+    return this.repository.lowStock(filter);
   }
 
   async digestSections(digestId: string): Promise<DigestSection[]> {

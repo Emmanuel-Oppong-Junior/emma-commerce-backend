@@ -184,6 +184,7 @@ Mutation setPickupLocationFulfilmentLocations permission: inventory.location.man
 Mutation setPriceListEntries             permission: pricelist.manage; step-up
 Mutation setProductStatus                permission: catalog.product.write
 Mutation setProductTypeReturnPolicy      permission: catalog.taxonomy.write
+Mutation setRelatedProducts              permission: catalog.product.write
 Mutation setShippingZoneCashOnDelivery   permission: payment.settings.manage; step-up
 Mutation setShippingZoneFulfilmentLocations permission: inventory.location.manage
 Mutation setStoreFeature                 permission: store.features.manage; step-up
@@ -260,6 +261,7 @@ Query adminCollections                   permission: content.view
 Query adminContentPages                  permission: content.view
 Query adminProduct                       permission: catalog.product.read
 Query adminProducts                      permission: catalog.product.read
+Query adminRelatedProducts               permission: catalog.product.read
 Query auditLog                           permission: audit.view
 Query availablePaymentMethods            public
 Query banners                            public, optional sign-in
@@ -305,6 +307,7 @@ Query guestOrder                         public
 Query homepage                           public, optional sign-in
 Query homepageSections                   permission: content.view
 Query inventoryValuation                 permission: report.view + inventory.cost.view
+Query lowStock                           permission: inventory.view
 Query loyaltySettings                    public
 Query marginReport                       permission: report.view + inventory.cost.view
 Query myDataExport                       authenticated

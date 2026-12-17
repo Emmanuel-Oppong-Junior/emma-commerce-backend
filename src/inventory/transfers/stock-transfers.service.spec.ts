@@ -26,6 +26,7 @@ describe('StockTransfersService', () => {
       findById: jest.fn(),
       findByIdOrThrow: jest.fn(),
       findLocation: jest.fn().mockResolvedValue({ name: 'x', isActive: true }),
+      lockLocation: jest.fn().mockResolvedValue({ name: 'x', isActive: true }),
       existingVariantIds: jest.fn().mockResolvedValue(['v1']),
       create: jest.fn().mockResolvedValue(transfer('DRAFT')),
       transition: jest.fn().mockResolvedValue(true),
@@ -131,6 +132,17 @@ describe('StockTransfersService', () => {
 
       await expect(service.dispatch('nope', 'clerk')).rejects.toThrow(NotFoundException);
     });
+
+    it('refuses to dispatch when the source or destination was deactivated after the draft (UAT-085)', async () => {
+      repository.lockLocation.mockImplementation(async (_tx, id: string) => ({ name: id, isActive: id !== 'branch' }));
+
+      await expect(service.dispatch('t1', 'clerk')).rejects.toMatchObject({
+        response: { extensions: { reason: 'LOCATION_INACTIVE' } },
+      });
+      expect(repository.lockLocation).toHaveBeenCalledWith(tx, 'main');
+      expect(repository.lockLocation).toHaveBeenCalledWith(tx, 'branch');
+      expect(ledger.transferOut).not.toHaveBeenCalled();
+    });
   });
 
   describe('receive', () => {
@@ -176,6 +188,23 @@ describe('StockTransfersService', () => {
         }),
         tx,
       );
+    });
+
+    it('refuses to receive at a deactivated destination (UAT-085)', async () => {
+      repository.lockLocation.mockResolvedValue({ name: 'Branch', isActive: false });
+
+      await expect(
+        service.receive(
+          't1',
+          [
+            { variantId: 'v1', receivedQuantity: 5 },
+            { variantId: 'v2', receivedQuantity: 2 },
+          ],
+          'clerk',
+        ),
+      ).rejects.toMatchObject({ response: { extensions: { reason: 'LOCATION_INACTIVE' } } });
+      expect(repository.lockLocation).toHaveBeenCalledWith(tx, 'branch');
+      expect(ledger.transferIn).not.toHaveBeenCalled();
     });
 
     it('writes no movement for a line where nothing arrived', async () => {

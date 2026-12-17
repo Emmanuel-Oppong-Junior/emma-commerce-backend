@@ -52,10 +52,13 @@ export interface VarianceTotals {
   shortageValue: Decimal;
   surplusValue: Decimal;
   netVarianceValue: Decimal;
-  /** At cost, over the lines whose cost is known */
-  shortageCostValue: Decimal;
-  surplusCostValue: Decimal;
-  netVarianceCostValue: Decimal;
+  /** At cost, over the lines whose cost is known; null when every line it covers has an unknown cost */
+  shortageCostValue: Decimal | null;
+  surplusCostValue: Decimal | null;
+  netVarianceCostValue: Decimal | null;
+  /** Units of variance left out of the cost totals because their cost is unknown */
+  unknownCostShortageUnits: number;
+  unknownCostSurplusUnits: number;
 }
 
 export interface VarianceReport {
@@ -71,7 +74,7 @@ function isCounted(
 
 /**
  * The counted lines with their variance valued at the variant's current price and at its weighted-average cost
- * (P4-E.1; lines of unknown price or cost add nothing to those totals), and totals over the session. Uncounted lines are only counted: approval leaves their stock as it is.
+ * (P4-E.1; lines of unknown price or cost add nothing to those totals, and a cost total covering only lines of unknown cost is null, never 0.00: their units are counted apart), and totals over the session. Uncounted lines are only counted: approval leaves their stock as it is.
  */
 export function varianceReport(lines: StockTakeLineFacts[]): VarianceReport {
   const zero = new Decimal(0);
@@ -89,7 +92,13 @@ export function varianceReport(lines: StockTakeLineFacts[]): VarianceReport {
     shortageCostValue: zero,
     surplusCostValue: zero,
     netVarianceCostValue: zero,
+    unknownCostShortageUnits: 0,
+    unknownCostSurplusUnits: 0,
   };
+  let shortage = zero;
+  let surplus = zero;
+  let costedShortageLines = 0;
+  let costedSurplusLines = 0;
   const reported: VarianceReportLine[] = [];
   for (const line of lines) {
     if (!isCounted(line)) {
@@ -99,10 +108,16 @@ export function varianceReport(lines: StockTakeLineFacts[]): VarianceReport {
     totals.countedCount += 1;
     const varianceValue = line.unitPrice ? line.unitPrice.mul(line.variance) : null;
     const varianceCostValue = line.unitCost ? line.unitCost.mul(line.variance) : null;
-    if (varianceCostValue && line.variance < 0) {
-      totals.shortageCostValue = totals.shortageCostValue.sub(varianceCostValue);
-    } else if (varianceCostValue) {
-      totals.surplusCostValue = totals.surplusCostValue.add(varianceCostValue);
+    if (line.variance < 0 && varianceCostValue) {
+      shortage = shortage.sub(varianceCostValue);
+      costedShortageLines += 1;
+    } else if (line.variance < 0) {
+      totals.unknownCostShortageUnits -= line.variance;
+    } else if (line.variance > 0 && varianceCostValue) {
+      surplus = surplus.add(varianceCostValue);
+      costedSurplusLines += 1;
+    } else if (line.variance > 0) {
+      totals.unknownCostSurplusUnits += line.variance;
     }
     if (line.variance !== 0) totals.linesWithVariance += 1;
     if (line.variance < 0) {
@@ -129,7 +144,14 @@ export function varianceReport(lines: StockTakeLineFacts[]): VarianceReport {
   }
   totals.netVarianceUnits = totals.surplusUnits - totals.shortageUnits;
   totals.netVarianceValue = totals.surplusValue.sub(totals.shortageValue);
-  totals.netVarianceCostValue = totals.surplusCostValue.sub(totals.shortageCostValue);
+  const allShortagesUncosted = costedShortageLines === 0 && totals.unknownCostShortageUnits > 0;
+  const allSurplusesUncosted = costedSurplusLines === 0 && totals.unknownCostSurplusUnits > 0;
+  totals.shortageCostValue = allShortagesUncosted ? null : shortage;
+  totals.surplusCostValue = allSurplusesUncosted ? null : surplus;
+  totals.netVarianceCostValue =
+    costedShortageLines + costedSurplusLines === 0 && (allShortagesUncosted || allSurplusesUncosted)
+      ? null
+      : surplus.sub(shortage);
   return { lines: reported, totals };
 }
 

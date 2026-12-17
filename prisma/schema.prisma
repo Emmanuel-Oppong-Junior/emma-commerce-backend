@@ -442,6 +442,8 @@ model Product {
   wishlist         WishList[]
   questions        ProductQuestion[]
   recentlyViewedBy RecentlyViewedProduct[]
+  relations        ProductRelation[]        @relation("ProductRelations")
+  relatedBy        ProductRelation[]        @relation("ProductRelatedBy")
   brand            Brand?                   @relation(fields: [brandId], references: [id], onDelete: Restrict)
   brandId          String?
   /// Full-text document (P6-S.1, simple config): name weight A; brand, category, sub-category and tag names B;
@@ -456,6 +458,27 @@ model Product {
   @@index([attributes(ops: JsonbPathOps)], type: Gin)
   @@index([searchVector], type: Gin)
   @@index([name(ops: raw("gin_trgm_ops"))], type: Gin, map: "Product_name_trgm_idx")
+}
+
+/// A staff-curated link from a product page to another product (P10-C.5), in position order per kind. Customers see
+/// only links to PUBLISHED products. CHECKs: not the product itself, position >= 0.
+model ProductRelation {
+  productId        String
+  kind             ProductRelationKind
+  relatedProductId String
+  position         Int
+  createdAt        DateTime            @default(now())
+  product          Product             @relation("ProductRelations", fields: [productId], references: [id], onDelete: Cascade)
+  relatedProduct   Product             @relation("ProductRelatedBy", fields: [relatedProductId], references: [id], onDelete: Cascade)
+
+  @@id([productId, kind, relatedProductId])
+  @@unique([productId, kind, position])
+  @@index([relatedProductId])
+}
+
+enum ProductRelationKind {
+  RELATED
+  ACCESSORY
 }
 
 enum ProductStatus {

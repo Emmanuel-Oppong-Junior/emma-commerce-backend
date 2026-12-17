@@ -10,7 +10,10 @@ import { gqlRequest } from '../helpers/graphql.helper';
 import { resetDb, seedMinimal } from '../helpers/db.helper';
 import { signInAdmin, signUpUser } from '../helpers/auth.helper';
 
-type Body = { data?: Record<string, any>; errors?: { message: string; extensions?: { code?: string } }[] };
+type Body = {
+  data?: Record<string, any>;
+  errors?: { message: string; extensions?: { code?: string; reason?: string } }[];
+};
 
 const TRANSFER_FIELDS =
   'id status fromLocationId toLocationId dispatchedAt receivedAt lines { variantId quantity receivedQuantity variance varianceNote }';
@@ -30,6 +33,7 @@ describe('Stock transfers (P4-A.2, e2e)', () => {
   const gql = async (query: string, token = adminToken, variables?: Record<string, unknown>): Promise<Body> =>
     (await gqlRequest(app, query, variables, token).expect(200)).body as Body;
   const codeOf = (body: Body) => body.errors?.[0]?.extensions?.code;
+  const reasonOf = (body: Body) => body.errors?.[0]?.extensions?.reason;
 
   const staffMember = async (email: string, roleKey: string): Promise<string> => {
     const { accessToken } = await signUpUser(app, { email, password: 'Str0ng!Passw0rd', name: email.split('@')[0] });
@@ -300,6 +304,52 @@ describe('Stock transfers (P4-A.2, e2e)', () => {
     const deleted = await gql(`mutation { deleteStockLocation(id: "${freshId}") { id } }`);
 
     expect(codeOf(deleted)).toBe('CONFLICT');
+  });
+
+  it('refuses a second location with the same name, ignoring case and spacing (UAT-055)', async () => {
+    const duplicate = await gql('mutation { createStockLocation(input: { name: "  kumasi   BRANCH " }) { id } }');
+    const other = await gql('mutation { createStockLocation(input: { name: "Takoradi branch" }) { id } }');
+    const otherId = other.data!.createStockLocation.id as string;
+    const renamed = await gql(
+      `mutation { updateStockLocation(id: "${otherId}", input: { name: "Kumasi Branch" }) { id } }`,
+    );
+    const sameName = await gql(
+      `mutation { updateStockLocation(id: "${branchId}", input: { name: "Kumasi branch" }) { name } }`,
+    );
+
+    expect(codeOf(duplicate)).toBe('CONFLICT');
+    expect(reasonOf(duplicate)).toBe('LOCATION_NAME_TAKEN');
+    expect(reasonOf(renamed)).toBe('LOCATION_NAME_TAKEN');
+    expect(sameName.data!.updateStockLocation).toEqual({ name: 'Kumasi branch' });
+  });
+
+  it('refuses to dispatch to, or receive at, a location deactivated after the draft (UAT-085)', async () => {
+    const created = await gql('mutation { createStockLocation(input: { name: "Tema depot" }) { id } }');
+    const depotId = created.data!.createStockLocation.id as string;
+    const variantId = await newVariant({ [mainId]: 6 });
+    const setActive = (isActive: boolean) =>
+      gql(`mutation { updateStockLocation(id: "${depotId}", input: { isActive: ${isActive} }) { id } }`);
+
+    const toDepot = (await create([[variantId, 2]], clerkToken, mainId, depotId)).data!.createStockTransfer
+      .id as string;
+    await setActive(false);
+    const refused = await dispatch(toDepot);
+    const stillDraft = await gql(`{ stockTransfer(id: "${toDepot}") { status } }`);
+    await setActive(true);
+    const dispatched = await dispatch(toDepot);
+    await setActive(false);
+    const notReceived = await receive(toDepot);
+    await setActive(true);
+    const received = await receive(toDepot);
+
+    expect(codeOf(refused)).toBe('BAD_REQUEST');
+    expect(reasonOf(refused)).toBe('LOCATION_INACTIVE');
+    expect(stillDraft.data!.stockTransfer).toEqual({ status: 'DRAFT' });
+    expect(dispatched.data!.dispatchStockTransfer.status).toBe('DISPATCHED');
+    expect(reasonOf(notReceived)).toBe('LOCATION_INACTIVE');
+    expect(received.data!.receiveStockTransfer.status).toBe('RECEIVED');
+    expect(await levelAt(variantId, mainId)).toEqual({ onHand: 4, reserved: 0 });
+    expect(await levelAt(variantId, depotId)).toEqual({ onHand: 2, reserved: 0 });
   });
 
   it('leaves every stock level reconciled with its ledger', async () => {

@@ -109,6 +109,7 @@ describe('Buying variants (SKUs) end to end (e2e)', () => {
   it('shows the price range and stock of the active variants on the product and filters on them in SQL', async () => {
     const res = await gql(
       `{ product(productId: "${shirtId}") { priceRange { min ${M} max ${M} } totalStock inStock variants { sku } } }`,
+      adminToken,
     );
     const cheap = await gql(`{ products(filterArgs: { priceMax: "130.00" }) { edges { node { id } } } }`);
     const pricey = await gql(

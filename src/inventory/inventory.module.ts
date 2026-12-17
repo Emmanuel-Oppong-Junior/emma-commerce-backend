@@ -19,6 +19,7 @@ import { StockTransferLineResolver, StockTransfersResolver } from './transfers/s
 import { StockTakeRepository } from './stock-take/stock-take.repository';
 import { LowStockAlertsRepository } from './low-stock/low-stock-alerts.repository';
 import { LowStockAlertsService } from './low-stock/low-stock-alerts.service';
+import { LowStockResolver } from './low-stock/low-stock.resolver';
 import { StockTakeService } from './stock-take/stock-take.service';
 import { StockTakeLineCountLoader, StockTakeResolver } from './stock-take/stock-take.resolver';
 import { LotStockRepository } from './lots/lot-stock.repository';
@@ -52,6 +53,7 @@ import { SerialUnitsResolver } from './serials/serial-units.resolver';
     StockTakeLineCountLoader,
     LowStockAlertsRepository,
     LowStockAlertsService,
+    LowStockResolver,
     LotStockRepository,
     LotsService,
     LotsResolver,

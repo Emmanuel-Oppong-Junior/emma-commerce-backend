@@ -3,6 +3,7 @@ import { toMinorUnits } from '../commons/money/money';
 import {
   ANONYMOUS_CUSTOMER,
   displayPriceTiers,
+  displayQuantityOffers,
   displayUnitPromotions,
   CouponNotApplicableError,
   listPrice,
@@ -594,6 +595,56 @@ describe('price', () => {
 
       expect(money(stacked.unitDiscount)).toBe('14.50');
       expect(alone.applied.map((a) => a.promotion.id)).toEqual(['vip']);
+    });
+  });
+
+  describe('quantity offers on a product page (P10-C.5)', () => {
+    const unit = { variantId: 'v1', productId: 'p1', categoryId: 'c1', brandId: null };
+    const ids = (offers: ReturnType<typeof displayQuantityOffers>) => offers.map((offer) => offer.promotion.id);
+
+    it('shows the BXGY and item tier offers the variant buys into, by priority, and no simple or cart one', () => {
+      const offers = displayQuantityOffers(
+        unit,
+        [
+          tiered('volume', 'PERCENT', [[5, 10]], { priority: 2 }),
+          bxgy('b2g1', 2, 1, 100, { priority: 1 }),
+          pct('sale', 10),
+          tiered('spend', 'AMOUNT_OFF', [[100, 5]], { scope: 'CART', targetIds: [] }),
+          bxgy('other', 1, 1, 50, { targetIds: ['p2'] }),
+        ],
+        NOW,
+      );
+
+      expect(offers).toEqual([
+        expect.objectContaining({ rewardsThisVariant: true }),
+        expect.objectContaining({ rewardsThisVariant: false }),
+      ]);
+      expect(ids(offers)).toEqual(['b2g1', 'volume']);
+    });
+
+    it('tells whether the variant can be the reward of a BXGY', () => {
+      const [offer] = displayQuantityOffers(unit, [bxgy('phone-case', 1, 1, 50, { rewardTargetIds: ['p9'] })], NOW);
+
+      expect(offer).toMatchObject({ promotion: { id: 'phone-case' }, rewardsThisVariant: false });
+    });
+
+    it('hides coupon, ended, used-up and sold-out offers, and group or first-order ones from a visitor', () => {
+      const promotions = [
+        bxgy('coupon', 2, 1, 100, { requiresCoupon: true }),
+        bxgy('ended', 2, 1, 100, { endsAt: YESTERDAY }),
+        bxgy('used-up', 2, 1, 100, { usageLimit: 3, usedCount: 3 }),
+        bxgy('sold-out', 2, 1, 100, { unitCap: 4, unitsUsed: 4 }),
+        bxgy('vip', 2, 1, 100, { customerGroupIds: ['g1'] }),
+        bxgy('welcome', 2, 1, 100, { firstOrderOnly: true }),
+      ];
+
+      const visitor = displayQuantityOffers(unit, promotions, NOW);
+      const member = displayQuantityOffers(unit, promotions, NOW, { ...ANONYMOUS_CUSTOMER, groupIds: ['g1'] });
+      const returning = displayQuantityOffers(unit, promotions, NOW, { ...ANONYMOUS_CUSTOMER, hasPriorOrder: true });
+
+      expect(ids(visitor)).toEqual([]);
+      expect(ids(member)).toEqual(['vip', 'welcome']);
+      expect(ids(returning)).toEqual([]);
     });
   });
 

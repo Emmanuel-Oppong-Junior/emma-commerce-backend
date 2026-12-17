@@ -935,6 +935,49 @@ export function displayUnitPromotions(
   );
 }
 
+/** A quantity offer shown on a product page, and whether the variant's own units can be its reward units. */
+export interface DisplayedQuantityOffer {
+  promotion: PricingPromotion;
+  /** BXGY: units of this variant can also be the reward (always false for TIERED) */
+  rewardsThisVariant: boolean;
+}
+
+/**
+ * The BXGY and item TIERED promotions a product page shows for the variant: those it is a buy target of, open to the
+ * viewer by the same rule as displayUnitPromotions (automatic, live, uses and units left, audience; a visitor sees no
+ * first-order or group one). They take nothing off one unit: the saving depends on the cart, so checkout prices it.
+ * Highest priority first (lowest number), then the oldest.
+ */
+export function displayQuantityOffers(
+  line: Pick<PricingLine, TargetKey>,
+  promotions: readonly PricingPromotion[],
+  now: Date,
+  customer: PricingCustomer | null = null,
+): DisplayedQuantityOffer[] {
+  const id = (promotion: PricingPromotion) => targetOf(promotion.scope, line);
+  return [...promotions]
+    .filter(
+      (promotion) =>
+        (promotion.type === PromotionType.BXGY || promotion.type === PromotionType.TIERED) &&
+        !promotion.requiresCoupon &&
+        (customer !== null || !promotion.firstOrderOnly) &&
+        isLive(promotion, now) &&
+        hasUsesLeft(promotion) &&
+        unitsLeft(promotion) > 0 &&
+        audienceRejection(promotion, customer ?? ANONYMOUS_CUSTOMER) === null &&
+        targets(promotion, line),
+    )
+    .sort(tieOrder)
+    .map((promotion) => {
+      const rewardIds = promotion.rewardTargetIds.length > 0 ? promotion.rewardTargetIds : promotion.targetIds;
+      const own = id(promotion);
+      return {
+        promotion,
+        rewardsThisVariant: promotion.type === PromotionType.BXGY && own !== null && rewardIds.includes(own),
+      };
+    });
+}
+
 /**
  * The exclusive candidate saving the most on the whole cart on its own (an item one on the units it offers, a cart
  * one on the list-price subtotal, a shipping one on the fee), when one saves anything.

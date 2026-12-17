@@ -806,16 +806,17 @@ Refusals (both mutations): `CONFLICT` + `reason` `OPEN_ORDERS` (an order is `PLA
   images?: string[];            // HTTPS URLs
   attachments?: string[];
   priceRange?: { min: Money; max: Money };  // Lowest and highest price of the active variants; null when none is priced
-  totalStock: number;           // Units in stock across the active variants
+  totalStock?: number;          // Units in stock across the active variants (staff with inventory.view since P10-C.3)
   inStock: boolean;             // true when an active variant has stock
+  relatedProducts(kind: ProductRelationKind = RELATED, first: Int = 12 (1-20)): Product[]; // P10-C.5: staff-linked products ("You may also like": RELATED; ACCESSORY: goes with it), PUBLISHED only, in staff order
   currency?: Currency;          // Default GHS; only products in the store currency can be checked out
   isTaxable: boolean;           // Variant prices add tax to their basePrice
   productTypeId: string;        // See 2.26
   productType: ProductType;
   attributes: JSONObject;       // Non-axis attribute values, keyed by attribute key (see 2.26)
   requiresPrescription: boolean; isPerishable: boolean; shelfLifeDays?: number;
-  trackLots: boolean; trackSerials: boolean;
-  serialFormat: SerialFormat;   // P4-D.1: FREE_TEXT | IMEI, how serials of a trackSerials product are checked
+  trackLots?: boolean; trackSerials?: boolean;   // staff with catalog.product.read since P10-C.3
+  serialFormat?: SerialFormat;  // P4-D.1: FREE_TEXT | IMEI, how serials of a trackSerials product are checked (staff)
   warrantyMonths?: number;      // P4-D.1: warranty of each serialised unit from delivery; null = none
   fulfilmentKind: FulfilmentKind; unitOfMeasure: UnitOfMeasure;   // Capability fields, see 2.26
   status: ProductStatus;        // DRAFT | PUBLISHED | ARCHIVED; only PUBLISHED is on the shop (non-null since P10-C.2)
@@ -848,7 +849,7 @@ query {
     edges {
       cursor
       node {
-        id name currency images inStock totalStock
+        id name currency images inStock
         priceRange { min { amount currency } max { amount currency } }
         variants { id sku optionValues price { amount currency } discountedPrice { amount currency } available }
       }
@@ -1023,6 +1024,17 @@ Promotions target variants, products, categories or brands from the promotion si
 - **Response**: `Product!`
 - **Description** (P10-C.2): moves the product to `status`. Allowed moves: `DRAFT` → `PUBLISHED` (on the shop) or `ARCHIVED`; `PUBLISHED` → `DRAFT` (off the shop while it is reworked) or `ARCHIVED` (withdrawn); `ARCHIVED` → `DRAFT` (publish it again from there). `publishedAt` is set the first time the product is published and kept afterwards. Audited (`Product`, `STATUS_CHANGE`, status and publishedAt before/after).
 - **Possible Errors**: `NOT_FOUND`; `CONFLICT` + `reason: PRODUCT_STATUS_TRANSITION_REFUSED` for any other move (including to the status it already has), e.g. "A product cannot move from ARCHIVED to PUBLISHED; from ARCHIVED it can become DRAFT"; `CONFLICT` when another request changed the status meanwhile (read it again).
+
+#### `setRelatedProducts` (`catalog.product.write`, P10-C.5)
+- **Type**: Mutation
+- **Args**: `productId: ID!`, `kind: ProductRelationKind!` (`RELATED` | `ACCESSORY`), `relatedProductIds: [ID!]!` (the whole list in display order, at most 20, no repeats; `[]` clears it)
+- **Response**: `[Product!]!`, the new list in order (any status). Products of any status can be linked; customers see only the `PUBLISHED` ones on `Product.relatedProducts`. Audited (`Product`, `UPDATE`, `relatedProducts: { kind, from, to }`). Links go when either product is deleted.
+- **Possible Errors**: `BAD_REQUEST` (the product itself, a repeat, more than 20); `NOT_FOUND` (the product or a related product).
+
+#### `adminRelatedProducts` (`catalog.product.read`, P10-C.5)
+- **Type**: Query
+- **Args**: `productId: ID!`, `kind: ProductRelationKind!`
+- **Response**: `[Product!]!`: the stored list in order, drafts and archived products included (`NOT_FOUND` for an unknown product).
 
 **Breaking changes (P10-C.2, UAT-051)** `[breaking-api]`: `Product.isActive`, `CreateProductInput.isActive`, `UpdateProductInput.isActive` and `ProductFilterArgs.isActive` are removed; `UpdateProductInput.status` is removed; `archiveProduct` and `restoreProduct` are removed (use `setProductStatus` with `ARCHIVED`, then `DRAFT`); `Product.status` is non-null. Data: products that were archived (`isActive: false`) are `ARCHIVED`, published products without `publishedAt` got their creation time. A product import's `status` column follows the same moves (a new product cannot be `ARCHIVED`; `PUBLISHED` stamps `publishedAt`).
 
@@ -1370,6 +1382,7 @@ All variant operations need a staff permission. Customers see the active variant
   basePrice?: Money;          // price before tax, as entered
   discountedPrice?: Money;    // price of one unit after the best automatic promotion on it (on the variant, its product, category or brand); null without one. Coupons and cart minimums apply only in checkoutQuote. Signed in (P2-W.1): starts from the customer's price-list price when it applies to one unit (then null unless that list allows promotions) and includes their customer-group and first-order promotions
   appliedPromotion?: PublicPromotion; // { id, name, description?, endsAt? } of the promotion behind discountedPrice
+  offers(first: Int = 3): VariantOffer[]; // P10-C.5 (first 1-10, highest priority first; kept small because offers nest tiers inside variants and count against the query cost limit): the BXGY and volume (item TIERED) offers this variant is a buy target of, by priority (lowest number first), seen by the same rule as discountedPrice (no coupon ones; a visitor sees those open to everyone, a signed-in customer also their groups' and first-order ones; none when their price list does not allow promotions). Terms only, never a price: checkout prices them on the whole cart
   customerPrice?: VariantPriceTier;   // P2-W.1, signed-in customer only: their B2B price at its minimum quantity (= priceTiers[0]); null for a visitor or when no price list of theirs prices the variant below `price`
   priceTiers?: VariantPriceTier[];    // P2-W.1: their B2B unit prices by quantity of this variant, ascending; null for a visitor, [] when no list applies
   isActive: boolean;          // false = archived
@@ -2983,12 +2996,13 @@ For a lot-tracked variant (P4-C.1), a removal without `lot` is drawn first expir
 - **Type**: Mutation (`inventory.location.manage`)
 - **Args**: `input: CreateStockLocationInput! { name: String! (1–120), type?: StockLocationType (default WAREHOUSE), isActive?: Boolean (default true) }`
 - **Response**: `StockLocation!`. Audited (entity `StockLocation`, action `CREATE`). A new location holds no stock and fulfils nothing until it is restocked (`restockVariant` with `locationId`) and added to a fulfilment list.
+- **Possible Errors** (P10-C.3): `CONFLICT` + `reason: LOCATION_NAME_TAKEN` when another location has the same name ignoring case and spacing.
 
 #### `updateStockLocation` (P4-A.1)
 - **Type**: Mutation (`inventory.location.manage`)
 - **Args**: `id: ID!`, `input: UpdateStockLocationInput! { name?, type?, isActive?, isDefault? }`
 - **Response**: `StockLocation!`. Audited with the changed fields. `isDefault: true` makes the (active) location the default and takes the flag off the old one.
-- **Possible Errors**: `NOT_FOUND`; `BAD_REQUEST` when deactivating the default, sending `isDefault: false` for the default ("Make another location the default instead"), or making an inactive location the default.
+- **Possible Errors**: `NOT_FOUND`; `BAD_REQUEST` when deactivating the default, sending `isDefault: false` for the default ("Make another location the default instead"), or making an inactive location the default; `CONFLICT` + `reason: LOCATION_NAME_TAKEN` for a name another location has (ignoring case and spacing; P10-C.3).
 
 #### `deleteStockLocation` (P4-A.1)
 - **Type**: Mutation (`inventory.location.manage`)
@@ -3048,13 +3062,13 @@ Stock moves between two locations in **two steps**. `createStockTransfer` makes 
 - **Type**: Mutation (`inventory.transfer`)
 - **Args**: `id: ID!`, `input?: DispatchStockTransferInput { lines?: [{ variantId: ID!, serials: [String!]! }] }` (P4-D.1): the units sent on each line of a serial-tracked variant, one serial per unit, each `IN_STOCK` at the source (they go `IN_TRANSIT`). Required for those lines, refused for others.
 - **Response**: `StockTransfer!` (`DISPATCHED`)
-- **Possible Errors**: `NOT_FOUND`; `CONFLICT` (not a draft: already dispatched, received or cancelled; `reason: SERIAL_NOT_AVAILABLE` for a unit not in stock at the source); `BAD_REQUEST` (`Cannot dispatch N of variant "<id>": only M available at the source`; `reason: SERIALS_REQUIRED`; serials for a variant not on the transfer; nothing is dispatched).
+- **Possible Errors**: `NOT_FOUND`; `CONFLICT` (not a draft: already dispatched, received or cancelled; `reason: SERIAL_NOT_AVAILABLE` for a unit not in stock at the source); `BAD_REQUEST` (`Cannot dispatch N of variant "<id>": only M available at the source`; `reason: SERIALS_REQUIRED`; serials for a variant not on the transfer; `reason: LOCATION_INACTIVE` when the source or destination was deactivated after the draft (P10-C.3): reactivate it or cancel the draft; nothing is dispatched).
 
 #### `receiveStockTransfer`
 - **Type**: Mutation (`inventory.transfer`)
 - **Args**: `id: ID!`, `input?: ReceiveStockTransferInput { lines?: [{ variantId: ID!, receivedQuantity: Int! (0..quantity), note?: String, serials?: [String!] }] }`. List only the lines that arrived short; every other line is received in full. A short line needs a `note`. A short line of a serial-tracked variant also names the units that arrived (`serials`, one per unit received); its other units in transit become `WRITTEN_OFF` (P4-D.1). A line received in full may omit them.
 - **Response**: `StockTransfer!` (`RECEIVED` or `PARTIALLY_RECEIVED`)
-- **Possible Errors**: `NOT_FOUND`; `CONFLICT` (not in transit: still a draft, already received or cancelled); `BAD_REQUEST` (more received than dispatched, a variant not on the transfer, a shortfall without a note).
+- **Possible Errors**: `NOT_FOUND`; `CONFLICT` (not in transit: still a draft, already received or cancelled); `BAD_REQUEST` (more received than dispatched, a variant not on the transfer, a shortfall without a note; `reason: LOCATION_INACTIVE` when the destination was deactivated while the goods were in transit (P10-C.3): reactivate it to receive, so no stock lands where customers never see it).
 
 #### `cancelStockTransfer`
 - **Type**: Mutation (`inventory.transfer`)
@@ -3071,7 +3085,14 @@ Stock moves between two locations in **two steps**. `createStockTransfer` makes 
 
 #### Low-stock digest (staff email)
 
-No API operation (P4-B.2). When a stock change takes a variant's available stock at a location from above its `lowStockThreshold` (default 5) to at or below it, the event `inventory.low_stock.v1` is recorded once per crossing and stored as a **pending low-stock alert**, at most one per variant and location until a digest lists it. Every 3 hours (06:00, 09:00, 12:00, 15:00, 18:00 and 21:00 UTC) the worker sends **one email to each active staff member holding `inventory.alerts`** (Owner, Manager and Inventory clerk by default), with a section per location listing the variants still at or below their level and their available stock. Variants that recovered above their level before the digest (restocked, order cancelled) are left out; nothing is sent when nothing is pending. To stop a staff member receiving it, give them a role without `inventory.alerts`.
+When a stock change takes a variant's available stock at a location from above its `lowStockThreshold` (default 5) to at or below it, the event `inventory.low_stock.v1` is recorded once per crossing and stored as a **pending low-stock alert**, at most one per variant and location until a digest lists it. Every 3 hours (06:00, 09:00, 12:00, 15:00, 18:00 and 21:00 UTC) the worker sends **one email to each active staff member holding `inventory.alerts`** (Owner, Manager and Inventory clerk by default), with a section per location listing the variants still at or below their level and their available stock. Variants that recovered above their level before the digest (restocked, order cancelled) are left out; nothing is sent when nothing is pending. To stop a staff member receiving it, give them a role without `inventory.alerts`. When no active staff member holds `inventory.alerts`, the alerts stay pending (a warning is logged) and the next digest with a recipient lists those still low (P10-C.3).
+
+**Breaking changes (P10-C.3, UAT-018)** `[breaking-api]`: internal stock settings are staff-only and nullable: `Variant.lowStockThreshold` and `Product.totalStock` need `inventory.view`, `Product.trackLots`, `trackSerials` and `serialFormat` need `catalog.product.read`; anyone else gets `null` plus a `FORBIDDEN` error per field (the rest of the response resolves). Customers use `Product.inStock` and `Variant.available`. `StockTakeVarianceTotals.shortageCostValue`, `surplusCostValue` and `netVarianceCostValue` can now be `null` when the costs are unknown (UAT-054); new `unknownCostShortageUnits` / `unknownCostSurplusUnits`.
+
+#### `lowStock` (P10-C.3)
+- **Type**: Query (`inventory.view`)
+- **Args**: `locationId?: ID`, `first: Int = 100` (1-250)
+- **Response**: `[LowStockLine!]!`: live, per active location, every active variant (of a product not archived) whose stock there is at or below its `lowStockThreshold` (default 5), emptiest first, then by SKU. `LowStockLine { variantId, sku, productId, productName, locationId, locationName, onHand, reserved, available (onHand - reserved there), threshold (the effective one), alertPending (an alert waits for the next digest) }`. Only locations where the variant has a stock level are listed.
 
 ---
 
@@ -3117,7 +3138,7 @@ StockTakeLine {
 - `stockTakes(status?, locationId?, first = 20 (1-200), after?)` → `StockTakePage! { nodes, totalCount, hasNextPage }`, newest first (`inventory.view`).
 - `stockTake(id)` → `StockTake!` (`inventory.view`).
 - `stockTakeLines(stockTakeId, counted?: Boolean, first = 50 (1-200), after?)` → `StockTakeLinePage!`, in SKU order (`inventory.view`; `counted: false` lists what is left to count).
-- `stockTakeVarianceReport(id)` → `StockTakeVarianceReport! { stockTake, lines, totals }` (`inventory.stocktake.approve`): each counted line with `expectedAtOpen`, `changeSinceOpen` (how the expected quantity moved before the count), `expectedQuantity`, `countedQuantity`, `variance`, `unitPrice` and `varianceValue` (`Money`, at the variant's **current price**; null without a price), and since P4-E.1 `unitCost` (`Decimal`, the weighted-average cost) and `varianceCostValue` (`Money`; null when the cost is unknown); `totals`: `lineCount`, `countedCount`, `uncountedCount`, `linesWithVariance`, `shortageUnits`, `surplusUnits`, `netVarianceUnits`, `shortageValue`, `surplusValue`, `netVarianceValue`, and at cost `shortageCostValue`, `surplusCostValue`, `netVarianceCostValue` (lines of unknown cost add nothing). Every cost field needs `inventory.cost.view` as well; without it each one is `null` in `data` plus its own `FORBIDDEN` entry in `errors`.
+- `stockTakeVarianceReport(id)` → `StockTakeVarianceReport! { stockTake, lines, totals }` (`inventory.stocktake.approve`): each counted line with `expectedAtOpen`, `changeSinceOpen` (how the expected quantity moved before the count), `expectedQuantity`, `countedQuantity`, `variance`, `unitPrice` and `varianceValue` (`Money`, at the variant's **current price**; null without a price), and since P4-E.1 `unitCost` (`Decimal`, the weighted-average cost) and `varianceCostValue` (`Money`; null when the cost is unknown); `totals`: `lineCount`, `countedCount`, `uncountedCount`, `linesWithVariance`, `shortageUnits`, `surplusUnits`, `netVarianceUnits`, `shortageValue`, `surplusValue`, `netVarianceValue`, and at cost `shortageCostValue`, `surplusCostValue`, `netVarianceCostValue` (lines of unknown cost add nothing; since P10-C.3 a cost total whose lines all have an unknown cost is `null`, never `0.00`, and `unknownCostShortageUnits` / `unknownCostSurplusUnits` count the units left out). Every cost field needs `inventory.cost.view` as well; without it each one is `null` in `data` plus its own `FORBIDDEN` entry in `errors`.
 
 #### Lots and expiry (P4-C.1)
 
@@ -4289,7 +4310,7 @@ A Pharmacist role comes with its vertical. The Owner can create **custom roles**
 
 | Permission | Allows |
 |---|---|
-| `catalog.product.read` | `adminProducts`, `adminProduct`, `variant`, `variants`, `priceChanges`; the `Variant.priceHistory` field |
+| `catalog.product.read` | `adminProducts`, `adminProduct`, `variant`, `variants`, `priceChanges`; the `Variant.priceHistory` field; (P10-C.3) the `Product.trackLots`, `trackSerials` and `serialFormat` fields |
 | `catalog.product.write` | `createProduct`, `updateProduct`, `setProductStatus`, `permanentlyDeleteProduct`, `addTagToProduct`, `removeTagFromProduct`, `createVariant`, `updateVariant`, `deleteVariant` |
 | `catalog.price.write` | Setting or changing a price (P10-S.3; held by Owner and Manager, not the Inventory clerk): `createProduct`, `createVariant`, `updateVariant` with `basePrice`, `updateProduct` with `isTaxable`. Price imports stay under `catalog.import` |
 | `catalog.taxonomy.write` | create/update/delete brands, categories, sub-categories, tags and product types (with their attribute definitions); `addProductsToTag`, `removeProductsFromTag` |
@@ -4297,7 +4318,7 @@ A Pharmacist role comes with its vertical. The Owner can create **custom roles**
 | `catalog.import` | `POST /imports/products`, `POST /imports/prices` (also step-up), the products/prices templates, `GET /imports/catalog/:id/report`, `catalogImportJobs`, `catalogImportJob`, `applyProductImport`, `applyPriceImport` (also step-up), `cancelCatalogImport` (P8-I; held by Owner and Manager) |
 | `catalog.export` | `GET /exports/products`, `GET /exports/stock` (P8-I; held by Owner, Manager and Inventory clerk) |
 | `inventory.import` | `POST /imports/stock`, `GET /imports/stock/template`, `GET /imports/stock/:id/report`, `stockImportJobs`, `stockImportJob`, `applyStockImport`, `cancelStockImport` (P8-I; held by Owner, Manager and Inventory clerk) |
-| `inventory.view` | `stockMovements`, `stockLocations`, `stockLocation`, `stockTransfers`, `stockTransfer`, `stockInTransit`, `stockTakes`, `stockTake`, `stockTakeLines` (without expected quantities), `expiringStock`, `variantLots`; the `Variant.onHand`, `Variant.reserved` and `Variant.stockLevels` fields; `ShippingZone.fulfilmentLocations`, `PickupLocation.fulfilmentLocations` |
+| `inventory.view` | `lowStock`, `stockMovements`, `stockLocations`, `stockLocation`, `stockTransfers`, `stockTransfer`, `stockInTransit`, `stockTakes`, `stockTake`, `stockTakeLines` (without expected quantities), `expiringStock`, `variantLots`; the `Variant.onHand`, `Variant.reserved`, `Variant.stockLevels` and (P10-C.3) `Variant.lowStockThreshold` and `Product.totalStock` fields; `ShippingZone.fulfilmentLocations`, `PickupLocation.fulfilmentLocations` |
 | `inventory.adjust` | `restockVariant`, `adjustVariantStock`, `openStockTake`, `recordStockTakeCounts`, `submitStockTake` |
 | `inventory.alerts` | No operation: holders receive the low-stock digest email (P4-B.2; held by Owner, Manager and Inventory clerk) |
 | `inventory.location.manage` | `createStockLocation`, `updateStockLocation`, `deleteStockLocation`, `setShippingZoneFulfilmentLocations`, `setPickupLocationFulfilmentLocations` (P4-A.1; held by Owner and Manager) |
@@ -5292,7 +5313,7 @@ Stock is held per **variant and location** (ADR-0008) as `onHand` (units in the 
 
 - On-hand stock never goes negative and reserved never exceeds on hand (conditional updates plus database checks).
 - Adding to cart and creating an order check the variant's available stock (`BAD_REQUEST` if insufficient). Adding to cart does not reserve.
-- Show availability per variant from `Variant.available`, and on product cards from `Product.inStock` / `totalStock`.
+- Show availability per variant from `Variant.available`, and on product cards from `Product.inStock` (`totalStock` is staff-only since P10-C.3).
 - `ProductFilterArgs.inStock: true` returns only products with an active variant that has available stock; `false` those with none.
 
 ### Low Stock Logic
@@ -5353,7 +5374,7 @@ All three are **mix and match**: they count the targeted units of every line tog
 - **BXGY** (item scopes): every unit of the targets counts towards `buyQuantity`; every unit of the reward targets (`rewardTargetIds`, default the targets) can be a reward. It applies as many times as the cart allows (at most `maxApplications`, and within a `unitCap`, counted in reward units), each time giving the **cheapest** reward units not yet rewarded `value`% off (100 = free), as long as enough other buy units pay for them: a unit is never both bought and rewarded. The saving is on the reward lines (`OrderAdjustment` per line); a line with some rewarded units is split. Redemption `units` = the reward units.
 - **TIERED, item scopes (volume)**: the tier is the highest `minimumQuantity` the targeted units reach together; every targeted unit gets it as `tierValueType` (e.g. 3+ → 10%, 6+ → 15%).
 - **TIERED, CART (spend X save Y)**: the tier is the highest `minimumSpend` reached by the subtotal after item promotions (as for a minimum spend); it comes off the cart as `PERCENT` or `AMOUNT_OFF` and is allocated to the lines.
-- Product pages (`discountedPrice`) never show BXGY or tiered promotions: they depend on the cart.
+- Product pages (`discountedPrice`) never take BXGY or tiered promotions off a unit: they depend on the cart. Since P10-C.5 they show their **terms** on `Variant.offers` (`VariantOffer { promotion, type, buyQuantity, getQuantity, rewardPercentOff, maxApplications, rewardsThisVariant, tiers: [{ minQuantity, percentOff | amountOff | unitPrice }] }`), e.g. "buy 2, get 1 free" or "buy 5, save 10%", so customers know to add more. `rewardsThisVariant` is false when the reward is another product (then show it as "get X with it"). Spend-X-save-Y (CART) offers are not listed per variant.
 - **Breaking change (P2-B.5):** `Promotion.value` and `CouponCodeValidation.value` are nullable (null for TIERED).
 
 ### B2B price lists (P2-W.1, `pricingVersion` 4)
@@ -6033,7 +6054,7 @@ refetchQueries: [{ query: ADMIN_PRODUCTS_QUERY }]
 
 ```graphql
 fragment ProductSummary on Product {
-  id name currency status images categoryId inStock totalStock
+  id name currency status images categoryId inStock
   priceRange { min { amount currency } max { amount currency } }
   category { id name }
   brand { id name logo }
@@ -6200,7 +6221,7 @@ query {
 ```graphql
 query {
   product(productId: "clx_product_abc123") {
-    id name description images inStock totalStock
+    id name description images inStock
     priceRange { min { amount currency } max { amount currency } }
     variants {
       id sku optionValues available

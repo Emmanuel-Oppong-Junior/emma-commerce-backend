@@ -30,6 +30,7 @@ import {
 import { ProductType } from '../product-types/entities/product-type.entity';
 import { ProductTypesLoader } from '../product-types/product-types.loader';
 import { ProductStatusEnum } from './enums/product.enum';
+import { staffWith } from '../iam/authorization/staff-permission.field-middleware';
 
 // Turning tax on or off reprices every variant of the product.
 const CHANGES_PRICES: StepUpCondition = {
@@ -47,6 +48,7 @@ const RESOLVED_FIELDS = [
   'products',
   'productType',
   'rating',
+  'relatedProducts',
 ];
 
 export const connectionSelect = (info?: GraphQLResolveInfo) =>
@@ -229,7 +231,11 @@ export class ProductsResolver {
     return minPrice && maxPrice ? { min: minPrice, max: maxPrice } : null;
   }
 
-  @ResolveField(() => Int, { description: 'Units in stock across the active variants' })
+  @ResolveField(() => Int, {
+    nullable: true,
+    description: 'Units in stock across the active variants (staff with inventory.view; customers read inStock)',
+    middleware: [staffWith('inventory.view')],
+  })
   async totalStock(@Parent() product: Product): Promise<number> {
     return (await this.variantSummaryLoader.loader.load(product.id)).totalStock;
   }

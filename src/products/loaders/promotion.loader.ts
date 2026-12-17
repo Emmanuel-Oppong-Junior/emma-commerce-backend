@@ -2,19 +2,28 @@ import { Injectable, Scope } from '@nestjs/common';
 import * as DataLoader from 'dataloader';
 import { Decimal } from '@prisma/client/runtime/client';
 import { PrismaService } from '../../prisma/prisma.service';
-import { displayPriceTiers, displayUnitPromotions, ListPrice, PricingPromotion } from '../../pricing/price';
+import {
+  DisplayedQuantityOffer,
+  displayPriceTiers,
+  displayQuantityOffers,
+  displayUnitPromotions,
+  ListPrice,
+  PricingPromotion,
+} from '../../pricing/price';
 import { PromotionsService } from '../../promotions/promotions.service';
 import { PriceListsService } from '../../price-lists/price-lists.service';
 import { StoreService } from '../../store/store.service';
 
 /**
  * What a product page shows the viewer on one unit of a variant: the price after its promotions and the one saving
- * the most, and for a signed-in customer their price-list tiers (null for a visitor).
+ * the most, its buy-X-get-Y and volume offers, and for a signed-in customer their price-list tiers (null for a
+ * visitor).
  */
 export interface DisplayedPromotion {
   discountedPrice: Decimal;
   discountAmount: Decimal;
   promotion?: PricingPromotion;
+  quantityOffers: DisplayedQuantityOffer[];
   priceTiers: ListPrice[] | null;
 }
 
@@ -24,7 +33,7 @@ export interface DisplayKey {
   variantId: string;
 }
 
-const NO_PROMOTION = { discountedPrice: new Decimal(0), discountAmount: new Decimal(0) };
+const NO_PROMOTION = { discountedPrice: new Decimal(0), discountAmount: new Decimal(0), quantityOffers: [] };
 
 const unique = (values: (string | null)[]) => [...new Set(values.filter((value): value is string => value !== null))];
 
@@ -38,8 +47,8 @@ export class PromotionLoader {
   ) {}
 
   /**
-   * The promotion and price-list tiers shown on one unit of each variant, picked by the pricing engine's display rules
-   * (displayUnitPromotions, displayPriceTiers), batched per request and viewer. Keys carry the viewer, so one
+   * The promotion, quantity offers and price-list tiers shown on one unit of each variant, picked by the pricing
+   * engine's display rules (displayUnitPromotions, displayQuantityOffers, displayPriceTiers), batched per request and viewer. Keys carry the viewer, so one
    * customer's prices are never served to another, even within a batch.
    */
   readonly loader = new DataLoader<DisplayKey, DisplayedPromotion, string>(
@@ -94,17 +103,18 @@ export class PromotionLoader {
         const single = priceTiers?.[0]?.minQuantity === 1 ? priceTiers[0] : undefined;
         const unitPrice = single?.unitPrice ?? variant.price;
         if (single && !single.allowPromotions) return [id, { ...NO_PROMOTION, discountedPrice: unitPrice, priceTiers }];
+        const target = {
+          variantId: variant.id,
+          productId: variant.productId,
+          categoryId: variant.product.categoryId,
+          brandId: variant.product.brandId,
+        };
+        const viewer = userId ? customer : null;
         const { unitDiscount, applied } = displayUnitPromotions(
-          {
-            variantId: variant.id,
-            productId: variant.productId,
-            categoryId: variant.product.categoryId,
-            brandId: variant.product.brandId,
-            unitListPrice: unitPrice,
-          },
+          { ...target, unitListPrice: unitPrice },
           promotions,
           now,
-          userId ? customer : null,
+          viewer,
         );
         const main = applied.reduce<(typeof applied)[number] | undefined>(
           (largest, each) => (largest && !each.unitSaving.gt(largest.unitSaving) ? largest : each),
@@ -116,6 +126,7 @@ export class PromotionLoader {
             discountedPrice: unitPrice.sub(unitDiscount),
             discountAmount: unitDiscount,
             promotion: main?.promotion,
+            quantityOffers: displayQuantityOffers(target, promotions, now, viewer),
             priceTiers,
           },
         ];

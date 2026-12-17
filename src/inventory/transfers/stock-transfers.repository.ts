@@ -31,6 +31,13 @@ export class StockTransfersRepository {
     return db.stockLocation.findUnique({ where: { id }, select: { name: true, isActive: true } });
   }
 
+  /** Reads a location and keeps it from being (de)activated until the transaction ends. */
+  async lockLocation(db: Db, id: string): Promise<{ name: string; isActive: boolean } | null> {
+    const rows = await db.$queryRaw<{ name: string; isActive: boolean }[]>`
+      SELECT name, "isActive" FROM "StockLocation" WHERE id = ${id} FOR SHARE`;
+    return rows[0] ?? null;
+  }
+
   async existingVariantIds(db: Db, ids: string[]): Promise<string[]> {
     return (await db.variant.findMany({ where: { id: { in: ids } }, select: { id: true } })).map((v) => v.id);
   }

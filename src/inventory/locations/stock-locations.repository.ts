@@ -14,6 +14,11 @@ export interface LocationStockLevel extends StockAtLocation {
   locationName: string;
 }
 
+/** The key that makes location names unique ignoring case and spacing. */
+export function locationNameKey(name: string): string {
+  return name.trim().replace(/\s+/g, ' ').toLowerCase();
+}
+
 /** Stock locations, the fulfilment lists of shipping zones and pickup points, and per-location stock reads. */
 @Injectable()
 export class StockLocationsRepository {
@@ -46,6 +51,21 @@ export class StockLocationsRepository {
 
   async update(db: Db, id: string, data: Prisma.StockLocationUpdateInput): Promise<StockLocation> {
     return db.stockLocation.update({ where: { id }, data });
+  }
+
+  /** Serialises location naming, so two requests cannot both take a free name. */
+  async lockNames(db: Db): Promise<void> {
+    await db.$queryRaw`SELECT 1 AS locked FROM pg_advisory_xact_lock(hashtext('stock-location-names'))`;
+  }
+
+  /** Another location whose name equals this one ignoring case and spacing. */
+  async findNamed(db: Db, name: string, exceptId?: string): Promise<{ id: string; name: string } | null> {
+    const rows = await db.$queryRaw<{ id: string; name: string }[]>`
+      SELECT id, name FROM "StockLocation"
+      WHERE lower(btrim(regexp_replace(name, '[[:space:]]+', ' ', 'g'))) = ${locationNameKey(name)}
+        AND id <> ${exceptId ?? ''}
+      LIMIT 1`;
+    return rows[0] ?? null;
   }
 
   /** Takes the default flag off the current default, so another location can take it (one default per store). */

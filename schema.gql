@@ -3384,6 +3384,28 @@ type LotLocationStock {
   onHand: Int!
 }
 
+"""
+A variant at or below its low-stock threshold at an active location (staff)
+"""
+type LowStockLine {
+  """Whether an alert waits for the next digest email"""
+  alertPending: Boolean!
+
+  """onHand - reserved at this location"""
+  available: Int!
+  locationId: ID!
+  locationName: String!
+  onHand: Int!
+  productId: ID!
+  productName: String!
+  reserved: Int!
+  sku: String!
+
+  """The variant’s threshold, or the default when it has none"""
+  threshold: Int!
+  variantId: ID!
+}
+
 """The points that expire first"""
 type LoyaltyExpiry {
   expiresAt: DateTime!
@@ -4340,6 +4362,17 @@ type Mutation {
   Sets whether a product type's products can be returned and its return window (system types too)
   """
   setProductTypeReturnPolicy(id: ID!, input: ProductTypeReturnPolicyInput!): ProductType!
+
+  """
+  Replaces a product's related products of one kind with the list given, in that order; returns the new list. Audited on the product
+  """
+  setRelatedProducts(
+    kind: ProductRelationKind!
+    productId: ID!
+
+    """The whole list in display order (at most 20, no repeats); [] clears it"""
+    relatedProductIds: [ID!]!
+  ): [Product!]!
 
   """
   Allow or refuse cash on delivery for deliveries to a shipping zone (pickup is not affected). Owner, recent step-up, audited
@@ -5625,6 +5658,15 @@ type Product {
   """Rating over the published reviews"""
   rating: ProductRating!
 
+  """
+  Products staff linked to this one ("You may also like" or accessories), in their order; PUBLISHED ones only
+  """
+  relatedProducts(
+    """At most this many (1-20)"""
+    first: Int! = 12
+    kind: ProductRelationKind! = RELATED
+  ): [Product!]!
+
   """Sold only against a prescription (pharmacy; enforced in a later phase)"""
   requiresPrescription: Boolean!
 
@@ -5639,8 +5681,10 @@ type Product {
   """Region names when deliveryOptions includes SELECTED_REGIONS"""
   selectedDeliveryRegions: [String!]
 
-  """How serials of this product are checked (P4-D.1)"""
-  serialFormat: SerialFormat!
+  """
+  How serials of this product are checked (staff with catalog.product.read)
+  """
+  serialFormat: SerialFormat
 
   """Shelf life in days for perishable goods"""
   shelfLifeDays: Int
@@ -5659,14 +5703,20 @@ type Product {
   subcategoryId: String
   tags: [Tag!]
 
-  """Units in stock across the active variants"""
-  totalStock: Int!
+  """
+  Units in stock across the active variants (staff with inventory.view; customers read inStock)
+  """
+  totalStock: Int
 
-  """Stock is tracked per lot/batch (inventory ledger, later phase)"""
-  trackLots: Boolean!
+  """
+  Stock is tracked per lot/batch with expiry (staff with catalog.product.read)
+  """
+  trackLots: Boolean
 
-  """Each unit carries a serial number such as an IMEI (later phase)"""
-  trackSerials: Boolean!
+  """
+  Each unit carries a serial number such as an IMEI (staff with catalog.product.read)
+  """
+  trackSerials: Boolean
 
   """Unit the product is sold in"""
   unitOfMeasure: UnitOfMeasure!
@@ -5841,6 +5891,15 @@ type ProductRating {
 
   """Reviews per star, 5 stars first"""
   distribution: [RatingBucket!]!
+}
+
+"""How a product page links another product"""
+enum ProductRelationKind {
+  """Goes with it: a case and charger for a phone"""
+  ACCESSORY
+
+  """"You may also like": alternatives and similar products"""
+  RELATED
 }
 
 input ProductSortArgs {
@@ -6346,6 +6405,11 @@ type Query {
   adminProducts(filterArgs: ProductFilterArgs, paginationArgs: PaginationArgs, sortArgs: ProductSortArgs): ProductConnection!
 
   """
+  A product's related products of one kind in order, whatever their status (staff)
+  """
+  adminRelatedProducts(kind: ProductRelationKind!, productId: ID!): [Product!]!
+
+  """
   Audited changes, newest first, filtered by record, action, actor and time [from, to) (audit.view: Owner)
   """
   auditLog(
@@ -6610,6 +6674,17 @@ type Query {
 
   """Stock on hand valued at weighted-average cost, per location"""
   inventoryValuation: InventoryValuation!
+
+  """
+  Variants at or below their low-stock threshold, per active location, emptiest first, live (staff); the digest email lists the same between its runs
+  """
+  lowStock(
+    """At most this many lines (1-250)"""
+    first: Int! = 100
+
+    """Only stock at this location"""
+    locationId: ID
+  ): [LowStockLine!]!
 
   """How the loyalty programme earns and redeems points (public)"""
   loyaltySettings: LoyaltySettingsEntity!
@@ -9227,7 +9302,9 @@ type StockTakeVarianceTotals {
   lineCount: Int!
   linesWithVariance: Int!
 
-  """surplusCostValue - shortageCostValue (inventory.cost.view)"""
+  """
+  surplusCostValue - shortageCostValue over the lines whose cost is known; null when no varying line has a known cost (inventory.cost.view)
+  """
   netVarianceCostValue: Money
 
   """surplusUnits - shortageUnits"""
@@ -9235,7 +9312,7 @@ type StockTakeVarianceTotals {
   netVarianceValue: Money!
 
   """
-  Shortages at cost, over lines whose cost is known (inventory.cost.view)
+  Shortages at cost, over lines whose cost is known; null when no shortage has a known cost (inventory.cost.view)
   """
   shortageCostValue: Money
 
@@ -9244,7 +9321,7 @@ type StockTakeVarianceTotals {
   shortageValue: Money!
 
   """
-  Surpluses at cost, over lines whose cost is known (inventory.cost.view)
+  Surpluses at cost, over lines whose cost is known; null when no surplus has a known cost (inventory.cost.view)
   """
   surplusCostValue: Money
 
@@ -9254,6 +9331,12 @@ type StockTakeVarianceTotals {
 
   """Lines not counted: approval leaves their stock as it is"""
   uncountedCount: Int!
+
+  """Units missing whose cost is unknown, left out of shortageCostValue"""
+  unknownCostShortageUnits: Int!
+
+  """Units found whose cost is unknown, left out of surplusCostValue"""
+  unknownCostSurplusUnits: Int!
 }
 
 """
@@ -10583,9 +10666,17 @@ type Variant {
   lengthMm: Int
 
   """
-  Available stock at or below which an inventory.low_stock event is raised (default 5)
+  Available stock at or below which an inventory.low_stock event is raised (default 5; staff with inventory.view)
   """
   lowStockThreshold: Int
+
+  """
+  Buy-X-get-Y and volume (tiered) offers on this variant, by priority: automatic ones only, as discountedPrice decides who sees them (a visitor: those open to everyone; a signed-in customer: also their groups' and first-order ones; none when their price list does not allow promotions). Terms only: checkout prices them on the whole cart.
+  """
+  offers(
+    """How many offers, highest priority first (1-10, default 3)"""
+    first: Int! = 3
+  ): [VariantOffer!]!
 
   """
   Units physically in stock at every location, including reserved ones (staff with inventory.view)
@@ -10682,6 +10773,54 @@ Units of a variant dispatched and not yet received, over every open transfer
 type VariantInTransit {
   quantity: Int!
   variantId: ID!
+}
+
+"""
+A buy-X-get-Y or volume offer the variant takes part in, as its terms: checkout prices it on the whole cart
+"""
+type VariantOffer {
+  """BXGY: units to buy per application"""
+  buyQuantity: Int
+
+  """BXGY: reward units per application"""
+  getQuantity: Int
+
+  """BXGY: at most this many applications per order; null = no limit"""
+  maxApplications: Int
+  promotion: PublicPromotion!
+
+  """BXGY: percent off each reward unit (100 = free)"""
+  rewardPercentOff: Decimal
+
+  """
+  BXGY: units of this variant can be the reward (false: the reward is another product)
+  """
+  rewardsThisVariant: Boolean!
+
+  """TIERED: the tiers, ascending; empty for BXGY"""
+  tiers: [VariantOfferTier!]!
+
+  """BXGY or TIERED"""
+  type: PromotionType!
+}
+
+"""
+A volume tier of a TIERED offer: from minQuantity units, one of its reductions
+"""
+type VariantOfferTier {
+  """Taken off each unit (tierValueType AMOUNT_OFF)"""
+  amountOff: Money
+
+  """
+  Units of the targeted products in the cart, together, from which it applies
+  """
+  minQuantity: Int!
+
+  """Percent off each unit (tierValueType PERCENT)"""
+  percentOff: Decimal
+
+  """The price of each unit (tierValueType FIXED_PRICE)"""
+  unitPrice: Money
 }
 
 """
