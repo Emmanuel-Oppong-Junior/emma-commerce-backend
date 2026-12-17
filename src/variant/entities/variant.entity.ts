@@ -1,4 +1,5 @@
 import { Field, ID, Int, ObjectType } from '@nestjs/graphql';
+import { staffWith } from '../../iam/authorization/staff-permission.field-middleware';
 import { Product } from '../../products/entities/product.entity';
 import { MoneyObject } from '../../commons/money/money.object';
 import { Decimal } from '@prisma/client/runtime/client';
@@ -22,7 +23,9 @@ export class Variant {
 
   @Field(() => Int, {
     nullable: true,
-    description: 'Available stock at or below which an inventory.low_stock event is raised (default 5)',
+    description:
+      'Available stock at or below which an inventory.low_stock event is raised (default 5; staff with inventory.view)',
+    middleware: [staffWith('inventory.view')],
   })
   lowStockThreshold?: number | null;
 

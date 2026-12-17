@@ -110,8 +110,9 @@ export class StockTransfersService {
   /**
    * DRAFT -> DISPATCHED: takes every line off the source's available stock, or nothing at all. A serial-tracked
    * variant's line names the units sent (`serials`, one per unit, each IN_STOCK at the source); they go IN_TRANSIT.
-   * @throws BadRequestException when the source has too few units available for a line, or for serials of a variant
-   *   not on the transfer; ConflictException when the transfer is not a draft (already dispatched, received or
+   * @throws BadRequestException when the source has too few units available for a line, for serials of a variant
+   *   not on the transfer, or when the source or destination has been deactivated since the draft
+   *   (`LOCATION_INACTIVE`); ConflictException when the transfer is not a draft (already dispatched, received or
    *   cancelled, possibly by a concurrent request).
    */
   async dispatch(id: string, actorId: string, serials: LineSerials[] = []): Promise<TransferWithLines> {
@@ -121,6 +122,7 @@ export class StockTransfersService {
         dispatchedById: actorId,
         dispatchedAt: new Date(),
       });
+      await this.assertActive(tx, [transfer.fromLocationId, transfer.toLocationId]);
       for (const line of transfer.lines) {
         const movement = await this.ledger.transferOut(tx, line.variantId, transfer.fromLocationId, line.quantity, {
           refType: 'StockTransfer',
@@ -154,7 +156,9 @@ export class StockTransfersService {
    * DISPATCHED -> RECEIVED or PARTIALLY_RECEIVED: adds what arrived to the destination and records each shortfall
    * (with its required note) as the line's variance. A serial-tracked line received short names the units that
    * arrived (`serials`); its other units in transit are WRITTEN_OFF. A line received in full may omit them.
-   * @throws BadRequestException for an invalid receipt; ConflictException when the transfer is not in transit.
+   * @throws BadRequestException for an invalid receipt or a deactivated destination (`LOCATION_INACTIVE`: reactivate
+   *   it to receive, so no stock lands where customers never see it); ConflictException when the transfer is not in
+   *   transit.
    */
   async receive(
     id: string,
@@ -170,6 +174,7 @@ export class StockTransfersService {
       const outcome = receiptOf(current.lines, received);
       if (outcome.problem !== null) throw new BadRequestException(outcome.problem);
       const transfer = await this.claim(tx, id, outcome.status, { receivedById: actorId, receivedAt: new Date() });
+      await this.assertActive(tx, [transfer.toLocationId]);
       for (const line of outcome.lines) {
         await this.repository.recordReceipt(tx, transfer.id, line);
         let movement: StockMovement | null = null;
@@ -223,6 +228,18 @@ export class StockTransfersService {
       });
       return this.repository.findByIdOrThrow(tx, id);
     });
+  }
+
+  private async assertActive(tx: Tx, locationIds: string[]): Promise<void> {
+    for (const locationId of locationIds) {
+      const location = await this.repository.lockLocation(tx, locationId);
+      if (location && !location.isActive) {
+        throw new BadRequestException({
+          message: `Stock location "${location.name}" is inactive; reactivate it first`,
+          extensions: { reason: 'LOCATION_INACTIVE' },
+        });
+      }
+    }
   }
 
   private serialsByVariant(lines: LineSerials[]): Map<string, string[]> {

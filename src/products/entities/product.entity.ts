@@ -1,3 +1,4 @@
+import { staffWith } from '../../iam/authorization/staff-permission.field-middleware';
 import { Field, GraphQLISODateTime, ID, Int, ObjectType } from '@nestjs/graphql';
 import { SerialFormat } from '../../inventory/serials/entities/serial-unit.entity';
 import { Tag } from '../../tag/entities/tag.entity';
@@ -81,13 +82,25 @@ export class Product extends SeoFields {
   @Field(() => Int, { description: 'Shelf life in days for perishable goods', nullable: true })
   shelfLifeDays?: number | null;
 
-  @Field(() => Boolean, { description: 'Stock is tracked per lot/batch (inventory ledger, later phase)' })
+  @Field(() => Boolean, {
+    nullable: true,
+    description: 'Stock is tracked per lot/batch with expiry (staff with catalog.product.read)',
+    middleware: [staffWith('catalog.product.read')],
+  })
   trackLots: boolean;
 
-  @Field(() => Boolean, { description: 'Each unit carries a serial number such as an IMEI (later phase)' })
+  @Field(() => Boolean, {
+    nullable: true,
+    description: 'Each unit carries a serial number such as an IMEI (staff with catalog.product.read)',
+    middleware: [staffWith('catalog.product.read')],
+  })
   trackSerials: boolean;
 
-  @Field(() => SerialFormat, { description: 'How serials of this product are checked (P4-D.1)' })
+  @Field(() => SerialFormat, {
+    nullable: true,
+    description: 'How serials of this product are checked (staff with catalog.product.read)',
+    middleware: [staffWith('catalog.product.read')],
+  })
   serialFormat: SerialFormat;
 
   @Field(() => Int, { nullable: true, description: 'Warranty of each serialised unit from delivery, in months' })
@@ -123,7 +136,7 @@ export class Product extends SeoFields {
   @Field(() => PriceRange, { nullable: true })
   priceRange?: PriceRange | null;
 
-  @Field(() => Int)
+  @Field(() => Int, { nullable: true })
   totalStock?: number;
 
   @Field(() => Boolean)

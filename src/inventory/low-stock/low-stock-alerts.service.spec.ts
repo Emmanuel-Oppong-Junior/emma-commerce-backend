@@ -51,7 +51,7 @@ describe('LowStockAlertsService.sendDigest', () => {
         },
       ],
     ]);
-    expect(run).toEqual({ digestId: 'dg1', listed: 2, dropped: 0, recipients: 2 });
+    expect(run).toEqual({ digestId: 'dg1', listed: 2, dropped: 0, recipients: 2, held: 0 });
   });
 
   it('drops alerts whose variant recovered, and sends nothing when none is still low', async () => {
@@ -62,7 +62,7 @@ describe('LowStockAlertsService.sendDigest', () => {
     expect(repository.markDropped).toHaveBeenCalledWith(tx, ['a', 'b'], NOW);
     expect(repository.markSent).not.toHaveBeenCalled();
     expect(outbox.record).not.toHaveBeenCalled();
-    expect(run).toEqual({ digestId: null, listed: 0, dropped: 2, recipients: 0 });
+    expect(run).toEqual({ digestId: null, listed: 0, dropped: 2, recipients: 0, held: 0 });
   });
 
   it('does nothing when nothing is pending', async () => {
@@ -70,7 +70,19 @@ describe('LowStockAlertsService.sendDigest', () => {
 
     expect(repository.markDropped).not.toHaveBeenCalled();
     expect(outbox.record).not.toHaveBeenCalled();
-    expect(run).toEqual({ digestId: null, listed: 0, dropped: 0, recipients: 0 });
+    expect(run).toEqual({ digestId: null, listed: 0, dropped: 0, recipients: 0, held: 0 });
+  });
+
+  it('keeps the alerts still low PENDING when nobody can receive them (UAT-084)', async () => {
+    repository.lockPending.mockResolvedValue([pending('a', 2), pending('b', 9)]);
+    repository.alertRecipientIds.mockResolvedValue([]);
+
+    const run = await service.sendDigest('dg1', NOW);
+
+    expect(repository.markDropped).toHaveBeenCalledWith(tx, ['b'], NOW);
+    expect(repository.markSent).not.toHaveBeenCalled();
+    expect(outbox.record).not.toHaveBeenCalled();
+    expect(run).toEqual({ digestId: null, listed: 0, dropped: 1, recipients: 0, held: 1 });
   });
 
   it('skips when another run holds the lock', async () => {

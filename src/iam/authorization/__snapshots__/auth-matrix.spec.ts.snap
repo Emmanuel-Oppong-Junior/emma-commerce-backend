@@ -297,6 +297,7 @@ Query guestOrder                         public
 Query homepage                           public, optional sign-in
 Query homepageSections                   permission: content.view
 Query inventoryValuation                 permission: report.view + inventory.cost.view
+Query lowStock                           permission: inventory.view
 Query loyaltySettings                    public
 Query marginReport                       permission: report.view + inventory.cost.view
 Query myDataExport                       authenticated

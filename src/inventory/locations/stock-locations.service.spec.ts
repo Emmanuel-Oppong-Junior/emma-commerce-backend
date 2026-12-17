@@ -27,6 +27,10 @@ describe('StockLocationsService', () => {
       replaceFulfilmentList: jest.fn(),
       fulfilmentLocations: jest.fn().mockResolvedValue([]),
       lockLevels: jest.fn().mockResolvedValue([]),
+      lockNames: jest.fn(),
+      findNamed: jest.fn().mockResolvedValue(null),
+      storeId: jest.fn().mockResolvedValue('store'),
+      create: jest.fn().mockImplementation(async (_tx, data) => location('new', data)),
     };
     ledgerRepository = { defaultLocationId: jest.fn().mockResolvedValue('main') };
     audit = createAuditServiceMock();
@@ -37,6 +41,32 @@ describe('StockLocationsService', () => {
       prisma as never,
       audit as never,
     );
+  });
+
+  describe('names (UAT-055)', () => {
+    it('refuses a new location named like another, ignoring case and spacing', async () => {
+      repository.findNamed.mockResolvedValue({ id: 'a', name: 'Main  Warehouse' });
+
+      await expect(service.create({ name: ' main warehouse ' }, 'admin')).rejects.toThrow(ConflictException);
+      expect(repository.lockNames).toHaveBeenCalledWith(tx);
+      expect(repository.findNamed).toHaveBeenCalledWith(tx, ' main warehouse ', undefined);
+      expect(repository.create).not.toHaveBeenCalled();
+    });
+
+    it('refuses a rename onto another location’s name but checks against the others only', async () => {
+      repository.findById.mockResolvedValue(location('b'));
+      repository.findNamed.mockResolvedValue({ id: 'a', name: 'Shop' });
+
+      await expect(service.update('b', { name: 'SHOP' }, 'admin')).rejects.toThrow(ConflictException);
+      expect(repository.findNamed).toHaveBeenCalledWith(tx, 'SHOP', 'b');
+      expect(repository.update).not.toHaveBeenCalled();
+    });
+
+    it('creates a location with a free name', async () => {
+      await service.create({ name: 'Annex' }, 'admin');
+
+      expect(repository.create).toHaveBeenCalledWith(tx, expect.objectContaining({ name: 'Annex' }));
+    });
   });
 
   describe('update', () => {

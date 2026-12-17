@@ -50,6 +50,7 @@ export class StockLocationsService {
 
   async create(input: CreateStockLocation, actorId: string): Promise<StockLocation> {
     return this.prisma.$transaction(async (tx) => {
+      await this.assertNameFree(tx, input.name);
       const location = await this.repository.create(tx, {
         storeId: await this.repository.storeId(tx),
         name: input.name,
@@ -79,6 +80,7 @@ export class StockLocationsService {
     return this.prisma.$transaction(async (tx) => {
       const before = await this.repository.findById(id, tx);
       if (!before) throw new NotFoundException(`Stock location "${id}" not found`);
+      if (input.name !== undefined) await this.assertNameFree(tx, input.name, id);
       const isActive = input.isActive ?? before.isActive;
       if (input.isDefault === false && before.isDefault) {
         throw new BadRequestException('Make another location the default instead of unsetting this one');
@@ -134,6 +136,17 @@ export class StockLocationsService {
       );
       return location;
     });
+  }
+
+  private async assertNameFree(tx: Db, name: string, exceptId?: string): Promise<void> {
+    await this.repository.lockNames(tx);
+    const taken = await this.repository.findNamed(tx, name, exceptId);
+    if (taken) {
+      throw new ConflictException({
+        message: `A stock location named "${taken.name}" already exists`,
+        extensions: { reason: 'LOCATION_NAME_TAKEN' },
+      });
+    }
   }
 
   /** The locations configured for a shipping zone or pickup point, in priority order (inactive ones included). */

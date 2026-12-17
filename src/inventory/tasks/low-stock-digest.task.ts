@@ -23,8 +23,11 @@ export class LowStockDigestTask {
       `Low-stock digest done | digestId: ${run.digestId ?? 'none'} | listed: ${run.listed} | dropped: ${run.dropped} | recipients: ${run.recipients}`,
       CONTEXT,
     );
-    if (run.listed > 0 && run.recipients === 0) {
-      this.logger.warn('Low-stock digest has no recipients: no active staff member holds inventory.alerts', CONTEXT);
+    if (run.held > 0) {
+      this.logger.warn(
+        `Low-stock digest has no recipients: no active staff member holds inventory.alerts | kept pending: ${run.held}`,
+        CONTEXT,
+      );
     }
     return run;
   }

@@ -30,7 +30,7 @@ describe('Public Catalogue (e2e)', () => {
                 id
                 name
                 priceRange { min { amount currency } max { amount currency } }
-                totalStock
+                inStock
                 status
               }
               cursor
@@ -130,7 +130,7 @@ describe('Public Catalogue (e2e)', () => {
           product(productId: "${productId}") {
             id
             name
-            totalStock
+            inStock
             status
             variants { price { amount currency } available sku }
           }

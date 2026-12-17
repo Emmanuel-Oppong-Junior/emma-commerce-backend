@@ -217,21 +217,30 @@ export class StockTakeVarianceTotals {
 
   @Field(() => MoneyObject, {
     ...COST_VIEWERS_ONLY,
-    description: 'Shortages at cost, over lines whose cost is known (inventory.cost.view)',
+    description:
+      'Shortages at cost, over lines whose cost is known; null when no shortage has a known cost (inventory.cost.view)',
   })
-  shortageCostValue: Decimal;
+  shortageCostValue: Decimal | null;
 
   @Field(() => MoneyObject, {
     ...COST_VIEWERS_ONLY,
-    description: 'Surpluses at cost, over lines whose cost is known (inventory.cost.view)',
+    description:
+      'Surpluses at cost, over lines whose cost is known; null when no surplus has a known cost (inventory.cost.view)',
   })
-  surplusCostValue: Decimal;
+  surplusCostValue: Decimal | null;
 
   @Field(() => MoneyObject, {
     ...COST_VIEWERS_ONLY,
-    description: 'surplusCostValue - shortageCostValue (inventory.cost.view)',
+    description:
+      'surplusCostValue - shortageCostValue over the lines whose cost is known; null when no varying line has a known cost (inventory.cost.view)',
   })
-  netVarianceCostValue: Decimal;
+  netVarianceCostValue: Decimal | null;
+
+  @Field(() => Int, { description: 'Units missing whose cost is unknown, left out of shortageCostValue' })
+  unknownCostShortageUnits: number;
+
+  @Field(() => Int, { description: 'Units found whose cost is unknown, left out of surplusCostValue' })
+  unknownCostSurplusUnits: number;
 }
 
 @ObjectType({ description: 'Variances of a stock-take, valued at current prices and at weighted-average cost' })

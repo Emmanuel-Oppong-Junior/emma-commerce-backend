@@ -2,7 +2,9 @@ import { Injectable } from '@nestjs/common';
 import { LowStockAlertStatus, Prisma } from '../../generated/prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { OWNER_ROLE_KEY, Permission } from '../../iam/authorization/permissions';
+import { DEFAULT_LOW_STOCK_THRESHOLD } from '../stock';
 import { DigestItem, PendingLowStockAlert } from './low-stock-digest';
+import { LowStockLine } from './entities/low-stock-line.entity';
 
 type Db = Prisma.TransactionClient;
 
@@ -84,6 +86,30 @@ export class LowStockAlertsRepository {
       orderBy: { id: 'asc' },
     });
     return users.map((user) => user.id);
+  }
+
+  /**
+   * Stock levels at active locations whose available units are at or below the variant's threshold (active variants
+   * of products not archived), emptiest first.
+   */
+  async lowStock(filter: { locationId?: string; first: number }): Promise<LowStockLine[]> {
+    const atLocation = filter.locationId ? Prisma.sql`AND sl."locationId" = ${filter.locationId}` : Prisma.empty;
+    return this.prisma.$queryRaw<LowStockLine[]>`
+      SELECT sl."variantId", v."sku", p."id" AS "productId", p."name" AS "productName",
+             sl."locationId", l."name" AS "locationName", sl."onHand", sl."reserved",
+             (sl."onHand" - sl."reserved") AS "available",
+             COALESCE(v."lowStockThreshold", ${DEFAULT_LOW_STOCK_THRESHOLD}::int) AS "threshold",
+             EXISTS (SELECT 1 FROM "LowStockAlert" a
+                      WHERE a."variantId" = sl."variantId" AND a."locationId" = sl."locationId"
+                        AND a."status" = 'PENDING') AS "alertPending"
+      FROM "StockLevel" sl
+      JOIN "StockLocation" l ON l."id" = sl."locationId" AND l."isActive"
+      JOIN "Variant" v ON v."id" = sl."variantId" AND v."isActive"
+      JOIN "Product" p ON p."id" = v."productId" AND p."status" <> 'ARCHIVED'
+      WHERE (sl."onHand" - sl."reserved") <= COALESCE(v."lowStockThreshold", ${DEFAULT_LOW_STOCK_THRESHOLD}::int)
+        ${atLocation}
+      ORDER BY "available", v."sku", l."name", sl."locationId"
+      LIMIT ${filter.first}`;
   }
 
   /** What a digest lists, for its email. */

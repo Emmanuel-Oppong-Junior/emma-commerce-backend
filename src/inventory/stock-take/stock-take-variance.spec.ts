@@ -97,10 +97,36 @@ describe('varianceReport at cost (P4-E.1)', () => {
     ]);
 
     expect(lines.map((l) => l.varianceCostValue?.toFixed(4) ?? null)).toEqual(['-37.0368', '9.0000', null]);
-    expect(totals.shortageCostValue.toFixed(4)).toBe('37.0368');
-    expect(totals.surplusCostValue.toFixed(4)).toBe('9.0000');
-    expect(totals.netVarianceCostValue.toFixed(4)).toBe('-28.0368');
+    expect(totals.shortageCostValue?.toFixed(4)).toBe('37.0368');
+    expect(totals.surplusCostValue?.toFixed(4)).toBe('9.0000');
+    expect(totals.netVarianceCostValue?.toFixed(4)).toBe('-28.0368');
     expect(totals.shortageValue.toFixed(2)).toBe('102.00');
+    expect(totals.unknownCostShortageUnits).toBe(1);
+    expect(totals.unknownCostSurplusUnits).toBe(0);
+  });
+
+  it('reports a cost total of only unknown-cost lines as null, never 0.00 (UAT-054)', () => {
+    const { totals } = varianceReport([
+      line({ variantId: 'v1', expectedQuantity: 5, countedQuantity: 4, variance: -1 }),
+      line({ variantId: 'v2', expectedQuantity: 5, countedQuantity: 6, variance: 1 }),
+    ]);
+
+    expect(totals.shortageCostValue).toBeNull();
+    expect(totals.surplusCostValue).toBeNull();
+    expect(totals.netVarianceCostValue).toBeNull();
+    expect(totals.unknownCostShortageUnits).toBe(1);
+    expect(totals.unknownCostSurplusUnits).toBe(1);
+  });
+
+  it('keeps a zero cost total where there is nothing to value', () => {
+    const { totals } = varianceReport([
+      line({ variantId: 'v1', expectedQuantity: 5, countedQuantity: 4, variance: -1, unitCost: new Decimal('2') }),
+      line({ variantId: 'v2', expectedQuantity: 5, countedQuantity: 5, variance: 0 }),
+    ]);
+
+    expect(totals.shortageCostValue?.toFixed(2)).toBe('2.00');
+    expect(totals.surplusCostValue?.toFixed(2)).toBe('0.00');
+    expect(totals.netVarianceCostValue?.toFixed(2)).toBe('-2.00');
   });
 });
 

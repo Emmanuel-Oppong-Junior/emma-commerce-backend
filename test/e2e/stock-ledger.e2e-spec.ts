@@ -360,7 +360,14 @@ describe('Stock ledger: reservations and movements (P1-N.2, e2e)', () => {
 
     const catalogue = await gqlRequest(
       app,
-      `{ product(productId: "${productId}") { totalStock inStock variants { available } } }`,
+      `{ product(productId: "${productId}") { inStock variants { available } } }`,
+    ).expect(200);
+    const hiddenTotal = await gqlRequest(app, `{ product(productId: "${productId}") { totalStock } }`).expect(200);
+    const staffTotal = await gqlRequest(
+      app,
+      `{ product(productId: "${productId}") { totalStock } }`,
+      undefined,
+      adminToken,
     ).expect(200);
     const hidden = await gqlRequest(app, `{ product(productId: "${productId}") { variants { onHand } } }`).expect(200);
     const asStaff = await gqlRequest(
@@ -374,7 +381,9 @@ describe('Stock ledger: reservations and movements (P1-N.2, e2e)', () => {
       `{ products(filterArgs: { inStock: true }, paginationArgs: { first: 100 }) { edges { node { id } } } }`,
     ).expect(200);
 
-    expect(catalogue.body.data.product).toEqual({ totalStock: 3, inStock: true, variants: [{ available: 3 }] });
+    expect(catalogue.body.data.product).toEqual({ inStock: true, variants: [{ available: 3 }] });
+    expect(hiddenTotal.body.errors[0].extensions.code).toBe('FORBIDDEN');
+    expect(staffTotal.body.data.product).toEqual({ totalStock: 3 });
     expect(hidden.body.errors[0].extensions.code).toBe('FORBIDDEN');
     expect(asStaff.body.data.variant).toEqual({ available: 3, onHand: 5, reserved: 2 });
     expect(inStock.body.data.products.edges.map((e: { node: { id: string } }) => e.node.id)).toContain(productId);
@@ -389,6 +398,8 @@ describe('Stock ledger: reservations and movements (P1-N.2, e2e)', () => {
       app,
       `{ product(productId: "${productId}") { totalStock inStock }
          products(filterArgs: { inStock: true }, paginationArgs: { first: 100 }) { edges { node { id } } } }`,
+      undefined,
+      adminToken,
     ).expect(200);
 
     expect(res.body.data.product).toEqual({ totalStock: 0, inStock: false });
