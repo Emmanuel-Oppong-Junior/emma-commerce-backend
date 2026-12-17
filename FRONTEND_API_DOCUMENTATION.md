@@ -791,6 +791,7 @@ Refusals (both mutations): `CONFLICT` + `reason` `OPEN_ORDERS` (an order is `PLA
   priceRange?: { min: Money; max: Money };  // Lowest and highest price of the active variants; null when none is priced
   totalStock?: number;          // Units in stock across the active variants (staff with inventory.view since P10-C.3)
   inStock: boolean;             // true when an active variant has stock
+  relatedProducts(kind: ProductRelationKind = RELATED, first: Int = 12 (1-20)): Product[]; // P10-C.5: staff-linked products ("You may also like": RELATED; ACCESSORY: goes with it), PUBLISHED only, in staff order
   currency?: Currency;          // Default GHS; only products in the store currency can be checked out
   isTaxable: boolean;           // Variant prices add tax to their basePrice
   productTypeId: string;        // See 2.26
@@ -1006,6 +1007,17 @@ Promotions target variants, products, categories or brands from the promotion si
 - **Response**: `Product!`
 - **Description** (P10-C.2): moves the product to `status`. Allowed moves: `DRAFT` → `PUBLISHED` (on the shop) or `ARCHIVED`; `PUBLISHED` → `DRAFT` (off the shop while it is reworked) or `ARCHIVED` (withdrawn); `ARCHIVED` → `DRAFT` (publish it again from there). `publishedAt` is set the first time the product is published and kept afterwards. Audited (`Product`, `STATUS_CHANGE`, status and publishedAt before/after).
 - **Possible Errors**: `NOT_FOUND`; `CONFLICT` + `reason: PRODUCT_STATUS_TRANSITION_REFUSED` for any other move (including to the status it already has), e.g. "A product cannot move from ARCHIVED to PUBLISHED; from ARCHIVED it can become DRAFT"; `CONFLICT` when another request changed the status meanwhile (read it again).
+
+#### `setRelatedProducts` (`catalog.product.write`, P10-C.5)
+- **Type**: Mutation
+- **Args**: `productId: ID!`, `kind: ProductRelationKind!` (`RELATED` | `ACCESSORY`), `relatedProductIds: [ID!]!` (the whole list in display order, at most 20, no repeats; `[]` clears it)
+- **Response**: `[Product!]!`, the new list in order (any status). Products of any status can be linked; customers see only the `PUBLISHED` ones on `Product.relatedProducts`. Audited (`Product`, `UPDATE`, `relatedProducts: { kind, from, to }`). Links go when either product is deleted.
+- **Possible Errors**: `BAD_REQUEST` (the product itself, a repeat, more than 20); `NOT_FOUND` (the product or a related product).
+
+#### `adminRelatedProducts` (`catalog.product.read`, P10-C.5)
+- **Type**: Query
+- **Args**: `productId: ID!`, `kind: ProductRelationKind!`
+- **Response**: `[Product!]!`: the stored list in order, drafts and archived products included (`NOT_FOUND` for an unknown product).
 
 **Breaking changes (P10-C.2, UAT-051)** `[breaking-api]`: `Product.isActive`, `CreateProductInput.isActive`, `UpdateProductInput.isActive` and `ProductFilterArgs.isActive` are removed; `UpdateProductInput.status` is removed; `archiveProduct` and `restoreProduct` are removed (use `setProductStatus` with `ARCHIVED`, then `DRAFT`); `Product.status` is non-null. Data: products that were archived (`isActive: false`) are `ARCHIVED`, published products without `publishedAt` got their creation time. A product import's `status` column follows the same moves (a new product cannot be `ARCHIVED`; `PUBLISHED` stamps `publishedAt`).
 
@@ -1353,6 +1365,7 @@ All variant operations need a staff permission. Customers see the active variant
   basePrice?: Money;          // price before tax, as entered
   discountedPrice?: Money;    // price of one unit after the best automatic promotion on it (on the variant, its product, category or brand); null without one. Coupons and cart minimums apply only in checkoutQuote. Signed in (P2-W.1): starts from the customer's price-list price when it applies to one unit (then null unless that list allows promotions) and includes their customer-group and first-order promotions
   appliedPromotion?: PublicPromotion; // { id, name, description?, endsAt? } of the promotion behind discountedPrice
+  offers(first: Int = 3): VariantOffer[]; // P10-C.5 (first 1-10, highest priority first; kept small because offers nest tiers inside variants and count against the query cost limit): the BXGY and volume (item TIERED) offers this variant is a buy target of, by priority (lowest number first), seen by the same rule as discountedPrice (no coupon ones; a visitor sees those open to everyone, a signed-in customer also their groups' and first-order ones; none when their price list does not allow promotions). Terms only, never a price: checkout prices them on the whole cart
   customerPrice?: VariantPriceTier;   // P2-W.1, signed-in customer only: their B2B price at its minimum quantity (= priceTiers[0]); null for a visitor or when no price list of theirs prices the variant below `price`
   priceTiers?: VariantPriceTier[];    // P2-W.1: their B2B unit prices by quantity of this variant, ascending; null for a visitor, [] when no list applies
   isActive: boolean;          // false = archived
@@ -5295,7 +5308,7 @@ All three are **mix and match**: they count the targeted units of every line tog
 - **BXGY** (item scopes): every unit of the targets counts towards `buyQuantity`; every unit of the reward targets (`rewardTargetIds`, default the targets) can be a reward. It applies as many times as the cart allows (at most `maxApplications`, and within a `unitCap`, counted in reward units), each time giving the **cheapest** reward units not yet rewarded `value`% off (100 = free), as long as enough other buy units pay for them: a unit is never both bought and rewarded. The saving is on the reward lines (`OrderAdjustment` per line); a line with some rewarded units is split. Redemption `units` = the reward units.
 - **TIERED, item scopes (volume)**: the tier is the highest `minimumQuantity` the targeted units reach together; every targeted unit gets it as `tierValueType` (e.g. 3+ → 10%, 6+ → 15%).
 - **TIERED, CART (spend X save Y)**: the tier is the highest `minimumSpend` reached by the subtotal after item promotions (as for a minimum spend); it comes off the cart as `PERCENT` or `AMOUNT_OFF` and is allocated to the lines.
-- Product pages (`discountedPrice`) never show BXGY or tiered promotions: they depend on the cart.
+- Product pages (`discountedPrice`) never take BXGY or tiered promotions off a unit: they depend on the cart. Since P10-C.5 they show their **terms** on `Variant.offers` (`VariantOffer { promotion, type, buyQuantity, getQuantity, rewardPercentOff, maxApplications, rewardsThisVariant, tiers: [{ minQuantity, percentOff | amountOff | unitPrice }] }`), e.g. "buy 2, get 1 free" or "buy 5, save 10%", so customers know to add more. `rewardsThisVariant` is false when the reward is another product (then show it as "get X with it"). Spend-X-save-Y (CART) offers are not listed per variant.
 - **Breaking change (P2-B.5):** `Promotion.value` and `CouponCodeValidation.value` are nullable (null for TIERED).
 
 ### B2B price lists (P2-W.1, `pricingVersion` 4)

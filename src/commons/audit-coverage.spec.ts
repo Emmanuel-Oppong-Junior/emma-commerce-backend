@@ -42,6 +42,7 @@ const AUDITED: Record<string, string> = {
   updateProduct: 'products.service.spec (audit trail)',
   permanentlyDeleteProduct: 'products.service.spec (audit trail)',
   setProductStatus: 'products.service.spec (audit trail); product-status.e2e-spec (STATUS_CHANGE row)',
+  setRelatedProducts: 'related-products.e2e-spec (Product UPDATE row with the list before and after)',
   addTagToProduct: 'products.service.spec (audit trail)',
   removeTagFromProduct: 'products.service.spec (audit trail)',
   createVariant: 'variant.service.spec (audit trail)',

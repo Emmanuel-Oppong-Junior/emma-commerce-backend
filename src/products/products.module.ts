@@ -29,6 +29,8 @@ import { SearchSynonymsRepository } from './search/synonyms/search-synonyms.repo
 import { SearchSynonymsService } from './search/synonyms/search-synonyms.service';
 import { SearchSynonymsResolver } from './search/synonyms/search-synonyms.resolver';
 import { SeoModule } from '../seo/seo.module';
+import { RelatedProductsService } from './related/related-products.service';
+import { RelatedProductsLoader, RelatedProductsResolver } from './related/related-products.resolver';
 
 @Module({
   providers: [
@@ -48,6 +50,9 @@ import { SeoModule } from '../seo/seo.module';
     SearchSynonymsRepository,
     SearchSynonymsService,
     SearchSynonymsResolver,
+    RelatedProductsService,
+    RelatedProductsLoader,
+    RelatedProductsResolver,
   ],
   imports: [
     TagModule,

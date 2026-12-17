@@ -48,6 +48,7 @@ const RESOLVED_FIELDS = [
   'products',
   'productType',
   'rating',
+  'relatedProducts',
 ];
 
 export const connectionSelect = (info?: GraphQLResolveInfo) =>
