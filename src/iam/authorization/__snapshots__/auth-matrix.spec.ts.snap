@@ -41,7 +41,9 @@ Mutation changeUserPassword              authenticated
 Mutation clearCart                       authenticated
 Mutation clearOrderReviewFlags           permission: order.manage
 Mutation clearWishlist                   authenticated
+Mutation closeMySupportThread            customer only
 Mutation closePurchaseOrder              permission: purchasing.manage
+Mutation closeSupportThread              permission: support.message
 Mutation completeDelivery                permission: order.fulfil
 Mutation completeMfaSignIn               public
 Mutation completeMyDelivery              permission: delivery.ride
@@ -115,8 +117,10 @@ Mutation hideReview                      permission: review.moderate
 Mutation inspectReturn                   permission: return.manage + inventory.adjust
 Mutation markAllNotificationsRead        authenticated
 Mutation markNotificationsRead           authenticated
+Mutation markSupportThreadRead           customer only
 Mutation moveSavedItemToCart             authenticated
 Mutation openStockTake                   permission: inventory.adjust
+Mutation openSupportThread               customer only
 Mutation permanentlyDeleteProduct        permission: catalog.product.write
 Mutation processPendingRefund            permission: order.refund; step-up
 Mutation rebuildAnalytics                permission: report.view + jobs.manage
@@ -150,7 +154,9 @@ Mutation removeStaffRole                 permission: staff.manage; step-up
 Mutation removeSubCategory               permission: catalog.taxonomy.write
 Mutation removeTagFromProduct            permission: catalog.product.write
 Mutation removeUser                      permission: user.manage
+Mutation reopenSupportThread             permission: support.message
 Mutation replyToReview                   permission: review.moderate
+Mutation replyToSupportThread            permission: support.message
 Mutation reportProductQuestion           customer only
 Mutation reportReview                    customer only
 Mutation requestGuestOrderLink           public
@@ -166,6 +172,7 @@ Mutation restoreProduct                  permission: catalog.product.write
 Mutation retryFailedJob                  permission: jobs.manage
 Mutation saveCartItemForLater            authenticated
 Mutation sendPurchaseOrder               permission: purchasing.manage
+Mutation sendSupportMessage              customer only
 Mutation setCollectionProducts           permission: content.manage
 Mutation setPaystackConfig               permission: payment.settings.manage; step-up
 Mutation setPickupLocationFulfilmentLocations permission: inventory.location.manage
@@ -298,6 +305,8 @@ Query myPhoneVerification                authenticated
 Query myProductQuestions                 authenticated
 Query myReferrals                        authenticated
 Query myReturns                          customer only
+Query mySupportThread                    customer only
+Query mySupportThreads                   customer only
 Query order                              authenticated
 Query orderPayments                      permission: payment.view
 Query orders                             permission: order.view
@@ -366,6 +375,8 @@ Query subCategory                        public, optional sign-in
 Query subCategoryBySlug                  public, optional sign-in
 Query supplier                           permission: purchasing.view
 Query suppliers                          permission: purchasing.view
+Query supportThread                      permission: support.message
+Query supportThreads                     permission: support.message
 Query tag                                public, optional sign-in
 Query tags                               public, optional sign-in
 Query tax                                permission: tax.manage

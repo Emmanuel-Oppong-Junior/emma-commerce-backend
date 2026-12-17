@@ -345,6 +345,10 @@ describe('customer messages and staff alerts (P10-K)', () => {
     ],
     ['review replied', () => renderEmail('review.replied', { productName: SCRIPT, reply: SCRIPT })],
     [
+      'support reply',
+      () => renderEmail('support.replied', { subject: SCRIPT, orderNumber: 1, staffName: SCRIPT, reply: SCRIPT }),
+    ],
+    [
       'security notice',
       () => renderEmail('account.security_changed', { change: 'EMAIL_CHANGED', maskedNewEmail: SCRIPT }),
     ],

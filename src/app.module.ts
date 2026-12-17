@@ -30,6 +30,7 @@ import { TagModule } from './tag/tag.module';
 import { WishlistModule } from './wishlist/wishlist.module';
 import { ReviewModule } from './review/review.module';
 import { ProductQuestionsModule } from './product-questions/product-questions.module';
+import { SupportThreadsModule } from './support-threads/support-threads.module';
 import { RecentlyViewedModule } from './recently-viewed/recently-viewed.module';
 import { PaymentModule } from './payment/payment.module';
 import { LoggerMiddleware } from './commons/middlewares/logger.middleware';
@@ -177,6 +178,7 @@ const THROTTLERS: ThrottlerOptions[] = [
     WishlistModule,
     ReviewModule,
     ProductQuestionsModule,
+    SupportThreadsModule,
     RecentlyViewedModule,
     PaymentModule,
     PromotionsModule,

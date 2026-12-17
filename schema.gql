@@ -3443,9 +3443,17 @@ type Mutation {
   clearWishlist: Wishlist!
 
   """
+  Closes one of your conversations (CONFLICT + SUPPORT_THREAD_CLOSED if it already is)
+  """
+  closeMySupportThread(threadId: ID!): SupportThread!
+
+  """
   Close a partly received purchase order short: the outstanding units will not come (staff)
   """
   closePurchaseOrder(id: ID!, input: ClosePurchaseOrderInput!): PurchaseOrder!
+
+  """Closes a conversation (audited)"""
+  closeSupportThread(threadId: ID!): SupportThread!
 
   """
   Deliver a rider’s shipment out for delivery (staff): with the customer’s code, or overrideReason instead (needs delivery.override: FORBIDDEN reason OVERRIDE_NOT_ALLOWED). Cash on delivery is recorded as taken by the shipment’s rider. BAD_REQUEST RIDER_NOT_ASSIGNED for a shipment without a rider. NOT_FOUND for a shipment that is not yours; BAD_REQUEST: PROOF_OF_DELIVERY_REQUIRED, DELIVERY_CODE_INVALID (extensions.attemptsLeft), DELIVERY_CODE_LOCKED (after 5 wrong codes), DELIVERY_CODE_NOT_ISSUED, CASH_COLLECTION_REQUIRED, NO_CASH_TO_COLLECT, COLLECTION_AMOUNT_MISMATCH, INVALID_DELIVERY_PHOTO; CONFLICT when the shipment is not out for delivery
@@ -3726,6 +3734,9 @@ type Mutation {
   """
   markNotificationsRead(ids: [ID!]!): Int!
 
+  """Marks the store's messages in one of your conversations read"""
+  markSupportThreadRead(threadId: ID!): SupportThread!
+
   """
   Move a saved item back to the cart with its quantity; returns the cart. BAD_REQUEST with reason SAVED_ITEM_UNAVAILABLE when it is no longer on sale (it stays saved), or the cart stock refusal
   """
@@ -3735,6 +3746,11 @@ type Mutation {
   Open a stock count at a location for a category, a list of variants or everything (admin only)
   """
   openStockTake(input: OpenStockTakeInput!): StockTake!
+
+  """
+  Contacts the store about one of your orders (else NOT_FOUND) or in general, with a first message
+  """
+  openSupportThread(input: OpenSupportThreadInput!): SupportThread!
   permanentlyDeleteProduct(productId: String!): Product!
 
   """
@@ -3874,8 +3890,18 @@ type Mutation {
   """Delete a user permanently"""
   removeUser(id: String!): User!
 
+  """
+  Reopens a closed conversation (SUPPORT_THREAD_NOT_CLOSED otherwise) (audited)
+  """
+  reopenSupportThread(threadId: ID!): SupportThread!
+
   """Sets the store's public reply to a review (audited)"""
   replyToReview(input: ReplyToReviewInput!): Review!
+
+  """
+  Replies to a customer, who is emailed and sees it in their feed; refused on a closed thread (SUPPORT_THREAD_CLOSED) (audited)
+  """
+  replyToSupportThread(input: SupportMessageInput!): SupportThread!
 
   """
   Reports a public question to staff; once per customer and question (ALREADY_REPORTED)
@@ -3945,6 +3971,11 @@ type Mutation {
   Mark a DRAFT as sent to the supplier (no email is sent); its lines are frozen (staff)
   """
   sendPurchaseOrder(id: ID!): PurchaseOrder!
+
+  """
+  Writes in one of your conversations; it waits for the store again (a closed one reopens)
+  """
+  sendSupportMessage(input: SupportMessageInput!): SupportThread!
 
   """
   Admin: replace the products of a manual collection, in this order (at most 500; audited)
@@ -4322,6 +4353,17 @@ input OpenStockTakeInput {
 
   """Count exactly these variants, 1-500 (not with categoryId)"""
   variantIds: [ID!]
+}
+
+input OpenSupportThreadInput {
+  """The first message: up to 2000 characters, trimmed"""
+  body: String!
+
+  """One of your orders; leave out for a general question"""
+  orderId: ID
+
+  """3-120 characters, trimmed"""
+  subject: String!
 }
 
 """When the point is open on a weekday (HH:MM, Africa/Accra)"""
@@ -6179,6 +6221,18 @@ type Query {
     first: Int! = 20
   ): CustomerReturnPage!
 
+  """One of the caller's conversations"""
+  mySupportThread(threadId: ID!): SupportThread!
+
+  """The caller's conversations with the store, newest first"""
+  mySupportThreads(
+    """The id of the last item of the previous page"""
+    after: ID
+
+    """1-50"""
+    first: Int! = 20
+  ): [SupportThread!]!
+
   """Retrieves a specific order by ID for the current user"""
   order(orderId: String!): Order!
 
@@ -6653,6 +6707,28 @@ type Query {
     """Part of the name, contact name, email or phone, ignoring case"""
     search: String
   ): SupplierPage!
+
+  """Any customer conversation"""
+  supportThread(threadId: ID!): SupportThread!
+
+  """
+  Customer conversations in one status (default OPEN: longest waiting first), a page at a time
+  """
+  supportThreads(
+    """The id of the last item of the previous page"""
+    after: ID
+
+    """1-50"""
+    first: Int! = 20
+
+    """Only the threads about this order"""
+    orderId: ID
+
+    """
+    OPEN: longest waiting for the store first; AWAITING_CUSTOMER: longest since the store replied first; CLOSED: latest closed first
+    """
+    status: SupportThreadStatus! = OPEN
+  ): [SupportThread!]!
 
   """Retrieves a specific tag by ID"""
   tag(tagId: String!): Tag!
@@ -8848,6 +8924,82 @@ type SupplierPage {
   hasNextPage: Boolean!
   nodes: [Supplier!]!
   totalCount: Int!
+}
+
+"""One message of a support conversation"""
+type SupportMessage {
+  authorType: SupportMessageAuthor!
+  body: String!
+  createdAt: DateTime!
+  id: ID!
+
+  """
+  A store message's author as the customer sees it: a first name or the store's name; null for the customer
+  """
+  staffDisplayName: String
+
+  """The staff member who wrote it (staff with support.message only)"""
+  staffId: ID
+}
+
+enum SupportMessageAuthor {
+  CUSTOMER
+  STAFF
+}
+
+input SupportMessageInput {
+  """Up to 2000 characters, trimmed"""
+  body: String!
+  threadId: ID!
+}
+
+"""
+A customer's conversation with the store, about one of their orders or in general
+"""
+type SupportThread {
+  closedAt: DateTime
+  createdAt: DateTime!
+
+  """Public profile of the customer"""
+  customer: PublicProfile!
+
+  """
+  The customer (staff with support.message only; look them up with user(id))
+  """
+  customerId: ID!
+
+  """When the customer last marked it read"""
+  customerReadAt: DateTime
+
+  """The store wrote after the customer last marked the thread read"""
+  hasUnreadReply: Boolean!
+  id: ID!
+  lastCustomerMessageAt: DateTime!
+  lastStaffMessageAt: DateTime
+
+  """Oldest first, a page at a time"""
+  messages(
+    """The id of the last message of the previous page"""
+    after: ID
+
+    """1-100"""
+    first: Int! = 50
+  ): [SupportMessage!]!
+
+  """The order it is about; null for a general question"""
+  orderId: ID
+  orderNumber: Int
+  status: SupportThreadStatus!
+  subject: String!
+}
+
+"""
+OPEN: waiting for the store; AWAITING_CUSTOMER: the store replied; CLOSED: done (a customer message reopens it)
+"""
+enum SupportThreadStatus {
+  AWAITING_CUSTOMER
+  CLOSED
+  OPEN
 }
 
 type Tag {

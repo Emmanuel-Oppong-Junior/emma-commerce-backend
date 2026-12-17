@@ -45,6 +45,7 @@ export const PERMISSION_CATALOGUE = {
   'content.manage': 'Manage banners, homepage sections, collections and path redirects',
   'review.moderate':
     'Moderate customer reviews and product questions: hide and unhide them, dismiss reports, reply and answer',
+  'support.message': "Read customers' support conversations, reply to them, close and reopen them",
   'user.view': 'Read customer accounts and their addresses',
   'user.manage': 'Edit, archive, restore and delete customer accounts',
   'customer.data.export': 'Export every customer address at once',

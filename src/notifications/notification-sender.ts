@@ -237,6 +237,10 @@ export class NotificationSender {
         const { payload } = data as DomainEventJobData<'review.replied.v1'>;
         return this.sendReviewReplied(payload.reviewId, jobId);
       }
+      case 'support.thread_replied.v1': {
+        const { payload } = data as DomainEventJobData<'support.thread_replied.v1'>;
+        return this.sendSupportReply(payload, jobId);
+      }
       case 'loyalty.points_expiring.v1': {
         const { payload } = data as DomainEventJobData<'loyalty.points_expiring.v1'>;
         return this.sendPointsExpiring(payload, jobId);
@@ -506,6 +510,46 @@ export class NotificationSender {
       'review.replied',
       { productName: review.product.name, reply: review.reply },
       { type: 'Review', id: reviewId },
+    );
+  }
+
+  /** The customer of a support conversation, told of a staff reply (P10-K.4): email and feed. */
+  private async sendSupportReply(
+    { threadId, messageId }: DomainEventJobData<'support.thread_replied.v1'>['payload'],
+    jobId: string,
+  ): Promise<void> {
+    const message = await this.prisma.supportMessage.findUnique({
+      where: { id: messageId },
+      select: {
+        body: true,
+        staffDisplayName: true,
+        thread: {
+          select: {
+            subject: true,
+            customerId: true,
+            customer: { select: { email: true, isActive: true } },
+            order: { select: { orderNumber: true } },
+          },
+        },
+      },
+    });
+    if (!message?.thread.customer.isActive) {
+      this.logger.log(`No support reply notice: thread gone or account inactive | threadId: ${threadId}`, CONTEXT);
+      return;
+    }
+    const { thread } = message;
+    await this.toAccount(
+      thread.customerId,
+      thread.customer.email,
+      jobId,
+      'support.replied',
+      {
+        subject: thread.subject,
+        orderNumber: thread.order?.orderNumber ?? null,
+        staffName: message.staffDisplayName ?? '',
+        reply: message.body,
+      },
+      { type: 'SupportThread', id: threadId },
     );
   }
 
