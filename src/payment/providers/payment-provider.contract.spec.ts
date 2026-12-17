@@ -29,6 +29,7 @@ const listRequest = { from: new Date(0), to: new Date(1), status: 'success' as c
 describe.each([
   ['PAYSTACK', registry.get('PAYSTACK')],
   ['CASH_ON_DELIVERY', registry.get('CASH_ON_DELIVERY')],
+  ['IN_STORE', registry.get('IN_STORE')],
 ] as const)('PaymentProvider contract: %s', (name, provider: PaymentProvider) => {
   beforeEach(() => jest.clearAllMocks());
 
@@ -192,6 +193,7 @@ describe('PaymentProviderRegistry', () => {
   it('resolves each provider an attempt can name to its adapter', () => {
     expect(registry.get('PAYSTACK').label).toBe('Paystack');
     expect(registry.get('CASH_ON_DELIVERY').capabilities.onlineCheckout).toBe(false);
+    expect(registry.get('IN_STORE').capabilities.refunds).toBe(false);
   });
 
   it('fails loudly for a provider without an adapter', () => {

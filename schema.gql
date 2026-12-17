@@ -1232,6 +1232,112 @@ enum CostChangeSource {
   PURCHASE_ORDER
 }
 
+"""
+How the customer at the counter pays: cash into the till, or mobile money to the shop's merchant number
+"""
+enum CounterPaymentMethod {
+  CASH
+  MOBILE_MONEY
+}
+
+"""One line of a counter sale; each variant on one line"""
+input CounterSaleLineInput {
+  quantity: Int!
+
+  """
+  Serial-tracked variants: the serial of each unit handed over (one per unit). Ignored by counterSaleQuote
+  """
+  serials: [String!]
+  variantId: ID!
+}
+
+"""
+A counter sale priced by the checkout engine. recordCounterSale charges exactly grandTotal when it is sent quoteHash and nothing changed
+"""
+type CounterSaleQuote {
+  """The cart promotions (the coupon among them) that take anything off"""
+  adjustments: [QuoteAdjustment!]!
+  currency: Currency!
+
+  """Item and cart promotions"""
+  discountTotal: Money!
+
+  """What the customer pays"""
+  grandTotal: Money!
+
+  """In input order"""
+  lines: [CounterSaleQuoteLine!]!
+  pricingVersion: Int!
+
+  """
+  Pass to recordCounterSale; CONFLICT with reason QUOTE_CHANGED when anything priced changed
+  """
+  quoteHash: String!
+
+  """Sum of unit list price x quantity, before any discount, tax included"""
+  subtotal: Money!
+
+  """Tax included in the line totals"""
+  taxTotal: Money!
+}
+
+"""
+What counterSaleQuote prices: lines picked up at the shop, for a customer or a walk-in
+"""
+input CounterSaleQuoteInput {
+  couponCode: String
+
+  """
+  The customer's account: priced as them (groups, price lists, their promotions); none = a walk-in
+  """
+  customerId: ID
+  lines: [CounterSaleLineInput!]!
+
+  """The shop's pickup point; the stock comes from its fulfilment locations"""
+  pickupLocationId: ID!
+}
+
+"""
+A priced line of a counter sale; a line split by a flash sale cap has several
+"""
+type CounterSaleQuoteLine {
+  adjustments: [QuoteAdjustment!]!
+
+  """
+  unitListPrice comes from one of the customer's B2B price lists (the quantity of the variant reached its minimum)
+  """
+  fromPriceList: Boolean!
+
+  """The input line it prices (0-based)"""
+  lineIndex: Int!
+
+  """(unitListPrice - unitDiscount) x quantity, tax included"""
+  lineTotal: Money!
+
+  """Option values, e.g. { size: "M" }"""
+  optionValues: JSONObject
+  productId: ID!
+  productName: String!
+  quantity: Int!
+  sku: String!
+  taxLines: [QuoteTaxLine!]!
+
+  """Item discount taken off one unit"""
+  unitDiscount: Money!
+
+  """
+  Price of one unit before promotions, tax included: the customer's price-list price or the normal price
+  """
+  unitListPrice: Money!
+
+  """One unit after its discount, without tax"""
+  unitNet: Money!
+
+  """Tax included in one discounted unit"""
+  unitTax: Money!
+  variantId: ID!
+}
+
 """A code that unlocks a promotion at checkout (staff view)"""
 type CouponCode {
   """Upper case; customers may enter it in any case"""
@@ -3813,6 +3919,11 @@ type Mutation {
   recordCodPayment(input: RecordCodPaymentInput!): Payment!
 
   """
+  Records a walk-in sale paid at the counter in cash or mobile money (P10-W.1): re-prices it (CONFLICT QUOTE_CHANGED on another quoteHash), takes the stock off the shop location at once and returns the COMPLETED order (select receipt for the receipt). Refusals: CASH_TENDERED_TOO_LOW, MOBILE_MONEY_REFERENCE_REQUIRED, MOBILE_MONEY_REFERENCE_USED, SERIALS_NOT_ASSIGNED, SERIAL_NOT_AVAILABLE; out of stock is BAD_REQUEST
+  """
+  recordCounterSale(input: RecordCounterSaleInput!): Order!
+
+  """
   Record a customer's request (by phone, in store) to receive or stop marketing on a channel (staff, source STAFF_REQUEST); returns their preferences. Same refusals as updateNotificationPreference
   """
   recordCustomerConsent(input: RecordCustomerConsentInput!): [NotificationPreferenceEntity!]!
@@ -4422,8 +4533,10 @@ type Order {
   """
   contactName: String
 
-  """Contact phone number for delivery coordination"""
-  contactPhone: String!
+  """
+  Contact phone number for delivery coordination; null only on a walk-in counter sale without one
+  """
+  contactPhone: String
   createdAt: DateTime!
   currency: Currency!
 
@@ -4462,12 +4575,22 @@ type Order {
   pickupLocationSnapshot: JSON
 
   """
+  Counter sales (paymentMethod IN_STORE): the cashier who sold it (staff with order.view)
+  """
+  placedById: ID
+
+  """
   1 for orders with a full price and tax snapshot; 0 for orders placed before it, whose breakdown may be partly null
   """
   pricingVersion: Int!
 
   """DELIVERY: the rate rule charged, a snapshot id (staff with order.view)"""
   rateRuleId: ID
+
+  """
+  The receipt (P10-W.1, UAT-038): store name, address and TIN, lines with VAT, totals and payment, plus a printable html. Null until the order is paid
+  """
+  receipt: OrderReceipt
 
   """Refunds of this order, oldest first"""
   refunds: [OrderRefund!]!
@@ -4654,6 +4777,11 @@ type OrderLineTax {
 
 enum OrderPaymentMethod {
   CASH_ON_DELIVERY
+
+  """
+  A walk-in sale at the shop counter (recordCounterSale); never at checkout
+  """
+  IN_STORE
   ONLINE
 }
 
@@ -4664,6 +4792,83 @@ enum OrderPaymentStatus {
   PARTIALLY_REFUNDED
   PENDING
   REFUNDED
+}
+
+"""
+The receipt of a paid order (P10-W.1): from the order snapshot as placed, never re-priced. A VAT invoice with its own numbering comes later (P10-O.5)
+"""
+type OrderReceipt {
+  """Cash at the counter: what the customer handed over"""
+  amountTendered: Money
+
+  """
+  Counter sales: the cashier who sold it (staff with order.view; also only in their html)
+  """
+  cashierName: String
+
+  """Cash at the counter: amountTendered - grandTotal"""
+  change: Money
+
+  """The order's contact name (account name or walk-in name)"""
+  customerName: String
+  discountTotal: Money
+  grandTotal: Money!
+
+  """The receipt as a printable HTML document (every value escaped)"""
+  html: String!
+
+  """When it was paid: the cash collection time, else the payment time"""
+  issuedAt: DateTime!
+  lines: [OrderReceiptLine!]!
+  orderId: ID!
+  orderNumber: Int!
+  paymentMethod: ReceiptPaymentMethod!
+
+  """
+  The payer's mobile money reference at the counter, or the online payment reference
+  """
+  paymentReference: String
+  shippingTotal: Money
+
+  """Street, area, town and region; null when the store has none"""
+  storeAddress: String
+  storeEmail: String
+  storeLegalName: String!
+  storePhone: String
+  storeTin: String
+  storeTradingName: String!
+  storeVatRegistered: Boolean!
+
+  """Null on some orders placed before P1-O.1"""
+  subtotal: Money
+  taxTotal: Money
+  taxes: [OrderReceiptTax!]!
+}
+
+type OrderReceiptLine {
+  """(unitPrice - unitDiscount) x quantity, tax included"""
+  lineTotal: Money!
+  productName: String!
+  quantity: Int!
+  sku: String
+
+  """VAT and levies included in lineTotal"""
+  tax: Money!
+
+  """Item discount taken off one unit"""
+  unitDiscount: Money!
+
+  """One unit as listed, tax included"""
+  unitPrice: Money!
+}
+
+"""A tax included in the order, summed over its lines"""
+type OrderReceiptTax {
+  amount: Money!
+  name: String!
+
+  """Rate as a decimal (e.g. 0.15 for 15%)"""
+  rate: Decimal!
 }
 
 """A refund of the order, as the customer sees it"""
@@ -4846,6 +5051,7 @@ type PaymentMethodSettings {
 
 enum PaymentProvider {
   CASH_ON_DELIVERY
+  IN_STORE
   PAYSTACK
 }
 
@@ -6030,6 +6236,11 @@ type Query {
     lastDay: String!
   ): ConversionReport!
 
+  """
+  Prices a walk-in sale at the shop's pickup point (P10-W.1) with the checkout engine: lines, promotions, coupon and VAT, and the quoteHash recordCounterSale needs. Writes nothing; BAD_REQUEST when the shop cannot sell a line from one of its locations
+  """
+  counterSaleQuote(input: CounterSaleQuoteInput!): CounterSaleQuote!
+
   """A customer's consent ledger, newest first (staff)"""
   customerConsentHistory(userId: ID!): [ConsentEventEntity!]!
 
@@ -7052,6 +7263,14 @@ input RebuildAnalyticsInput {
   lastDay: String!
 }
 
+enum ReceiptPaymentMethod {
+  CARD
+  CASH
+  CASH_ON_DELIVERY
+  MOBILE_MONEY
+  ONLINE
+}
+
 input ReceivePurchaseOrderInput {
   """The lines in this delivery"""
   lines: [ReceivePurchaseOrderLineInput!]!
@@ -7143,6 +7362,43 @@ input RecordCodPaymentInput {
   The staff member who took the cash (an active account with a store role)
   """
   riderId: ID!
+}
+
+"""recordCounterSale: the quoted sale, how it was paid and who bought it"""
+input RecordCounterSaleInput {
+  """
+  CASH only: the cash handed over (default exactly the total); the change is the difference
+  """
+  amountTendered: Decimal
+  couponCode: String
+
+  """
+  The customer's account: priced as them (groups, price lists, their promotions); none = a walk-in
+  """
+  customerId: ID
+  lines: [CounterSaleLineInput!]!
+
+  """
+  MOBILE_MONEY only, required: the payer's transaction reference from the shop's merchant wallet
+  """
+  mobileMoneyReference: String
+  paymentMethod: CounterPaymentMethod!
+
+  """The shop's pickup point; the stock comes from its fulfilment locations"""
+  pickupLocationId: ID!
+
+  """
+  quoteHash from counterSaleQuote for the same lines, customer and coupon
+  """
+  quoteHash: String!
+
+  """A walk-in (no customerId): the name for the receipt, optional"""
+  walkInName: String
+
+  """
+  A walk-in (no customerId): their phone, optional, not verified. Ghana number as 0XXXXXXXXX, 233XXXXXXXXX, +233XXXXXXXXX or 00233XXXXXXXXX (spaces, dashes, dots and parentheses are ignored); stored as +233XXXXXXXXX
+  """
+  walkInPhone: String
 }
 
 input RecordCustomerConsentInput {

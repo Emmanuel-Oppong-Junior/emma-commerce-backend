@@ -142,4 +142,10 @@ describe('payment methods', () => {
     expect(() => assertOrderPaymentMethodAvailable(noOnline, 'CASH_ON_DELIVERY')).not.toThrow();
     expect(() => assertOrderPaymentMethodAvailable(noCod, 'ONLINE')).not.toThrow();
   });
+
+  it('never offers paying in store at checkout: that is a counter sale', () => {
+    const everything = availablePaymentMethods(allOn, paystack);
+
+    expect(reasonOf(() => assertOrderPaymentMethodAvailable(everything, 'IN_STORE'))).toBe(PAYMENT_METHOD_UNAVAILABLE);
+  });
 });

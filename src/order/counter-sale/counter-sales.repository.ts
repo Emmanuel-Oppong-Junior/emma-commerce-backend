@@ -1,0 +1,77 @@
+import { Injectable } from '@nestjs/common';
+import { PaymentIntentStatus, PaymentProvider, PaymentStatus, Prisma } from '../../generated/prisma/client';
+import { PrismaService } from '../../prisma/prisma.service';
+import { intentAllowedFrom } from '../../payment/payment-intent-status';
+import { CounterPayment, CounterPaymentMethod, mobileMoneyAttemptReference } from './counter-sale-rules';
+
+type Tx = Prisma.TransactionClient;
+
+export interface CapturedCounterPayment {
+  attemptId: string;
+  /** Cash only: the collection the cashier owes the till, which codCashReport and remittances count. */
+  cashCollectionId: string | null;
+}
+
+/** The payment of a counter sale (P10-W.1), written with the sale. */
+@Injectable()
+export class CounterSalesRepository {
+  constructor(private readonly prisma: PrismaService) {}
+
+  runTransaction<T>(work: (tx: Tx) => Promise<T>): Promise<T> {
+    return this.prisma.$transaction(work);
+  }
+
+  async mobileMoneyReferenceTaken(tx: Tx, reference: string): Promise<boolean> {
+    const attempt = await tx.paymentAttempt.findUnique({
+      where: { reference: mobileMoneyAttemptReference(reference) },
+      select: { id: true },
+    });
+    return attempt !== null;
+  }
+
+  /**
+   * Records the sale paid in full at the counter: the order's payment intent CAPTURED, one CAPTURED IN_STORE attempt
+   * (channel CASH or MOBILE_MONEY; mobile money keeps the payer's reference) and, for cash, a collection with the
+   * cashier as collector and the cash handed over.
+   */
+  async capturePayment(
+    tx: Tx,
+    sale: { orderId: string; amount: Prisma.Decimal; currency: string; cashierId: string; at: Date },
+    payment: CounterPayment,
+  ): Promise<CapturedCounterPayment> {
+    const { orderId, amount, currency, cashierId, at } = sale;
+    const intent = await tx.paymentIntent.create({ data: { orderId, amount, currency } });
+    const { count } = await tx.paymentIntent.updateMany({
+      where: { id: intent.id, status: { in: intentAllowedFrom(PaymentIntentStatus.CAPTURED) } },
+      data: { status: PaymentIntentStatus.CAPTURED },
+    });
+    if (count === 0) throw new Error(`Payment intent of new order "${orderId}" could not be captured`);
+    const attempt = await tx.paymentAttempt.create({
+      data: {
+        intentId: intent.id,
+        provider: PaymentProvider.IN_STORE,
+        amount,
+        currency,
+        channel: payment.method,
+        status: PaymentStatus.CAPTURED,
+        ...(payment.method === CounterPaymentMethod.MOBILE_MONEY && {
+          reference: mobileMoneyAttemptReference(payment.reference),
+        }),
+      },
+    });
+    if (payment.method !== CounterPaymentMethod.CASH) return { attemptId: attempt.id, cashCollectionId: null };
+    const collection = await tx.cashCollection.create({
+      data: {
+        orderId,
+        attemptId: attempt.id,
+        amount,
+        amountTendered: payment.amountTendered,
+        currency,
+        recordedById: cashierId,
+        riderId: cashierId,
+        collectedAt: at,
+      },
+    });
+    return { attemptId: attempt.id, cashCollectionId: collection.id };
+  }
+}

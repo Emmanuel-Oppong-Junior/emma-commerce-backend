@@ -24,6 +24,7 @@ export const MANAGER_PERMISSIONS: Permission[] = [
   'order.view',
   'order.manage',
   'order.fulfil',
+  'order.counter_sale',
   'delivery.override',
   'order.refund',
   'return.manage',

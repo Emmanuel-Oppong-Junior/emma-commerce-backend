@@ -131,6 +131,7 @@ Mutation receiveReturn                   permission: return.manage
 Mutation receiveStockTransfer            permission: inventory.transfer
 Mutation recordCashRemittance            permission: cod.cash.manage
 Mutation recordCodPayment                permission: payment.record
+Mutation recordCounterSale               permission: order.counter_sale
 Mutation recordCustomerConsent           permission: user.manage
 Mutation recordDispute                   permission: payment.dispute.manage
 Mutation recordProductView               authenticated
@@ -275,6 +276,7 @@ Query cohortReport                       permission: report.view
 Query collection                         public, optional sign-in
 Query collections                        public, optional sign-in
 Query conversionReport                   permission: report.view
+Query counterSaleQuote                   permission: order.counter_sale
 Query customerConsentHistory             permission: user.view
 Query customerGroup                      permission: customer.group.manage
 Query customerGroups                     permission: customer.group.manage

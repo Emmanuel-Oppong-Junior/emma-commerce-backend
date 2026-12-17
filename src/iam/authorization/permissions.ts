@@ -22,6 +22,8 @@ export const PERMISSION_CATALOGUE = {
   'order.view': 'Read every order',
   'order.manage': 'Cancel and delete orders',
   'order.fulfil': 'Move shipments through picking, packing, dispatch and delivery, and set carrier and tracking',
+  'order.counter_sale':
+    'Sell to a customer at the shop counter: price a walk-in sale and record it paid in cash or mobile money',
   'delivery.ride':
     'Work as a rider: see the shipments assigned to you, take them out for delivery, record failed deliveries',
   'delivery.override': "Confirm a rider's delivery without the customer's delivery code, giving a reason",

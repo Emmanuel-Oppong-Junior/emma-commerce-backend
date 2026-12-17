@@ -23,6 +23,7 @@ import { IamModule } from './iam/iam.module';
 import { BcryptService } from './iam/hashing/bcrypt.service';
 import { CartModule } from './cart/cart.module';
 import { OrderModule } from './order/order.module';
+import { CounterSalesModule } from './order/counter-sale/counter-sales.module';
 import { AddressesModule } from './addresses/addresses.module';
 import { VariantModule } from './variant/variant.module';
 import { ProductTypesModule } from './product-types/product-types.module';
@@ -177,6 +178,7 @@ const THROTTLERS: ThrottlerOptions[] = [
     IamModule,
     CartModule,
     OrderModule,
+    CounterSalesModule,
     AddressesModule,
     VariantModule,
     ProductTypesModule,

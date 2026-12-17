@@ -54,6 +54,9 @@ export function availablePaymentMethods(
 
 /** checkoutQuote and createOrder: ONLINE needs at least one online method on offer, CASH_ON_DELIVERY needs COD on. */
 export function assertOrderPaymentMethodAvailable(available: AvailablePaymentMethods, method: PaymentMethod): void {
+  if (method === PaymentMethod.IN_STORE) {
+    throw unavailable('Paying in store is only for sales at the shop counter (recordCounterSale)');
+  }
   if (method === PaymentMethod.CASH_ON_DELIVERY) {
     if (!available.cashOnDelivery) throw unavailable('Cash on delivery is not available at this store');
     return;

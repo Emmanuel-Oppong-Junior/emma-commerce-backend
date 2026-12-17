@@ -1718,9 +1718,11 @@ All order operations require `Bearer` JWT.
   shipments: Shipment[];                       // P5-B.1: several when split; empty until staff create one (createShipment). Each: id, orderId, status, items [{ id, orderItemId, quantity }], carrier, trackingNumber, dispatchedAt, deliveredAt, cancelledAt, events
   refunds: OrderRefund[];                      // P3-C.1: refunds of the order, oldest first (see below)
   fulfillmentType: FulfillmentType;            // DELIVERY | PICKUP
-  paymentMethod: OrderPaymentMethod;           // ONLINE | CASH_ON_DELIVERY
+  paymentMethod: OrderPaymentMethod;           // ONLINE | CASH_ON_DELIVERY | IN_STORE (P10-W.1: a counter sale, see recordCounterSale)
   contactEmail: string;
-  contactPhone: string;
+  contactPhone?: string;                       // P10-W.1: null only on a counter sale to an anonymous walk-in (breaking: was non-null)
+  placedById?: string;                         // P10-W.1: the cashier who recorded a counter sale (staff with order.view)
+  receipt?: OrderReceipt;                      // P10-W.1: the receipt of a paid order, null until paid (see Counter sales and receipts)
   currency: Currency;                          // GHS
   pricingVersion: Int;                         // The pricing rules it was priced with: 5 since P5-A.1 (delivery rate rules), 4 since P2-W.1 (B2B price lists), 3 since P2-B.4 (flash sales), 2 since P2-B.2 (promotion stacking), 1 before it; all have the full price and tax snapshot. 0: placed before P1-O.1 (parts may be null)
   subtotal?: Money;                            // Σ unitListPrice × quantity, before any discount, tax included
@@ -2199,6 +2201,63 @@ A rider's shipment can no longer be moved to `DELIVERED` by `updateShipmentStatu
 **What people see**: staff read `Shipment.proofOfDelivery` (`{ id, method: CODE | OVERRIDE, overrideReason, deliveredById, deliveredAt, photoUrl, recipientName, latitude, longitude }`, permission `order.view`; customers get `FORBIDDEN`). The customer's `trackingTimeline` has `deliveryConfirmation { method, confirmedAt }` on the `DELIVERED` step of a rider's shipment (no photo, no staff data).
 
 **Breaking changes (P5-C.2)** `[breaking-api]`: `updateShipmentStatus(status: DELIVERED)` and `recordCodPayment` refuse a shipment that has a rider (`PROOF_OF_DELIVERY_REQUIRED`); the out-for-delivery SMS of a rider's shipment now includes the delivery code.
+
+---
+
+#### Counter sales and receipts (P10-W.1)
+
+A cashier sells to a customer standing in the shop: the sale is priced by the checkout engine at a pickup point (the shop), paid at once in cash or mobile money, and recorded as a COMPLETED pickup order. No SMS verification, no velocity or cash-on-delivery gates, no Paystack call.
+
+##### `counterSaleQuote(input: CounterSaleQuoteInput!)` (permission `order.counter_sale`: Owner, Manager, Cashier) → `CounterSaleQuote!`
+```graphql
+input CounterSaleQuoteInput {
+  pickupLocationId: ID!            # the shop; stock comes from its first fulfilment location that holds every line
+  lines: [CounterSaleLineInput!]!  # 1-50 lines, one per variant: { variantId, quantity (1-1000), serials: [String!] }
+  customerId: ID                   # a customer's account (priced as that customer); omit for a walk-in
+  couponCode: String
+}
+type CounterSaleQuote { quoteHash: String! currency: Currency! pricingVersion: Int! lines: [CounterSaleQuoteLine!]!
+  adjustments: [QuoteAdjustment!]! subtotal: Money! discountTotal: Money! taxTotal: Money! grandTotal: Money! }
+```
+`CounterSaleQuoteLine` is a `QuoteLine` without `cartItemId`, plus `lineIndex` (the input line it prices; a flash sale can split one input line into several quote lines). Writes nothing. A walk-in is priced as a visitor (no group, first-order or per-customer promotions). `BAD_REQUEST` when the shop cannot sell every line from one of its locations (out of stock; no `reason` yet), for a variant listed twice, a serial count other than the quantity, or `customerId` together with walk-in details.
+
+##### `recordCounterSale(input: RecordCounterSaleInput!)` (permission `order.counter_sale`) → `Order!` (audited)
+```graphql
+input RecordCounterSaleInput {
+  # every CounterSaleQuoteInput field, plus:
+  quoteHash: String!                    # from counterSaleQuote
+  paymentMethod: CounterPaymentMethod!  # CASH | MOBILE_MONEY
+  amountTendered: Decimal               # CASH only: what the customer handed over (default: exactly grandTotal)
+  mobileMoneyReference: String          # MOBILE_MONEY only, required: the payer's MoMo transaction id (max 64), unique
+  walkInName: String                    # walk-in only (max 100): the order's contact name
+  walkInPhone: String                   # walk-in only, a Ghana phone; not verified
+}
+```
+Re-prices in the transaction (`CONFLICT` `QUOTE_CHANGED` on another hash), reserves and consumes the stock at the shop's location at once (lots FEFO; serial-tracked lines need `serials` naming the units on the shelf there; they are sold to the order and their warranty starts), records the payment, hands the goods over (one pickup shipment, DELIVERED) and returns the order `COMPLETED` with `paymentMethod: IN_STORE`. Cash is a cash collection taken by the cashier: it shows in `codCashReport` under the cashier and is handed in with `recordCashRemittance`. Mobile money is a captured payment with provider `IN_STORE` (no Paystack call). A customer's sale earns loyalty points like any completed order (points cannot be redeemed at the counter). No order-placed or pickup messages are sent. Refusals: `BAD_REQUEST` with `reason` `CASH_TENDERED_TOO_LOW`, `MOBILE_MONEY_REFERENCE_REQUIRED` or `SERIALS_NOT_ASSIGNED`; `CONFLICT` with `MOBILE_MONEY_REFERENCE_USED`, `SERIAL_NOT_AVAILABLE`, `QUOTE_CHANGED` or a promotion limit reason; out of stock `BAD_REQUEST`.
+
+**Refunds** of counter sales go through `refundOrder` as usual. Cash and mobile money sales alike are refunded with `method: CASH` (`PROCESSED` at once): staff hand the cash back, or send the money from the shop's MoMo wallet themselves. Counter sales cannot be disputed.
+
+##### `Order.receipt` → `OrderReceipt` (nullable)
+On any order the viewer may read (customers their own, staff with `order.view`), once it is paid (null before). Built from the order snapshot, never re-priced:
+```graphql
+type OrderReceipt {
+  orderId: ID! orderNumber: Int! issuedAt: DateTime!          # issuedAt: when it was paid
+  storeLegalName: String! storeTradingName: String! storeTin: String storeVatRegistered: Boolean!
+  storeAddress: String storePhone: String storeEmail: String
+  customerName: String
+  cashierName: String                  # staff with order.view only (FORBIDDEN for customers: do not select it)
+  lines: [OrderReceiptLine!]!          # productName sku quantity unitPrice unitDiscount lineTotal tax (Money, tax included)
+  taxes: [OrderReceiptTax!]!           # name rate amount, summed over the lines
+  subtotal: Money discountTotal: Money shippingTotal: Money taxTotal: Money grandTotal: Money!
+  paymentMethod: ReceiptPaymentMethod! # CASH | MOBILE_MONEY | CARD | CASH_ON_DELIVERY | ONLINE
+  paymentReference: String             # the MoMo reference at the counter, or the online payment reference
+  amountTendered: Money change: Money  # cash at the counter
+  html: String!                        # printable HTML, every value escaped; names the cashier only for staff
+}
+```
+A VAT invoice with its own numbering comes later (P10-O.5).
+
+**Breaking changes (P10-W.1)** `[breaking-api]`: `Order.contactPhone` is nullable (null on a counter sale to an anonymous walk-in). `OrderPaymentMethod` gains `IN_STORE` (checkout refuses it: `BAD_REQUEST` `PAYMENT_METHOD_UNAVAILABLE`); `PaymentProvider` gains `IN_STORE` (stores cannot configure it for card or mobile money). New permission `order.counter_sale` (Owner, Manager, Cashier).
 
 ---
 
