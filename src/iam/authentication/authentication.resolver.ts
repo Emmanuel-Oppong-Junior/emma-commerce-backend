@@ -53,7 +53,7 @@ export class AuthenticationResolver {
       'Finish a sign-in that failed with extensions.reason MFA_REQUIRED, using its extensions.mfaChallenge and an authenticator or recovery code',
   })
   completeMfaSignIn(@Args('input', { type: () => CompleteMfaSignInInput }) input: CompleteMfaSignInInput) {
-    return this.authService.completeMfaSignIn(input.challenge, input.code);
+    return this.authService.completeMfaSignIn(input.challenge, input.code, input.guestCartToken);
   }
 
   @SkipThrottle() //already gated by refresh token validity, no need for additional throttling

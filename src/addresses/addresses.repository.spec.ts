@@ -19,6 +19,7 @@ const mockAddress: Address = {
   longitude: null,
   zipCode: null,
   country: 'GH',
+  isDefault: false,
   createdAt: new Date(),
   updatedAt: new Date(),
 };
@@ -26,13 +27,19 @@ const mockAddress: Address = {
 const mockPrismaAddress = {
   create: jest.fn(),
   findUnique: jest.fn(),
+  findFirst: jest.fn(),
   findMany: jest.fn(),
   update: jest.fn(),
+  updateMany: jest.fn(),
   delete: jest.fn(),
   count: jest.fn(),
 };
 
-const mockPrisma = { address: mockPrismaAddress };
+const mockPrisma = {
+  address: mockPrismaAddress,
+  $queryRaw: jest.fn(),
+  $transaction: jest.fn((work: (tx: unknown) => unknown): unknown => work(mockPrisma)),
+};
 
 describe('AddressesRepository', () => {
   let repository: AddressesRepository;
@@ -47,20 +54,45 @@ describe('AddressesRepository', () => {
   });
 
   describe('create', () => {
-    it('should create an address', async () => {
+    const input = {
+      userId: 'user1',
+      recipientName: 'Ama Mensah',
+      phone: '+233244123456',
+      region: 'GREATER_ACCRA' as const,
+      street: '1 Main St',
+      city: 'Accra',
+      country: 'GH',
+    };
+
+    it("makes the user's first address the default, under the user's row lock", async () => {
+      mockPrismaAddress.findFirst.mockResolvedValue(null);
       mockPrismaAddress.create.mockResolvedValue(mockAddress);
 
-      const result = await repository.create({
-        userId: 'user1',
-        recipientName: 'Ama Mensah',
-        phone: '+233244123456',
-        region: 'GREATER_ACCRA',
-        street: '1 Main St',
-        city: 'Accra',
-        country: 'GH',
-      });
+      const result = await repository.create(input, false);
 
       expect(result).toEqual(mockAddress);
+      expect(mockPrisma.$queryRaw).toHaveBeenCalled();
+      expect(mockPrismaAddress.create).toHaveBeenCalledWith({ data: { ...input, isDefault: true } });
+    });
+
+    it('keeps the existing default unless the new address asks to be it', async () => {
+      mockPrismaAddress.findFirst.mockResolvedValue({ ...mockAddress, id: 'addr0', isDefault: true });
+      mockPrismaAddress.create.mockResolvedValue(mockAddress);
+
+      await repository.create(input, false);
+
+      expect(mockPrismaAddress.update).not.toHaveBeenCalled();
+      expect(mockPrismaAddress.create).toHaveBeenCalledWith({ data: { ...input, isDefault: false } });
+    });
+
+    it('moves the default to a new address created with isDefault', async () => {
+      mockPrismaAddress.findFirst.mockResolvedValue({ ...mockAddress, id: 'addr0', isDefault: true });
+      mockPrismaAddress.create.mockResolvedValue(mockAddress);
+
+      await repository.create(input, true);
+
+      expect(mockPrismaAddress.update).toHaveBeenCalledWith({ where: { id: 'addr0' }, data: { isDefault: false } });
+      expect(mockPrismaAddress.create).toHaveBeenCalledWith({ data: { ...input, isDefault: true } });
     });
 
     it('should throw ConflictException on P2002', async () => {
@@ -70,13 +102,13 @@ describe('AddressesRepository', () => {
       });
       mockPrismaAddress.create.mockRejectedValue(prismaError);
 
-      await expect(repository.create({} as any)).rejects.toThrow(ConflictException);
+      await expect(repository.create({} as any, false)).rejects.toThrow(ConflictException);
     });
 
     it('should rethrow unknown errors', async () => {
       mockPrismaAddress.create.mockRejectedValue(new Error('DB error'));
 
-      await expect(repository.create({} as any)).rejects.toThrow('DB error');
+      await expect(repository.create({} as any, false)).rejects.toThrow('DB error');
     });
   });
 
@@ -146,13 +178,37 @@ describe('AddressesRepository', () => {
     });
   });
 
+  describe('setDefault', () => {
+    it('moves the default from the previous address to this one', async () => {
+      mockPrismaAddress.update.mockResolvedValue({ ...mockAddress, isDefault: true });
+
+      await repository.setDefault('user1', 'addr1');
+
+      expect(mockPrismaAddress.updateMany).toHaveBeenCalledWith({
+        where: { userId: 'user1', isDefault: true, NOT: { id: 'addr1' } },
+        data: { isDefault: false },
+      });
+      expect(mockPrismaAddress.update).toHaveBeenCalledWith({ where: { id: 'addr1' }, data: { isDefault: true } });
+    });
+  });
+
   describe('delete', () => {
     it('should delete an address', async () => {
       mockPrismaAddress.delete.mockResolvedValue(mockAddress);
 
-      const result = await repository.delete('addr1');
+      const result = await repository.delete('user1', 'addr1');
 
       expect(result).toEqual(mockAddress);
+      expect(mockPrismaAddress.update).not.toHaveBeenCalled();
+    });
+
+    it("hands the default to the user's newest remaining address", async () => {
+      mockPrismaAddress.delete.mockResolvedValue({ ...mockAddress, isDefault: true });
+      mockPrismaAddress.findFirst.mockResolvedValue({ ...mockAddress, id: 'addr2' });
+
+      await repository.delete('user1', 'addr1');
+
+      expect(mockPrismaAddress.update).toHaveBeenCalledWith({ where: { id: 'addr2' }, data: { isDefault: true } });
     });
 
     it('should throw NotFoundException on P2025', async () => {
@@ -162,13 +218,13 @@ describe('AddressesRepository', () => {
       });
       mockPrismaAddress.delete.mockRejectedValue(prismaError);
 
-      await expect(repository.delete('nonexistent')).rejects.toThrow(NotFoundException);
+      await expect(repository.delete('user1', 'nonexistent')).rejects.toThrow(NotFoundException);
     });
 
     it('should rethrow unknown errors', async () => {
       mockPrismaAddress.delete.mockRejectedValue(new Error('DB error'));
 
-      await expect(repository.delete('addr1')).rejects.toThrow('DB error');
+      await expect(repository.delete('user1', 'addr1')).rejects.toThrow('DB error');
     });
   });
 

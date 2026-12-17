@@ -22,6 +22,7 @@ import { StepUpStore } from './mfa/step-up.store';
 import { AttemptCounter } from './attempts/attempt-counter';
 import { GuestOrderClaimsModule } from '../guest-checkout/guest-order-claims.service';
 import { ReferralsModule } from '../referrals/referrals.module';
+import { CartModule } from '../cart/cart.module';
 
 @Module({
   imports: [
@@ -32,6 +33,7 @@ import { ReferralsModule } from '../referrals/referrals.module';
     CommonsModule,
     GuestOrderClaimsModule,
     ReferralsModule,
+    CartModule,
   ],
   providers: [
     AuthenticationService,

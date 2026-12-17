@@ -36,7 +36,7 @@ export class AddressesResolver {
   @Auth(AuthType.Bearer)
   @Query(() => [Address], {
     name: 'userAddresses',
-    description: 'Retrieves all addresses for the current user',
+    description: 'Retrieves all addresses for the current user, the default first, then newest first',
   })
   async getUserAddresses(@ActiveUser('id') userId: string) {
     return this.addressService.getUserAddresses(userId);
@@ -89,8 +89,21 @@ export class AddressesResolver {
 
   @Auth(AuthType.Bearer)
   @Mutation(() => Address, {
+    name: 'setDefaultAddress',
+    description:
+      'Makes one of your addresses the default (Address.isDefault) that checkout preselects; the previous default becomes an ordinary address',
+  })
+  async setDefaultAddress(
+    @ActiveUser('id') userId: string,
+    @Args('addressId', { type: () => String }) addressId: string,
+  ) {
+    return this.addressService.setDefaultAddress(userId, addressId);
+  }
+
+  @Auth(AuthType.Bearer)
+  @Mutation(() => Address, {
     name: 'deleteAddress',
-    description: 'Deletes an address for the user',
+    description: 'Deletes an address for the user; when it was the default, your newest remaining address becomes it',
   })
   async deleteAddress(@ActiveUser('id') userId: string, @Args('addressId', { type: () => String }) addressId: string) {
     return this.addressService.deleteAddress(userId, addressId);

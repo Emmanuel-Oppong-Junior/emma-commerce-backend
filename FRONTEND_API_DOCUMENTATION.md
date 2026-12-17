@@ -205,9 +205,14 @@ All auth mutations are `@Auth(AuthType.None)` — **no token required** unless n
 
 ```typescript
 {
-  name: string;      // Required. 2–50 chars. Trimmed and lowercased.
+  name: string;      // Required. 2–50 chars. Trimmed, kept as typed (P10-K.1, UAT-025; it was lowercased).
   email: string;     // Required. Valid email. Trimmed and lowercased.
   password: string;  // Required. Password policy: 8–128 chars; uppercase, lowercase, digit and special char (@$!%*?&_-#); no other characters.
+  guestCartToken?: string; // Optional (P10-K.1, UAT-034). A guest cart token: once signed in, its lines are added to the
+                           // account cart (sale and stock checks as addToCart, line by line: a line no longer on sale
+                           // is left out, one the stock cannot cover is added up to what it can) and the guest cart is
+                           // deleted. The outcome is AuthEntity.guestCartMerge. An unknown or expired token does not
+                           // fail the sign-in: guestCartMerge.cartFound is false.
 }
 ```
 
@@ -226,6 +231,10 @@ All auth mutations are `@Auth(AuthType.None)` — **no token required** unless n
 {
   accessToken: string;   // JWT access token (1h)
   refreshToken: string;  // JWT refresh token (24h)
+  guestCartMerge: {      // null unless guestCartToken was sent (signUp, signIn, completeMfaSignIn)
+    cartFound: boolean;  // false: no live guest cart for the token (expired, already merged, invalid); nothing merged
+    lines: { variantId: string; requestedQuantity: number; addedQuantity: number; reason: string | null }[];
+  } | null;
 }
 ```
 
@@ -248,6 +257,12 @@ All auth mutations are `@Auth(AuthType.None)` — **no token required** unless n
 {
   email: string;     // Required. Valid email.
   password: string;  // Required. Non-empty, at most 128 chars (no complexity check at sign-in).
+  guestCartToken?: string; // Optional (P10-K.1, UAT-034). A guest cart token: once signed in, its lines are added to the
+                           // account cart (sale and stock checks as addToCart, line by line: a line no longer on sale
+                           // is left out, one the stock cannot cover is added up to what it can) and the guest cart is
+                           // deleted. The outcome is AuthEntity.guestCartMerge. An unknown or expired token does not
+                           // fail the sign-in: guestCartMerge.cartFound is false.
+                           // With two-factor authentication the merge waits: send the token again to completeMfaSignIn.
 }
 ```
 
@@ -561,7 +576,7 @@ query {
 
 ```typescript
 {
-  name?: string;           // Optional. 2–50 chars.
+  name?: string;           // Optional. 2–50 chars. Trimmed, kept as typed (P10-K.1, UAT-025).
   email?: string;          // Optional. Valid email. A new value becomes pendingEmail until verified.
   phoneNumber?: string | null; // Optional. Ghana number as 0XXXXXXXXX, 233XXXXXXXXX, +233XXXXXXXXX or 00233XXXXXXXXX
                                // (spaces, dashes, dots, parentheses ignored); stored as +233XXXXXXXXX. null removes it;
@@ -1547,7 +1562,8 @@ A quantity above 0 re-checks the line's variant exactly as `addToCart` does (sti
 #### `clearCart`
 - **Type**: Mutation
 - **Auth Required**: Yes
-- **Response**: `Cart!` (empty)
+- **Response**: `Cart!` (empty). A customer who never had a cart gets an empty one (it was `NOT_FOUND`, P10-K.1, UAT-035).
+- The cart operations that need an existing cart (`updateCartItem`, `removeFromCart`) answer `NOT_FOUND` "Cart not found" (the message no longer carries the user id).
 
 ---
 
@@ -3802,8 +3818,17 @@ A variant is low on stock when its available stock (on hand minus reserved) is a
 #### `userAddresses`
 - **Type**: Query
 - **Roles**: `USER`, `ADMIN`, `SUPER_ADMIN`
-- **Description**: All addresses of the caller.
+- **Description**: All addresses of the caller, the default first, then newest first.
 - **Response**: `[Address!]!`
+
+**Default address (P10-K.1, UAT-033):** `Address.isDefault` marks the address checkout should preselect. A user with addresses always has exactly one: the first address saved becomes it, `createAddress` with `isDefault: true` or `setDefaultAddress` moves it, and deleting the default hands it to the newest remaining address. Existing users got their newest address as the default.
+
+#### `setDefaultAddress`
+- **Type**: Mutation
+- **Auth Required**: Yes (Bearer)
+- **Args**: `addressId: String!`
+- **Response**: `Address!` (with `isDefault: true`); the previous default becomes an ordinary address.
+- **Possible Errors**: `NOT_FOUND` (not the caller's address).
 
 ---
 
@@ -3837,6 +3862,7 @@ A variant is low on stock when its available stock (on hand minus reserved) is a
   longitude?: number;      // Optional. With latitude.
   zipCode?: string;        // Optional. Max 20 chars.
   country?: string;        // Optional. Default "GH"; only "GH" accepted.
+  isDefault?: boolean;     // Optional. true makes it the default address (the first address is the default anyway).
 }
 ```
 
@@ -3845,7 +3871,7 @@ A variant is low on stock when its available stock (on hand minus reserved) is a
 #### `updateAddress`
 - **Type**: Mutation
 - **Roles**: `USER`, `ADMIN`, `SUPER_ADMIN`
-- **Args**: `addressId: String!`, `input: UpdateAddressInput!` (every `CreateAddressInput` field, all optional)
+- **Args**: `addressId: String!`, `input: UpdateAddressInput!` (every `CreateAddressInput` field but `isDefault`, all optional; change the default with `setDefaultAddress`)
 - **Response**: `Address!`
 - **Description**: Changes only the fields sent. `null` on an optional field (`area`, `landmark`, `ghanaPostGps`, `zipCode`, or `latitude` and `longitude` together) clears it. `null` on a required field (`recipientName`, `phone`, `region`, `street`, `city`, `country`) is `BAD_USER_INPUT`.
 - **Possible Errors**: `NOT_FOUND` (not the caller's address), `BAD_USER_INPUT`.
@@ -3856,7 +3882,7 @@ A variant is low on stock when its available stock (on hand minus reserved) is a
 - **Type**: Mutation
 - **Roles**: `USER`, `ADMIN`, `SUPER_ADMIN`
 - **Args**: `addressId: String!`
-- **Response**: `Address!`
+- **Response**: `Address!`. When it was the default, the newest remaining address becomes the default.
 - **Possible Errors**: `NOT_FOUND` (not the caller's address); `CONFLICT` if an order was shipped to it.
 
 ---
@@ -4418,7 +4444,7 @@ User.mfaEnabled: boolean                 // The user themself or user.view
 
 #### `completeMfaSignIn`
 - **Type**: Mutation · **Auth Required**: No · **Rate Limit**: 5/minute
-- **Args**: `input: CompleteMfaSignInInput!` = `{ challenge: string; code: string }` (code 6-32 chars)
+- **Args**: `input: CompleteMfaSignInInput!` = `{ challenge: string; code: string; guestCartToken?: string }` (code 6-32 chars; `guestCartToken` as on `signIn`, merged once the sign-in completes)
 - **Response**: `AuthEntity!`
 - **Side effects**: using a recovery code writes an audit entry (action `MFA_RECOVERY_CODE_USED`).
 - **Attempt limits**: a challenge takes 3 codes; after that it is void ("Invalid or expired challenge", even for the right code). Wrong codes also count per account, across sign-in and `stepUp`: after 5 within an hour every code is refused for an hour (`FORBIDDEN`, `reason: "TOO_MANY_ATTEMPTS"`, `extensions.retryAfterSeconds`). A right code clears the account's count.

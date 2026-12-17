@@ -1,5 +1,5 @@
 import { Field, GraphQLISODateTime, InputType, ObjectType } from '@nestjs/graphql';
-import { IsJWT, IsString, Length } from 'class-validator';
+import { IsJWT, IsOptional, IsString, Length, MaxLength } from 'class-validator';
 
 @ObjectType({ description: 'A started two-factor enrolment; confirm it with a code from the authenticator app' })
 export class MfaEnrollment {
@@ -32,4 +32,13 @@ export class CompleteMfaSignInInput {
   @IsString()
   @Length(6, 32)
   code: string;
+
+  @Field(() => String, {
+    nullable: true,
+    description: 'The guest cart token sent to signIn, if any: merged into the account cart once the sign-in completes',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  guestCartToken?: string;
 }

@@ -16,6 +16,7 @@ const mockCartRepository = {
   updateCartItem: jest.fn(),
   deleteCartItem: jest.fn(),
   deleteAllCartItems: jest.fn(),
+  claimGuest: jest.fn(),
 };
 
 describe('CartService', () => {
@@ -247,7 +248,7 @@ describe('CartService', () => {
       mockCartRepository.findByUser.mockResolvedValue(null);
 
       await expect(service.updateCartItem(mockUserId, updateInput)).rejects.toThrow(
-        new NotFoundException(`Cart for user "${mockUserId}" not found`),
+        new NotFoundException('Cart not found'),
       );
     });
 
@@ -285,7 +286,7 @@ describe('CartService', () => {
       mockCartRepository.findByUser.mockResolvedValue(null);
 
       await expect(service.removeFromCart(mockUserId, 'item1')).rejects.toThrow(
-        new NotFoundException(`Cart for user "${mockUserId}" not found`),
+        new NotFoundException('Cart not found'),
       );
     });
 
@@ -298,7 +299,8 @@ describe('CartService', () => {
 
   describe('clearCart', () => {
     it('should clear all items from the cart successfully', async () => {
-      mockCartRepository.findByUser.mockResolvedValueOnce(mockCart).mockResolvedValueOnce(emptyCart);
+      mockCartRepository.findOrCreate.mockResolvedValue(mockCart);
+      mockCartRepository.findByUser.mockResolvedValue(emptyCart);
       mockCartRepository.deleteAllCartItems.mockResolvedValue(undefined);
 
       const result = await service.clearCart(mockUserId);
@@ -307,12 +309,67 @@ describe('CartService', () => {
       expect(result).toEqual(emptyCart);
     });
 
-    it('should throw NotFoundException if cart does not exist', async () => {
-      mockCartRepository.findByUser.mockResolvedValue(null);
+    it('gives a user who never had a cart an empty one (UAT-035)', async () => {
+      mockCartRepository.findOrCreate.mockResolvedValue({ ...emptyCart, id: 'cart-new' });
+      mockCartRepository.findByUser.mockResolvedValue({ ...emptyCart, id: 'cart-new' });
 
-      await expect(service.clearCart(mockUserId)).rejects.toThrow(
-        new NotFoundException(`Cart for user "${mockUserId}" not found`),
-      );
+      const result = await service.clearCart(mockUserId);
+
+      expect(cartRepository.findOrCreate).toHaveBeenCalledWith(mockUserId);
+      expect(result.items).toEqual([]);
+    });
+  });
+
+  describe('mergeGuestCart (UAT-034)', () => {
+    const guestToken = `gct_${'a'.repeat(43)}`;
+    const guestLine = (variantId: string, quantity: number) => ({
+      ...mockCartItem,
+      cartId: 'guest',
+      variantId,
+      quantity,
+    });
+
+    beforeEach(() => {
+      mockCartRepository.findOrCreate.mockResolvedValue(emptyCart);
+    });
+
+    it('adds every guest line to the account cart on top of what is there', async () => {
+      mockCartRepository.claimGuest.mockResolvedValue([guestLine('var1', 3)]);
+      mockCartRepository.findVariant.mockResolvedValue(mockVariant);
+      mockCartRepository.findCartItem.mockResolvedValue({ id: 'item1', quantity: 2 });
+
+      const merge = await service.mergeGuestCart(mockUserId, guestToken);
+
+      expect(merge).toEqual({
+        cartFound: true,
+        lines: [{ variantId: 'var1', requestedQuantity: 3, addedQuantity: 3, reason: null }],
+      });
+      expect(cartRepository.upsertCartItem).toHaveBeenCalledWith('item1', 'cart1', mockVariant, mockVariant.price, 5);
+    });
+
+    it('adds a line only up to the stock and leaves out one no longer on sale', async () => {
+      mockCartRepository.claimGuest.mockResolvedValue([guestLine('var1', 5), guestLine('var2', 1)]);
+      mockCartRepository.findVariant
+        .mockResolvedValueOnce({ ...mockVariant, stockLevels: [{ onHand: 4, reserved: 0, locationId: 'loc_main' }] })
+        .mockResolvedValueOnce({ ...mockVariant, id: 'var2', isActive: false });
+      mockCartRepository.findCartItem.mockResolvedValue(null);
+
+      const merge = await service.mergeGuestCart(mockUserId, guestToken);
+
+      expect(merge.lines).toEqual([
+        { variantId: 'var1', requestedQuantity: 5, addedQuantity: 4, reason: 'Only 4 in stock' },
+        { variantId: 'var2', requestedQuantity: 1, addedQuantity: 0, reason: '"T-Shirt" (TSHIRT-M) is no longer sold' },
+      ]);
+      expect(cartRepository.upsertCartItem).toHaveBeenCalledTimes(1);
+    });
+
+    it('reports a token that names no live guest cart without touching the account cart', async () => {
+      mockCartRepository.claimGuest.mockResolvedValue(null);
+
+      await expect(service.mergeGuestCart(mockUserId, guestToken)).resolves.toEqual({ cartFound: false, lines: [] });
+      await expect(service.mergeGuestCart(mockUserId, 'not-a-token')).resolves.toEqual({ cartFound: false, lines: [] });
+      expect(cartRepository.claimGuest).toHaveBeenCalledTimes(1);
+      expect(cartRepository.findOrCreate).not.toHaveBeenCalled();
     });
   });
 });

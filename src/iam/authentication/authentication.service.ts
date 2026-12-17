@@ -22,6 +22,7 @@ import { ReferralsService } from '../../referrals/referrals.service';
 import { AttemptCounter } from '../attempts/attempt-counter';
 import { MFA_CHALLENGE_ATTEMPTS, SIGN_IN_ATTEMPTS, tooManyAttempts } from '../attempts/attempt-limits';
 import { SessionRevocations } from './session-revocations';
+import { CartService } from '../../cart/cart.service';
 
 const MFA_CHALLENGE_TTL_SECONDS = 300;
 const MFA_CHALLENGE_PURPOSE = 'mfa-challenge';
@@ -46,6 +47,7 @@ export class AuthenticationService {
     private readonly referrals: ReferralsService,
     private readonly attempts: AttemptCounter,
     private readonly sessionRevocations: SessionRevocations,
+    private readonly carts: CartService,
     @Inject(jwtConfig.KEY)
     private readonly jwtConfiguration: ConfigType<typeof jwtConfig>,
   ) {}
@@ -59,7 +61,7 @@ export class AuthenticationService {
    * @returns Access and refresh tokens for the newly created user.
    */
   async signUp(signUpInput: SignUpInput) {
-    const { email, password, name, guestOrderToken, referralCode } = signUpInput;
+    const { email, password, name, guestOrderToken, referralCode, guestCartToken } = signUpInput;
     const findUser = await this.userService.findUserByEmail(email);
     if (findUser) throw new ConflictException('User already exist!');
     const phoneClaim = guestOrderToken ? await this.guestOrderClaims.phoneClaimForSignUp(guestOrderToken) : null;
@@ -71,7 +73,7 @@ export class AuthenticationService {
     if (phoneClaim) await this.guestOrderClaims.attachToAccount(user.id, phoneClaim.phone);
     if (referral) await this.referrals.enter(user.id, referral, true);
     this.emailVerificationService.sendSignUpVerification(user);
-    return this.generateTokens(user);
+    return this.withGuestCart(user.id, await this.generateTokens(user), guestCartToken);
   }
 
   /**
@@ -83,7 +85,7 @@ export class AuthenticationService {
    * inactive.
    */
   async signIn(signInDto: SignInInput) {
-    const { email, password } = signInDto;
+    const { email, password, guestCartToken } = signInDto;
     const attempt = await this.attempts.attempt(SIGN_IN_ATTEMPTS, email);
     if (!attempt.allowed) throw tooManyAttempts(attempt.retryAfterSeconds);
 
@@ -92,7 +94,17 @@ export class AuthenticationService {
     if (!user?.password || !matches) throw new UnauthorizedException('Invalid email or password');
 
     await this.attempts.clear(SIGN_IN_ATTEMPTS, email);
-    return await this.generateTokens(user);
+    return this.withGuestCart(user.id, await this.generateTokens(user), guestCartToken);
+  }
+
+  /** Merges the guest cart (UAT-034) only once the sign-in has issued tokens, so a refused one changes no cart. */
+  private async withGuestCart(
+    userId: string,
+    tokens: { accessToken: string; refreshToken: string },
+    guestCartToken: string | undefined,
+  ) {
+    if (!guestCartToken) return tokens;
+    return { ...tokens, guestCartMerge: await this.carts.mergeGuestCart(userId, guestCartToken) };
   }
 
   private dummyPasswordHash(): Promise<string> {
@@ -258,7 +270,7 @@ export class AuthenticationService {
    * freshly verified for step-up. A challenge takes MFA_CHALLENGE_ATTEMPTS codes, then it is void.
    * @throws UnauthorizedException - If the challenge is invalid, expired or void, or the code does not match.
    */
-  async completeMfaSignIn(challenge: string, code: string) {
+  async completeMfaSignIn(challenge: string, code: string, guestCartToken?: string) {
     const { userId, challengeId } = await this.verifyMfaChallenge(challenge);
     if (!(await this.attempts.attempt(MFA_CHALLENGE_ATTEMPTS, challengeId)).allowed) {
       throw new UnauthorizedException('Invalid or expired challenge');
@@ -269,7 +281,7 @@ export class AuthenticationService {
     if (!(await this.mfaService.verifySecondFactor(user.id, code))) {
       throw new UnauthorizedException('Invalid two-factor code');
     }
-    return this.issueTokens(user, true);
+    return this.withGuestCart(user.id, await this.issueTokens(user, true), guestCartToken);
   }
 
   /**

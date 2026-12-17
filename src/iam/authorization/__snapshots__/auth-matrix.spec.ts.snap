@@ -175,6 +175,7 @@ Mutation saveCartItemForLater            authenticated
 Mutation sendPurchaseOrder               permission: purchasing.manage
 Mutation sendSupportMessage              customer only
 Mutation setCollectionProducts           permission: content.manage
+Mutation setDefaultAddress               authenticated
 Mutation setPaystackConfig               permission: payment.settings.manage; step-up
 Mutation setPickupLocationFulfilmentLocations permission: inventory.location.manage
 Mutation setPriceListEntries             permission: pricelist.manage; step-up

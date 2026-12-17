@@ -63,6 +63,11 @@ type Address {
   ghanaPostGps: String
   id: ID!
 
+  """
+  The address checkout preselects: one per user while they have addresses (the first saved, or the one chosen with setDefaultAddress)
+  """
+  isDefault: Boolean!
+
   """Nearby landmark and delivery directions"""
   landmark: String
   latitude: Float
@@ -294,6 +299,11 @@ type AuditLogPage {
 type AuthEntity {
   """authentication access token"""
   accessToken: String!
+
+  """
+  The guest cart merged into the account cart; null when no guestCartToken was sent
+  """
+  guestCartMerge: GuestCartMerge
 
   """authentication refresh token"""
   refreshToken: String!
@@ -1109,6 +1119,11 @@ input CompleteMfaSignInInput {
 
   """A 6-digit authenticator code or an unused recovery code"""
   code: String!
+
+  """
+  The guest cart token sent to signIn, if any: merged into the account cart once the sign-in completes
+  """
+  guestCartToken: String
 }
 
 input CompleteMyDeliveryInput {
@@ -1389,6 +1404,11 @@ input CreateAddressInput {
   GhanaPostGPS digital address: two letters, 3-4 digits, then 4 digits, hyphens optional (GA1234567, ga-123-4567, AK-484-9321); stored as XX-NNN(N)-NNNN
   """
   ghanaPostGps: String
+
+  """
+  Make it the default address; the first address you save is the default anyway (UAT-033)
+  """
+  isDefault: Boolean
 
   """Nearby landmark and delivery directions (up to 200 characters)"""
   landmark: String
@@ -2136,7 +2156,7 @@ input CreateUserInput {
   """Whether the account is active"""
   isActive: Boolean! = true
 
-  """User’s name"""
+  """User’s name, kept as typed (trimmed)"""
   name: String!
 
   """
@@ -2741,6 +2761,36 @@ type GuestCart {
   """
   phoneVerified: Boolean!
   updatedAt: DateTime!
+}
+
+"""
+What happened to the guest cart sent with guestCartToken at sign-in (UAT-034)
+"""
+type GuestCartMerge {
+  """
+  False when the token named no live guest cart (expired, already merged or invalid); nothing was merged then
+  """
+  cartFound: Boolean!
+
+  """Every line of the guest cart, in the order it was added"""
+  lines: [GuestCartMergeLine!]!
+}
+
+"""
+One line of a guest cart merged into the account cart at sign-in (UAT-034)
+"""
+type GuestCartMergeLine {
+  """
+  Units added to the account cart (fewer when the stock ran short, 0 when not on sale)
+  """
+  addedQuantity: Int!
+
+  """Why fewer units were added; null when all were"""
+  reason: String
+
+  """Units in the guest cart"""
+  requestedQuantity: Int!
+  variantId: ID!
 }
 
 """A new guest cart and the token every guest cart call takes"""
@@ -3726,7 +3776,9 @@ type Mutation {
   """Restore an archived user"""
   deArchiveUser(id: String!): User!
 
-  """Deletes an address for the user"""
+  """
+  Deletes an address for the user; when it was the default, your newest remaining address becomes it
+  """
   deleteAddress(addressId: String!): Address!
 
   """Admin: delete a banner (audited)"""
@@ -4113,6 +4165,11 @@ type Mutation {
   Admin: replace the products of a manual collection, in this order (at most 500; audited)
   """
   setCollectionProducts(id: ID!, productIds: [ID!]!): Collection!
+
+  """
+  Makes one of your addresses the default (Address.isDefault) that checkout preselects; the previous default becomes an ordinary address
+  """
+  setDefaultAddress(addressId: String!): Address!
 
   """
   Store the Paystack keys for this store, encrypted, replacing any earlier ones; they take precedence over PAYSTACK_SECRET_KEY and sign-check webhooks from then on. Owner, recent step-up, audited without the secret
@@ -7024,7 +7081,9 @@ type Query {
   """
   unremittedCashCollections(riderId: ID!): [CashCollectionEntity!]!
 
-  """Retrieves all addresses for the current user"""
+  """
+  Retrieves all addresses for the current user, the default first, then newest first
+  """
   userAddresses: [Address!]!
 
   """Fetch a user by email"""
@@ -8491,6 +8550,11 @@ input SignInInput {
   """Email address"""
   email: String!
 
+  """
+  A guest cart token (createGuestCart.guestCartToken): its lines are added to the account cart once signed in, with the usual sale and stock checks, and the guest cart is deleted. The outcome is AuthEntity.guestCartMerge
+  """
+  guestCartToken: String
+
   """Password"""
   password: String!
 }
@@ -8505,11 +8569,16 @@ input SignUpInput {
   email: String!
 
   """
+  A guest cart token (createGuestCart.guestCartToken): its lines are added to the account cart once signed in, with the usual sale and stock checks, and the guest cart is deleted. The outcome is AuthEntity.guestCartMerge
+  """
+  guestCartToken: String
+
+  """
   A guest order access token (createGuestOrder.orderAccessToken, P6-G.1): the phone the guest verified becomes the account's verified phone and the guest orders placed with it move to the account. BAD_REQUEST with reason INVALID_GUEST_ORDER_TOKEN or GUEST_VERIFICATION_EXPIRED (verified over 30 days ago), CONFLICT with reason PHONE_IN_USE (another account holds the number)
   """
   guestOrderToken: String
 
-  """User's name"""
+  """User's name, kept as typed (trimmed)"""
   name: String!
 
   """
@@ -10046,7 +10115,7 @@ input UpdateUserInput {
   """Email address"""
   email: String
 
-  """User’s name"""
+  """User’s name, kept as typed (trimmed)"""
   name: String
 
   """

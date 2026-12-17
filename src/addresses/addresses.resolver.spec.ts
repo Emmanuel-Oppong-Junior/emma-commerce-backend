@@ -21,6 +21,7 @@ describe('AddressesResolver', () => {
     createAddress: jest.fn(),
     updateAddress: jest.fn(),
     deleteAddress: jest.fn(),
+    setDefaultAddress: jest.fn(),
   };
 
   const mockUserId = 'user1';
@@ -39,6 +40,7 @@ describe('AddressesResolver', () => {
     longitude: null,
     zipCode: null,
     country: 'GH',
+    isDefault: true,
     userId: mockUserId,
     createdAt: fixedDate,
     updatedAt: fixedDate,
@@ -143,6 +145,17 @@ describe('AddressesResolver', () => {
       const result = await resolver.deleteAddress(mockUserId, 'addr1');
 
       expect(addressesService.deleteAddress).toHaveBeenCalledWith(mockUserId, 'addr1');
+      expect(result).toEqual(mockAddress);
+    });
+  });
+
+  describe('setDefaultAddress', () => {
+    it("makes the caller's address the default", async () => {
+      mockAddressesService.setDefaultAddress.mockResolvedValue(mockAddress);
+
+      const result = await resolver.setDefaultAddress(mockUserId, 'addr1');
+
+      expect(addressesService.setDefaultAddress).toHaveBeenCalledWith(mockUserId, 'addr1');
       expect(result).toEqual(mockAddress);
     });
   });

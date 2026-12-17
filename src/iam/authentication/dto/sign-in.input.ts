@@ -1,5 +1,5 @@
 import { Field, InputType } from '@nestjs/graphql';
-import { IsEmail } from 'class-validator';
+import { IsEmail, IsOptional, IsString, MaxLength } from 'class-validator';
 import { Transform } from 'class-transformer';
 import { IsPasswordAttempt } from '../password-policy';
 
@@ -13,4 +13,15 @@ export class SignInInput {
   @Field(() => String, { description: 'Password' })
   @IsPasswordAttempt()
   password: string;
+
+  @Field(() => String, {
+    nullable: true,
+    description:
+      'A guest cart token (createGuestCart.guestCartToken): its lines are added to the account cart once signed in, ' +
+      'with the usual sale and stock checks, and the guest cart is deleted. The outcome is AuthEntity.guestCartMerge',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  guestCartToken?: string;
 }

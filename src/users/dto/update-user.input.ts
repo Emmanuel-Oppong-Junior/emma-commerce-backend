@@ -5,8 +5,8 @@ import { GHANA_PHONE_FORMATS_DESCRIPTION, IsGhanaPhone } from '../../commons/pho
 
 @InputType()
 export class UpdateUserInput {
-  @Field(() => String, { description: 'User’s name', nullable: true })
-  @Transform(({ value }) => (value ? value.trim().toLowerCase() : value))
+  @Field(() => String, { description: 'User’s name, kept as typed (trimmed)', nullable: true })
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   @IsString()
   @IsOptional()
   @Length(2, 50, { message: 'Name must be between 2 and 50 characters.' })

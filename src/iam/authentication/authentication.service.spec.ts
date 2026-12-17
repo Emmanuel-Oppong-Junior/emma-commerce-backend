@@ -1,3 +1,4 @@
+import { CartService } from '../../cart/cart.service';
 import { Test, TestingModule } from '@nestjs/testing';
 import { SessionRevocations } from './session-revocations';
 import { AuthenticationService } from './authentication.service';
@@ -93,6 +94,8 @@ const mockReferrals = { check: jest.fn(), enter: jest.fn() };
 
 const mockAttempts = { attempt: jest.fn(), clear: jest.fn() };
 
+const mockCarts = { mergeGuestCart: jest.fn() };
+
 const mockSessionRevocations = {
   revokeSession: jest.fn(),
   revokeAllSessions: jest.fn(),
@@ -140,6 +143,7 @@ describe('AuthenticationService', () => {
         { provide: ReferralsService, useValue: mockReferrals },
         { provide: AttemptCounter, useValue: mockAttempts },
         { provide: SessionRevocations, useValue: mockSessionRevocations },
+        { provide: CartService, useValue: mockCarts },
       ],
     }).compile();
 
@@ -242,6 +246,30 @@ describe('AuthenticationService', () => {
 
       expect(hashingService.compare).toHaveBeenCalledWith(input.password, baseUser.password);
       expect(result).toEqual({ accessToken: 'access', refreshToken: 'refresh' });
+    });
+
+    it('merges the guest cart sent with the sign-in once the tokens are issued (UAT-034)', async () => {
+      const merge = { cartFound: true, lines: [] };
+      mockUsersService.findUserByEmail.mockResolvedValue(baseUser);
+      mockHashingService.compare.mockResolvedValue(true);
+      mockJwtService.signAsync.mockResolvedValueOnce('access').mockResolvedValueOnce('refresh');
+      mockCarts.mergeGuestCart.mockResolvedValue(merge);
+
+      const result = await service.signIn({ email: 'test@example.com', password: 'p', guestCartToken: 'gct_x' });
+
+      expect(mockCarts.mergeGuestCart).toHaveBeenCalledWith(baseUser.id, 'gct_x');
+      expect(result).toEqual({ accessToken: 'access', refreshToken: 'refresh', guestCartMerge: merge });
+    });
+
+    it('leaves the guest cart alone when the sign-in needs a second factor', async () => {
+      mockUsersService.findUserByEmail.mockResolvedValue({ ...baseUser, mfaEnabledAt: new Date() });
+      mockHashingService.compare.mockResolvedValue(true);
+      mockJwtService.signAsync.mockResolvedValue('challenge');
+
+      await expect(
+        service.signIn({ email: 'test@example.com', password: 'p', guestCartToken: 'gct_x' }),
+      ).rejects.toThrow();
+      expect(mockCarts.mergeGuestCart).not.toHaveBeenCalled();
     });
 
     it('answers an unknown email exactly like a wrong password, after comparing against a dummy hash', async () => {

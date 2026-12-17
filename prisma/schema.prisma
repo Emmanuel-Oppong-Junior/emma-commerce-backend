@@ -142,10 +142,13 @@ model Address {
   country       String
   userId        String
   user          User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// The address checkout preselects (P10-K.1, UAT-033): at most one per user, kept while the user has addresses
+  isDefault     Boolean      @default(false)
   createdAt     DateTime     @default(now())
   updatedAt     DateTime     @updatedAt
   Order         Order[]
 
+  @@unique([userId], map: "Address_one_default_per_user", where: raw("\"isDefault\""))
   @@index([userId])
 }
 

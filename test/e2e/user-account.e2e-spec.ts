@@ -101,9 +101,9 @@ describe('User Account (e2e)', () => {
       // Act
       const res = await gqlRequest(app, mutation, undefined, userToken).expect(200);
 
-      // Assert — the DTO transformer lowercases names
+      // Assert — the name is kept as typed (UAT-025)
       expect(res.body.errors).toBeUndefined();
-      expect(res.body.data.updateMyProfile.name).toBe('updated name');
+      expect(res.body.data.updateMyProfile.name).toBe('Updated Name');
       expect(res.body.data.updateMyProfile.email).toBe('user@example.com');
     });
   });
