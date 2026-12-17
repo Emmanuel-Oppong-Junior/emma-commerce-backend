@@ -779,6 +779,8 @@ model Order {
   contactName             String?
   /// Loyalty points redeemed at placement (P6-L.1); their value is the LOYALTY_POINTS adjustment. CHECK >= 0
   loyaltyPointsRedeemed   Int                   @default(0)
+  /// createOrder's idempotency key (P10-O.3), scoped to the buyer: `user:<userId>:<key>` or `guest-cart:<cartId>:<key>`
+  placementKey            String?               @unique
   supportThreads          SupportThread[]
 
   @@index([userId, status])

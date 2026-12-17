@@ -1603,6 +1603,11 @@ input CreateGuestOrderInput {
   fulfillmentType: FulfillmentType!
 
   """
+  Optional, chosen by the client once per checkout attempt (8-100 letters, digits, "-" or "_"). Sending the same key again (a double submit or a retry after a lost answer) returns the order it placed instead of placing another or answering that the cart is empty
+  """
+  idempotencyKey: String
+
+  """
   ONLINE (pay now by card or mobile money, see availablePaymentMethods) or CASH_ON_DELIVERY. BAD_REQUEST with reason PAYMENT_METHOD_UNAVAILABLE when the store does not offer it
   """
   paymentMethod: OrderPaymentMethod = ONLINE
@@ -1650,7 +1655,9 @@ input CreateOrderInput {
   """Contact email for order notifications"""
   contactEmail: String!
 
-  """Contact phone number for delivery coordination"""
+  """
+  Contact phone for delivery coordination: Ghana number as 0XXXXXXXXX, 233XXXXXXXXX, +233XXXXXXXXX or 00233XXXXXXXXX (spaces, dashes, dots and parentheses are ignored); stored as +233XXXXXXXXX
+  """
   contactPhone: String!
 
   """Optional coupon code to apply to the order"""
@@ -1665,6 +1672,11 @@ input CreateOrderInput {
   Choose DELIVERY (requires a shipping address) or PICKUP (requires a pickup location)
   """
   fulfillmentType: FulfillmentType!
+
+  """
+  Optional, chosen by the client once per checkout attempt (8-100 letters, digits, "-" or "_"). Sending the same key again (a double submit or a retry after a lost answer) returns the order it placed instead of placing another or answering that the cart is empty
+  """
+  idempotencyKey: String
 
   """
   ONLINE (pay now by card or mobile money, see availablePaymentMethods) or CASH_ON_DELIVERY. BAD_REQUEST with reason PAYMENT_METHOD_UNAVAILABLE when the store does not offer it

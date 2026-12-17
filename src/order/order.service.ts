@@ -72,6 +72,8 @@ const ORDER_EXPIRY_MAX_RUN_MS = 10 * 60 * 1000;
 
 /** `extensions.reason` of the CONFLICT createOrder fails with when the cart no longer prices to the client's quote. */
 export const QUOTE_CHANGED = 'QUOTE_CHANGED';
+/** `extensions.reason` when a line's stock went (another order took the last units) between quote and placement. */
+export const OUT_OF_STOCK = 'OUT_OF_STOCK';
 
 /** A line to price and sell: a cart item, or a line of a counter sale (P10-W.1). */
 export type SaleLine = Pick<CartItem, 'variantId' | 'quantity'>;
@@ -108,6 +110,8 @@ export interface CreateOrderParams extends CheckoutParams {
   quoteHash: string;
   /** The client's IP address, for velocity checks. */
   clientIp?: string;
+  /** Chosen by the client per placement attempt: a repeat with the same key returns the order it placed. */
+  idempotencyKey?: string;
 }
 
 /** The cart priced for checkout, with each line's cart item and each order adjustment's share per cart item. */
@@ -224,7 +228,17 @@ function slotUnavailable(message: string): BadRequestException {
 }
 
 function outOfStock(sku: string | null): BadRequestException {
-  return new BadRequestException(`Variant "${sku}" is out of stock or no longer on sale — please review your cart`);
+  return new BadRequestException({
+    message: `Variant "${sku}" is out of stock or no longer on sale — please review your cart`,
+    extensions: { reason: OUT_OF_STOCK },
+  });
+}
+
+/** An idempotency key is the buyer's own: the same key from another account or guest cart is another placement. */
+function placementKey(buyer: Buyer, idempotencyKey: string): string {
+  return 'userId' in buyer
+    ? `user:${buyer.userId}:${idempotencyKey}`
+    : `guest-cart:${buyer.guestCartId}:${idempotencyKey}`;
 }
 
 function notAllAtOneLocation(): BadRequestException {
@@ -355,7 +369,14 @@ export class OrdersService {
       ip: params.clientIp,
     });
     const softHits = await this.velocity.screenOrRefuse(VelocityCheckpoint.ORDER_PLACEMENT, subjects);
-    const order = await this.ordersRepository.runTransaction(async (tx) => {
+    const key = params.idempotencyKey ? placementKey(buyer, params.idempotencyKey) : undefined;
+    const placement = await this.ordersRepository.runTransaction(async (tx) => {
+      await ('userId' in buyer
+        ? this.ordersRepository.lockCart(tx, buyer.userId)
+        : this.ordersRepository.lockGuestCart(tx, buyer.guestCartId));
+      // Placements of one cart queue on its row lock, so a repeat sees the order the first one committed.
+      const placed = key ? await this.ordersRepository.findByPlacementKey(key, tx) : null;
+      if (placed) return { order: placed, repeated: true };
       const checkout = await this.priceCheckout(buyer, params, tx);
       if ('guestCartId' in buyer) assertGuestPhoneVerified(checkout.cart, params.contactPhone);
       if (checkout.delivery?.slotRequired && !checkout.delivery.quote.slot) {
@@ -374,29 +395,24 @@ export class OrdersService {
               contactPhone: params.contactPhone,
             })
           : undefined;
-      const placed = await this.placeOrder(tx, checkout, params, codPhone);
-      await this.velocity.flagOrder(placed.id, softHits, tx);
-      return placed;
+      const order = await this.placeOrder(tx, checkout, params, codPhone, key);
+      await this.velocity.flagOrder(order.id, softHits, tx);
+      return { order, repeated: false };
     });
-    await this.velocity.record(VelocityEvent.ORDER_PLACED, subjects);
-    return order;
+    if (!placement.repeated) await this.velocity.record(VelocityEvent.ORDER_PLACED, subjects);
+    return placement.order;
   }
 
   /**
-   * Reads everything the price depends on and prices the cart. With `tx` (createOrder), the reads happen in that
-   * transaction: the cart row is locked first, so a repeated checkout of the same cart waits and then finds it empty,
-   * and the cart's variants are share-locked before their prices are read, so they cannot change until it commits.
+   * Reads everything the price depends on and prices the cart. With `tx` (createOrder, which has locked the cart row
+   * first), the reads happen in that transaction and the cart's variants are share-locked before their prices are
+   * read, so they cannot change until it commits.
    */
   private async priceCheckout(
     buyer: Buyer,
     params: CheckoutParams,
     tx?: Prisma.TransactionClient,
   ): Promise<PricedCheckout> {
-    if (tx) {
-      await ('userId' in buyer
-        ? this.ordersRepository.lockCart(tx, buyer.userId)
-        : this.ordersRepository.lockGuestCart(tx, buyer.guestCartId));
-    }
     const cart = await this.ensureValidCart(buyer, tx);
     const customer = 'userId' in buyer ? await this.ensureUserCanOrder(buyer.userId, tx) : null;
     if (cart.items.length > 50) throw new BadRequestException('Order exceeds maximum item limit of 50');
@@ -910,6 +926,7 @@ export class OrdersService {
     checkout: PricedCheckout,
     params: CreateOrderParams,
     codPhone: string | undefined,
+    key: string | undefined,
   ): Promise<Order & { items: OrderItem[] }> {
     const { fulfilment, buyer } = checkout;
     const userId = 'userId' in buyer ? buyer.userId : null;
@@ -921,6 +938,7 @@ export class OrdersService {
       contactEmail: params.contactEmail,
       contactPhone: params.contactPhone,
       codPhone,
+      placementKey: key,
       fulfillmentType: params.fulfillmentType,
       shippingAddressId: fulfilment.shippingAddressId,
       shippingAddressSnapshot: fulfilment.shippingAddressSnapshot,

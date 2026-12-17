@@ -99,6 +99,11 @@ export class OrdersRepository {
     }) as Promise<OrderWithItems | null>;
   }
 
+  /** The order a createOrder with this (buyer-scoped) idempotency key placed. */
+  async findByPlacementKey(placementKey: string, tx: Prisma.TransactionClient): Promise<OrderWithItems | null> {
+    return tx.order.findUnique({ where: { placementKey }, include: ORDER_INCLUDE }) as Promise<OrderWithItems | null>;
+  }
+
   /** Newest first; `after` is the id of the last order of the previous page. */
   async findPage(where: Prisma.OrderWhereInput, page: { take: number; after?: string }): Promise<Order[]> {
     return this.prisma.order.findMany({
@@ -130,6 +135,8 @@ export class OrdersRepository {
       /** The cashier of a counter sale (P10-W.1), who is also the actor of its first history event. */
       placedById?: string;
       codPhone?: string;
+      /** createOrder's idempotency key, scoped to its buyer (P10-O.3). */
+      placementKey?: string;
       stockLocationId?: string;
       shippingZoneName?: string;
       guestPhone?: string;
@@ -161,6 +168,7 @@ export class OrdersRepository {
         contactEmail: orderDetails.contactEmail,
         contactPhone: orderDetails.contactPhone,
         codPhone: orderDetails.codPhone,
+        placementKey: orderDetails.placementKey,
         guestPhone: orderDetails.guestPhone,
         guestPhoneVerifiedAt: orderDetails.guestPhoneVerifiedAt,
         contactName: orderDetails.contactName,

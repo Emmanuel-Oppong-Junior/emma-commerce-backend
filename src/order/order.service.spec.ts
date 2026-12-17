@@ -131,6 +131,8 @@ const mockOrdersRepository = {
   findUserById: jest.fn(),
   lockSellableVariant: jest.fn(),
   lockCart: jest.fn(),
+  findByPlacementKey: jest.fn(),
+  lockGuestCart: jest.fn(),
   lockVariants: jest.fn(),
   findVariant: jest.fn(),
   findExpiredLotUnits: jest.fn(),
@@ -381,6 +383,76 @@ describe('OrdersService', () => {
         );
         expect(mockOrdersRepository.create).not.toHaveBeenCalled();
         expect(mockVelocity.record).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('idempotency key (P10-O.3)', () => {
+      beforeEach(() => {
+        mockCartService.getCartOrThrow.mockResolvedValue(mockCart);
+        mockOrdersRepository.findAddressForUser.mockResolvedValue(mockAddress);
+        mockOrdersRepository.findUserById.mockResolvedValue(mockUser);
+        mockOrdersRepository.findVariant.mockResolvedValue(mockVariant);
+      });
+
+      it("stores the key scoped to the customer and looks it up after locking the customer's cart", async () => {
+        const tx = { id: 'tx' };
+        mockOrdersRepository.runTransaction.mockImplementation(async (callback) => callback(tx as any));
+        mockOrdersRepository.findByPlacementKey.mockResolvedValue(null);
+        const { quoteHash } = await ordersService.checkoutQuote(mockUserId, deliveryParams);
+
+        await ordersService.createOrderFromCart(mockUserId, {
+          ...deliveryParams,
+          quoteHash,
+          idempotencyKey: 'checkout-0001',
+        });
+
+        const key = `user:${mockUserId}:checkout-0001`;
+        expect(mockOrdersRepository.findByPlacementKey).toHaveBeenCalledWith(key, tx);
+        expect(mockOrdersRepository.lockCart.mock.invocationCallOrder[0]).toBeLessThan(
+          mockOrdersRepository.findByPlacementKey.mock.invocationCallOrder[0],
+        );
+        expect(mockOrdersRepository.create.mock.calls[0][2]).toMatchObject({ placementKey: key });
+        expect(mockVelocity.record).toHaveBeenCalled();
+      });
+
+      it('returns the order a repeat with the same key placed, without reading the cart or counting it again', async () => {
+        const placed = { ...mockOrder, id: 'order-first' };
+        mockOrdersRepository.findByPlacementKey.mockResolvedValue(placed);
+
+        const result = await ordersService.createOrderFromCart(mockUserId, {
+          ...deliveryParams,
+          quoteHash: 'a'.repeat(64),
+          idempotencyKey: 'checkout-0001',
+        });
+
+        expect(result).toBe(placed);
+        expect(mockCartService.getCartOrThrow).not.toHaveBeenCalled();
+        expect(mockOrdersRepository.create).not.toHaveBeenCalled();
+        expect(mockVelocity.record).not.toHaveBeenCalled();
+      });
+
+      it('scopes a guest key to the guest cart', async () => {
+        mockOrdersRepository.findByPlacementKey.mockResolvedValue(mockOrder);
+
+        await ordersService.createGuestOrder('cart-guest', {
+          ...deliveryParams,
+          quoteHash: 'a'.repeat(64),
+          idempotencyKey: 'checkout-0001',
+        });
+
+        expect(mockOrdersRepository.findByPlacementKey).toHaveBeenCalledWith(
+          'guest-cart:cart-guest:checkout-0001',
+          expect.anything(),
+        );
+      });
+
+      it('does not look anything up without a key', async () => {
+        const { quoteHash } = await ordersService.checkoutQuote(mockUserId, deliveryParams);
+
+        await ordersService.createOrderFromCart(mockUserId, { ...deliveryParams, quoteHash });
+
+        expect(mockOrdersRepository.findByPlacementKey).not.toHaveBeenCalled();
+        expect(mockOrdersRepository.create.mock.calls[0][2].placementKey).toBeUndefined();
       });
     });
 
