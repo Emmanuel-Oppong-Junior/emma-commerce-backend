@@ -16,6 +16,11 @@ import GraphQLJSON from 'graphql-type-json';
 import { Currency, FulfillmentType, OrderStatus, PaymentMethod } from '../generated/prisma/client';
 import { CartItem } from '../cart/entities/cart-item.entity';
 import { CheckoutQuoteInput } from '../order/dto/checkout-quote.input';
+import {
+  PLACEMENT_KEY_DESCRIPTION,
+  PLACEMENT_KEY_MESSAGE,
+  PLACEMENT_KEY_PATTERN,
+} from '../order/dto/create-order.input';
 import { CreateAddressInput } from '../addresses/dto/create-address.input';
 import { GHANA_PHONE_FORMATS_DESCRIPTION, IsGhanaPhone } from '../commons/phone/ghana-phone';
 import { FulfillmentTypeEnum, OrderPaymentMethodEnum, OrderStatusEnum } from '../order/enums/order.enum';
@@ -112,6 +117,11 @@ export class CreateGuestOrderInput extends GuestCheckoutQuoteInput {
   @Field({ description: 'quoteHash from guestCheckoutQuote for the same fulfilment and coupon' })
   @Matches(/^[0-9a-f]{64}$/, { message: 'quoteHash must be the quoteHash returned by guestCheckoutQuote' })
   quoteHash: string;
+
+  @Field(() => String, { nullable: true, description: PLACEMENT_KEY_DESCRIPTION })
+  @IsOptional()
+  @Matches(PLACEMENT_KEY_PATTERN, { message: PLACEMENT_KEY_MESSAGE })
+  idempotencyKey?: string;
 }
 
 @ObjectType({

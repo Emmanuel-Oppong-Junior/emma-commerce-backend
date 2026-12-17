@@ -314,6 +314,82 @@ describe('Checkout quote and the quote hash on createOrder (P2-A.2, e2e)', () =>
     expect(await prisma.stockReservation.count()).toBe(before.reservations + 2);
   });
 
+  it('returns the same order to a double submit with the same idempotency key (P10-O.3, UAT-076)', async () => {
+    const quoted = await quote(delivery());
+    const before = await placementState();
+    const input = { ...delivery(), quoteHash: quoted.quoteHash, idempotencyKey: 'double-click-0001' };
+
+    const results = await Promise.all([createOrder(input), createOrder(input)]);
+    const retried = await createOrder(input);
+
+    expect(results.map((res) => res.body.errors)).toEqual([undefined, undefined]);
+    const ids = [...results, retried].map((res) => res.body.data.createOrder.id as string);
+    expect(new Set(ids).size).toBe(1);
+    expect(await prisma.order.count()).toBe(before.orders + 1);
+    expect(await prisma.stockReservation.count()).toBe(before.reservations + 2);
+
+    await fillCart();
+    const requoted = await quote(delivery());
+    const next = await createOrder({ ...delivery(), quoteHash: requoted.quoteHash, idempotencyKey: 'next-checkout-1' });
+    expect(next.body.errors).toBeUndefined();
+    expect(next.body.data.createOrder.id).not.toBe(ids[0]);
+  });
+
+  it('names each promotion on the quote and keeps the name on the order (P10-O.4, UAT-037)', async () => {
+    const named = await gql(
+      `query($input: CheckoutQuoteInput!) { checkoutQuote(input: $input) {
+        quoteHash lines { adjustments { promotionName } } adjustments { code promotionName }
+      } }`,
+      { input: delivery(couponCode) },
+    );
+    expect(named.body.errors).toBeUndefined();
+    const quoted = named.body.data.checkoutQuote;
+    expect(quoted.lines[0].adjustments).toEqual([{ promotionName: 'Kente week' }]);
+    expect(quoted.adjustments).toEqual([{ code: couponCode, promotionName: `Coupon ${couponCode}` }]);
+
+    const placed = await gql(
+      `mutation($input: CreateOrderInput!) { createOrder(input: $input) { id adjustments { type code promotionName } } }`,
+      {
+        input: {
+          ...delivery(couponCode),
+          contactEmail: 'user@example.com',
+          contactPhone: '+233244000000',
+          quoteHash: quoted.quoteHash,
+        },
+      },
+    );
+
+    expect(placed.body.errors).toBeUndefined();
+    expect(placed.body.data.createOrder.adjustments).toEqual(
+      expect.arrayContaining([
+        { type: 'DISCOUNT', code: null, promotionName: 'Kente week' },
+        { type: 'COUPON', code: couponCode, promotionName: `Coupon ${couponCode}` },
+      ]),
+    );
+  });
+
+  it('refuses a malformed idempotency key', async () => {
+    const res = await createOrder({ ...delivery(), quoteHash: '0'.repeat(64), idempotencyKey: 'short' });
+
+    expect(res.body.errors[0].extensions.code).toBe('BAD_USER_INPUT');
+  });
+
+  it('accepts a local Ghana contact phone and stores it as E.164 (P10-O.3, UAT-036)', async () => {
+    const quoted = await quote(delivery());
+
+    const res = await createOrder({ ...delivery(), quoteHash: quoted.quoteHash, contactPhone: '024 000 9911' });
+
+    expect(res.body.errors).toBeUndefined();
+    const order = await prisma.order.findUniqueOrThrow({ where: { id: res.body.data.createOrder.id } });
+    expect(order.contactPhone).toBe('+233240009911');
+  });
+
+  it('refuses a contact phone that is not a Ghana number', async () => {
+    const res = await createOrder({ ...delivery(), quoteHash: '0'.repeat(64), contactPhone: '+447700900123' });
+
+    expect(res.body.errors[0].extensions.code).toBe('BAD_USER_INPUT');
+  });
+
   it('quotes pickup without shipping', async () => {
     await prisma.pickupLocation.upsert({
       where: { id: 'quote_pickup' },

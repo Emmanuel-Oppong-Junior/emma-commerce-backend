@@ -31,6 +31,21 @@ export class OrderReceiptLine {
   tax: Decimal;
 }
 
+@ObjectType({ description: 'A discount on the receipt: a promotion summed over the lines it reduced, or the points' })
+export class OrderReceiptDiscount {
+  @Field({ description: 'The promotion\'s name when ordered; "Loyalty points" for redeemed points' })
+  label: string;
+
+  @Field(() => String, { nullable: true, description: 'The coupon code that unlocked it' })
+  code: string | null;
+
+  @Field({ description: 'Taken off the delivery fee (already in shippingTotal), not the goods' })
+  onDelivery: boolean;
+
+  @Field(() => MoneyObject, { description: 'Negative' })
+  amount: Decimal;
+}
+
 @ObjectType({ description: 'A tax included in the order, summed over its lines' })
 export class OrderReceiptTax {
   @Field()
@@ -45,8 +60,8 @@ export class OrderReceiptTax {
 
 @ObjectType({
   description:
-    'The receipt of a paid order (P10-W.1): from the order snapshot as placed, never re-priced. A VAT invoice with ' +
-    'its own numbering comes later (P10-O.5)',
+    'The receipt and invoice of a paid order (P10-W.1, P10-O.5): from the order snapshot as placed, never re-priced, ' +
+    'numbered with the invoice number its payment took',
 })
 export class OrderReceipt {
   @Field(() => ID)
@@ -54,6 +69,17 @@ export class OrderReceipt {
 
   @Field(() => Int)
   orderNumber: number;
+
+  @Field(() => Int, {
+    nullable: true,
+    description:
+      "The invoice number (P10-O.5): the store's next one, taken without gaps when the payment was accepted; a tax " +
+      'invoice when storeVatRegistered',
+  })
+  invoiceNumber: number | null;
+
+  @Field({ description: 'When the order was placed' })
+  placedAt: Date;
 
   @Field({ description: 'When it was paid: the cash collection time, else the payment time' })
   issuedAt: Date;
@@ -91,6 +117,9 @@ export class OrderReceipt {
 
   @Field(() => [OrderReceiptLine])
   lines: OrderReceiptLine[];
+
+  @Field(() => [OrderReceiptDiscount], { description: 'Each promotion, coupon and the points, named (P10-O.5)' })
+  discounts: OrderReceiptDiscount[];
 
   @Field(() => [OrderReceiptTax])
   taxes: OrderReceiptTax[];

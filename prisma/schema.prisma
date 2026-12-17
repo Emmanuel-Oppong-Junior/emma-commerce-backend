@@ -779,6 +779,10 @@ model Order {
   contactName             String?
   /// Loyalty points redeemed at placement (P6-L.1); their value is the LOYALTY_POINTS adjustment. CHECK >= 0
   loyaltyPointsRedeemed   Int                   @default(0)
+  /// The invoice number (P10-O.5): the store's next one, taken by a trigger when a payment of the order is accepted
+  invoiceNumber           Int?                  @unique
+  /// createOrder's idempotency key (P10-O.3), scoped to the buyer: `user:<userId>:<key>` or `guest-cart:<cartId>:<key>`
+  placementKey            String?               @unique
   supportThreads          SupportThread[]
 
   @@index([userId, status])
@@ -847,20 +851,22 @@ model OrderItem {
 /// is set (already reflected in that line's unitDiscount), order-level otherwise. DISCOUNT for an automatic promotion,
 /// COUPON for one a coupon code unlocked.
 model OrderAdjustment {
-  id          String                @id @default(cuid())
-  orderId     String
-  orderItemId String?
-  type        OrderAdjustmentType
+  id            String                @id @default(cuid())
+  orderId       String
+  orderItemId   String?
+  type          OrderAdjustmentType
   /// What it reduces: the merchandise (a line or the cart) or the delivery fee (a free-shipping promotion, P2-B.6)
-  target      OrderAdjustmentTarget @default(MERCHANDISE)
+  target        OrderAdjustmentTarget @default(MERCHANDISE)
   /// The Promotion id it came from (kept when the promotion is later deleted)
-  sourceId    String?
+  sourceId      String?
   /// The coupon code that unlocked it, when ordered
-  code        String?
-  amount      Decimal               @db.Decimal(14, 2)
-  createdAt   DateTime              @default(now())
-  order       Order                 @relation(fields: [orderId], references: [id], onDelete: Cascade)
-  orderItem   OrderItem?            @relation(fields: [orderItemId], references: [id], onDelete: Cascade)
+  code          String?
+  /// The promotion's name when ordered (P10-O.4); null for loyalty points and a promotion unknown then
+  promotionName String?
+  amount        Decimal               @db.Decimal(14, 2)
+  createdAt     DateTime              @default(now())
+  order         Order                 @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  orderItem     OrderItem?            @relation(fields: [orderItemId], references: [id], onDelete: Cascade)
 
   @@index([orderId])
   @@index([orderItemId])
@@ -1611,6 +1617,8 @@ model Store {
   /// Uploaded through POST /store/logo (Cloudinary folder store/)
   logoUrl                         String?
   nextOrderNumber                 Int                     @default(10001)
+  /// The next invoice number (P10-O.5), taken by the Order invoice trigger (CHECK > 0)
+  nextInvoiceNumber               Int                     @default(1)
   /// Payment methods on offer (P3-A.2): online card and mobile money, each served by its provider, and pay on delivery.
   cardPaymentsEnabled             Boolean                 @default(true)
   mobileMoneyPaymentsEnabled      Boolean                 @default(true)

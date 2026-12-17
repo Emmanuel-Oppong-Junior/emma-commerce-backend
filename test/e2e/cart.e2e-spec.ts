@@ -265,6 +265,50 @@ describe('Cart (e2e)', () => {
     });
   });
 
+  describe('Cart.summary (P10-O.4)', () => {
+    it('prices the cart before delivery with the promotions named, as the checkout quote does', async () => {
+      await createPromotion(prisma, { name: 'Five off the cart', scope: 'CART', type: 'AMOUNT_OFF', value: 5 });
+      const adjustment = `type sourceId promotionName amount { amount }`;
+      const totals = `subtotal { amount } discountTotal { amount } taxTotal { amount }`;
+
+      const res = await gqlRequest(
+        app,
+        `query {
+          cart { summary {
+            ${totals} total { amount } unpricedItems { cartItemId reason }
+            lines { cartItemId productId lineTotal { amount } adjustments { ${adjustment} } }
+            adjustments { ${adjustment} allocations { cartItemId amount { amount } } }
+          } }
+          checkoutQuote(input: { fulfillmentType: PICKUP, pickupLocationId: "cart_pickup" }) {
+            ${totals} lines { productId adjustments { ${adjustment} } } adjustments { ${adjustment} }
+          }
+        }`,
+        undefined,
+        userToken,
+      ).expect(200);
+
+      expect(res.body.errors).toBeUndefined();
+      const { summary } = res.body.data.cart;
+      const quote = res.body.data.checkoutQuote;
+      const line = summary.lines.find((l: { productId: string }) => l.productId === 'seed_prod1');
+      expect(line.adjustments.map((a: { promotionName: string }) => a.promotionName)).toEqual(['Test 10% Off']);
+      expect(summary.adjustments).toEqual([expect.objectContaining({ promotionName: 'Five off the cart' })]);
+      expect(summary.adjustments[0].amount).toEqual({ amount: '-5.00' });
+      expect(summary.unpricedItems).toEqual([]);
+      expect([summary.subtotal, summary.discountTotal, summary.taxTotal]).toEqual([
+        quote.subtotal,
+        quote.discountTotal,
+        quote.taxTotal,
+      ]);
+      expect(quote.adjustments).toEqual([
+        expect.objectContaining({ promotionName: 'Five off the cart', amount: { amount: '-5.00' } }),
+      ]);
+      const quoted = quote.lines.find((l: { productId: string }) => l.productId === 'seed_prod1');
+      expect(quoted.adjustments).toEqual(line.adjustments);
+      await prisma.promotion.deleteMany({ where: { name: 'Five off the cart' } });
+    });
+  });
+
   // ─── clearCart ────────────────────────────────────────────────────────────────
 
   describe('clearCart', () => {

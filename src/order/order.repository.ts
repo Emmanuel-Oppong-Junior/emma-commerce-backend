@@ -19,7 +19,7 @@ import { FOR_SALE, VariantForSale } from '../cart/cart.repository';
 import { findExpiredLotUnits } from '../inventory/lots/lot-stock.repository';
 import { ExpiredLotUnits } from '../inventory/lots/lots';
 import { PrismaService } from '../prisma/prisma.service';
-import { Quote, QuoteLine } from '../pricing/price';
+import { NamedQuote, NamedQuoteLine } from './promotion-names';
 import { TransitionContext, transitionOrder } from './order-transition';
 import { isDispatch, PRE_DISPATCH_STATUSES } from './shipment-status';
 import { intentAllowedFrom } from '../payment/payment-intent-status';
@@ -30,14 +30,14 @@ const SHIPMENT_ITEMS = { items: { orderBy: { id: 'asc' } } } satisfies Prisma.Sh
 
 export type ShipmentWithItems = Prisma.ShipmentGetPayload<{ include: typeof SHIPMENT_ITEMS }>;
 
-export interface OrderSnapshotLine extends QuoteLine {
+export interface OrderSnapshotLine extends NamedQuoteLine {
   productName: string;
   sku: string;
   optionValues: unknown;
 }
 
-/** The quote an order was placed at, with what each line was when ordered. */
-export interface OrderSnapshot extends Omit<Quote, 'lines'> {
+/** The quote an order was placed at, with what each line was when ordered and each promotion's name then. */
+export interface OrderSnapshot extends Omit<NamedQuote, 'lines'> {
   lines: OrderSnapshotLine[];
 }
 
@@ -99,6 +99,11 @@ export class OrdersRepository {
     }) as Promise<OrderWithItems | null>;
   }
 
+  /** The order a createOrder with this (buyer-scoped) idempotency key placed. */
+  async findByPlacementKey(placementKey: string, tx: Prisma.TransactionClient): Promise<OrderWithItems | null> {
+    return tx.order.findUnique({ where: { placementKey }, include: ORDER_INCLUDE }) as Promise<OrderWithItems | null>;
+  }
+
   /** Newest first; `after` is the id of the last order of the previous page. */
   async findPage(where: Prisma.OrderWhereInput, page: { take: number; after?: string }): Promise<Order[]> {
     return this.prisma.order.findMany({
@@ -130,6 +135,8 @@ export class OrdersRepository {
       /** The cashier of a counter sale (P10-W.1), who is also the actor of its first history event. */
       placedById?: string;
       codPhone?: string;
+      /** createOrder's idempotency key, scoped to its buyer (P10-O.3). */
+      placementKey?: string;
       stockLocationId?: string;
       shippingZoneName?: string;
       guestPhone?: string;
@@ -161,6 +168,7 @@ export class OrdersRepository {
         contactEmail: orderDetails.contactEmail,
         contactPhone: orderDetails.contactPhone,
         codPhone: orderDetails.codPhone,
+        placementKey: orderDetails.placementKey,
         guestPhone: orderDetails.guestPhone,
         guestPhoneVerifiedAt: orderDetails.guestPhoneVerifiedAt,
         contactName: orderDetails.contactName,
@@ -215,6 +223,7 @@ export class OrdersRepository {
               target: OrderAdjustmentTarget.MERCHANDISE,
               sourceId: null,
               code: null,
+              promotionName: null,
               amount: snapshot.loyaltyRedemption.amount,
             },
           ]
@@ -222,12 +231,13 @@ export class OrdersRepository {
     ];
     if (orderAdjustments.length > 0) {
       await tx.orderAdjustment.createMany({
-        data: orderAdjustments.map(({ type, target, sourceId, code, amount }) => ({
+        data: orderAdjustments.map(({ type, target, sourceId, code, promotionName, amount }) => ({
           orderId: order.id,
           type,
           target,
           sourceId,
           code,
+          promotionName,
           amount,
         })),
       });

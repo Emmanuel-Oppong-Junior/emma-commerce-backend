@@ -97,6 +97,7 @@ describe('CDN purges on catalogue changes (P9-C, e2e)', () => {
       await clearEvents();
 
       await prisma.store.updateMany({ data: { nextOrderNumber: { increment: 1 } } });
+      await prisma.store.updateMany({ data: { nextInvoiceNumber: { increment: 1 } } });
       await prisma.promotion.update({ where: { id: promotion.id }, data: { usedCount: { increment: 1 } } });
       expect(await catalogueEvents()).toEqual([]);
 

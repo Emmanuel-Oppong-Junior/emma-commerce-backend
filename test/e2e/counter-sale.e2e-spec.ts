@@ -333,6 +333,55 @@ describe('Counter sales (P10-W.1, e2e)', () => {
     expect((await prisma.order.findUniqueOrThrow({ where: { id: sale.id } })).userId).toBe('seed_user');
   });
 
+  it('numbers each paid order with the next invoice number, without gaps (P10-O.5)', async () => {
+    const first = await sell([{ variantId, quantity: 1 }], { paymentMethod: 'CASH' });
+    const second = await sell([{ variantId, quantity: 1 }], { paymentMethod: 'CASH' });
+    const invoice = async (orderId: string) =>
+      (
+        await gql(
+          `{ viewOrder(id: "${orderId}") { receipt { invoiceNumber placedAt discounts { label } html } } }`,
+          adminToken,
+        )
+      ).data!.viewOrder.receipt as { invoiceNumber: number; placedAt: string; html: string };
+
+    const [a, b] = [await invoice(first.id), await invoice(second.id)];
+
+    expect(b.invoiceNumber).toBe(a.invoiceNumber + 1);
+    expect(a.placedAt).toEqual(expect.any(String));
+    expect(a.html).toContain(`Invoice no. ${a.invoiceNumber}`);
+    const store = await prisma.store.findFirstOrThrow();
+    expect(store.nextInvoiceNumber).toBe(b.invoiceNumber + 1);
+  });
+
+  it('buys a past order again: its lines go back in the cart, the ones no longer sold are listed (P10-O.5)', async () => {
+    const sale = await sell([{ variantId, quantity: 1 }], { paymentMethod: 'CASH' }, { customerId: 'seed_user' });
+    await prisma.cartItem.deleteMany({ where: { cart: { userId: 'seed_user' } } });
+    const buyAgain = (orderId: string, token = customerToken) =>
+      gql(
+        `mutation { buyAgain(orderId: "${orderId}") {
+          cart { items { variantId quantity } } added { variantId quantity } skipped { variantId sku reason } } }`,
+        token,
+      );
+
+    const again = await buyAgain(sale.id);
+    await prisma.product.update({ where: { id: 'counter_prod' }, data: { status: 'DRAFT' } });
+    const offSale = await buyAgain(sale.id);
+    await prisma.product.update({ where: { id: 'counter_prod' }, data: { status: 'PUBLISHED' } });
+    const other = await signUpUser(app, { email: 'buyer-two@test.local', password: 'Str0ng!Passw0rd', name: 'Two' });
+    const notTheirs = await buyAgain(sale.id, other.accessToken);
+
+    expect(again.errors).toBeUndefined();
+    expect(again.data!.buyAgain).toEqual({
+      cart: { items: [{ variantId, quantity: 1 }] },
+      added: [{ variantId, quantity: 1 }],
+      skipped: [],
+    });
+    expect(offSale.data!.buyAgain.added).toEqual([]);
+    expect(offSale.data!.buyAgain.skipped).toEqual([{ variantId, sku: 'CTR-001', reason: expect.any(String) }]);
+    expect(codeOf(notTheirs)).toBe('NOT_FOUND');
+    await prisma.cartItem.deleteMany({ where: { cart: { userId: 'seed_user' } } });
+  });
+
   it('refuses staff without order.counter_sale and customers', async () => {
     const lines = [{ variantId, quantity: 1 }];
     const results = [

@@ -26,6 +26,7 @@ const store: Store = {
   addressGhanaPostGps: null,
   logoUrl: null,
   nextOrderNumber: 10001,
+  nextInvoiceNumber: 1,
   cardPaymentsEnabled: true,
   mobileMoneyPaymentsEnabled: true,
   cashOnDeliveryEnabled: true,

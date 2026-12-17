@@ -1,4 +1,4 @@
-import { PaymentProvider, Prisma } from '../../generated/prisma/client';
+import { OrderAdjustmentTarget, OrderAdjustmentType, PaymentProvider, Prisma } from '../../generated/prisma/client';
 
 type Decimal = Prisma.Decimal;
 
@@ -25,6 +25,9 @@ export interface ReceiptFacts {
   order: {
     id: string;
     orderNumber: number;
+    /** Taken when the payment was accepted (P10-O.5); null only if it never was. */
+    invoiceNumber: number | null;
+    createdAt: Date;
     currency: string;
     contactName: string | null;
     subtotal: Decimal | null;
@@ -41,6 +44,15 @@ export interface ReceiptFacts {
     unitDiscount: Decimal;
     lineTotal: Decimal;
     taxLines: { name: string; rate: Decimal; amount: Decimal }[];
+  }[];
+  /** The order's adjustments as stored: one per promotion and line, cart promotion, shipping promotion, points. */
+  adjustments: {
+    type: OrderAdjustmentType;
+    target: OrderAdjustmentTarget;
+    sourceId: string | null;
+    code: string | null;
+    promotionName: string | null;
+    amount: Decimal;
   }[];
   store: {
     legalName: string;
@@ -77,6 +89,16 @@ export interface ReceiptLine {
   tax: Decimal;
 }
 
+/** A promotion (summed over the lines it reduced), a coupon or redeemed points, as the receipt names it. */
+export interface ReceiptDiscount {
+  label: string;
+  code: string | null;
+  /** Off the delivery fee (free shipping) rather than the goods. */
+  onDelivery: boolean;
+  /** Negative. */
+  amount: Decimal;
+}
+
 export interface ReceiptTax {
   name: string;
   rate: Decimal;
@@ -86,7 +108,9 @@ export interface ReceiptTax {
 export interface OrderReceipt {
   orderId: string;
   orderNumber: number;
+  invoiceNumber: number | null;
   currency: string;
+  placedAt: Date;
   issuedAt: Date;
   storeLegalName: string;
   storeTradingName: string;
@@ -98,6 +122,7 @@ export interface OrderReceipt {
   customerName: string | null;
   cashierName: string | null;
   lines: ReceiptLine[];
+  discounts: ReceiptDiscount[];
   taxes: ReceiptTax[];
   subtotal: Decimal | null;
   discountTotal: Decimal | null;
@@ -156,6 +181,28 @@ function taxesOf(items: ReceiptFacts['items']): ReceiptTax[] {
   return [...byKey.values()];
 }
 
+const LOYALTY_LABEL = 'Loyalty points';
+
+/** Each promotion summed over the lines it reduced, then the cart, shipping and points ones, in the order stored. */
+function discountsOf(adjustments: ReceiptFacts['adjustments']): ReceiptDiscount[] {
+  const byKey = new Map<string, ReceiptDiscount>();
+  for (const adjustment of adjustments) {
+    const onDelivery = adjustment.target === OrderAdjustmentTarget.SHIPPING;
+    const key = `${adjustment.type}|${adjustment.sourceId ?? ''}|${onDelivery}`;
+    const known = byKey.get(key);
+    const label =
+      adjustment.promotionName ??
+      (adjustment.type === OrderAdjustmentType.LOYALTY_POINTS ? LOYALTY_LABEL : (adjustment.code ?? 'Discount'));
+    byKey.set(
+      key,
+      known
+        ? { ...known, amount: known.amount.add(adjustment.amount) }
+        : { label, code: adjustment.code, onDelivery, amount: adjustment.amount },
+    );
+  }
+  return [...byKey.values()];
+}
+
 /**
  * The receipt of a paid order (P10-W.1, UAT-038) from what the order stored when it was placed: lines with their unit
  * price, discount, total and the tax they include, the tax summary, the totals and how it was paid (for cash at the
@@ -167,7 +214,9 @@ export function buildReceipt(facts: ReceiptFacts): OrderReceipt {
   return {
     orderId: order.id,
     orderNumber: order.orderNumber,
+    invoiceNumber: order.invoiceNumber,
     currency: order.currency,
+    placedAt: order.createdAt,
     issuedAt: payment.paidAt,
     storeLegalName: store.legalName,
     storeTradingName: store.tradingName,
@@ -187,6 +236,7 @@ export function buildReceipt(facts: ReceiptFacts): OrderReceipt {
       lineTotal: item.lineTotal,
       tax: item.taxLines.reduce((sum, line) => sum.add(line.amount), ZERO),
     })),
+    discounts: discountsOf(facts.adjustments),
     taxes: taxesOf(facts.items),
     subtotal: order.subtotal,
     discountTotal: order.discountTotal,

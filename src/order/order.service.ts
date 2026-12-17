@@ -42,7 +42,7 @@ import { PickupLocationsService } from '../pickup-locations/pickup-locations.ser
 import { RefundsService } from '../returns/refunds.service';
 import { PromotionsService } from '../promotions/promotions.service';
 import { PriceListsService } from '../price-lists/price-lists.service';
-import { CouponNotApplicableError, price, Quote, QuoteAdjustment } from '../pricing/price';
+import { CouponNotApplicableError, price, PRICING_VERSION, Quote, QuoteAdjustment } from '../pricing/price';
 import { StoreService } from '../store/store.service';
 import { TaxService } from '../tax/tax.service';
 import { assertDeliverableAddress } from '../addresses/deliverable-address';
@@ -64,6 +64,7 @@ import { LOYALTY_BALANCE_CHANGED, LoyaltyLedger } from '../loyalty/loyalty-ledge
 import { PointsNotRedeemableError, PointsRefusal, PricingLoyalty } from '../pricing/points-redemption';
 import { featureDisabled } from '../store-features/require-feature';
 import { OrderSearch, orderSearchProblem, orderSearchWhere } from './order-search';
+import { withPromotionNames } from './promotion-names';
 
 export const ORDER_EXPIRY_LOCK_KEY = 70_412_001;
 /** An unpaid online order, and the stock reserved for it, expires after this long without payment activity. */
@@ -72,6 +73,8 @@ const ORDER_EXPIRY_MAX_RUN_MS = 10 * 60 * 1000;
 
 /** `extensions.reason` of the CONFLICT createOrder fails with when the cart no longer prices to the client's quote. */
 export const QUOTE_CHANGED = 'QUOTE_CHANGED';
+/** `extensions.reason` when a line's stock went (another order took the last units) between quote and placement. */
+export const OUT_OF_STOCK = 'OUT_OF_STOCK';
 
 /** A line to price and sell: a cart item, or a line of a counter sale (P10-W.1). */
 export type SaleLine = Pick<CartItem, 'variantId' | 'quantity'>;
@@ -108,6 +111,8 @@ export interface CreateOrderParams extends CheckoutParams {
   quoteHash: string;
   /** The client's IP address, for velocity checks. */
   clientIp?: string;
+  /** Chosen by the client per placement attempt: a repeat with the same key returns the order it placed. */
+  idempotencyKey?: string;
 }
 
 /** The cart priced for checkout, with each line's cart item and each order adjustment's share per cart item. */
@@ -126,6 +131,26 @@ export interface CheckoutQuote extends Omit<Quote, 'lines' | 'adjustments' | 'de
   deliverySlotRequired: boolean;
   /** A customer's loyalty points for this checkout (P6-L.1); null for a guest. */
   loyalty: CheckoutLoyalty | null;
+}
+
+/** A cart line the summary could not price: the variant is gone, not on sale or priced in another currency. */
+export interface UnpricedCartItem {
+  cartItemId: string;
+  reason: string;
+}
+
+/** The cart priced by the engine without delivery, coupon or points (P10-O.4): what the cart page shows. */
+export interface CartSummary {
+  currency: Currency;
+  pricingVersion: number;
+  lines: CheckoutQuote['lines'];
+  adjustments: CheckoutQuote['adjustments'];
+  subtotal: Decimal;
+  discountTotal: Decimal;
+  taxTotal: Decimal;
+  /** subtotal - discountTotal: the goods after promotions, tax included, before delivery. */
+  total: Decimal;
+  unpricedItems: UnpricedCartItem[];
 }
 
 export interface CheckoutLoyalty {
@@ -224,7 +249,24 @@ function slotUnavailable(message: string): BadRequestException {
 }
 
 function outOfStock(sku: string | null): BadRequestException {
-  return new BadRequestException(`Variant "${sku}" is out of stock or no longer on sale — please review your cart`);
+  return new BadRequestException({
+    message: `Variant "${sku}" is out of stock or no longer on sale — please review your cart`,
+    extensions: { reason: OUT_OF_STOCK },
+  });
+}
+
+/** An idempotency key is the buyer's own: the same key from another account or guest cart is another placement. */
+function placementKey(buyer: Buyer, idempotencyKey: string): string {
+  return 'userId' in buyer
+    ? `user:${buyer.userId}:${idempotencyKey}`
+    : `guest-cart:${buyer.guestCartId}:${idempotencyKey}`;
+}
+
+function unpriceableReason(variant: VariantForSale | null, currency: Currency): string | null {
+  if (!variant) return 'The variant no longer exists';
+  const reason = notSellableReason(variant);
+  if (reason) return reason;
+  return variant.product.currency === currency ? null : `"${variant.product.name}" is not priced in ${currency}`;
 }
 
 function notAllAtOneLocation(): BadRequestException {
@@ -322,6 +364,77 @@ export class OrdersService {
   }
 
   /**
+   * The cart priced by the engine as checkout would before a delivery is chosen (P10-O.4): price lists, item and cart
+   * promotions (named) and the tax included, without a coupon, loyalty points or delivery fee. Writes nothing and
+   * checks no stock (checkout does); a line that cannot be sold is left out and listed in `unpricedItems`.
+   */
+  async cartSummary(buyer: Buyer, items: (SaleLine & { id: string })[]): Promise<CartSummary> {
+    const now = new Date();
+    const currency = await this.storeService.getCurrency();
+    const priced: (SaleLine & { id: string })[] = [];
+    const variants: VariantForSale[] = [];
+    const unpricedItems: UnpricedCartItem[] = [];
+    for (const item of items) {
+      const variant = await this.ordersRepository.findVariant(item.variantId);
+      const reason = unpriceableReason(variant, currency);
+      if (reason !== null || !variant) {
+        unpricedItems.push({ cartItemId: item.id, reason: reason! });
+        continue;
+      }
+      priced.push(item);
+      variants.push(variant);
+    }
+    if (priced.length === 0) {
+      const zero = new Decimal(0);
+      return {
+        currency,
+        pricingVersion: PRICING_VERSION,
+        lines: [],
+        adjustments: [],
+        subtotal: zero,
+        discountTotal: zero,
+        taxTotal: zero,
+        total: zero,
+        unpricedItems,
+      };
+    }
+    const customerId = 'userId' in buyer ? buyer.userId : null;
+    const { priceWith } = await this.pricingFor(
+      { variants, lines: priced, customerId, shippingZoneId: null },
+      { withLoyalty: false },
+      currency,
+      now,
+      undefined,
+    );
+    const quote = priceWith(new Decimal(0), null, 0);
+    const cartItemIds = quote.lines.map((line) => priced[line.cartLineIndex].id);
+    return {
+      currency: quote.currency,
+      pricingVersion: quote.pricingVersion,
+      lines: quote.lines.map((line, index) => {
+        const variant = variants[line.cartLineIndex];
+        return {
+          ...line,
+          productName: variant.product.name,
+          sku: variant.sku,
+          optionValues: variant.optionValues,
+          cartItemId: cartItemIds[index],
+          fromPriceList: line.priceList !== null,
+        };
+      }),
+      adjustments: quote.adjustments.map(({ allocations, ...adjustment }) => ({
+        ...adjustment,
+        allocations: sharesByCartItem(allocations, cartItemIds),
+      })),
+      subtotal: quote.subtotal,
+      discountTotal: quote.discountTotal,
+      taxTotal: quote.taxTotal,
+      total: quote.subtotal.sub(quote.discountTotal),
+      unpricedItems,
+    };
+  }
+
+  /**
    * Creates an order from the user's cart, in one transaction: the cart, prices, promotions, coupon, tax rates and
    * shipping are read and priced inside it (the cart row and its variants locked), and the order is placed only if
    * that quote's hash is the `quoteHash` the customer confirmed; otherwise CONFLICT with reason QUOTE_CHANGED and
@@ -355,7 +468,14 @@ export class OrdersService {
       ip: params.clientIp,
     });
     const softHits = await this.velocity.screenOrRefuse(VelocityCheckpoint.ORDER_PLACEMENT, subjects);
-    const order = await this.ordersRepository.runTransaction(async (tx) => {
+    const key = params.idempotencyKey ? placementKey(buyer, params.idempotencyKey) : undefined;
+    const placement = await this.ordersRepository.runTransaction(async (tx) => {
+      await ('userId' in buyer
+        ? this.ordersRepository.lockCart(tx, buyer.userId)
+        : this.ordersRepository.lockGuestCart(tx, buyer.guestCartId));
+      // Placements of one cart queue on its row lock, so a repeat sees the order the first one committed.
+      const placed = key ? await this.ordersRepository.findByPlacementKey(key, tx) : null;
+      if (placed) return { order: placed, repeated: true };
       const checkout = await this.priceCheckout(buyer, params, tx);
       if ('guestCartId' in buyer) assertGuestPhoneVerified(checkout.cart, params.contactPhone);
       if (checkout.delivery?.slotRequired && !checkout.delivery.quote.slot) {
@@ -374,29 +494,24 @@ export class OrdersService {
               contactPhone: params.contactPhone,
             })
           : undefined;
-      const placed = await this.placeOrder(tx, checkout, params, codPhone);
-      await this.velocity.flagOrder(placed.id, softHits, tx);
-      return placed;
+      const order = await this.placeOrder(tx, checkout, params, codPhone, key);
+      await this.velocity.flagOrder(order.id, softHits, tx);
+      return { order, repeated: false };
     });
-    await this.velocity.record(VelocityEvent.ORDER_PLACED, subjects);
-    return order;
+    if (!placement.repeated) await this.velocity.record(VelocityEvent.ORDER_PLACED, subjects);
+    return placement.order;
   }
 
   /**
-   * Reads everything the price depends on and prices the cart. With `tx` (createOrder), the reads happen in that
-   * transaction: the cart row is locked first, so a repeated checkout of the same cart waits and then finds it empty,
-   * and the cart's variants are share-locked before their prices are read, so they cannot change until it commits.
+   * Reads everything the price depends on and prices the cart. With `tx` (createOrder, which has locked the cart row
+   * first), the reads happen in that transaction and the cart's variants are share-locked before their prices are
+   * read, so they cannot change until it commits.
    */
   private async priceCheckout(
     buyer: Buyer,
     params: CheckoutParams,
     tx?: Prisma.TransactionClient,
   ): Promise<PricedCheckout> {
-    if (tx) {
-      await ('userId' in buyer
-        ? this.ordersRepository.lockCart(tx, buyer.userId)
-        : this.ordersRepository.lockGuestCart(tx, buyer.guestCartId));
-    }
     const cart = await this.ensureValidCart(buyer, tx);
     const customer = 'userId' in buyer ? await this.ensureUserCanOrder(buyer.userId, tx) : null;
     if (cart.items.length > 50) throw new BadRequestException('Order exceeds maximum item limit of 50');
@@ -670,61 +785,14 @@ export class OrdersService {
       expired.push(...checked.expired);
     }
     this.assertOneLocationFills(cartItems, variants, shipping.fulfilmentLocationIds, expired);
-    const unique = (ids: (string | null)[]) => [...new Set(ids.filter((id): id is string => id !== null))];
-    const facts = await this.promotionsService.findForPricing(
-      {
-        variantIds: unique(variants.map((variant) => variant.id)),
-        productIds: unique(variants.map((variant) => variant.productId)),
-        categoryIds: unique(variants.map((variant) => variant.product.categoryId)),
-        brandIds: unique(variants.map((variant) => variant.product.brandId)),
-      },
-      customerId,
-      couponCode,
+    const { priceWith, promotions, loyalty } = await this.pricingFor(
+      { variants, lines: cartItems, customerId, shippingZoneId: shipping.shippingZoneId },
+      { couponCode, withLoyalty: true },
+      currency,
       now,
       tx,
     );
-    const promotions = customerId ? facts : guestPricingFacts(facts);
-    const priceLists = await this.priceListsService.findForPricing(
-      unique(variants.map((variant) => variant.id)),
-      promotions.customer.groupIds,
-      now,
-      tx,
-    );
-    const taxes = await this.taxService.findActive(tx);
-    // In the order transaction this locks the customer's loyalty account until the order commits.
-    const loyalty = customerId ? await this.loyalty.pricingFacts(customerId, now, tx) : null;
     const redeemPoints = params.redeemPoints ?? 0;
-
-    const priceWith = (shippingFee: Decimal, delivery: Quote['delivery'], points: number) =>
-      this.priceOrThrow(tx !== undefined, () =>
-        price(
-          {
-            lines: variants.map((variant, index) => ({
-              variantId: variant.id,
-              productId: variant.productId,
-              categoryId: variant.product.categoryId,
-              brandId: variant.product.brandId,
-              quantity: cartItems[index].quantity,
-              unitListPrice: variant.price!,
-              taxable: variant.product.isTaxable && variant.basePrice !== null,
-            })),
-            couponCode: promotions.couponCode,
-            shippingFee,
-            shippingZoneId: shipping.shippingZoneId,
-            delivery,
-            redeemPoints: points,
-          },
-          {
-            currency,
-            now,
-            promotions: promotions.promotions,
-            taxRates: taxes.map((tax) => ({ id: tax.id, name: tax.name, rate: tax.rate })),
-            customer: promotions.customer,
-            priceLists,
-            loyalty,
-          },
-        ),
-      );
     // The delivery fee depends on the goods after promotions, never on the points that pay part of them.
     const merchandise = priceWith(new Decimal(0), null, 0);
     if (!shipping.zone && params.deliverySlot) throw slotUnavailable('Pickup orders have no delivery slot');
@@ -763,6 +831,79 @@ export class OrdersService {
       delivery,
       loyalty,
     };
+  }
+
+  /**
+   * Loads what the engine needs besides the lines (promotions with the coupon's, price lists, taxes and, when asked,
+   * the customer's loyalty facts) and returns the engine bound to them, with each adjustment named after its promotion.
+   */
+  private async pricingFor(
+    cart: { variants: VariantForSale[]; lines: SaleLine[]; customerId: string | null; shippingZoneId: string | null },
+    options: { couponCode?: string; withLoyalty: boolean },
+    currency: Currency,
+    now: Date,
+    tx: Prisma.TransactionClient | undefined,
+  ) {
+    const { variants, lines, customerId, shippingZoneId } = cart;
+    const unique = (ids: (string | null)[]) => [...new Set(ids.filter((id): id is string => id !== null))];
+    const facts = await this.promotionsService.findForPricing(
+      {
+        variantIds: unique(variants.map((variant) => variant.id)),
+        productIds: unique(variants.map((variant) => variant.productId)),
+        categoryIds: unique(variants.map((variant) => variant.product.categoryId)),
+        brandIds: unique(variants.map((variant) => variant.product.brandId)),
+      },
+      customerId,
+      options.couponCode,
+      now,
+      tx,
+    );
+    const promotions = customerId ? facts : guestPricingFacts(facts);
+    const priceLists = await this.priceListsService.findForPricing(
+      unique(variants.map((variant) => variant.id)),
+      promotions.customer.groupIds,
+      now,
+      tx,
+    );
+    const taxes = await this.taxService.findActive(tx);
+    // In the order transaction this locks the customer's loyalty account until the order commits.
+    const loyalty = customerId && options.withLoyalty ? await this.loyalty.pricingFacts(customerId, now, tx) : null;
+
+    const names = new Map(promotions.promotions.map((promotion) => [promotion.id, promotion.name]));
+    const priceWith = (shippingFee: Decimal, delivery: Quote['delivery'], points: number) =>
+      this.priceOrThrow(tx !== undefined, () =>
+        withPromotionNames(
+          names,
+          price(
+            {
+              lines: variants.map((variant, index) => ({
+                variantId: variant.id,
+                productId: variant.productId,
+                categoryId: variant.product.categoryId,
+                brandId: variant.product.brandId,
+                quantity: lines[index].quantity,
+                unitListPrice: variant.price!,
+                taxable: variant.product.isTaxable && variant.basePrice !== null,
+              })),
+              couponCode: promotions.couponCode,
+              shippingFee,
+              shippingZoneId,
+              delivery,
+              redeemPoints: points,
+            },
+            {
+              currency,
+              now,
+              promotions: promotions.promotions,
+              taxRates: taxes.map((tax) => ({ id: tax.id, name: tax.name, rate: tax.rate })),
+              customer: promotions.customer,
+              priceLists,
+              loyalty,
+            },
+          ),
+        ),
+      );
+    return { priceWith, promotions, loyalty };
   }
 
   /**
@@ -910,6 +1051,7 @@ export class OrdersService {
     checkout: PricedCheckout,
     params: CreateOrderParams,
     codPhone: string | undefined,
+    key: string | undefined,
   ): Promise<Order & { items: OrderItem[] }> {
     const { fulfilment, buyer } = checkout;
     const userId = 'userId' in buyer ? buyer.userId : null;
@@ -921,6 +1063,7 @@ export class OrdersService {
       contactEmail: params.contactEmail,
       contactPhone: params.contactPhone,
       codPhone,
+      placementKey: key,
       fulfillmentType: params.fulfillmentType,
       shippingAddressId: fulfilment.shippingAddressId,
       shippingAddressSnapshot: fulfilment.shippingAddressSnapshot,

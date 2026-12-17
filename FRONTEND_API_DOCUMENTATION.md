@@ -1454,10 +1454,25 @@ A cart line is one **variant** (SKU) of a product (see [2.8](#28-variants)). Onl
 #### `cart`
 - **Type**: Query
 - **Auth Required**: Yes
-- **Description**: Retrieve the current user's cart. Each item's `originalPrice` is the variant `price` recorded when it was last added. For the current price of a line show `item.variant.price` and `item.variant.discountedPrice`; for the totals checkout will charge call [`checkoutQuote`](#checkoutquote).
+- **Description**: Retrieve the current user's cart. Each item's `originalPrice` is the variant `price` recorded when it was last added. For the cart page select `summary` (below); for the totals checkout will charge, with delivery, call [`checkoutQuote`](#checkoutquote).
 - **Response**: `Cart | null` (`null` until the first item is added)
 
 **Breaking change (P2-A.2):** `Cart.total`, `Cart.discountTotal`, `Cart.finalTotal`, `CartItem.discountedPrice` and `CartItem.appliedDiscount` → removed (only `cartWithDiscount` ever filled them); use `checkoutQuote` (totals, per-line discounts and tax) or `CartItem.variant.discountedPrice` / `appliedDiscount` (per item, before the cart is checked out).
+
+**`Cart.summary` (P10-O.4)**: the cart priced by the pricing engine before a delivery is chosen, exactly as `checkoutQuote` prices the goods (price lists, item and cart promotions, tax included) but without a coupon, loyalty points or delivery fee. Also on `GuestCart.summary` (priced as a visitor). Writes nothing and checks no stock (checkout does); a line that cannot be sold is left out and listed in `unpricedItems`. Select it on `cart` or on any cart mutation's result to refresh the cart page in one call.
+
+```typescript
+CartSummary {
+  currency: Currency; pricingVersion: number;
+  lines: QuoteLine[];                    // As on checkoutQuote: each line after its item promotions, adjustments named (promotionName)
+  adjustments: QuoteOrderAdjustment[];   // The cart promotions, named, with each line's share
+  subtotal: Money;                       // Σ unit list price × quantity, tax included
+  discountTotal: Money;                  // The savings: item and cart promotions
+  taxTotal: Money;                       // Tax included in the line totals
+  total: Money;                          // subtotal - discountTotal: the goods before delivery
+  unpricedItems: { cartItemId: string; reason: string }[]; // Gone, not on sale, no price or another currency
+}
+```
 
 **`Cart` Object Type**:
 
@@ -1466,6 +1481,7 @@ A cart line is one **variant** (SKU) of a product (see [2.8](#28-variants)). Onl
   id: string;
   userId: string;
   items: CartItem[];
+  summary: CartSummary;      // P10-O.4
   createdAt: DateTime;
   updatedAt: DateTime;
 }
@@ -1590,7 +1606,7 @@ The flow:
 2. `addToGuestCart` / `updateGuestCartItem` / `removeFromGuestCart` / `guestCart` work like the customer cart (same `AddToCartInput`, `UpdateCartItemInput`, stock checks and `CartItem` type).
 3. `requestGuestPhoneVerification(guestCartToken, input: { phone })` texts a 6-digit code (Ghana numbers, stored E.164); `verifyGuestPhone(guestCartToken, input: { code })`. Same codes and limits as `requestPhoneVerification`/`verifyPhone` (10-minute code, 5 wrong entries, 60 s resend cooldown, 5 codes a day per number, 10 per cart): `BAD_REQUEST` with `reason` `OTP_RATE_LIMITED` (`limit`, `retryAfterSeconds`), `OTP_INVALID` (`attemptsRemaining`), `OTP_ATTEMPTS_EXCEEDED`, `OTP_EXPIRED`, `PHONE_REQUIRED` (`verifyGuestPhone` before any code was requested), `PHONE_ALREADY_VERIFIED`. The code is bound to this cart: another cart cannot use it. Requesting a code for a **different** number makes the cart unverified until that number is confirmed.
 4. `guestCheckoutQuote(guestCartToken, input: GuestCheckoutQuoteInput)` prices the cart exactly as `checkoutQuote` does (same `CheckoutQuote` type and `quoteHash`), with the delivery **address itself** (`shippingAddress: CreateAddressInput`, required for `DELIVERY`) instead of `shippingAddressId`. Guests are priced as visitors: no customer-group, first-order or per-customer-limit promotions and no price lists. A coupon whose promotion is limited per customer, to a group or to a first order is `BAD_REQUEST` with `reason: "COUPON_NEEDS_ACCOUNT"`; public coupons work. `cashOnDelivery` is always `{ available: false, reason: GUEST_CHECKOUT, phoneVerified }`.
-5. `createGuestOrder(guestCartToken, input: CreateGuestOrderInput)` places the order (the cart is emptied) and returns `{ orderAccessToken, order: GuestOrder }`. Needs the phone verified (`BAD_REQUEST`, `reason: "GUEST_PHONE_NOT_VERIFIED"`); the verified phone is the order's contact phone. **Online payment only**: `paymentMethod: CASH_ON_DELIVERY` (on the quote or the order) is `BAD_REQUEST` with `reason: "COD_NOT_AVAILABLE"`, `codReason: "GUEST_CHECKOUT"`. Also `CONFLICT` `QUOTE_CHANGED`, the stock, delivery zone and slot errors of `createOrder`, and `FORBIDDEN` `VELOCITY_LIMIT` (counted per phone number and network).
+5. `createGuestOrder(guestCartToken, input: CreateGuestOrderInput)` places the order (the cart is emptied) and returns `{ orderAccessToken, order: GuestOrder }`. Needs the phone verified (`BAD_REQUEST`, `reason: "GUEST_PHONE_NOT_VERIFIED"`); the verified phone is the order's contact phone. **Online payment only**: `paymentMethod: CASH_ON_DELIVERY` (on the quote or the order) is `BAD_REQUEST` with `reason: "COD_NOT_AVAILABLE"`, `codReason: "GUEST_CHECKOUT"`. Also `CONFLICT` `QUOTE_CHANGED`, the stock, delivery zone and slot errors of `createOrder`, and `FORBIDDEN` `VELOCITY_LIMIT` (counted per phone number and network). Takes the same optional `idempotencyKey` as `createOrder` (P10-O.3, scoped to the guest cart): a repeat returns `{ orderAccessToken, order }` of the order it placed.
 6. Pay with [`POST /payment/guest/initialize`](#post-paymentguestinitialize), then after Paystack's redirect call `verifyGuestPayment(orderAccessToken, reference)` (the `reference` the initialize call returned); a reference of another order is `FORBIDDEN`.
 7. `guestOrder(orderAccessToken)` reads the order with its `paymentStatus` and `trackingTimeline` (poll it). Any other token is `NOT_FOUND`.
 
@@ -1800,6 +1816,7 @@ All order operations require `Bearer` JWT.
   type: OrderAdjustmentType;  // DISCOUNT (automatic promotion) | COUPON (unlocked by a coupon code)
   sourceId?: string;          // The Promotion id (orders placed before P2-B.1: the discount or coupon id, which the promotion kept)
   code?: string;              // The coupon code that unlocked it
+  promotionName?: string;     // P10-O.4: the promotion's name when ordered ("Buy 2 cables, get 1 free"); null for LOYALTY_POINTS (orders before P10-O.4: the promotion's name at the migration)
   amount: Money;              // Signed: reductions are negative, e.g. "-20.00"
 }
 ```
@@ -1973,13 +1990,14 @@ QuoteLine {
   unitNet: Money;                    // One discounted unit without tax
   unitTax: Money;                    // Tax included in one discounted unit
   lineTotal: Money;                  // (unitListPrice - unitDiscount) × quantity
-  adjustments: QuoteAdjustment[];    // The item promotions: { type: DISCOUNT | COUPON, sourceId: promotion id, code, amount (negative) }
+  adjustments: QuoteAdjustment[];    // The item promotions: { type: DISCOUNT | COUPON, sourceId: promotion id, code, promotionName (P10-O.4), amount (negative) }
   taxLines: QuoteTaxLine[];          // { taxId, name, rate, base, amount }, one per active tax on a taxable line
 }
 
 QuoteOrderAdjustment {
   type: OrderAdjustmentType;         // DISCOUNT (automatic) | COUPON (unlocked by the code)
   sourceId: string; code?: string;   // The promotion id; the coupon code when it unlocked it
+  promotionName?: string;            // P10-O.4: the promotion's name, to show next to the saving
   amount: Money;                     // Negative
   allocations: { cartItemId: string; amount: Money }[]; // Each cart line's share (one per cart item, a split one summed); they add up exactly to amount
 }
@@ -2023,7 +2041,8 @@ query {
   pickupLocationId?: string;              // Required for PICKUP: an active pickup location
   couponCode?: string;                    // Optional. Case-insensitive.
   contactEmail: string;                   // Required. Valid email.
-  contactPhone: string;                   // Required. Valid phone number in international format (e.g. +233…).
+  contactPhone: string;                   // Required. A Ghana number: 0XXXXXXXXX, 233XXXXXXXXX, +233XXXXXXXXX or 00233XXXXXXXXX (spaces, dashes, dots, brackets ignored); stored as +233XXXXXXXXX (P10-O.3). Other countries: BAD_USER_INPUT.
+  idempotencyKey?: string;                // P10-O.3, optional: 8-100 letters, digits, "-" or "_", chosen once per checkout attempt. A repeat with the same key (double click, retry after a lost answer) returns the order it placed.
   paymentMethod?: OrderPaymentMethod;     // Default ONLINE (card or mobile money, chosen at POST /payment/initialize). CASH_ON_DELIVERY to pay on delivery/pickup. BAD_REQUEST PAYMENT_METHOD_UNAVAILABLE when not offered.
   serviceLevel?: DeliveryServiceLevel;    // P5-A.1, DELIVERY only: default STANDARD; the one quoted
   deliverySlot?: { slotId: ID; date: string }; // P5-A.2: the slot quoted; required when checkoutQuote.deliverySlotRequired
@@ -2032,7 +2051,7 @@ query {
 ```
 
 **What happens** (all in one database transaction):
-1. The cart row is locked (a second `createOrder` for the same cart waits, then finds the cart empty: `NOT_FOUND`). The cart must hold 1–50 items; the account must be active.
+1. The cart row is locked (a second `createOrder` for the same cart waits). With an `idempotencyKey` the caller already placed an order with (P10-O.3), that order is returned as it is now and nothing else happens (no pricing, no velocity count; the key belongs to the account, so another account's same key is another order). Without a key the second submit finds the cart empty: `NOT_FOUND`. The cart must hold 1–50 items; the account must be active.
 2. `DELIVERY`: the address must belong to the caller and have a region, recipient name and phone (addresses saved before those fields existed may lack them). The address must be in Ghana and is matched to the active zone with the most specific entry for it (an area of the address's town, else its town, else its region; spelling, case, accents and punctuation ignored); that zone's active rate rule for `serviceLevel` sets the fee (P5-A.1). No zone, or no rule → `BAD_REQUEST` `DELIVERY_UNAVAILABLE`; a level the zone does not offer → `BAD_REQUEST` `DELIVERY_LEVEL_UNAVAILABLE`; delivery is never free by default. `PICKUP`: the location must exist and be active; shipping fee 0.
 3. The cart's variants are share-locked, then the prices, promotions, coupon code, the caller's redemptions, tax rates and store currency are read and the cart is priced by the pricing engine (see [10](#10-promotions-system)), exactly as `checkoutQuote` does: each line from its **variant**'s current `price` (tax-inclusive) minus its item promotions. Every variant must still be sellable (active, priced, product active and `PUBLISHED`), its product priced in the store currency (GHS), and have enough stock.
 4. A coupon code, if given, must be usable (code and promotion active, started, not expired, uses left overall and for the caller, its minimums reached); it unlocks its promotion. Cart promotions come off the lines after item promotions, before shipping, never more than them.
@@ -2049,8 +2068,10 @@ No tax is added at checkout; tax is already inside each variant's `price`, and t
 - `CONFLICT` with `extensions.reason: "PROMOTION_LIMIT_REACHED"` (a promotion or the coupon code has no use left) or `"PROMOTION_CUSTOMER_LIMIT_REACHED"` (the caller used up their uses) — another order took the last use meanwhile; nothing was recorded. Call `checkoutQuote` again.
 - `CONFLICT` with `extensions.reason: "PROMOTION_UNITS_SOLD_OUT"` (P2-B.4) — a flash sale has fewer units left at its price than the quote reduced (another order took them meanwhile); nothing was recorded. Call `checkoutQuote` again: it shows the units still left at the promotional price.
 - `NOT_FOUND` — No cart, empty cart (also the second of two simultaneous submits), shipping address not found for the caller, variant no longer exists (`Variant "<id>" not found`), unknown coupon code.
-- `BAD_REQUEST` — Missing `shippingAddressId`/`pickupLocationId` for the chosen type; "Complete the delivery address (region, recipient name and phone) before checkout" (send the customer to `updateAddress` for that address); more than 50 items; account inactive; a variant that cannot be sold (the `addToCart` messages followed by `; remove it from the cart`, e.g. `"Tee" (TEE-M-RED) is no longer sold; remove it from the cart`); a product priced in another currency (`"<product>" is priced in USD; only GHS products can be checked out`); insufficient stock (`Insufficient stock for "<product>" (<sku>): M available, N requested`); the variant sold out or was taken off sale while the order was being placed (`Variant "<sku>" is out of stock or no longer on sale — please review your cart`); every line is in stock but not all at one location serving the delivery or pickup point (`The items in your cart are not all in stock at one location that serves this delivery — please review your cart`, P4-A.1: the customer can split the order); `extensions.reason: "DELIVERY_UNAVAILABLE"`: the address is outside Ghana or no active zone (with an active rate rule) covers it (offer pickup or another address); `extensions.reason: "DELIVERY_LEVEL_UNAVAILABLE"`: the zone does not offer the service level; pickup location missing or inactive; coupon code inactive, not started, expired, at its usage limit, already used by the caller, below its minimums, or for items not in the cart.
-- `BAD_USER_INPUT` — Missing or malformed `quoteHash`; invalid `contactEmail`/`contactPhone` or enum value.
+- `BAD_REQUEST` — Missing `shippingAddressId`/`pickupLocationId` for the chosen type; "Complete the delivery address (region, recipient name and phone) before checkout" (send the customer to `updateAddress` for that address); more than 50 items; account inactive; a variant that cannot be sold (the `addToCart` messages followed by `; remove it from the cart`, e.g. `"Tee" (TEE-M-RED) is no longer sold; remove it from the cart`); a product priced in another currency (`"<product>" is priced in USD; only GHS products can be checked out`); insufficient stock (`Insufficient stock for "<product>" (<sku>): M available, N requested`); the variant sold out or was taken off sale while the order was being placed (`Variant "<sku>" is out of stock or no longer on sale — please review your cart`, `extensions.reason: "OUT_OF_STOCK"` since P10-O.3); every line is in stock but not all at one location serving the delivery or pickup point (`The items in your cart are not all in stock at one location that serves this delivery — please review your cart`, P4-A.1: the customer can split the order); `extensions.reason: "DELIVERY_UNAVAILABLE"`: the address is outside Ghana or no active zone (with an active rate rule) covers it (offer pickup or another address); `extensions.reason: "DELIVERY_LEVEL_UNAVAILABLE"`: the zone does not offer the service level; pickup location missing or inactive; coupon code inactive, not started, expired, at its usage limit, already used by the caller, below its minimums, or for items not in the cart.
+- `BAD_USER_INPUT` — Missing or malformed `quoteHash` or `idempotencyKey`; invalid `contactEmail`, a `contactPhone` that is not a Ghana number, or an enum value.
+
+**Double submits (P10-O.3):** generate an `idempotencyKey` when the customer opens the payment step and send it with every `createOrder` for that attempt (keep it across retries, new one after a success or a change of cart). Two submits at once then both answer with the same order. A key that already placed an order returns that order even if the cart was changed since.
 
 **Example**:
 ```graphql
@@ -2242,11 +2263,14 @@ On any order the viewer may read (customers their own, staff with `order.view`),
 ```graphql
 type OrderReceipt {
   orderId: ID! orderNumber: Int! issuedAt: DateTime!          # issuedAt: when it was paid
+  invoiceNumber: Int                   # P10-O.5: the store's invoice number (a tax invoice when storeVatRegistered)
+  placedAt: DateTime!                  # P10-O.5: when the order was placed
   storeLegalName: String! storeTradingName: String! storeTin: String storeVatRegistered: Boolean!
   storeAddress: String storePhone: String storeEmail: String
   customerName: String
   cashierName: String                  # staff with order.view only (FORBIDDEN for customers: do not select it)
   lines: [OrderReceiptLine!]!          # productName sku quantity unitPrice unitDiscount lineTotal tax (Money, tax included)
+  discounts: [OrderReceiptDiscount!]!  # P10-O.5: label (promotion name, coupon code or "Loyalty points"), code, onDelivery, amount (negative); each promotion once
   taxes: [OrderReceiptTax!]!           # name rate amount, summed over the lines
   subtotal: Money discountTotal: Money shippingTotal: Money taxTotal: Money grandTotal: Money!
   paymentMethod: ReceiptPaymentMethod! # CASH | MOBILE_MONEY | CARD | CASH_ON_DELIVERY | ONLINE
@@ -2255,7 +2279,13 @@ type OrderReceipt {
   html: String!                        # printable HTML, every value escaped; names the cashier only for staff
 }
 ```
-A VAT invoice with its own numbering comes later (P10-O.5).
+**Invoice numbers (P10-O.5):** every order gets the store's next invoice number (1, 2, 3, ... without gaps, separate from order numbers) in the transaction that accepts its payment, whichever way it is paid: online, cash on delivery, at the counter. Orders paid before were numbered in the order of their payment. The html is headed "Tax invoice no. N" for a VAT-registered store (`StoreSettings.vatRegistered`), "Invoice no. N" otherwise, lists each discount by name and stays the printable document (print or save as PDF in the browser; no server PDF).
+
+#### `buyAgain` (P10-O.5)
+- **Type**: Mutation · **Auth**: customer only (`@CustomerOnly`; staff get `FORBIDDEN`)
+- **Args**: `orderId: ID!` (one of the caller's orders, any status; another's or unknown: `NOT_FOUND`)
+- **Response**: `BuyAgainResult! { cart: Cart; added: [BuyAgainLine!]!; skipped: [SkippedBuyAgainLine!]! }` with `BuyAgainLine { variantId productName sku quantity }` and `SkippedBuyAgainLine` adding `reason`.
+- **Behaviour**: each variant of the order (its lines summed) is added to the cart with the quantity ordered through `addToCart` (added to a line already there), so the same checks apply; a variant it refuses (gone, no longer sold, not enough stock for the whole quantity) is listed in `skipped` with `addToCart`'s message and the rest still go in. Prices are today's (show `cart.summary`).
 
 **Breaking changes (P10-W.1)** `[breaking-api]`: `Order.contactPhone` is nullable (null on a counter sale to an anonymous walk-in). `OrderPaymentMethod` gains `IN_STORE` (checkout refuses it: `BAD_REQUEST` `PAYMENT_METHOD_UNAVAILABLE`); `PaymentProvider` gains `IN_STORE` (stores cannot configure it for card or mobile money). New permission `order.counter_sale` (Owner, Manager, Cashier).
 

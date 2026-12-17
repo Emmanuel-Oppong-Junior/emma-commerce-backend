@@ -115,6 +115,7 @@ export class OrdersResolver {
       redeemPoints: input.redeemPoints,
       quoteHash: input.quoteHash,
       clientIp: req.ip,
+      idempotencyKey: input.idempotencyKey,
     });
   }
 

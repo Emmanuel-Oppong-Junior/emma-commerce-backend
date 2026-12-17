@@ -167,6 +167,7 @@ export class GuestCheckoutService {
       contactPhone: cart.guestPhone!,
       quoteHash: input.quoteHash,
       clientIp,
+      idempotencyKey: input.idempotencyKey,
     });
     this.logger.log(`Guest order placed | orderId: ${order.id} | cartId: ${cart.id}`, CONTEXT);
     return { orderAccessToken: this.access.tokenFor(order.id), order };

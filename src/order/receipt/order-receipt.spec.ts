@@ -1,14 +1,26 @@
-import { PaymentProvider, Prisma } from '../../generated/prisma/client';
+import { OrderAdjustmentTarget, OrderAdjustmentType, PaymentProvider, Prisma } from '../../generated/prisma/client';
 import { buildReceipt, ReceiptFacts, ReceiptPaymentMethod } from './order-receipt';
 import { renderReceiptHtml } from './receipt-html';
 
 const d = (value: string) => new Prisma.Decimal(value);
+
+function adjustmentOf(
+  type: OrderAdjustmentType,
+  sourceId: string | null,
+  promotionName: string | null,
+  amount: string,
+  target: OrderAdjustmentTarget = OrderAdjustmentTarget.MERCHANDISE,
+): ReceiptFacts['adjustments'][number] {
+  return { type, target, sourceId, code: null, promotionName, amount: d(amount) };
+}
 
 function facts(overrides: Partial<ReceiptFacts> = {}): ReceiptFacts {
   return {
     order: {
       id: 'o1',
       orderNumber: 10042,
+      invoiceNumber: 77,
+      createdAt: new Date('2026-12-16T10:00:00Z'),
       currency: 'GHS',
       contactName: 'Ama <b>Mensah</b>',
       subtotal: d('230.00'),
@@ -39,6 +51,10 @@ function facts(overrides: Partial<ReceiptFacts> = {}): ReceiptFacts {
         lineTotal: d('30.00'),
         taxLines: [{ name: 'VAT', rate: d('0.15'), amount: d('3.40') }],
       },
+    ],
+    adjustments: [
+      adjustmentOf(OrderAdjustmentType.DISCOUNT, 'promo1', 'Rice week', '-5.00'),
+      adjustmentOf(OrderAdjustmentType.DISCOUNT, 'promo1', 'Rice week', '-5.00'),
     ],
     store: {
       legalName: 'Emma Ventures Ltd',
@@ -115,6 +131,29 @@ describe('buildReceipt', () => {
     );
   });
 
+  it('names each discount once, summed over its lines, and labels points and delivery discounts', () => {
+    const receipt = buildReceipt(
+      facts({
+        adjustments: [
+          ...facts().adjustments,
+          { ...adjustmentOf(OrderAdjustmentType.COUPON, 'promo2', null, '-3.00'), code: 'SAVE3' },
+          adjustmentOf(OrderAdjustmentType.LOYALTY_POINTS, null, null, '-2.00'),
+          adjustmentOf(OrderAdjustmentType.DISCOUNT, 'ship', 'Free delivery', '-15.00', OrderAdjustmentTarget.SHIPPING),
+        ],
+      }),
+    );
+
+    expect(
+      receipt.discounts.map((discount) => [discount.label, discount.onDelivery, discount.amount.toFixed(2)]),
+    ).toEqual([
+      ['Rice week', false, '-10.00'],
+      ['SAVE3', false, '-3.00'],
+      ['Loyalty points', false, '-2.00'],
+      ['Free delivery', true, '-15.00'],
+    ]);
+    expect(receipt).toMatchObject({ invoiceNumber: 77, placedAt: new Date('2026-12-16T10:00:00Z') });
+  });
+
   it('has no address when the store has none', () => {
     const store = { ...facts().store, addressStreet: null, addressArea: null, addressCity: null, addressRegion: null };
 
@@ -129,6 +168,8 @@ describe('renderReceiptHtml', () => {
     expect(html).toContain('Emma Shop');
     expect(html).toContain('TIN: C0012345678');
     expect(html).toContain('Receipt for order #10042');
+    expect(html).toContain('Tax invoice no. 77');
+    expect(html).toContain('Rice week</td><td class="amount">GHS -10.00');
     expect(html).toContain('Rice &amp; Beans');
     expect(html).toContain('Customer: Ama &lt;b&gt;Mensah&lt;/b&gt;');
     expect(html).not.toContain('<b>Mensah');

@@ -439,6 +439,24 @@ type Brand {
   updatedAt: DateTime!
 }
 
+"""A variant of the past order, with the units ordered"""
+type BuyAgainLine {
+  """The product name when ordered"""
+  productName: String!
+  quantity: Int!
+  sku: String
+  variantId: ID!
+}
+
+"""What buyAgain put back in the cart and what it could not"""
+type BuyAgainResult {
+  added: [BuyAgainLine!]!
+
+  """The cart now; null when nothing was added and there is no cart"""
+  cart: Cart
+  skipped: [SkippedBuyAgainLine!]!
+}
+
 input CancelPurchaseOrderInput {
   reason: String
 }
@@ -462,6 +480,11 @@ type Cart {
 
   """Items in the cart"""
   items: [CartItem!]!
+
+  """
+  The cart priced before delivery (P10-O.4): each line after promotions, the promotions named, subtotal, savings and tax. Without a coupon, points or delivery fee; checkoutQuote prices those
+  """
+  summary: CartSummary!
 
   """Timestamp when the cart was last updated"""
   updatedAt: DateTime!
@@ -497,6 +520,36 @@ type CartItem {
 
   """ID of the variant (SKU) in the cart"""
   variantId: ID!
+}
+
+"""
+The cart priced by the pricing engine before a delivery is chosen (P10-O.4): price lists, item and cart promotions and the tax included, without a coupon, loyalty points or delivery fee. Stock is checked at checkout
+"""
+type CartSummary {
+  """The cart promotions that take anything off"""
+  adjustments: [QuoteOrderAdjustment!]!
+  currency: Currency!
+
+  """Item and cart promotions: the savings"""
+  discountTotal: Money!
+
+  """In cart order, each line after its item promotions"""
+  lines: [QuoteLine!]!
+
+  """The pricing rules that produced it"""
+  pricingVersion: Int!
+
+  """Sum of unit list price x quantity, before any discount, tax included"""
+  subtotal: Money!
+
+  """Tax included in the line totals"""
+  taxTotal: Money!
+
+  """subtotal - discountTotal: the goods after promotions, before delivery"""
+  total: Money!
+
+  """Lines left out because they cannot be sold"""
+  unpricedItems: [UnpricedCartItem!]!
 }
 
 """Cash a rider collected for one cash-on-delivery order"""
@@ -1603,6 +1656,11 @@ input CreateGuestOrderInput {
   fulfillmentType: FulfillmentType!
 
   """
+  Optional, chosen by the client once per checkout attempt (8-100 letters, digits, "-" or "_"). Sending the same key again (a double submit or a retry after a lost answer) returns the order it placed instead of placing another or answering that the cart is empty
+  """
+  idempotencyKey: String
+
+  """
   ONLINE (pay now by card or mobile money, see availablePaymentMethods) or CASH_ON_DELIVERY. BAD_REQUEST with reason PAYMENT_METHOD_UNAVAILABLE when the store does not offer it
   """
   paymentMethod: OrderPaymentMethod = ONLINE
@@ -1650,7 +1708,9 @@ input CreateOrderInput {
   """Contact email for order notifications"""
   contactEmail: String!
 
-  """Contact phone number for delivery coordination"""
+  """
+  Contact phone for delivery coordination: Ghana number as 0XXXXXXXXX, 233XXXXXXXXX, +233XXXXXXXXX or 00233XXXXXXXXX (spaces, dashes, dots and parentheses are ignored); stored as +233XXXXXXXXX
+  """
   contactPhone: String!
 
   """Optional coupon code to apply to the order"""
@@ -1665,6 +1725,11 @@ input CreateOrderInput {
   Choose DELIVERY (requires a shipping address) or PICKUP (requires a pickup location)
   """
   fulfillmentType: FulfillmentType!
+
+  """
+  Optional, chosen by the client once per checkout attempt (8-100 letters, digits, "-" or "_"). Sending the same key again (a double submit or a retry after a lost answer) returns the order it placed instead of placing another or answering that the cart is empty
+  """
+  idempotencyKey: String
 
   """
   ONLINE (pay now by card or mobile money, see availablePaymentMethods) or CASH_ON_DELIVERY. BAD_REQUEST with reason PAYMENT_METHOD_UNAVAILABLE when the store does not offer it
@@ -2740,6 +2805,11 @@ type GuestCart {
   Whether that phone was verified with the SMS code (createGuestOrder needs it)
   """
   phoneVerified: Boolean!
+
+  """
+  The cart priced before delivery (P10-O.4): each line after promotions, the promotions named, subtotal, savings and tax. Without a coupon, points or delivery fee; checkoutQuote prices those
+  """
+  summary: CartSummary!
   updatedAt: DateTime!
 }
 
@@ -3519,6 +3589,11 @@ type Mutation {
   Give a user a staff role, replacing their current one (staff.manage). You may only assign a role whose permissions you all hold; only an Owner assigns or changes an Owner; the last Owner cannot be demoted. Audited.
   """
   assignStaffRole(roleKey: String!, userId: ID!): StaffMember!
+
+  """
+  Buy again (P10-O.5): adds each variant of the customer's own past order to their cart with the quantity ordered, with the checks of addToCart; the lines it refuses are listed in skipped with the reason. NOT_FOUND for an order that is not theirs
+  """
+  buyAgain(orderId: ID!): BuyAgainResult!
 
   """Staff (catalog.import): cancels a queued or validated catalogue import"""
   cancelCatalogImport(id: ID!): ImportJob!
@@ -4669,6 +4744,11 @@ type OrderAdjustment {
   """
   orderItemId: ID
 
+  """
+  The promotion's name when ordered; null for loyalty points (type LOYALTY_POINTS)
+  """
+  promotionName: String
+
   """The discount or coupon it came from"""
   sourceId: ID
 
@@ -4797,7 +4877,7 @@ enum OrderPaymentStatus {
 }
 
 """
-The receipt of a paid order (P10-W.1): from the order snapshot as placed, never re-priced. A VAT invoice with its own numbering comes later (P10-O.5)
+The receipt and invoice of a paid order (P10-W.1, P10-O.5): from the order snapshot as placed, never re-priced, numbered with the invoice number its payment took
 """
 type OrderReceipt {
   """Cash at the counter: what the customer handed over"""
@@ -4814,10 +4894,18 @@ type OrderReceipt {
   """The order's contact name (account name or walk-in name)"""
   customerName: String
   discountTotal: Money
+
+  """Each promotion, coupon and the points, named (P10-O.5)"""
+  discounts: [OrderReceiptDiscount!]!
   grandTotal: Money!
 
   """The receipt as a printable HTML document (every value escaped)"""
   html: String!
+
+  """
+  The invoice number (P10-O.5): the store's next one, taken without gaps when the payment was accepted; a tax invoice when storeVatRegistered
+  """
+  invoiceNumber: Int
 
   """When it was paid: the cash collection time, else the payment time"""
   issuedAt: DateTime!
@@ -4830,6 +4918,9 @@ type OrderReceipt {
   The payer's mobile money reference at the counter, or the online payment reference
   """
   paymentReference: String
+
+  """When the order was placed"""
+  placedAt: DateTime!
   shippingTotal: Money
 
   """Street, area, town and region; null when the store has none"""
@@ -4845,6 +4936,25 @@ type OrderReceipt {
   subtotal: Money
   taxTotal: Money
   taxes: [OrderReceiptTax!]!
+}
+
+"""
+A discount on the receipt: a promotion summed over the lines it reduced, or the points
+"""
+type OrderReceiptDiscount {
+  """Negative"""
+  amount: Money!
+
+  """The coupon code that unlocked it"""
+  code: String
+
+  """
+  The promotion's name when ordered; "Loyalty points" for redeemed points
+  """
+  label: String!
+
+  """Taken off the delivery fee (already in shippingTotal), not the goods"""
+  onDelivery: Boolean!
 }
 
 type OrderReceiptLine {
@@ -7106,6 +7216,11 @@ type QuoteAdjustment {
   amount: Money!
   code: String
 
+  """
+  The promotion's name customers see (e.g. "Buy 2 cables, get 1 free"); null if unknown
+  """
+  promotionName: String
+
   """The discount it comes from"""
   sourceId: ID!
   type: OrderAdjustmentType!
@@ -7201,6 +7316,11 @@ type QuoteOrderAdjustment {
 
   """Coupon code"""
   code: String
+
+  """
+  The promotion's name customers see (e.g. "Buy 2 cables, get 1 free"); null if unknown
+  """
+  promotionName: String
 
   """The coupon it comes from"""
   sourceId: ID!
@@ -8521,6 +8641,19 @@ input SignUpInput {
   referralCode: String
 }
 
+type SkippedBuyAgainLine {
+  """The product name when ordered"""
+  productName: String!
+  quantity: Int!
+
+  """
+  Why it was not added: addToCart's refusal (gone, no longer sold, not enough stock)
+  """
+  reason: String!
+  sku: String
+  variantId: ID!
+}
+
 """
 The kind of catalogue page a slug belongs to; slugs are unique per kind
 """
@@ -9384,6 +9517,16 @@ enum UnitOfMeasure {
   L
   M
   ML
+}
+
+"""A cart line the summary could not price"""
+type UnpricedCartItem {
+  cartItemId: ID!
+
+  """
+  Why: the variant is gone, not on sale, has no price or is priced in another currency
+  """
+  reason: String!
 }
 
 input UpdateAddressInput {
