@@ -344,6 +344,14 @@ describe('Guest checkout with phone verification (P6-G.1, e2e)', () => {
 
     beforeAll(async () => {
       placed = await placeGuestOrder(LINK_PHONE);
+      // The order-placed SMS goes out through the outbox; let it land so the counts below see only link texts.
+      await waitUntil(async () =>
+        Boolean(
+          await prisma.notification.findFirst({
+            where: { refId: placed.order.id, templateKey: 'order.guest_placed', channel: 'SMS', status: 'SENT' },
+          }),
+        ),
+      );
     });
 
     it('texts the link again to the verified phone, never in the response', async () => {

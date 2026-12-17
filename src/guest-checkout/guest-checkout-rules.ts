@@ -68,14 +68,14 @@ export const GUEST_LINK_REQUESTS_PER_DAY = 3;
 
 /**
  * Whether a guest's request for the order's link is honoured (UAT-013): a guest order not attached to an account, the
- * phone given is its verified phone, and fewer than GUEST_LINK_REQUESTS_PER_DAY links were texted for it in the last
- * day. The caller answers alike either way, so the outcome never leaves the server.
+ * phone given is its verified phone, and fewer than GUEST_LINK_REQUESTS_PER_DAY earlier matching requests in the
+ * order's current day. The caller answers alike either way, so the outcome never leaves the server.
  */
 export function guestLinkRequestHonoured(
   order: { userId: string | null; guestPhone: string | null; deleted: boolean } | null,
   phone: string,
-  linksSentToday: number,
+  linksRequestedToday: number,
 ): boolean {
   if (!order || order.deleted || order.userId !== null || order.guestPhone !== phone) return false;
-  return linksSentToday < GUEST_LINK_REQUESTS_PER_DAY;
+  return linksRequestedToday < GUEST_LINK_REQUESTS_PER_DAY;
 }

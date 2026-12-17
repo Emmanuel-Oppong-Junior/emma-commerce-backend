@@ -87,6 +87,15 @@ describe('orderSearchWhere', () => {
     });
   });
 
+  it('escapes LIKE wildcards in a name, so they match only themselves', () => {
+    expect(orderSearchWhere({ name: ' 50%_off\\ ' }).AND).toContainEqual({
+      OR: [
+        { contactName: { contains: '50\\%\\_off\\\\', mode: 'insensitive' } },
+        { user: { is: { name: { contains: '50\\%\\_off\\\\', mode: 'insensitive' } } } },
+      ],
+    });
+  });
+
   it('takes an open-ended date range', () => {
     const placedFrom = new Date('2026-12-01T00:00:00Z');
 

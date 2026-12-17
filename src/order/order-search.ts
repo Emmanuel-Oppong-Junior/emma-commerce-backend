@@ -81,7 +81,8 @@ export function orderSearchWhere(search: OrderSearch): Prisma.OrderWhereInput {
     });
   }
   if (search.name !== undefined) {
-    const name = search.name.trim();
+    // Prisma passes `contains` to ILIKE unescaped, so % and _ would match anything.
+    const name = search.name.trim().replace(/[\\%_]/g, '\\$&');
     conditions.push({
       OR: [
         { contactName: { contains: name, mode: 'insensitive' } },

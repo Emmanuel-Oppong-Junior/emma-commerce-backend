@@ -490,8 +490,14 @@ describe('Product search (e2e)', () => {
     });
 
     beforeAll(async () => {
-      await prisma.product.update({ where: { id: 's_galaxy' }, data: { ratingCount: 2, ratingAverage: 4.5 } });
-      await prisma.product.update({ where: { id: 's_iphone' }, data: { ratingCount: 1, ratingAverage: 4.8 } });
+      await prisma.product.update({
+        where: { id: 's_galaxy' },
+        data: { ratingCount: 2, rating4Count: 1, rating5Count: 1, ratingAverage: 4.5 },
+      });
+      await prisma.product.update({
+        where: { id: 's_iphone' },
+        data: { ratingCount: 1, rating5Count: 1, ratingAverage: 4.8 },
+      });
       await prisma.analyticsDailyVariant.createMany({
         data: [
           rollup('s_v_case', 's_case', daysAgo(0), 10),
@@ -509,7 +515,7 @@ describe('Product search (e2e)', () => {
       });
       await prisma.product.updateMany({
         where: { id: { in: ['s_galaxy', 's_iphone'] } },
-        data: { ratingCount: 0, ratingAverage: null },
+        data: { ratingCount: 0, rating4Count: 0, rating5Count: 0, ratingAverage: null },
       });
     });
 

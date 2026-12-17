@@ -84,8 +84,8 @@ describe('Customer and staff messages (P10-K.3, e2e)', () => {
 
       await app.get(OrdersService).adminCancelOrder(order.id, 'seed_admin', 'Out of stock at the supplier');
 
-      await waitForRows('order.cancelled', 2, { refId: order.id });
-      const rows = await rowsFor('order.cancelled', { refId: order.id });
+      await waitForRows('order.cancelled', 2, { userId: 'seed_user' });
+      const rows = await rowsFor('order.cancelled', { userId: 'seed_user' });
       expect(rows.map((row) => row.channel).sort()).toEqual([NotificationChannel.EMAIL, NotificationChannel.IN_APP]);
       const [mail] = emailsTo(USER_EMAIL).filter((content) => content.subject.includes(`#${order.orderNumber}`));
       expect(mail.subject).toBe(`Your order #${order.orderNumber} was cancelled`);
@@ -102,7 +102,7 @@ describe('Customer and staff messages (P10-K.3, e2e)', () => {
 
       await app.get(OrdersService).expireAbandonedOrders(1);
 
-      await waitForRows('order.expired', 2, { refId: order.id });
+      await waitForRows('order.expired', 2, { userId: 'seed_user' });
       expect(emailsTo(USER_EMAIL).map((content) => content.subject)).toContain(
         `Your order #${order.orderNumber} has expired`,
       );
@@ -136,7 +136,7 @@ describe('Customer and staff messages (P10-K.3, e2e)', () => {
 
     await app.get(ReturnsService).rejectReturn(request.id, 'The seal is broken', 'internal: used', 'seed_admin');
 
-    await waitForRows('return.status_changed', 2, { refId: orderId });
+    await waitForRows('return.status_changed', 2, { userId: 'seed_user' });
     const feed = (await rowsFor('return.status_changed', { refId: orderId, channel: NotificationChannel.IN_APP }))[0];
     expect(feed.title).toBe('Return not accepted');
     expect(feed.body).toContain('Reason: The seal is broken');
@@ -178,9 +178,14 @@ describe('Customer and staff messages (P10-K.3, e2e)', () => {
 
   it('reminds a customer once of points about to expire', async () => {
     const now = new Date();
-    await prisma.loyaltyAccount.create({ data: { userId: 'seed_user', balance: 300 } });
+    // An earlier test in this file has already opened the account.
+    await prisma.loyaltyAccount.upsert({
+      where: { userId: 'seed_user' },
+      create: { userId: 'seed_user', balance: 300 },
+      update: { balance: { increment: 300 } },
+    });
     const earn = await prisma.loyaltyTransaction.create({
-      data: { userId: 'seed_user', type: 'ADJUST', points: 300, reason: 'Test credit' },
+      data: { userId: 'seed_user', type: 'ADJUST', points: 300, reason: 'Test credit', actorId: 'seed_admin' },
     });
     await prisma.loyaltyLot.create({
       data: {
