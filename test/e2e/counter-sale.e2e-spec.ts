@@ -114,7 +114,6 @@ describe('Counter sales (P10-W.1, e2e)', () => {
         id: 'counter_prod',
         name: 'Counter <Speaker>',
         images: [],
-        isActive: true,
         isTaxable: true,
         status: 'PUBLISHED',
         variants: {

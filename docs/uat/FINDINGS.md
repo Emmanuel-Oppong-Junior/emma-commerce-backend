@@ -138,7 +138,7 @@ Next free ID: **UAT-086**. Add a row to the index and a section below, in the sa
 | [UAT-029](#uat-029-sign-in-takes-2-3-s-for-an-account-whose-password-was-changed) | Sign-in takes 2-3 s for an account whose password was changed | Performance | S3 | Customer | C-03, C-06 | Open |
 | [UAT-030](#uat-030-duplicate-sign-up-says-user-already-exist-with-no-reason) | Duplicate sign-up says "User already exist!" with no reason | API | S4 | Customer | C-01 | Open |
 | [UAT-031](#uat-031-the-verification-email-cannot-be-sent-again) | The verification email cannot be sent again | Gap | S3 | Customer | C-02 | Open |
-| [UAT-032](#uat-032-a-customer-cannot-close-their-account-or-get-a-copy-of-their-data) | A customer cannot close their account or get a copy of their data | Gap | S2 | Customer | C-09 | Open |
+| [UAT-032](#uat-032-a-customer-cannot-close-their-account-or-get-a-copy-of-their-data) | A customer cannot close their account or get a copy of their data | Gap | S2 | Customer | C-09 | Fixed in 574393f (repro e2e; journey not re-run) |
 | [UAT-033](#uat-033-no-default-address) | No default address | Gap | S3 | Customer | C-08 | Open |
 | [UAT-034](#uat-034-a-guest-cart-is-lost-when-the-shopper-signs-in) | A guest cart is lost when the shopper signs in | Gap | S3 | Customer | C-10 | Open |
 | [UAT-035](#uat-035-clearcart-fails-for-a-customer-who-never-had-a-cart) | clearCart fails for a customer who never had a cart | Bug | S4 | Customer | C-11 | Open |
@@ -146,18 +146,18 @@ Next free ID: **UAT-086**. Add a row to the index and a section below, in the sa
 | [UAT-037](#uat-037-quotes-and-orders-do-not-name-the-promotions-applied) | Quotes and orders do not name the promotions applied | Gap | S3 | Customer | C-15 | Open |
 | [UAT-038](#uat-038-no-receipt-or-tax-invoice-for-an-order) | No receipt or tax invoice for an order | Gap | S3 | Customer | C-22 | Open |
 | [UAT-039](#uat-039-no-buy-again-from-a-past-order) | No "buy again" from a past order | Gap | S3 | Customer | C-21 | Open |
-| [UAT-040](#uat-040-a-customer-cannot-contact-the-store-about-an-order) | A customer cannot contact the store about an order | Gap | S2 | Customer, Support | C-32 | Open |
+| [UAT-040](#uat-040-a-customer-cannot-contact-the-store-about-an-order) | A customer cannot contact the store about an order | Gap | S2 | Customer, Support | C-32 | Fixed in 1fed49d (repro e2e; journey not re-run) |
 | [UAT-041](#uat-041-a-referral-is-disqualified-silently-for-an-unverified-phone) | A referral is disqualified silently for an unverified phone | Gap | S3 | Customer | C-29, C-30 | Fixed in 35c6bf7 (repro e2e; journey not re-run) |
 | [UAT-042](#uat-042-return-and-report-refusals-have-no-reason-code) | Return and report refusals have no reason code | API | S4 | Customer, Manager | C-25, C-26 | Open |
 | [UAT-043](#uat-043-staff-cannot-find-an-order-by-number-phone-name-or-date) | Staff cannot find an order by number, phone, name or date | Gap | S2 | Cashier, Support, Manager | CA-02 | Fixed in 8f24005 (repro e2e; journey not re-run) |
 | [UAT-044](#uat-044-the-cashier-cannot-see-whose-order-it-is) | The cashier cannot see whose order it is | Gap | S3 | Cashier | CA-03, CA-05 | Fixed in 8f24005 (repro e2e; journey not re-run) |
 | [UAT-045](#uat-045-a-collector-can-record-receiving-their-own-cash) | A collector can record receiving their own cash | Security | S2 | Cashier | CA-06 | Fixed in 07c8e8c (repro e2e; journey not re-run) |
-| [UAT-046](#uat-046-no-walk-in-sale-at-the-shop) | No walk-in sale at the shop | Gap | S2 | Cashier | CA-08 | Open |
+| [UAT-046](#uat-046-no-walk-in-sale-at-the-shop) | No walk-in sale at the shop | Gap | S2 | Cashier | CA-08 | Fixed in 9d3d060 (repro e2e; journey not re-run) |
 | [UAT-047](#uat-047-the-customer-is-not-told-about-a-failed-delivery-attempt) | The customer is not told about a failed delivery attempt | Gap | S3 | Customer, Rider | R-03 | Fixed in 35c6bf7 (repro e2e; journey not re-run) |
 | [UAT-048](#uat-048-cashier-refusals-do-not-say-what-is-missing) | Cashier refusals do not say what is missing | API | S4 | Cashier | CA-03, CA-04, CA-06, CA-09 | Open |
 | [UAT-049](#uat-049-deleting-a-product-wipes-its-stock-ledger-purchase-lines-and-serials) | Deleting a product wipes its stock ledger, purchase lines and serials | Bug | S1 | Manager, Inventory clerk | M-02 | Fixed in 784b834 (repro e2e; journey not re-run) |
 | [UAT-050](#uat-050-deleting-a-brand-silently-unbrands-its-products) | Deleting a brand silently unbrands its products | Bug | S3 | Manager | M-01 | Fixed in 0215a31 (repro e2e; journey not re-run) |
-| [UAT-051](#uat-051-two-switches-decide-whether-a-product-is-on-sale) | Two switches decide whether a product is on sale | API | S3 | Manager | M-02, M-05 | Open |
+| [UAT-051](#uat-051-two-switches-decide-whether-a-product-is-on-sale) | Two switches decide whether a product is on sale | API | S3 | Manager | M-02, M-05 | Fixed in 36f5b15 (repro e2e; journey not re-run) |
 | [UAT-052](#uat-052-the-inventory-clerk-can-change-prices-once-they-enrol-mfa) | The Inventory clerk can change prices once they enrol MFA | Security | S3 | Inventory clerk | M-07 | Fixed in 6748dfb (repro e2e; journey not re-run) |
 | [UAT-053](#uat-053-buy-x-get-y-offers-are-not-shown-on-the-product-page) | Buy-X-get-Y offers are not shown on the product page | Gap | S3 | Customer, Manager | M-08 | Open |
 | [UAT-054](#uat-054-stock-take-cost-of-variances-shows-000-when-the-cost-is-unknown) | Stock-take cost of variances shows 0.00 when the cost is unknown | Bug | S3 | Manager | M-14 | Open |
@@ -420,7 +420,7 @@ Next free ID: **UAT-086**. Add a row to the index and a section below, in the sa
 - **Evidence:** schema: `verifyEmail` is the only email-verification operation.
 
 ### UAT-032 A customer cannot close their account or get a copy of their data
-- **Journey:** C-09 · **Persona:** Customer · **Type:** Gap · **Severity:** S2 · **Status:** Open
+- **Journey:** C-09 · **Persona:** Customer · **Type:** Gap · **Severity:** S2 · **Status:** Fixed in 574393f (repro e2e; journey not re-run)
 - **Steps:** As a customer, look for a way to delete or close the account, or download what the store holds about you.
 - **Expected:** Self-service close/delete (with what is kept for tax and orders explained) and a data export, as the Ghana Data Protection Act 2012 gives data subjects rights of access and erasure.
 - **Actual:** None: `removeUser`/`archiveUser` need `user.manage`; exports are staff-only. A customer must ask support, and staff have no documented process for it either.
@@ -474,7 +474,7 @@ Next free ID: **UAT-086**. Add a row to the index and a section below, in the sa
 - **Actual:** no operation; a client must call `addToCart` per line and handle each refusal itself.
 
 ### UAT-040 A customer cannot contact the store about an order
-- **Journey:** C-32 · **Persona:** Customer, Support · **Type:** Gap · **Severity:** S2 · **Status:** Open
+- **Journey:** C-32 · **Persona:** Customer, Support · **Type:** Gap · **Severity:** S2 · **Status:** Fixed in 1fed49d (repro e2e; journey not re-run)
 - **Expected:** a customer can send a question or complaint about an order (or in general) and read the store's reply, tied to the order; Support staff see the open conversations.
 - **Actual:** no contact, ticket or message operation exists. The store's public `supportEmail`/`supportPhone` are the only route, outside the system, with nothing linking a message to the order or recording the answer. The Support role has review and Q&A moderation but nothing to answer customers with.
 
@@ -512,7 +512,7 @@ Next free ID: **UAT-086**. Add a row to the index and a section below, in the sa
 - **Evidence:** `ec85b88f-fa3f-409a-8ea6-cec62921eea2` (own unremitted collections), `0ea59efb-e833-4785-802e-f947d6f3e021` (self remittance).
 
 ### UAT-046 No walk-in sale at the shop
-- **Journey:** CA-08 · **Persona:** Cashier · **Type:** Gap · **Severity:** S2 · **Status:** Open
+- **Journey:** CA-08 · **Persona:** Cashier · **Type:** Gap · **Severity:** S2 · **Status:** Fixed in 9d3d060 (repro e2e; journey not re-run)
 - **Expected:** a cashier sells to a customer standing in the shop (scan or pick products, take cash or MoMo, stock leaves the shop's location, a receipt), or at least places an order on a customer's behalf.
 - **Actual:** no staff order creation exists; `createOrder` is the customer's own checkout. A walk-in customer must create an account (or a guest cart, which needs an SMS code), order for pickup and wait while the cashier ships it to themselves: four shipment calls and `recordCodPayment`. Shop stock sold over the counter can only be taken off with a manual adjustment, which loses the sale.
 
@@ -542,7 +542,7 @@ Next free ID: **UAT-086**. Add a row to the index and a section below, in the sa
 - **Actual:** deleted (`src/brand/brand.service.ts:74`); `Product.brand` has no `onDelete`, so the products' `brandId` became null and they left every brand filter and facet. Categories refuse the same delete.
 
 ### UAT-051 Two switches decide whether a product is on sale
-- **Journeys:** M-02, M-05 · **Persona:** Manager · **Type:** API · **Severity:** S3 · **Status:** Open
+- **Journeys:** M-02, M-05 · **Persona:** Manager · **Type:** API · **Severity:** S3 · **Status:** Fixed in 36f5b15 (repro e2e; journey not re-run)
 - **Expected:** one visible state (draft, published, archived) per product.
 - **Actual:** a product is public only when `status` is PUBLISHED **and** `isActive` is true. `updateProduct(status: PUBLISHED)` alone leaves it hidden; `archiveProduct` sets `isActive` false and leaves the status PUBLISHED; `status: ARCHIVED` with `isActive` true is also hidden. `publishedAt` stayed null after publishing. Staff must learn the combination; the admin list cannot say "why is this not on the shop".
 

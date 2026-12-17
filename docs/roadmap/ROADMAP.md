@@ -32,8 +32,8 @@ Legend: `- [x]` done (commit in brackets) · `- [ ] 🔄` in progress · `- [ ]`
 | 7 — Vertical packs | 0 / 8 | ⏭ not in the base (built per client on top of it) |
 | 8 — Admin, analytics & content | 4 / 4 | ✅ complete |
 | 9 — Scale & hardening | 3 / 5 | ✅ done except T, M (parked on their triggers) |
-| 10 — UAT fixes | 14 / 33 | 🔄 in progress (waves 1-2 merged; wave 1 except UAT-029; wave 3 running) |
-| **All** | **143 / 187** | |
+| 10 — UAT fixes | 18 / 33 | 🔄 in progress (waves 1-3 merged; wave 1 except UAT-029) |
+| **All** | **147 / 187** | |
 
 ---
 
@@ -547,7 +547,7 @@ A first real client can go live when **Phase 0 + Phase 1 + the 🟥 parts of Pha
 ### P10-C — Catalogue & inventory
 > Lane: `src/products/`, `src/brand/`, `src/categories/`, `src/inventory/` · 🟥 C.1 / 🟧 rest
 - [x] **P10-C.1** (784b834) Wave 1 · S · A product with stock, ledger, purchasing, transfer, lot or serial history cannot be deleted, only archived (FKs restricted); a brand in use cannot be deleted (UAT-049 S1, UAT-050)
-- [ ] 🔄 **P10-C.2** Wave 3 · M · One product state (draft, published, archived) instead of two switches `[breaking-api]` (UAT-051)
+- [x] **P10-C.2** Wave 3 · M · One product state (draft, published, archived) instead of two switches `[breaking-api]` (UAT-051) [36f5b15]
 - [ ] **P10-C.3** Wave 4 · M · Inventory: stock-take unknown cost null not 0.00; unique location names; no transfer at an inactive location; low-stock alerts stay pending without a recipient; a staff low-stock list; internal stock settings staff-only (UAT-054, UAT-055, UAT-085, UAT-084, UAT-057, UAT-018)
 - [x] **P10-C.4** (61851a6) Wave 2 · M · One public rule for storefront taxonomy reads; sort products by price, rating and popularity (UAT-002, UAT-012)
 - [ ] **P10-C.5** Wave 4 · M · Related products on a product; BXGY and tier offers on the product page (UAT-016, UAT-053)
@@ -571,13 +571,13 @@ A first real client can go live when **Phase 0 + Phase 1 + the 🟥 parts of Pha
 - [ ] **P10-K.1** Wave 4 · M · Names kept as typed; resend the verification email; a default address; `clearCart` without a cart; guest cart merged at sign-in (UAT-025, UAT-031, UAT-033, UAT-035, UAT-034)
 - [x] **P10-K.2** (35c6bf7) Wave 2 · S · Guest order lookup by order number + phone (link re-sent by SMS, no enumeration) and staff "resend guest link" (UAT-013)
 - [x] **P10-K.3** (35c6bf7) Wave 2 · M · Messages for cancellation/expiry, return decisions, answered questions, security changes, points expiry, failed delivery, staff alerts for disputes and cash shortfalls; referral status and reason visible (UAT-081, UAT-047, UAT-041)
-- [ ] 🔄 **P10-K.4** Wave 3 · M · A customer contacts the store about an order and reads the reply; Support sees open conversations (UAT-040)
-- [ ] 🔄 **P10-K.5** Wave 3 · M · Close my account and export my data (Data Protection Act 2012) (UAT-032)
+- [x] **P10-K.4** Wave 3 · M · A customer contacts the store about an order and reads the reply; Support sees open conversations (UAT-040) [1fed49d]
+- [x] **P10-K.5** Wave 3 · M · Close my account and export my data (Data Protection Act 2012) (UAT-032) [574393f]
 - [ ] **P10-K.6** Wave 4 · S · Content pages (terms, privacy, returns, delivery, FAQ, about) by path (UAT-017)
 
-### P10-W — Walk-in sale
+### P10-W — Walk-in sale ✅ complete
 > L · 🟥
-- [ ] 🔄 **P10-W.1** Wave 3 · L · A cashier sells to a customer in the shop: stock leaves the shop's location, cash or MoMo taken, receipt (UAT-046)
+- [x] **P10-W.1** Wave 3 · L · A cashier sells to a customer in the shop: stock leaves the shop's location, cash or MoMo taken, receipt (UAT-046) [9d3d060]
 
 ### P10-T — Testability
 > M · 🟥 (unblocks the 8 ⛔ journeys)

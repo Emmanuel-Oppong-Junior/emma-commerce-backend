@@ -118,6 +118,12 @@ export async function resetDb(prisma: PrismaService): Promise<void> {
       loyaltyPointsExpiryMonths: 12,
       referralReferrerPoints: 500,
       referralNewCustomerPoints: 500,
+      tin: null,
+      addressStreet: null,
+      addressArea: null,
+      addressCity: null,
+      addressRegion: null,
+      addressGhanaPostGps: null,
     },
   });
   await relaxVelocityLimits(prisma);
