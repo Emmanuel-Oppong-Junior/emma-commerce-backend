@@ -849,20 +849,22 @@ model OrderItem {
 /// is set (already reflected in that line's unitDiscount), order-level otherwise. DISCOUNT for an automatic promotion,
 /// COUPON for one a coupon code unlocked.
 model OrderAdjustment {
-  id          String                @id @default(cuid())
-  orderId     String
-  orderItemId String?
-  type        OrderAdjustmentType
+  id            String                @id @default(cuid())
+  orderId       String
+  orderItemId   String?
+  type          OrderAdjustmentType
   /// What it reduces: the merchandise (a line or the cart) or the delivery fee (a free-shipping promotion, P2-B.6)
-  target      OrderAdjustmentTarget @default(MERCHANDISE)
+  target        OrderAdjustmentTarget @default(MERCHANDISE)
   /// The Promotion id it came from (kept when the promotion is later deleted)
-  sourceId    String?
+  sourceId      String?
   /// The coupon code that unlocked it, when ordered
-  code        String?
-  amount      Decimal               @db.Decimal(14, 2)
-  createdAt   DateTime              @default(now())
-  order       Order                 @relation(fields: [orderId], references: [id], onDelete: Cascade)
-  orderItem   OrderItem?            @relation(fields: [orderItemId], references: [id], onDelete: Cascade)
+  code          String?
+  /// The promotion's name when ordered (P10-O.4); null for loyalty points and a promotion unknown then
+  promotionName String?
+  amount        Decimal               @db.Decimal(14, 2)
+  createdAt     DateTime              @default(now())
+  order         Order                 @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  orderItem     OrderItem?            @relation(fields: [orderItemId], references: [id], onDelete: Cascade)
 
   @@index([orderId])
   @@index([orderItemId])

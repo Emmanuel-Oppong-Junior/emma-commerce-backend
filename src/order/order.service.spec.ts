@@ -691,7 +691,15 @@ describe('OrdersService', () => {
                   unitListPrice: new Decimal('100'),
                   unitDiscount: new Decimal('10'),
                   lineTotal: new Decimal('180'),
-                  adjustments: [{ type: 'DISCOUNT', sourceId: 'disc10', code: null, amount: new Decimal('-20') }],
+                  adjustments: [
+                    {
+                      type: 'DISCOUNT',
+                      sourceId: 'disc10',
+                      code: null,
+                      amount: new Decimal('-20'),
+                      promotionName: 'disc10',
+                    },
+                  ],
                 }),
               ],
               subtotal: new Decimal('200'),
@@ -730,6 +738,7 @@ describe('OrdersService', () => {
                   type: 'COUPON',
                   sourceId: 'coupon1',
                   code: 'SAVE10',
+                  promotionName: 'coupon1',
                   amount: new Decimal('-18'),
                   allocations: [new Decimal('-18')],
                 },
@@ -1298,6 +1307,61 @@ describe('OrdersService', () => {
     });
   });
 
+  describe('cartSummary (P10-O.4)', () => {
+    const tenPercentOff = candidate('disc10', 'PERCENT', 10, { targetIds: ['prod1'], name: 'Shirt week' });
+    const cartFive = candidate('cart5', 'AMOUNT_OFF', 5, { scope: 'CART', name: 'Five off' });
+
+    beforeEach(() => {
+      mockOrdersRepository.findVariant.mockImplementation(async (id: string) =>
+        id === 'gone' ? null : { ...mockVariant, id, price: new Decimal('100') },
+      );
+      mockPromotionsService.findForPricing.mockResolvedValue(pricingFacts([tenPercentOff, cartFive]));
+    });
+
+    it('prices the sellable lines without delivery, naming each promotion, and lists the others', async () => {
+      const summary = await ordersService.cartSummary({ userId: mockUserId }, [
+        { id: 'item1', variantId: 'var1', quantity: 2 },
+        { id: 'item2', variantId: 'gone', quantity: 1 },
+      ]);
+
+      expect(summary.lines).toHaveLength(1);
+      expect(summary.lines[0]).toMatchObject({ cartItemId: 'item1', sku: 'TSHIRT-M', lineTotal: new Decimal('180') });
+      expect(summary.lines[0].adjustments).toEqual([
+        { type: 'DISCOUNT', sourceId: 'disc10', code: null, amount: new Decimal('-20'), promotionName: 'Shirt week' },
+      ]);
+      expect(summary.adjustments).toEqual([
+        {
+          type: 'DISCOUNT',
+          sourceId: 'cart5',
+          code: null,
+          amount: new Decimal('-5'),
+          promotionName: 'Five off',
+          allocations: [{ cartItemId: 'item1', amount: new Decimal('-5') }],
+        },
+      ]);
+      expect([summary.subtotal, summary.discountTotal, summary.total].map(String)).toEqual(['200', '25', '175']);
+      expect(summary.unpricedItems).toEqual([{ cartItemId: 'item2', reason: 'The variant no longer exists' }]);
+      expect(mockPromotionsService.findForPricing).toHaveBeenCalledWith(
+        expect.anything(),
+        mockUserId,
+        undefined,
+        expect.any(Date),
+        undefined,
+      );
+      expect(mockLoyalty.pricingFacts).not.toHaveBeenCalled();
+      expect(mockOrdersRepository.runTransaction).not.toHaveBeenCalled();
+    });
+
+    it('prices a guest cart as a visitor and an empty cart at zero', async () => {
+      const empty = await ordersService.cartSummary({ guestCartId: 'cart-guest' }, []);
+      expect(String(empty.total)).toBe('0');
+      expect(mockPromotionsService.findForPricing).not.toHaveBeenCalled();
+
+      await ordersService.cartSummary({ guestCartId: 'cart-guest' }, [{ id: 'item1', variantId: 'var1', quantity: 1 }]);
+      expect(mockPromotionsService.findForPricing.mock.calls[0][1]).toBeNull();
+    });
+  });
+
   describe('checkoutQuote and the quote check in createOrderFromCart', () => {
     const coupon = couponFacts('SAVE', 'AMOUNT_OFF', 10);
     const twoLines = {
@@ -1336,6 +1400,7 @@ describe('OrdersService', () => {
           type: 'COUPON',
           sourceId: 'coupon1',
           code: 'SAVE',
+          promotionName: 'coupon1',
           amount: new Decimal(-10),
           allocations: [
             { cartItemId: 'item1', amount: new Decimal(-5) },

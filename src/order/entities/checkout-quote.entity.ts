@@ -78,6 +78,12 @@ export class QuoteAdjustment {
   @Field(() => String, { nullable: true })
   code: string | null;
 
+  @Field(() => String, {
+    nullable: true,
+    description: 'The promotion\'s name customers see (e.g. "Buy 2 cables, get 1 free"); null if unknown',
+  })
+  promotionName: string | null;
+
   @Field(() => MoneyObject, { description: 'Signed amount: reductions are negative' })
   amount: Decimal;
 }
@@ -101,6 +107,12 @@ export class QuoteOrderAdjustment {
 
   @Field(() => String, { nullable: true, description: 'Coupon code' })
   code: string | null;
+
+  @Field(() => String, {
+    nullable: true,
+    description: 'The promotion\'s name customers see (e.g. "Buy 2 cables, get 1 free"); null if unknown',
+  })
+  promotionName: string | null;
 
   @Field(() => MoneyObject, { description: 'Signed amount: reductions are negative' })
   amount: Decimal;

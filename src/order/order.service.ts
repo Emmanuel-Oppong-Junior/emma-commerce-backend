@@ -42,7 +42,7 @@ import { PickupLocationsService } from '../pickup-locations/pickup-locations.ser
 import { RefundsService } from '../returns/refunds.service';
 import { PromotionsService } from '../promotions/promotions.service';
 import { PriceListsService } from '../price-lists/price-lists.service';
-import { CouponNotApplicableError, price, Quote, QuoteAdjustment } from '../pricing/price';
+import { CouponNotApplicableError, price, PRICING_VERSION, Quote, QuoteAdjustment } from '../pricing/price';
 import { StoreService } from '../store/store.service';
 import { TaxService } from '../tax/tax.service';
 import { assertDeliverableAddress } from '../addresses/deliverable-address';
@@ -64,6 +64,7 @@ import { LOYALTY_BALANCE_CHANGED, LoyaltyLedger } from '../loyalty/loyalty-ledge
 import { PointsNotRedeemableError, PointsRefusal, PricingLoyalty } from '../pricing/points-redemption';
 import { featureDisabled } from '../store-features/require-feature';
 import { OrderSearch, orderSearchProblem, orderSearchWhere } from './order-search';
+import { withPromotionNames } from './promotion-names';
 
 export const ORDER_EXPIRY_LOCK_KEY = 70_412_001;
 /** An unpaid online order, and the stock reserved for it, expires after this long without payment activity. */
@@ -130,6 +131,26 @@ export interface CheckoutQuote extends Omit<Quote, 'lines' | 'adjustments' | 'de
   deliverySlotRequired: boolean;
   /** A customer's loyalty points for this checkout (P6-L.1); null for a guest. */
   loyalty: CheckoutLoyalty | null;
+}
+
+/** A cart line the summary could not price: the variant is gone, not on sale or priced in another currency. */
+export interface UnpricedCartItem {
+  cartItemId: string;
+  reason: string;
+}
+
+/** The cart priced by the engine without delivery, coupon or points (P10-O.4): what the cart page shows. */
+export interface CartSummary {
+  currency: Currency;
+  pricingVersion: number;
+  lines: CheckoutQuote['lines'];
+  adjustments: CheckoutQuote['adjustments'];
+  subtotal: Decimal;
+  discountTotal: Decimal;
+  taxTotal: Decimal;
+  /** subtotal - discountTotal: the goods after promotions, tax included, before delivery. */
+  total: Decimal;
+  unpricedItems: UnpricedCartItem[];
 }
 
 export interface CheckoutLoyalty {
@@ -241,6 +262,13 @@ function placementKey(buyer: Buyer, idempotencyKey: string): string {
     : `guest-cart:${buyer.guestCartId}:${idempotencyKey}`;
 }
 
+function unpriceableReason(variant: VariantForSale | null, currency: Currency): string | null {
+  if (!variant) return 'The variant no longer exists';
+  const reason = notSellableReason(variant);
+  if (reason) return reason;
+  return variant.product.currency === currency ? null : `"${variant.product.name}" is not priced in ${currency}`;
+}
+
 function notAllAtOneLocation(): BadRequestException {
   return new BadRequestException(
     'The items in your cart are not all in stock at one location that serves this delivery — please review your cart',
@@ -332,6 +360,77 @@ export class OrdersService {
         pointsRedeemed: snapshot.loyaltyRedemption?.points ?? 0,
         amount: snapshot.loyaltyRedemption?.amount.neg() ?? new Decimal(0),
       },
+    };
+  }
+
+  /**
+   * The cart priced by the engine as checkout would before a delivery is chosen (P10-O.4): price lists, item and cart
+   * promotions (named) and the tax included, without a coupon, loyalty points or delivery fee. Writes nothing and
+   * checks no stock (checkout does); a line that cannot be sold is left out and listed in `unpricedItems`.
+   */
+  async cartSummary(buyer: Buyer, items: (SaleLine & { id: string })[]): Promise<CartSummary> {
+    const now = new Date();
+    const currency = await this.storeService.getCurrency();
+    const priced: (SaleLine & { id: string })[] = [];
+    const variants: VariantForSale[] = [];
+    const unpricedItems: UnpricedCartItem[] = [];
+    for (const item of items) {
+      const variant = await this.ordersRepository.findVariant(item.variantId);
+      const reason = unpriceableReason(variant, currency);
+      if (reason !== null || !variant) {
+        unpricedItems.push({ cartItemId: item.id, reason: reason! });
+        continue;
+      }
+      priced.push(item);
+      variants.push(variant);
+    }
+    if (priced.length === 0) {
+      const zero = new Decimal(0);
+      return {
+        currency,
+        pricingVersion: PRICING_VERSION,
+        lines: [],
+        adjustments: [],
+        subtotal: zero,
+        discountTotal: zero,
+        taxTotal: zero,
+        total: zero,
+        unpricedItems,
+      };
+    }
+    const customerId = 'userId' in buyer ? buyer.userId : null;
+    const { priceWith } = await this.pricingFor(
+      { variants, lines: priced, customerId, shippingZoneId: null },
+      { withLoyalty: false },
+      currency,
+      now,
+      undefined,
+    );
+    const quote = priceWith(new Decimal(0), null, 0);
+    const cartItemIds = quote.lines.map((line) => priced[line.cartLineIndex].id);
+    return {
+      currency: quote.currency,
+      pricingVersion: quote.pricingVersion,
+      lines: quote.lines.map((line, index) => {
+        const variant = variants[line.cartLineIndex];
+        return {
+          ...line,
+          productName: variant.product.name,
+          sku: variant.sku,
+          optionValues: variant.optionValues,
+          cartItemId: cartItemIds[index],
+          fromPriceList: line.priceList !== null,
+        };
+      }),
+      adjustments: quote.adjustments.map(({ allocations, ...adjustment }) => ({
+        ...adjustment,
+        allocations: sharesByCartItem(allocations, cartItemIds),
+      })),
+      subtotal: quote.subtotal,
+      discountTotal: quote.discountTotal,
+      taxTotal: quote.taxTotal,
+      total: quote.subtotal.sub(quote.discountTotal),
+      unpricedItems,
     };
   }
 
@@ -686,61 +785,14 @@ export class OrdersService {
       expired.push(...checked.expired);
     }
     this.assertOneLocationFills(cartItems, variants, shipping.fulfilmentLocationIds, expired);
-    const unique = (ids: (string | null)[]) => [...new Set(ids.filter((id): id is string => id !== null))];
-    const facts = await this.promotionsService.findForPricing(
-      {
-        variantIds: unique(variants.map((variant) => variant.id)),
-        productIds: unique(variants.map((variant) => variant.productId)),
-        categoryIds: unique(variants.map((variant) => variant.product.categoryId)),
-        brandIds: unique(variants.map((variant) => variant.product.brandId)),
-      },
-      customerId,
-      couponCode,
+    const { priceWith, promotions, loyalty } = await this.pricingFor(
+      { variants, lines: cartItems, customerId, shippingZoneId: shipping.shippingZoneId },
+      { couponCode, withLoyalty: true },
+      currency,
       now,
       tx,
     );
-    const promotions = customerId ? facts : guestPricingFacts(facts);
-    const priceLists = await this.priceListsService.findForPricing(
-      unique(variants.map((variant) => variant.id)),
-      promotions.customer.groupIds,
-      now,
-      tx,
-    );
-    const taxes = await this.taxService.findActive(tx);
-    // In the order transaction this locks the customer's loyalty account until the order commits.
-    const loyalty = customerId ? await this.loyalty.pricingFacts(customerId, now, tx) : null;
     const redeemPoints = params.redeemPoints ?? 0;
-
-    const priceWith = (shippingFee: Decimal, delivery: Quote['delivery'], points: number) =>
-      this.priceOrThrow(tx !== undefined, () =>
-        price(
-          {
-            lines: variants.map((variant, index) => ({
-              variantId: variant.id,
-              productId: variant.productId,
-              categoryId: variant.product.categoryId,
-              brandId: variant.product.brandId,
-              quantity: cartItems[index].quantity,
-              unitListPrice: variant.price!,
-              taxable: variant.product.isTaxable && variant.basePrice !== null,
-            })),
-            couponCode: promotions.couponCode,
-            shippingFee,
-            shippingZoneId: shipping.shippingZoneId,
-            delivery,
-            redeemPoints: points,
-          },
-          {
-            currency,
-            now,
-            promotions: promotions.promotions,
-            taxRates: taxes.map((tax) => ({ id: tax.id, name: tax.name, rate: tax.rate })),
-            customer: promotions.customer,
-            priceLists,
-            loyalty,
-          },
-        ),
-      );
     // The delivery fee depends on the goods after promotions, never on the points that pay part of them.
     const merchandise = priceWith(new Decimal(0), null, 0);
     if (!shipping.zone && params.deliverySlot) throw slotUnavailable('Pickup orders have no delivery slot');
@@ -779,6 +831,79 @@ export class OrdersService {
       delivery,
       loyalty,
     };
+  }
+
+  /**
+   * Loads what the engine needs besides the lines (promotions with the coupon's, price lists, taxes and, when asked,
+   * the customer's loyalty facts) and returns the engine bound to them, with each adjustment named after its promotion.
+   */
+  private async pricingFor(
+    cart: { variants: VariantForSale[]; lines: SaleLine[]; customerId: string | null; shippingZoneId: string | null },
+    options: { couponCode?: string; withLoyalty: boolean },
+    currency: Currency,
+    now: Date,
+    tx: Prisma.TransactionClient | undefined,
+  ) {
+    const { variants, lines, customerId, shippingZoneId } = cart;
+    const unique = (ids: (string | null)[]) => [...new Set(ids.filter((id): id is string => id !== null))];
+    const facts = await this.promotionsService.findForPricing(
+      {
+        variantIds: unique(variants.map((variant) => variant.id)),
+        productIds: unique(variants.map((variant) => variant.productId)),
+        categoryIds: unique(variants.map((variant) => variant.product.categoryId)),
+        brandIds: unique(variants.map((variant) => variant.product.brandId)),
+      },
+      customerId,
+      options.couponCode,
+      now,
+      tx,
+    );
+    const promotions = customerId ? facts : guestPricingFacts(facts);
+    const priceLists = await this.priceListsService.findForPricing(
+      unique(variants.map((variant) => variant.id)),
+      promotions.customer.groupIds,
+      now,
+      tx,
+    );
+    const taxes = await this.taxService.findActive(tx);
+    // In the order transaction this locks the customer's loyalty account until the order commits.
+    const loyalty = customerId && options.withLoyalty ? await this.loyalty.pricingFacts(customerId, now, tx) : null;
+
+    const names = new Map(promotions.promotions.map((promotion) => [promotion.id, promotion.name]));
+    const priceWith = (shippingFee: Decimal, delivery: Quote['delivery'], points: number) =>
+      this.priceOrThrow(tx !== undefined, () =>
+        withPromotionNames(
+          names,
+          price(
+            {
+              lines: variants.map((variant, index) => ({
+                variantId: variant.id,
+                productId: variant.productId,
+                categoryId: variant.product.categoryId,
+                brandId: variant.product.brandId,
+                quantity: lines[index].quantity,
+                unitListPrice: variant.price!,
+                taxable: variant.product.isTaxable && variant.basePrice !== null,
+              })),
+              couponCode: promotions.couponCode,
+              shippingFee,
+              shippingZoneId,
+              delivery,
+              redeemPoints: points,
+            },
+            {
+              currency,
+              now,
+              promotions: promotions.promotions,
+              taxRates: taxes.map((tax) => ({ id: tax.id, name: tax.name, rate: tax.rate })),
+              customer: promotions.customer,
+              priceLists,
+              loyalty,
+            },
+          ),
+        ),
+      );
+    return { priceWith, promotions, loyalty };
   }
 
   /**

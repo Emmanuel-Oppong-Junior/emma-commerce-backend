@@ -19,7 +19,7 @@ import { FOR_SALE, VariantForSale } from '../cart/cart.repository';
 import { findExpiredLotUnits } from '../inventory/lots/lot-stock.repository';
 import { ExpiredLotUnits } from '../inventory/lots/lots';
 import { PrismaService } from '../prisma/prisma.service';
-import { Quote, QuoteLine } from '../pricing/price';
+import { NamedQuote, NamedQuoteLine } from './promotion-names';
 import { TransitionContext, transitionOrder } from './order-transition';
 import { isDispatch, PRE_DISPATCH_STATUSES } from './shipment-status';
 import { intentAllowedFrom } from '../payment/payment-intent-status';
@@ -30,14 +30,14 @@ const SHIPMENT_ITEMS = { items: { orderBy: { id: 'asc' } } } satisfies Prisma.Sh
 
 export type ShipmentWithItems = Prisma.ShipmentGetPayload<{ include: typeof SHIPMENT_ITEMS }>;
 
-export interface OrderSnapshotLine extends QuoteLine {
+export interface OrderSnapshotLine extends NamedQuoteLine {
   productName: string;
   sku: string;
   optionValues: unknown;
 }
 
-/** The quote an order was placed at, with what each line was when ordered. */
-export interface OrderSnapshot extends Omit<Quote, 'lines'> {
+/** The quote an order was placed at, with what each line was when ordered and each promotion's name then. */
+export interface OrderSnapshot extends Omit<NamedQuote, 'lines'> {
   lines: OrderSnapshotLine[];
 }
 
@@ -223,6 +223,7 @@ export class OrdersRepository {
               target: OrderAdjustmentTarget.MERCHANDISE,
               sourceId: null,
               code: null,
+              promotionName: null,
               amount: snapshot.loyaltyRedemption.amount,
             },
           ]
@@ -230,12 +231,13 @@ export class OrdersRepository {
     ];
     if (orderAdjustments.length > 0) {
       await tx.orderAdjustment.createMany({
-        data: orderAdjustments.map(({ type, target, sourceId, code, amount }) => ({
+        data: orderAdjustments.map(({ type, target, sourceId, code, promotionName, amount }) => ({
           orderId: order.id,
           type,
           target,
           sourceId,
           code,
+          promotionName,
           amount,
         })),
       });

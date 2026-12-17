@@ -27,7 +27,13 @@ export class CounterSalesResolver {
         optionValues: line.optionValues as Record<string, unknown> | null,
         fromPriceList: line.priceList !== null,
       })),
-      adjustments: snapshot.adjustments.map(({ type, sourceId, code, amount }) => ({ type, sourceId, code, amount })),
+      adjustments: snapshot.adjustments.map(({ type, sourceId, code, amount, promotionName }) => ({
+        type,
+        sourceId,
+        code,
+        amount,
+        promotionName,
+      })),
     };
   }
 

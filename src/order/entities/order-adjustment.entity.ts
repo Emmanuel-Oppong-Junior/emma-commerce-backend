@@ -28,6 +28,12 @@ export class OrderAdjustment {
   @Field(() => String, { nullable: true, description: 'Coupon code when ordered' })
   code?: string | null;
 
+  @Field(() => String, {
+    nullable: true,
+    description: "The promotion's name when ordered; null for loyalty points (type LOYALTY_POINTS)",
+  })
+  promotionName?: string | null;
+
   @Field(() => MoneyObject, { description: 'Signed amount: reductions are negative' })
   amount: Decimal;
 }

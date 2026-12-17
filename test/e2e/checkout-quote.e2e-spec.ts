@@ -335,6 +335,39 @@ describe('Checkout quote and the quote hash on createOrder (P2-A.2, e2e)', () =>
     expect(next.body.data.createOrder.id).not.toBe(ids[0]);
   });
 
+  it('names each promotion on the quote and keeps the name on the order (P10-O.4, UAT-037)', async () => {
+    const named = await gql(
+      `query($input: CheckoutQuoteInput!) { checkoutQuote(input: $input) {
+        quoteHash lines { adjustments { promotionName } } adjustments { code promotionName }
+      } }`,
+      { input: delivery(couponCode) },
+    );
+    expect(named.body.errors).toBeUndefined();
+    const quoted = named.body.data.checkoutQuote;
+    expect(quoted.lines[0].adjustments).toEqual([{ promotionName: 'Kente week' }]);
+    expect(quoted.adjustments).toEqual([{ code: couponCode, promotionName: `Coupon ${couponCode}` }]);
+
+    const placed = await gql(
+      `mutation($input: CreateOrderInput!) { createOrder(input: $input) { id adjustments { type code promotionName } } }`,
+      {
+        input: {
+          ...delivery(couponCode),
+          contactEmail: 'user@example.com',
+          contactPhone: '+233244000000',
+          quoteHash: quoted.quoteHash,
+        },
+      },
+    );
+
+    expect(placed.body.errors).toBeUndefined();
+    expect(placed.body.data.createOrder.adjustments).toEqual(
+      expect.arrayContaining([
+        { type: 'DISCOUNT', code: null, promotionName: 'Kente week' },
+        { type: 'COUPON', code: couponCode, promotionName: `Coupon ${couponCode}` },
+      ]),
+    );
+  });
+
   it('refuses a malformed idempotency key', async () => {
     const res = await createOrder({ ...delivery(), quoteHash: '0'.repeat(64), idempotencyKey: 'short' });
 

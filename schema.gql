@@ -463,6 +463,11 @@ type Cart {
   """Items in the cart"""
   items: [CartItem!]!
 
+  """
+  The cart priced before delivery (P10-O.4): each line after promotions, the promotions named, subtotal, savings and tax. Without a coupon, points or delivery fee; checkoutQuote prices those
+  """
+  summary: CartSummary!
+
   """Timestamp when the cart was last updated"""
   updatedAt: DateTime!
 
@@ -497,6 +502,36 @@ type CartItem {
 
   """ID of the variant (SKU) in the cart"""
   variantId: ID!
+}
+
+"""
+The cart priced by the pricing engine before a delivery is chosen (P10-O.4): price lists, item and cart promotions and the tax included, without a coupon, loyalty points or delivery fee. Stock is checked at checkout
+"""
+type CartSummary {
+  """The cart promotions that take anything off"""
+  adjustments: [QuoteOrderAdjustment!]!
+  currency: Currency!
+
+  """Item and cart promotions: the savings"""
+  discountTotal: Money!
+
+  """In cart order, each line after its item promotions"""
+  lines: [QuoteLine!]!
+
+  """The pricing rules that produced it"""
+  pricingVersion: Int!
+
+  """Sum of unit list price x quantity, before any discount, tax included"""
+  subtotal: Money!
+
+  """Tax included in the line totals"""
+  taxTotal: Money!
+
+  """subtotal - discountTotal: the goods after promotions, before delivery"""
+  total: Money!
+
+  """Lines left out because they cannot be sold"""
+  unpricedItems: [UnpricedCartItem!]!
 }
 
 """Cash a rider collected for one cash-on-delivery order"""
@@ -2752,6 +2787,11 @@ type GuestCart {
   Whether that phone was verified with the SMS code (createGuestOrder needs it)
   """
   phoneVerified: Boolean!
+
+  """
+  The cart priced before delivery (P10-O.4): each line after promotions, the promotions named, subtotal, savings and tax. Without a coupon, points or delivery fee; checkoutQuote prices those
+  """
+  summary: CartSummary!
   updatedAt: DateTime!
 }
 
@@ -4680,6 +4720,11 @@ type OrderAdjustment {
   The line it applies to (a product discount, already in its unitDiscount); null for a cart or shipping promotion
   """
   orderItemId: ID
+
+  """
+  The promotion's name when ordered; null for loyalty points (type LOYALTY_POINTS)
+  """
+  promotionName: String
 
   """The discount or coupon it came from"""
   sourceId: ID
@@ -7118,6 +7163,11 @@ type QuoteAdjustment {
   amount: Money!
   code: String
 
+  """
+  The promotion's name customers see (e.g. "Buy 2 cables, get 1 free"); null if unknown
+  """
+  promotionName: String
+
   """The discount it comes from"""
   sourceId: ID!
   type: OrderAdjustmentType!
@@ -7213,6 +7263,11 @@ type QuoteOrderAdjustment {
 
   """Coupon code"""
   code: String
+
+  """
+  The promotion's name customers see (e.g. "Buy 2 cables, get 1 free"); null if unknown
+  """
+  promotionName: String
 
   """The coupon it comes from"""
   sourceId: ID!
@@ -9396,6 +9451,16 @@ enum UnitOfMeasure {
   L
   M
   ML
+}
+
+"""A cart line the summary could not price"""
+type UnpricedCartItem {
+  cartItemId: ID!
+
+  """
+  Why: the variant is gone, not on sale, has no price or is priced in another currency
+  """
+  reason: String!
 }
 
 input UpdateAddressInput {

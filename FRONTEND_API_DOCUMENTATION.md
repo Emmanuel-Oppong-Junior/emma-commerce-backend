@@ -1454,10 +1454,25 @@ A cart line is one **variant** (SKU) of a product (see [2.8](#28-variants)). Onl
 #### `cart`
 - **Type**: Query
 - **Auth Required**: Yes
-- **Description**: Retrieve the current user's cart. Each item's `originalPrice` is the variant `price` recorded when it was last added. For the current price of a line show `item.variant.price` and `item.variant.discountedPrice`; for the totals checkout will charge call [`checkoutQuote`](#checkoutquote).
+- **Description**: Retrieve the current user's cart. Each item's `originalPrice` is the variant `price` recorded when it was last added. For the cart page select `summary` (below); for the totals checkout will charge, with delivery, call [`checkoutQuote`](#checkoutquote).
 - **Response**: `Cart | null` (`null` until the first item is added)
 
 **Breaking change (P2-A.2):** `Cart.total`, `Cart.discountTotal`, `Cart.finalTotal`, `CartItem.discountedPrice` and `CartItem.appliedDiscount` → removed (only `cartWithDiscount` ever filled them); use `checkoutQuote` (totals, per-line discounts and tax) or `CartItem.variant.discountedPrice` / `appliedDiscount` (per item, before the cart is checked out).
+
+**`Cart.summary` (P10-O.4)**: the cart priced by the pricing engine before a delivery is chosen, exactly as `checkoutQuote` prices the goods (price lists, item and cart promotions, tax included) but without a coupon, loyalty points or delivery fee. Also on `GuestCart.summary` (priced as a visitor). Writes nothing and checks no stock (checkout does); a line that cannot be sold is left out and listed in `unpricedItems`. Select it on `cart` or on any cart mutation's result to refresh the cart page in one call.
+
+```typescript
+CartSummary {
+  currency: Currency; pricingVersion: number;
+  lines: QuoteLine[];                    // As on checkoutQuote: each line after its item promotions, adjustments named (promotionName)
+  adjustments: QuoteOrderAdjustment[];   // The cart promotions, named, with each line's share
+  subtotal: Money;                       // Σ unit list price × quantity, tax included
+  discountTotal: Money;                  // The savings: item and cart promotions
+  taxTotal: Money;                       // Tax included in the line totals
+  total: Money;                          // subtotal - discountTotal: the goods before delivery
+  unpricedItems: { cartItemId: string; reason: string }[]; // Gone, not on sale, no price or another currency
+}
+```
 
 **`Cart` Object Type**:
 
@@ -1466,6 +1481,7 @@ A cart line is one **variant** (SKU) of a product (see [2.8](#28-variants)). Onl
   id: string;
   userId: string;
   items: CartItem[];
+  summary: CartSummary;      // P10-O.4
   createdAt: DateTime;
   updatedAt: DateTime;
 }
@@ -1800,6 +1816,7 @@ All order operations require `Bearer` JWT.
   type: OrderAdjustmentType;  // DISCOUNT (automatic promotion) | COUPON (unlocked by a coupon code)
   sourceId?: string;          // The Promotion id (orders placed before P2-B.1: the discount or coupon id, which the promotion kept)
   code?: string;              // The coupon code that unlocked it
+  promotionName?: string;     // P10-O.4: the promotion's name when ordered ("Buy 2 cables, get 1 free"); null for LOYALTY_POINTS (orders before P10-O.4: the promotion's name at the migration)
   amount: Money;              // Signed: reductions are negative, e.g. "-20.00"
 }
 ```
@@ -1973,13 +1990,14 @@ QuoteLine {
   unitNet: Money;                    // One discounted unit without tax
   unitTax: Money;                    // Tax included in one discounted unit
   lineTotal: Money;                  // (unitListPrice - unitDiscount) × quantity
-  adjustments: QuoteAdjustment[];    // The item promotions: { type: DISCOUNT | COUPON, sourceId: promotion id, code, amount (negative) }
+  adjustments: QuoteAdjustment[];    // The item promotions: { type: DISCOUNT | COUPON, sourceId: promotion id, code, promotionName (P10-O.4), amount (negative) }
   taxLines: QuoteTaxLine[];          // { taxId, name, rate, base, amount }, one per active tax on a taxable line
 }
 
 QuoteOrderAdjustment {
   type: OrderAdjustmentType;         // DISCOUNT (automatic) | COUPON (unlocked by the code)
   sourceId: string; code?: string;   // The promotion id; the coupon code when it unlocked it
+  promotionName?: string;            // P10-O.4: the promotion's name, to show next to the saving
   amount: Money;                     // Negative
   allocations: { cartItemId: string; amount: Money }[]; // Each cart line's share (one per cart item, a split one summed); they add up exactly to amount
 }
