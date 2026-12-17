@@ -38,6 +38,8 @@ export const PUBLIC_ROOT_FIELDS: ReadonlyMap<string, readonly string[]> = new Ma
     loyaltySettings: [],
     resolveSlug: [SLUGS_KEY],
     resolvePath: [SLUGS_KEY],
+    contentPage: [],
+    contentPages: [],
   }),
 );
 
@@ -77,6 +79,7 @@ export const PUBLIC_TYPES: ReadonlySet<string> = new Set([
   'LoyaltySettingsEntity',
   'SlugResolution',
   'PathResolution',
+  'ContentPage',
 ]);
 
 /** Fields that depend on who is asking: a response selecting one is never public, even for a visitor. */

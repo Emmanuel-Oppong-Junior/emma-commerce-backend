@@ -11,12 +11,14 @@ import { INestApplicationContext } from '@nestjs/common';
 import { WorkerModule } from './worker/worker.module';
 import { selectProcessRole } from './process-role';
 import { REQUEST_ID_HEADER } from './commons/middlewares/logger.middleware';
+import { ConfigService } from '@nestjs/config';
+import { parseTrustProxy } from './config/trust-proxy';
 
 async function bootstrapApi() {
   await telemetry?.metricsServer;
   // The Paystack webhook signature covers the exact request bytes, so the raw body is kept next to the parsed one.
   const app = await NestFactory.create<NestExpressApplication>(AppModule, { rawBody: true });
-  app.set('trust proxy', 1); // Trust requests from the loopback address
+  app.set('trust proxy', parseTrustProxy(app.get(ConfigService).getOrThrow<string>('TRUST_PROXY')));
   app.use(
     helmet({
       crossOriginEmbedderPolicy: false,

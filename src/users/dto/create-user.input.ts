@@ -7,8 +7,8 @@ import { MeetsPasswordPolicy, PASSWORD_POLICY_DESCRIPTION } from '../../iam/auth
 
 @InputType()
 export class CreateUserInput {
-  @Transform(({ value }) => value?.trim().toLowerCase())
-  @Field(() => String, { description: 'User’s name' })
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @Field(() => String, { description: 'User’s name, kept as typed (trimmed)' })
   @IsString()
   @Length(2, 50, { message: 'Name must be between 2 and 50 characters.' })
   name: string;

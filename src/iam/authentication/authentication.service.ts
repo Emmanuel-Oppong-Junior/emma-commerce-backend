@@ -21,6 +21,8 @@ import { GuestOrderClaims } from '../../guest-checkout/guest-order-claims.servic
 import { ReferralsService } from '../../referrals/referrals.service';
 import { AttemptCounter } from '../attempts/attempt-counter';
 import { MFA_CHALLENGE_ATTEMPTS, SIGN_IN_ATTEMPTS, tooManyAttempts } from '../attempts/attempt-limits';
+import { SessionRevocations } from './session-revocations';
+import { CartService } from '../../cart/cart.service';
 
 const MFA_CHALLENGE_TTL_SECONDS = 300;
 const MFA_CHALLENGE_PURPOSE = 'mfa-challenge';
@@ -44,6 +46,8 @@ export class AuthenticationService {
     private readonly guestOrderClaims: GuestOrderClaims,
     private readonly referrals: ReferralsService,
     private readonly attempts: AttemptCounter,
+    private readonly sessionRevocations: SessionRevocations,
+    private readonly carts: CartService,
     @Inject(jwtConfig.KEY)
     private readonly jwtConfiguration: ConfigType<typeof jwtConfig>,
   ) {}
@@ -57,7 +61,7 @@ export class AuthenticationService {
    * @returns Access and refresh tokens for the newly created user.
    */
   async signUp(signUpInput: SignUpInput) {
-    const { email, password, name, guestOrderToken, referralCode } = signUpInput;
+    const { email, password, name, guestOrderToken, referralCode, guestCartToken } = signUpInput;
     const findUser = await this.userService.findUserByEmail(email);
     if (findUser) throw new ConflictException('User already exist!');
     const phoneClaim = guestOrderToken ? await this.guestOrderClaims.phoneClaimForSignUp(guestOrderToken) : null;
@@ -69,7 +73,7 @@ export class AuthenticationService {
     if (phoneClaim) await this.guestOrderClaims.attachToAccount(user.id, phoneClaim.phone);
     if (referral) await this.referrals.enter(user.id, referral, true);
     this.emailVerificationService.sendSignUpVerification(user);
-    return this.generateTokens(user);
+    return this.withGuestCart(user.id, await this.generateTokens(user), guestCartToken);
   }
 
   /**
@@ -81,7 +85,7 @@ export class AuthenticationService {
    * inactive.
    */
   async signIn(signInDto: SignInInput) {
-    const { email, password } = signInDto;
+    const { email, password, guestCartToken } = signInDto;
     const attempt = await this.attempts.attempt(SIGN_IN_ATTEMPTS, email);
     if (!attempt.allowed) throw tooManyAttempts(attempt.retryAfterSeconds);
 
@@ -90,7 +94,17 @@ export class AuthenticationService {
     if (!user?.password || !matches) throw new UnauthorizedException('Invalid email or password');
 
     await this.attempts.clear(SIGN_IN_ATTEMPTS, email);
-    return await this.generateTokens(user);
+    return this.withGuestCart(user.id, await this.generateTokens(user), guestCartToken);
+  }
+
+  /** Merges the guest cart (UAT-034) only once the sign-in has issued tokens, so a refused one changes no cart. */
+  private async withGuestCart(
+    userId: string,
+    tokens: { accessToken: string; refreshToken: string },
+    guestCartToken: string | undefined,
+  ) {
+    if (!guestCartToken) return tokens;
+    return { ...tokens, guestCartMerge: await this.carts.mergeGuestCart(userId, guestCartToken) };
   }
 
   private dummyPasswordHash(): Promise<string> {
@@ -100,7 +114,8 @@ export class AuthenticationService {
 
   /**
    * Issues new tokens using a valid refresh token (rotation).
-   * The supplied refresh token is revoked and replaced; presenting it again revokes all of the user's sessions.
+   * The supplied refresh token is revoked and replaced; presenting it again (even seconds later, so clients refresh one
+   * at a time) is taken as theft: every refresh token of the user is revoked and their access tokens stop working.
    * A session cannot be refreshed past `sessionMaxTtl` from its original sign-in.
    *
    * @throws UnauthorizedException - If the token is invalid, already used, the session is too old, or the user is inactive.
@@ -115,8 +130,12 @@ export class AuthenticationService {
     if (!user.isActive) throw accountInactive();
 
     const refreshTtl = Math.min(this.jwtConfiguration.refreshTokenTtl, sessionSecondsLeft);
+    const sgen = await this.sessionRevocations.generation(user.id);
     const [accessToken, newRefreshToken] = await Promise.all([
-      this.signToken(user.id, this.jwtConfiguration.accessTokenTtl, this.jwtConfiguration.secret!, { sid: sessionId }),
+      this.signToken(user.id, this.jwtConfiguration.accessTokenTtl, this.jwtConfiguration.secret!, {
+        sid: sessionId,
+        sgen,
+      }),
       this.signToken(user.id, refreshTtl, this.jwtConfiguration.refreshSecret!, { sessionStart, sid: sessionId }),
     ]);
 
@@ -127,6 +146,10 @@ export class AuthenticationService {
       new Date(Date.now() + refreshTtl * 1000),
     );
     if (outcome === 'reused') {
+      await Promise.all([
+        this.sessionRevocations.revokeSession(sessionId),
+        this.sessionRevocations.revokeAllSessions(user.id),
+      ]);
       this.logger.warn(
         `Refresh token reuse detected; revoked all sessions of user ${user.id}`,
         AuthenticationService.name,
@@ -162,14 +185,16 @@ export class AuthenticationService {
   }
 
   /**
-   * Revokes a refresh token, effectively signing the user out.
-   * Silent success if the token is not found — idempotent by design.
+   * Signs the caller's session out: revokes the refresh token and ends the session, so its access token stops working
+   * at once. Silent success if the token is not found — idempotent by design.
    *
    * @param refreshToken - The raw refresh token string to revoke.
+   * @param sessionId - The `sid` of the caller's access token (none on tokens from before sessions had ids).
    */
-  async signOut(refreshToken: string): Promise<boolean> {
+  async signOut(refreshToken: string, sessionId: string | undefined): Promise<boolean> {
     const tokenHash = this.hashToken(refreshToken);
     await this.usersRepository.revokeRefreshTokensByHash(tokenHash);
+    if (sessionId) await this.sessionRevocations.revokeSession(sessionId);
     return true;
   }
 
@@ -223,6 +248,7 @@ export class AuthenticationService {
 
     const hashedPassword = await this.passwordService.hash(newPassword);
     await this.usersRepository.updateAndRevokeSessions(user.id, { password: hashedPassword });
+    await this.sessionRevocations.revokeAllSessions(user.id);
     await this.usersRepository.clearPasswordResetToken(user.id);
     this.notificationsService.sendSecurityNotice(user.id, user.email, 'PASSWORD_RESET');
     return true;
@@ -244,7 +270,7 @@ export class AuthenticationService {
    * freshly verified for step-up. A challenge takes MFA_CHALLENGE_ATTEMPTS codes, then it is void.
    * @throws UnauthorizedException - If the challenge is invalid, expired or void, or the code does not match.
    */
-  async completeMfaSignIn(challenge: string, code: string) {
+  async completeMfaSignIn(challenge: string, code: string, guestCartToken?: string) {
     const { userId, challengeId } = await this.verifyMfaChallenge(challenge);
     if (!(await this.attempts.attempt(MFA_CHALLENGE_ATTEMPTS, challengeId)).allowed) {
       throw new UnauthorizedException('Invalid or expired challenge');
@@ -255,15 +281,19 @@ export class AuthenticationService {
     if (!(await this.mfaService.verifySecondFactor(user.id, code))) {
       throw new UnauthorizedException('Invalid two-factor code');
     }
-    return this.issueTokens(user, true);
+    return this.withGuestCart(user.id, await this.issueTokens(user, true), guestCartToken);
   }
 
-  /** Persists the refresh token hash, purges expired tokens and gives the session an id (`sid`) for step-up. */
+  /**
+   * Persists the refresh token hash, purges expired tokens and gives the session an id (`sid`, for step-up and
+   * sign-out) and the user's session generation (`sgen`, so ending every session ends this one).
+   */
   private async issueTokens(user: User, secondFactorVerified: boolean) {
     const sessionStart = Math.floor(Date.now() / 1000);
     const sid = randomUUID();
+    const sgen = await this.sessionRevocations.generation(user.id);
     const [accessToken, refreshToken] = await Promise.all([
-      this.signToken(user.id, this.jwtConfiguration.accessTokenTtl, this.jwtConfiguration.secret!, { sid }),
+      this.signToken(user.id, this.jwtConfiguration.accessTokenTtl, this.jwtConfiguration.secret!, { sid, sgen }),
       this.signToken(user.id, this.jwtConfiguration.refreshTokenTtl, this.jwtConfiguration.refreshSecret!, {
         sessionStart,
         sid,

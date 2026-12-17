@@ -47,6 +47,12 @@ export class Address {
   @Field(() => ID)
   userId: string;
 
+  @Field({
+    description:
+      'The address checkout preselects: one per user while they have addresses (the first saved, or the one chosen with setDefaultAddress)',
+  })
+  isDefault: boolean;
+
   @Field()
   createdAt: Date;
 

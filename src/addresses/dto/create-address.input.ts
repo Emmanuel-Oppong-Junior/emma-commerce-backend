@@ -1,6 +1,6 @@
 import { Field, Float, InputType } from '@nestjs/graphql';
 import { Transform } from 'class-transformer';
-import { IsEnum, IsIn, IsNotEmpty, IsOptional, IsString, MaxLength, ValidateIf } from 'class-validator';
+import { IsBoolean, IsEnum, IsIn, IsNotEmpty, IsOptional, IsString, MaxLength, ValidateIf } from 'class-validator';
 import { GhanaRegion } from '../enums/ghana-region.enum';
 import { GHANA_PHONE_FORMATS_DESCRIPTION, IsGhanaPhone } from '../../commons/phone/ghana-phone';
 import { GHANA_POST_GPS_DESCRIPTION, IsGhanaPostGps } from '../ghana-post-gps';
@@ -82,4 +82,12 @@ export class CreateAddressInput {
   @ValidateIf((_, value) => value !== undefined)
   @IsIn([STORE_COUNTRY], { message: 'Country must be GH: the store delivers in Ghana only' })
   country?: string;
+
+  @Field(() => Boolean, {
+    nullable: true,
+    description: 'Make it the default address; the first address you save is the default anyway (UAT-033)',
+  })
+  @IsOptional()
+  @IsBoolean()
+  isDefault?: boolean;
 }

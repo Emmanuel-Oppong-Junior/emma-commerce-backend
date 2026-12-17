@@ -5,8 +5,8 @@ import { MeetsPasswordPolicy, PASSWORD_POLICY_DESCRIPTION } from '../password-po
 
 @InputType()
 export class SignUpInput {
-  @Transform(({ value }) => value?.trim().toLowerCase())
-  @Field(() => String, { description: "User's name" })
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @Field(() => String, { description: "User's name, kept as typed (trimmed)" })
   @IsString()
   @Length(2, 50, { message: 'Name must be between 2 and 50 characters.' })
   name: string;
@@ -44,4 +44,15 @@ export class SignUpInput {
   @IsString()
   @MaxLength(32)
   referralCode?: string;
+
+  @Field(() => String, {
+    nullable: true,
+    description:
+      'A guest cart token (createGuestCart.guestCartToken): its lines are added to the account cart once signed in, ' +
+      'with the usual sale and stock checks, and the guest cart is deleted. The outcome is AuthEntity.guestCartMerge',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  guestCartToken?: string;
 }

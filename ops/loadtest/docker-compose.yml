@@ -11,6 +11,8 @@ x-app: &app
     REDIS_HOST: redis
     REDIS_PORT: '6379'
     LOG_LEVEL: warn
+    # k6 plays the load balancer: each virtual user sends its own X-Forwarded-For (lib/client.js).
+    TRUST_PROXY: '1'
     ALLOWED_ORIGINS: https://shop.loadtest.example.com
     FRONTEND_URL: https://shop.loadtest.example.com
     RESEND_BASE_URL: http://stubs:8080

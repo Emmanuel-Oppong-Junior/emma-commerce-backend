@@ -4,6 +4,7 @@ import { createHash, randomBytes } from 'crypto';
 import { UsersRepository } from './users.repository';
 import { NotificationsService } from '../notifications/notifications.service';
 import { LoggerService } from '../commons/logger.service';
+import { SessionRevocations } from '../iam/authentication/session-revocations';
 
 const VERIFICATION_TOKEN_TTL_HOURS = 24;
 const VERIFICATION_TOKEN_TTL_MS = VERIFICATION_TOKEN_TTL_HOURS * 60 * 60 * 1000;
@@ -15,6 +16,7 @@ export class EmailVerificationService {
     private readonly usersRepository: UsersRepository,
     private readonly notificationsService: NotificationsService,
     private readonly logger: LoggerService,
+    private readonly sessionRevocations: SessionRevocations,
   ) {}
 
   /**
@@ -90,6 +92,7 @@ export class EmailVerificationService {
         }
         return true;
       case 'email-changed':
+        await this.sessionRevocations.revokeAllSessions(outcome.user.id);
         this.notificationsService.sendSecurityNotice(
           outcome.user.id,
           outcome.previousEmail,

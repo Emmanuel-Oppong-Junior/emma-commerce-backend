@@ -6,6 +6,9 @@ import { CartRepository, VariantForSale } from './cart.repository';
 import { notSellableReason } from '../variant/sellable';
 import { sellableQuantity } from '../inventory/fulfilment-location';
 import { sellableLevels } from '../inventory/lots/lots';
+import { guestCartTokenHash } from '../guest-checkout/guest-cart-token';
+import { mergedQuantity } from './guest-cart-merge';
+import { GuestCartMerge, GuestCartMergeLine } from './entities/guest-cart-merge.entity';
 
 type CartWithItems = Cart & { items: CartItem[] };
 
@@ -48,16 +51,49 @@ export class CartService {
     return this.getCart(userId) as Promise<CartWithItems>;
   }
 
+  /** Empties the user's cart; a user who never had one gets an empty cart (UAT-035). */
   async clearCart(userId: string): Promise<CartWithItems> {
-    const cart = await this.getCartOrThrow(userId);
+    const cart = await this.cartRepository.findOrCreate(userId);
     await this.cartRepository.deleteAllCartItems(cart.id);
     return this.getCart(userId) as Promise<CartWithItems>;
   }
 
   async getCartOrThrow(userId: string, db?: Prisma.TransactionClient): Promise<CartWithItems> {
     const cart = await this.cartRepository.findByUser(userId, db);
-    if (!cart) throw new NotFoundException(`Cart for user "${userId}" not found`);
+    if (!cart) throw new NotFoundException('Cart not found');
     return cart;
+  }
+
+  /**
+   * Moves a guest cart into the user's cart at sign-in (UAT-034) with the same sale and stock checks as addToCart, but
+   * line by line: a line no longer on sale is left out and one the stock cannot cover is added up to what it can. The
+   * guest cart is deleted, so a token sent twice merges once.
+   */
+  async mergeGuestCart(userId: string, guestCartToken: string, now = new Date()): Promise<GuestCartMerge> {
+    const tokenHash = guestCartTokenHash(guestCartToken);
+    const guestLines = tokenHash ? await this.cartRepository.claimGuest(tokenHash, now) : null;
+    if (!guestLines) return { cartFound: false, lines: [] };
+    const cart = await this.cartRepository.findOrCreate(userId);
+    const lines: GuestCartMergeLine[] = [];
+    for (const line of guestLines) lines.push(await this.mergeLine(cart.id, line));
+    return { cartFound: true, lines };
+  }
+
+  private async mergeLine(cartId: string, line: CartItem): Promise<GuestCartMergeLine> {
+    const requested = { variantId: line.variantId, requestedQuantity: line.quantity };
+    const variant = await this.cartRepository.findVariant(line.variantId);
+    const notSellable = variant ? notSellableReason(variant) : 'This product is no longer available';
+    if (!variant || notSellable) return { ...requested, addedQuantity: 0, reason: notSellable };
+
+    const existing = await this.cartRepository.findCartItem(cartId, variant.id);
+    const before = existing?.quantity ?? 0;
+    const available = await this.availableQuantity(variant);
+    const quantity = mergedQuantity(before, line.quantity, available);
+    if (quantity > before) {
+      await this.cartRepository.upsertCartItem(existing?.id, cartId, variant, variant.price!, quantity);
+    }
+    const added = quantity - before;
+    return { ...requested, addedQuantity: added, reason: added < line.quantity ? `Only ${available} in stock` : null };
   }
 
   /** A guest cart by id (its token already checked), with its lines. */
@@ -116,16 +152,20 @@ export class CartService {
   }
 
   private async ensureInStock(variant: VariantForSale, quantity: number): Promise<void> {
-    // One order takes a variant from one location, so the cart allows what the best serving location holds.
-    // Only lot-tracked variants have expired units (P4-C.1).
-    const expired = variant.product.trackLots
-      ? await this.cartRepository.findExpiredLotUnits([variant.id], new Date())
-      : [];
-    const available = sellableQuantity(sellableLevels(variant.id, variant.stockLevels, expired));
+    const available = await this.availableQuantity(variant);
     if (quantity > available) {
       throw new BadRequestException(
         `Cannot add ${quantity} of "${variant.product.name}" (${variant.sku}) to cart; only ${available} in stock`,
       );
     }
+  }
+
+  private async availableQuantity(variant: VariantForSale): Promise<number> {
+    // One order takes a variant from one location, so the cart allows what the best serving location holds.
+    // Only lot-tracked variants have expired units (P4-C.1).
+    const expired = variant.product.trackLots
+      ? await this.cartRepository.findExpiredLotUnits([variant.id], new Date())
+      : [];
+    return sellableQuantity(sellableLevels(variant.id, variant.stockLevels, expired));
   }
 }

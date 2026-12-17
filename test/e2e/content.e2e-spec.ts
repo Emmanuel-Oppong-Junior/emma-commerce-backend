@@ -503,4 +503,83 @@ describe('Storefront content and SEO (P8-C, e2e)', () => {
       expect((await auditRows('PathRedirect')).map((row) => row.action)).toEqual(['CREATE', 'CREATE', 'DELETE']);
     });
   });
+
+  describe('content pages (P10-K.6, UAT-017)', () => {
+    const CREATE = `mutation Create($input: CreateContentPageInput!) {
+      createContentPage(input: $input) { id path title body isActive }
+    }`;
+    const PAGE = `query Page($path: String!) { contentPage(path: $path) { path title body metaTitle } }`;
+    const page = (path: string) => ok(PAGE, undefined, { path }).then((d) => d.contentPage);
+
+    it('lets the Owner publish policy pages that guests read by path, live within their schedule', async () => {
+      const terms = await admin(CREATE, {
+        input: {
+          path: '/terms/',
+          title: 'Terms of sale',
+          body: '# Terms\n\nSee [returns](/returns).',
+          metaTitle: 'Terms',
+        },
+      });
+      expect(terms.createContentPage).toMatchObject({ path: '/terms', isActive: true });
+      await admin(CREATE, {
+        input: { path: '/privacy', title: 'Privacy', body: 'Data Protection Act, 2012 (Act 843).' },
+      });
+      await admin(CREATE, {
+        input: {
+          path: '/faq',
+          title: 'FAQ',
+          body: 'Soon',
+          startsAt: new Date(Date.now() + DAY_MS).toISOString(),
+        },
+      });
+
+      expect(await page('/terms/')).toEqual({
+        path: '/terms',
+        title: 'Terms of sale',
+        body: '# Terms\n\nSee [returns](/returns).',
+        metaTitle: 'Terms',
+      });
+      expect(await page('/faq')).toBeNull();
+      expect(await page('/nowhere')).toBeNull();
+      expect((await ok(`{ contentPages { path } }`)).contentPages).toEqual([{ path: '/privacy' }, { path: '/terms' }]);
+      expect((await ok(`{ adminContentPages { path } }`, supportToken)).adminContentPages).toHaveLength(3);
+
+      const id = terms.createContentPage.id;
+      await admin(`mutation { updateContentPage(id: "${id}", input: { title: "Terms and conditions" }) { id } }`);
+      expect((await page('/terms')).title).toBe('Terms and conditions');
+      await admin(`mutation { updateContentPage(id: "${id}", input: { isActive: false }) { id } }`);
+      expect(await page('/terms')).toBeNull();
+      await admin(`mutation { deleteContentPage(id: "${id}") { id } }`);
+
+      expect((await auditRows('ContentPage')).map((row) => row.action)).toEqual([
+        'CREATE',
+        'CREATE',
+        'CREATE',
+        'UPDATE',
+        'UPDATE',
+        'DELETE',
+      ]);
+      const changes = await prisma.outboxEvent.count({
+        where: { type: 'catalogue.changed.v1', aggregateId: 'content-page' },
+      });
+      expect(changes).toBeGreaterThanOrEqual(6);
+    });
+
+    it('refuses HTML, a taken path, a path that is not internal, and writes by staff without content.manage', async () => {
+      const html = await errorOf(CREATE, adminToken, {
+        input: { path: '/delivery', title: 'Delivery', body: '<script>alert(1)</script>' },
+      });
+      expect(html.extensions.code).toBe('BAD_REQUEST');
+      const taken = await errorOf(CREATE, adminToken, { input: { path: '/privacy', title: 'Again', body: 'x' } });
+      expect(taken.extensions.code).toBe('CONFLICT');
+      const external = await errorOf(CREATE, adminToken, {
+        input: { path: 'https://evil.example/terms', title: 'X', body: 'x' },
+      });
+      expect(external.extensions.code).toBe('BAD_REQUEST');
+      const support = await errorOf(CREATE, supportToken, { input: { path: '/about', title: 'About', body: 'x' } });
+      expect(support.extensions.code).toBe('FORBIDDEN');
+      const customer = await errorOf(`{ adminContentPages { id } }`, customerToken);
+      expect(customer.extensions.code).toBe('FORBIDDEN');
+    });
+  });
 });

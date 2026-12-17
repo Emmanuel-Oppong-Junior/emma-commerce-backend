@@ -16,6 +16,7 @@ const mockAddressesRepository = {
   update: jest.fn(),
   delete: jest.fn(),
   countByUser: jest.fn(),
+  setDefault: jest.fn(),
 };
 
 describe('AddressesService', () => {
@@ -39,6 +40,7 @@ describe('AddressesService', () => {
     zipCode: null,
     country: 'GH',
     userId: mockUserId,
+    isDefault: true,
     createdAt: fixedDate,
     updatedAt: fixedDate,
   };
@@ -75,8 +77,17 @@ describe('AddressesService', () => {
       const result = await service.createAddress(mockUserId, mockAddressInput);
 
       expect(addressesRepository.countByUser).toHaveBeenCalledWith(mockUserId);
-      expect(addressesRepository.create).toHaveBeenCalledWith({ ...mockAddressInput, userId: mockUserId });
+      expect(addressesRepository.create).toHaveBeenCalledWith({ ...mockAddressInput, userId: mockUserId }, false);
       expect(result).toEqual(mockAddress);
+    });
+
+    it('passes isDefault to the repository instead of storing it as an address field (UAT-033)', async () => {
+      mockAddressesRepository.countByUser.mockResolvedValue(1);
+      mockAddressesRepository.create.mockResolvedValue(mockAddress);
+
+      await service.createAddress(mockUserId, { ...mockAddressInput, isDefault: true });
+
+      expect(addressesRepository.create).toHaveBeenCalledWith({ ...mockAddressInput, userId: mockUserId }, true);
     });
 
     it('stores country GH when the input leaves it out', async () => {
@@ -86,7 +97,10 @@ describe('AddressesService', () => {
 
       await service.createAddress(mockUserId, withoutCountry);
 
-      expect(addressesRepository.create).toHaveBeenCalledWith({ ...withoutCountry, country: 'GH', userId: mockUserId });
+      expect(addressesRepository.create).toHaveBeenCalledWith(
+        { ...withoutCountry, country: 'GH', userId: mockUserId },
+        false,
+      );
     });
 
     it('should throw BadRequestException when address limit is reached', async () => {
@@ -215,7 +229,7 @@ describe('AddressesService', () => {
       const result = await service.deleteAddress(mockUserId, 'addr1');
 
       expect(addressesRepository.findById).toHaveBeenCalledWith('addr1');
-      expect(addressesRepository.delete).toHaveBeenCalledWith('addr1');
+      expect(addressesRepository.delete).toHaveBeenCalledWith(mockUserId, 'addr1');
       expect(result).toEqual(mockAddress);
     });
 
@@ -225,6 +239,23 @@ describe('AddressesService', () => {
       await expect(service.deleteAddress(mockUserId, 'addr1')).rejects.toThrow(
         new NotFoundException(`Address "addr1" not found`),
       );
+    });
+  });
+
+  describe('setDefaultAddress', () => {
+    it("makes the user's own address the default", async () => {
+      mockAddressesRepository.findById.mockResolvedValue(mockAddress);
+      mockAddressesRepository.setDefault.mockResolvedValue(mockAddress);
+
+      await expect(service.setDefaultAddress(mockUserId, 'addr1')).resolves.toEqual(mockAddress);
+      expect(addressesRepository.setDefault).toHaveBeenCalledWith(mockUserId, 'addr1');
+    });
+
+    it("refuses another user's address as not found", async () => {
+      mockAddressesRepository.findById.mockResolvedValue({ ...mockAddress, userId: 'someone-else' });
+
+      await expect(service.setDefaultAddress(mockUserId, 'addr1')).rejects.toThrow(NotFoundException);
+      expect(addressesRepository.setDefault).not.toHaveBeenCalled();
     });
   });
 });

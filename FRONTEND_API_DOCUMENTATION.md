@@ -205,9 +205,14 @@ All auth mutations are `@Auth(AuthType.None)` — **no token required** unless n
 
 ```typescript
 {
-  name: string;      // Required. 2–50 chars. Trimmed and lowercased.
+  name: string;      // Required. 2–50 chars. Trimmed, kept as typed (P10-K.1, UAT-025; it was lowercased).
   email: string;     // Required. Valid email. Trimmed and lowercased.
   password: string;  // Required. Password policy: 8–128 chars; uppercase, lowercase, digit and special char (@$!%*?&_-#); no other characters.
+  guestCartToken?: string; // Optional (P10-K.1, UAT-034). A guest cart token: once signed in, its lines are added to the
+                           // account cart (sale and stock checks as addToCart, line by line: a line no longer on sale
+                           // is left out, one the stock cannot cover is added up to what it can) and the guest cart is
+                           // deleted. The outcome is AuthEntity.guestCartMerge. An unknown or expired token does not
+                           // fail the sign-in: guestCartMerge.cartFound is false.
 }
 ```
 
@@ -226,6 +231,10 @@ All auth mutations are `@Auth(AuthType.None)` — **no token required** unless n
 {
   accessToken: string;   // JWT access token (1h)
   refreshToken: string;  // JWT refresh token (24h)
+  guestCartMerge: {      // null unless guestCartToken was sent (signUp, signIn, completeMfaSignIn)
+    cartFound: boolean;  // false: no live guest cart for the token (expired, already merged, invalid); nothing merged
+    lines: { variantId: string; requestedQuantity: number; addedQuantity: number; reason: string | null }[];
+  } | null;
 }
 ```
 
@@ -248,6 +257,12 @@ All auth mutations are `@Auth(AuthType.None)` — **no token required** unless n
 {
   email: string;     // Required. Valid email.
   password: string;  // Required. Non-empty, at most 128 chars (no complexity check at sign-in).
+  guestCartToken?: string; // Optional (P10-K.1, UAT-034). A guest cart token: once signed in, its lines are added to the
+                           // account cart (sale and stock checks as addToCart, line by line: a line no longer on sale
+                           // is left out, one the stock cannot cover is added up to what it can) and the guest cart is
+                           // deleted. The outcome is AuthEntity.guestCartMerge. An unknown or expired token does not
+                           // fail the sign-in: guestCartMerge.cartFound is false.
+                           // With two-factor authentication the merge waits: send the token again to completeMfaSignIn.
 }
 ```
 
@@ -269,8 +284,10 @@ All auth mutations are `@Auth(AuthType.None)` — **no token required** unless n
 - **Description**: Issue new access + refresh token pair. Old refresh token is immediately revoked (rotation). Account must be active.
 - **Rules**:
   - Send each refresh token once. Serialise refresh calls per client (one in flight, shared across tabs) and store the new pair before using it.
-  - Presenting an already-rotated token is treated as theft: if no other token of the user was issued in the last 10 seconds, **every session of the user is revoked**. Inside those 10 seconds (two tabs racing) the late call just fails.
+  - Presenting an already-rotated token is treated as theft, however soon it comes back: **every session of the user is ended** (refresh tokens revoked, access tokens refused at once). Two tabs refreshing with the same token therefore sign the user out: keep one refresh in flight per device (P10-S.2, UAT-072; the 10-second grace window is gone).
   - The new refresh token never outlives the session: 30 days after the original sign-in, refresh fails with "Session has expired, please sign in again".
+
+**Breaking changes (P10-S.2)** `[breaking-api]` (behaviour only, no schema change): a refresh token presented twice ends every session of the user even within seconds (the 10-second grace for racing tabs is gone); `signOut`, a password change or reset, a completed email change and `archiveUser` make existing access tokens fail with `UNAUTHENTICATED` at once instead of at expiry.
 
 **Input: `RefreshTokenInput`**
 
@@ -292,7 +309,7 @@ All auth mutations are `@Auth(AuthType.None)` — **no token required** unless n
 - **Args**: `input: SignOutInput!`
 - **Auth Required**: Yes (Bearer)
 - **Rate Limit**: Not throttled
-- **Description**: Revoke the provided refresh token. Idempotent — succeeds even if token not found. The access token stays valid until it expires (up to 1 hour); discard it client-side.
+- **Description**: Revoke the provided refresh token and end the caller's session: the access token sent with the call stops working at once (P10-S.2, UAT-028). Idempotent — succeeds even if token not found.
 
 **Input: `SignOutInput`**
 
@@ -559,7 +576,7 @@ query {
 
 ```typescript
 {
-  name?: string;           // Optional. 2–50 chars.
+  name?: string;           // Optional. 2–50 chars. Trimmed, kept as typed (P10-K.1, UAT-025).
   email?: string;          // Optional. Valid email. A new value becomes pendingEmail until verified.
   phoneNumber?: string | null; // Optional. Ghana number as 0XXXXXXXXX, 233XXXXXXXXX, +233XXXXXXXXX or 00233XXXXXXXXX
                                // (spaces, dashes, dots, parentheses ignored); stored as +233XXXXXXXXX. null removes it;
@@ -592,7 +609,7 @@ query {
 - **Type**: Mutation
 - **Auth Required**: Yes
 - **Args**: `input: ChangeUserPasswordInput!`
-- **Response**: `User!`. On success every session of the user is revoked; the current access token keeps working until it expires (up to 1 hour), but the next refresh fails, so sign the user in again.
+- **Response**: `User!`. On success every session of the user is ended, this one included: refresh tokens are revoked and access tokens (the one that made the call too) are refused at once, so sign the user in again with the new password.
 
 **Input: `ChangeUserPasswordInput`**
 
@@ -1561,7 +1578,8 @@ A quantity above 0 re-checks the line's variant exactly as `addToCart` does (sti
 #### `clearCart`
 - **Type**: Mutation
 - **Auth Required**: Yes
-- **Response**: `Cart!` (empty)
+- **Response**: `Cart!` (empty). A customer who never had a cart gets an empty one (it was `NOT_FOUND`, P10-K.1, UAT-035).
+- The cart operations that need an existing cart (`updateCartItem`, `removeFromCart`) answer `NOT_FOUND` "Cart not found" (the message no longer carries the user id).
 
 ---
 
@@ -3830,8 +3848,17 @@ A variant is low on stock when its available stock (on hand minus reserved) is a
 #### `userAddresses`
 - **Type**: Query
 - **Roles**: `USER`, `ADMIN`, `SUPER_ADMIN`
-- **Description**: All addresses of the caller.
+- **Description**: All addresses of the caller, the default first, then newest first.
 - **Response**: `[Address!]!`
+
+**Default address (P10-K.1, UAT-033):** `Address.isDefault` marks the address checkout should preselect. A user with addresses always has exactly one: the first address saved becomes it, `createAddress` with `isDefault: true` or `setDefaultAddress` moves it, and deleting the default hands it to the newest remaining address. Existing users got their newest address as the default.
+
+#### `setDefaultAddress`
+- **Type**: Mutation
+- **Auth Required**: Yes (Bearer)
+- **Args**: `addressId: String!`
+- **Response**: `Address!` (with `isDefault: true`); the previous default becomes an ordinary address.
+- **Possible Errors**: `NOT_FOUND` (not the caller's address).
 
 ---
 
@@ -3865,6 +3892,7 @@ A variant is low on stock when its available stock (on hand minus reserved) is a
   longitude?: number;      // Optional. With latitude.
   zipCode?: string;        // Optional. Max 20 chars.
   country?: string;        // Optional. Default "GH"; only "GH" accepted.
+  isDefault?: boolean;     // Optional. true makes it the default address (the first address is the default anyway).
 }
 ```
 
@@ -3873,7 +3901,7 @@ A variant is low on stock when its available stock (on hand minus reserved) is a
 #### `updateAddress`
 - **Type**: Mutation
 - **Roles**: `USER`, `ADMIN`, `SUPER_ADMIN`
-- **Args**: `addressId: String!`, `input: UpdateAddressInput!` (every `CreateAddressInput` field, all optional)
+- **Args**: `addressId: String!`, `input: UpdateAddressInput!` (every `CreateAddressInput` field but `isDefault`, all optional; change the default with `setDefaultAddress`)
 - **Response**: `Address!`
 - **Description**: Changes only the fields sent. `null` on an optional field (`area`, `landmark`, `ghanaPostGps`, `zipCode`, or `latitude` and `longitude` together) clears it. `null` on a required field (`recipientName`, `phone`, `region`, `street`, `city`, `country`) is `BAD_USER_INPUT`.
 - **Possible Errors**: `NOT_FOUND` (not the caller's address), `BAD_USER_INPUT`.
@@ -3884,7 +3912,7 @@ A variant is low on stock when its available stock (on hand minus reserved) is a
 - **Type**: Mutation
 - **Roles**: `USER`, `ADMIN`, `SUPER_ADMIN`
 - **Args**: `addressId: String!`
-- **Response**: `Address!`
+- **Response**: `Address!`. When it was the default, the newest remaining address becomes the default.
 - **Possible Errors**: `NOT_FOUND` (not the caller's address); `CONFLICT` if an order was shipped to it.
 
 ---
@@ -4446,7 +4474,7 @@ User.mfaEnabled: boolean                 // The user themself or user.view
 
 #### `completeMfaSignIn`
 - **Type**: Mutation · **Auth Required**: No · **Rate Limit**: 5/minute
-- **Args**: `input: CompleteMfaSignInInput!` = `{ challenge: string; code: string }` (code 6-32 chars)
+- **Args**: `input: CompleteMfaSignInInput!` = `{ challenge: string; code: string; guestCartToken?: string }` (code 6-32 chars; `guestCartToken` as on `signIn`, merged once the sign-in completes)
 - **Response**: `AuthEntity!`
 - **Side effects**: using a recovery code writes an audit entry (action `MFA_RECOVERY_CODE_USED`).
 - **Attempt limits**: a challenge takes 3 codes; after that it is void ("Invalid or expired challenge", even for the right code). Wrong codes also count per account, across sign-in and `stepUp`: after 5 within an hour every code is refused for an hour (`FORBIDDEN`, `reason: "TOO_MANY_ATTEMPTS"`, `extensions.retryAfterSeconds`). A right code clears the account's count.
@@ -4570,6 +4598,8 @@ Staff: `homepageSections` (`content.view`, all), `createHomepageSection(input: {
 
 **Path redirects.** `resolvePath(path)` (public): `{ toPath statusCode }` after following up to 10 redirects (query and trailing `/` of the asked path ignored), `301` only when every hop is permanent, else `302`; null when no redirect starts there. Staff: `pathRedirects` (`content.view`), `createPathRedirect(input: { fromPath toPath statusCode })` (`content.manage`; internal paths only, `fromPath` without query; `statusCode` 301 (default) or 302; `fromPath` already redirecting: `CONFLICT`; a loop: `CONFLICT` with `reason: REDIRECT_LOOP`), `deletePathRedirect(id)`.
 
+**Content pages (P10-K.6, UAT-017).** Terms, privacy (Data Protection Act), returns, delivery, FAQ, about and any other page the store writes, each at its own storefront path. `contentPage(path)` (public, optional sign-in): the live page at the path (trailing `/` ignored) as `ContentPage { id path title body metaTitle metaDescription isActive startsAt endsAt createdAt updatedAt }`, or null; `contentPages` (public): every live page by path, for footer links. `body` is markdown under the homepage RICH_TEXT rules (headings, emphasis, lists, links to an internal path or an https URL; no HTML, images or control characters), up to 50,000 characters: render it as markdown with HTML off. A page is live when `isActive` and inside its schedule (`startsAt` <= now < `endsAt`). Staff: `adminContentPages` (`content.view`), `createContentPage(input: { path title body metaTitle metaDescription isActive startsAt endsAt })`, `updateContentPage(id, input)` (any of those fields; null on `path`, `title`, `body` or `isActive` is `BAD_REQUEST`), `deleteContentPage(id)` (`content.manage`, audited; the body is audited by length). `path`: an internal path, no query or fragment, not `/`, unique (`CONFLICT`); a bad path, body or schedule is `BAD_REQUEST`. Suggested paths: `/terms`, `/privacy`, `/returns`, `/delivery`, `/faq`, `/about`. A path redirect from the same path wins if the storefront checks `resolvePath` first; do not create both.
+
 
 ---
 
@@ -4645,12 +4675,12 @@ P9-C. No schema change and nothing breaking: POST requests behave as before. Wha
 |---|---|
 | Products | `products`, `product`, `productBySlug`, `productFacets`, `searchSuggestions` |
 | Categories and brands | `categories`, `category`, `categoryBySlug`, `subCategories`, `subCategory`, `subCategoryBySlug`, `brands`, `brand`, `brandBySlug` |
-| Content | `collections`, `collection`, `homepage`, `banners`, `resolveSlug`, `resolvePath` |
+| Content | `collections`, `collection`, `homepage`, `banners`, `resolveSlug`, `resolvePath`, `contentPage`, `contentPages` |
 | Store | `storeFeatures`, `loyaltySettings` |
 
 Selecting any of these makes the response uncacheable even for a visitor: `Variant.customerPrice`, `Variant.priceTiers` (customer-specific), `Product.reviews` (use `productReviews` with POST), `Variant.priceHistory` and `Variant.stockLevels` (staff). So for cached product pages, query prices with `price`, `discountedPrice` and `appliedPromotion` (the visitor's view) anonymously, and fetch `customerPrice`/`priceTiers` separately with the customer's token. Mixing a public query with anything else in one document makes the whole response `private, no-store`.
 
-**Freshness.** At most 60 seconds (plus 30 seconds served stale while the CDN revalidates). Catalogue changes (products, variants and prices, stock running out or coming back, categories, brands, tags, product types, collections, banners, the homepage, slugs and redirects, promotions, store settings and features) also purge the CDN within a few seconds once a CDN is configured. Cacheable responses carry `Surrogate-Key` (space separated) and `Cache-Tag` (comma separated) headers naming what they show (`catalogue`, `product:<id>`, `products`, `category:<id>`, `homepage`, ...) and `Vary: Authorization`; the frontend can ignore them.
+**Freshness.** At most 60 seconds (plus 30 seconds served stale while the CDN revalidates). Catalogue changes (products, variants and prices, stock running out or coming back, categories, brands, tags, product types, collections, banners, content pages, the homepage, slugs and redirects, promotions, store settings and features) also purge the CDN within a few seconds once a CDN is configured. Cacheable responses carry `Surrogate-Key` (space separated) and `Cache-Tag` (comma separated) headers naming what they show (`catalogue`, `product:<id>`, `products`, `category:<id>`, `homepage`, ...) and `Vary: Authorization`; the frontend can ignore them.
 
 ---
 
@@ -4962,9 +4992,13 @@ The access token payload (decoded):
   "iss": "JWT_TOKEN_ISSUER value",
   "jti": "random UUID",
   "iat": 1704067200,
-  "exp": 1704070800
+  "exp": 1704070800,
+  "sid": "session UUID",
+  "sgen": 0
 }
 ```
+
+`sid` names the session (kept across refreshes; step-up and sign-out use it). `sgen` is the user's session generation when the token was issued: ending every session of the user moves the generation on, so older access tokens are refused.
 
 The token carries no role: the server loads the user (role, `isActive`) from the database on every request. The refresh token has the same claims plus `sessionStart` (sign-in time, seconds), signed with `JWT_REFRESH_SECRET`. The reset token adds `"purpose": "password-reset"` and is signed with `JWT_RESET_SECRET`.
 
@@ -4980,7 +5014,7 @@ The token carries no role: the server loads the user (role, `isActive`) from the
 
 ### Events that end every session of a user
 
-Password change (`changeUserPassword`), password reset (`resetPassword`), a completed email change (`verifyEmail`), `archiveUser`, closing the account (`closeMyAccount`, `closeCustomerAccount`: access tokens stop at once too), and replay of an already-rotated refresh token. Existing access tokens keep working until they expire (up to 1 hour), except for an archived user, whose access tokens stop working at once.
+Password change (`changeUserPassword`), password reset (`resetPassword`), a completed email change (`verifyEmail`), `archiveUser`, closing the account (`closeMyAccount`, `closeCustomerAccount`), and replay of an already-rotated refresh token. Since P10-S.2 (UAT-028) the access tokens of every session stop working at once too (the check is a Redis lookup on every request), and `signOut` ends the caller's own session the same way. An access token issued before sessions had ids (no `sid`) is ended only by these events, not by `signOut`.
 
 ### Guards
 
@@ -5751,6 +5785,7 @@ Backend configuration, validated at startup (`src/config/env.validation.ts`); li
 | `NODE_ENV` | ✅ | — | `development`, `production` or `test`; the app refuses to start without it |
 | `ROLE` | ❌ | `api` | `api` serves GraphQL/REST; `worker` runs the background jobs (emails, webhook processing, repeatable jobs) from the same image and serves only `/health/live` and `/health/ready` on `PORT`. Run at least one of each. |
 | `ALLOWED_ORIGINS` | Production only | — | Comma-separated allowed CORS origins (your frontend URLs). |
+| `TRUST_PROXY` | ❌ | `loopback` | Express `trust proxy`: the number of proxy hops in front of the API (0-10), or a comma-separated list of proxy IPs/CIDRs (`loopback`, `linklocal`, `uniquelocal` allowed). The client address every per-IP rate limit uses comes from `X-Forwarded-For` only through these proxies; `true` is refused. Set it to the real hops of the deployment (P10-S.2, UAT-071). |
 
 ### JWT
 

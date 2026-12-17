@@ -49,6 +49,20 @@ export class CartRepository {
     return count === 0 ? null : this.prisma.cart.findUnique({ where: { guestTokenHash: tokenHash } });
   }
 
+  /**
+   * Takes the live guest cart whose token hashes to `tokenHash` for a merge: reads its lines, then deletes it. Of two
+   * concurrent claims only the one whose delete matched gets the lines; null for the other and for no such cart.
+   */
+  async claimGuest(tokenHash: string, now: Date): Promise<CartItem[] | null> {
+    const cart = await this.prisma.cart.findFirst({
+      where: { guestTokenHash: tokenHash, guestExpiresAt: { gt: now } },
+      include: { items: { orderBy: { createdAt: 'asc' } } },
+    });
+    if (!cart) return null;
+    const { count } = await this.prisma.cart.deleteMany({ where: { id: cart.id, guestTokenHash: tokenHash } });
+    return count === 1 ? cart.items : null;
+  }
+
   async createGuest(tokenHash: string, expiresAt: Date): Promise<Cart> {
     return this.prisma.cart.create({ data: { guestTokenHash: tokenHash, guestExpiresAt: expiresAt } });
   }

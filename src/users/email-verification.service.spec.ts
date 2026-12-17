@@ -51,8 +51,14 @@ function buildService() {
     sendSecurityNotice: jest.fn(),
   };
   const logger = { error: jest.fn() };
-  const service = new EmailVerificationService(repository as never, notifications as never, logger as never);
-  return { service, repository, notifications, logger };
+  const sessions = { revokeAllSessions: jest.fn() };
+  const service = new EmailVerificationService(
+    repository as never,
+    notifications as never,
+    logger as never,
+    sessions as never,
+  );
+  return { service, repository, notifications, logger, sessions };
 }
 
 describe('EmailVerificationService', () => {
@@ -201,6 +207,19 @@ describe('EmailVerificationService', () => {
       await expect(service.verify('raw-token')).resolves.toBe(true);
 
       expect(repository.consumeEmailVerificationToken).toHaveBeenCalledWith(sha256('raw-token'));
+    });
+
+    it('ends every access token of the account when the email changes (UAT-028)', async () => {
+      const { service, repository, sessions } = buildService();
+      repository.consumeEmailVerificationToken.mockResolvedValue({
+        status: 'email-changed',
+        user,
+        previousEmail: 'old@example.com',
+      });
+
+      await service.verify('raw-token');
+
+      expect(sessions.revokeAllSessions).toHaveBeenCalledWith(user.id);
     });
 
     it('tells the previous address that the email was changed (P10-K.3)', async () => {

@@ -55,6 +55,7 @@ Mutation createBanner                    permission: content.manage
 Mutation createBrand                     permission: catalog.taxonomy.write
 Mutation createCategory                  permission: catalog.taxonomy.write
 Mutation createCollection                permission: content.manage
+Mutation createContentPage               permission: content.manage
 Mutation createCouponCode                permission: promotion.manage; step-up
 Mutation createCustomerGroup             permission: customer.group.manage
 Mutation createDeliverySlot              permission: shipping.manage
@@ -88,6 +89,7 @@ Mutation deleteAddress                   authenticated
 Mutation deleteBanner                    permission: content.manage
 Mutation deleteBrand                     permission: catalog.taxonomy.write
 Mutation deleteCollection                permission: content.manage
+Mutation deleteContentPage               permission: content.manage
 Mutation deleteCouponCode                permission: promotion.manage; step-up
 Mutation deleteCustomerGroup             permission: customer.group.manage
 Mutation deleteDeliverySlot              permission: shipping.manage
@@ -176,6 +178,7 @@ Mutation saveCartItemForLater            authenticated
 Mutation sendPurchaseOrder               permission: purchasing.manage
 Mutation sendSupportMessage              customer only
 Mutation setCollectionProducts           permission: content.manage
+Mutation setDefaultAddress               authenticated
 Mutation setPaystackConfig               permission: payment.settings.manage; step-up
 Mutation setPickupLocationFulfilmentLocations permission: inventory.location.manage
 Mutation setPriceListEntries             permission: pricelist.manage; step-up
@@ -209,6 +212,7 @@ Mutation updateCartItem                  authenticated
 Mutation updateCategory                  permission: catalog.taxonomy.write
 Mutation updateCodRiskSettings           permission: payment.settings.manage; step-up
 Mutation updateCollection                permission: content.manage
+Mutation updateContentPage               permission: content.manage
 Mutation updateCouponCode                permission: promotion.manage; step-up
 Mutation updateCustomerGroup             permission: customer.group.manage
 Mutation updateDeliverySlot              permission: shipping.manage
@@ -253,6 +257,7 @@ Query addresses                          permission: user.view; step-up when use
 Query adminBanners                       permission: content.view
 Query adminCollection                    permission: content.view
 Query adminCollections                   permission: content.view
+Query adminContentPages                  permission: content.view
 Query adminProduct                       permission: catalog.product.read
 Query adminProducts                      permission: catalog.product.read
 Query auditLog                           permission: audit.view
@@ -275,6 +280,8 @@ Query codRiskSettings                    permission: payment.settings.manage
 Query cohortReport                       permission: report.view
 Query collection                         public, optional sign-in
 Query collections                        public, optional sign-in
+Query contentPage                        public, optional sign-in
+Query contentPages                       public, optional sign-in
 Query conversionReport                   permission: report.view
 Query counterSaleQuote                   permission: order.counter_sale
 Query customerConsentHistory             permission: user.view

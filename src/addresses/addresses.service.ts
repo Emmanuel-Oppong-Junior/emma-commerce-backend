@@ -20,7 +20,17 @@ export class AddressesService {
    */
   async createAddress(userId: string, data: CreateAddressInput): Promise<Address> {
     await this.enforceAddressLimit(userId);
-    return this.addressesRepository.create({ ...data, country: data.country ?? STORE_COUNTRY, userId });
+    const { isDefault, ...address } = data;
+    return this.addressesRepository.create(
+      { ...address, country: address.country ?? STORE_COUNTRY, userId },
+      isDefault === true,
+    );
+  }
+
+  /** Makes one of the user's addresses the default that checkout preselects (UAT-033). */
+  async setDefaultAddress(userId: string, addressId: string): Promise<Address> {
+    await this.retrieveUserAddress(userId, addressId);
+    return this.addressesRepository.setDefault(userId, addressId);
   }
 
   /**
@@ -90,7 +100,7 @@ export class AddressesService {
    */
   async deleteAddress(userId: string, addressId: string): Promise<Address> {
     await this.retrieveUserAddress(userId, addressId);
-    return this.addressesRepository.delete(addressId);
+    return this.addressesRepository.delete(userId, addressId);
   }
 
   private async enforceAddressLimit(userId: string): Promise<void> {

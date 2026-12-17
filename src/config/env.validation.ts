@@ -1,5 +1,6 @@
 import * as Joi from 'joi';
 import { PROCESS_ROLES } from '../process-role';
+import { DEFAULT_TRUST_PROXY, parseTrustProxy } from './trust-proxy';
 
 const PRODUCTION_SECRET_KEYS = [
   'JWT_SECRET',
@@ -73,6 +74,17 @@ export const envValidationSchema = Joi.object({
   ROLE: Joi.string()
     .valid(...PROCESS_ROLES)
     .default('api'),
+  // Express `trust proxy` (main.ts): the hops or addresses of the proxies in front that set X-Forwarded-For. Every per-IP
+  // limit keys on the address it yields, so it must match the deployment (default: a proxy on the same host only).
+  TRUST_PROXY: Joi.string()
+    .default(DEFAULT_TRUST_PROXY)
+    .custom((value: string, helpers) =>
+      parseTrustProxy(value) === null
+        ? helpers.message({
+            custom: `TRUST_PROXY must be a hop count (0-10) or a comma-separated list of IPs, CIDRs, loopback, linklocal or uniquelocal; got "${value}"`,
+          })
+        : value,
+    ),
 
   // JWT
   JWT_SECRET: Joi.string().min(32).required(),

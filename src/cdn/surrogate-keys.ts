@@ -25,6 +25,7 @@ export const TAGGED_TYPES = {
   ProductType: { prefix: 'product-type', family: 'product-types' },
   Collection: { prefix: 'collection', family: 'collections' },
   Banner: { prefix: 'banner', family: 'banners' },
+  ContentPage: { prefix: 'content-page', family: 'content-pages' },
 } as const;
 
 export type TaggedTypeName = keyof typeof TAGGED_TYPES;
@@ -81,6 +82,7 @@ export const CATALOGUE_CHANGE_REASONS = [
   'store-feature',
   'promotion',
   'stock-location',
+  'content-page',
 ] as const;
 
 export type CatalogueChangeReason = (typeof CATALOGUE_CHANGE_REASONS)[number];
@@ -100,6 +102,7 @@ const ENTITY_REASONS: Partial<Record<CatalogueChangeReason, { type: TaggedTypeNa
   'product-type': { type: 'ProductType', also: ['products'] },
   collection: { type: 'Collection', also: [SLUGS_KEY] },
   banner: { type: 'Banner', also: [] },
+  'content-page': { type: 'ContentPage', also: [] },
 };
 
 /**
