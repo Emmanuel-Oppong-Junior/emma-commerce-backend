@@ -794,6 +794,19 @@ input ClearOrderReviewFlagsInput {
   orderId: ID!
 }
 
+input CloseCustomerAccountInput {
+  """The customer's request, e.g. how and when they asked (audited)"""
+  reason: String!
+  userId: ID!
+}
+
+input CloseMyAccountInput {
+  """
+  Your current password (required; a social-only account sets one with forgotPassword first)
+  """
+  password: String
+}
+
 input ClosePurchaseOrderInput {
   """Why the outstanding units will not arrive"""
   reason: String!
@@ -1142,9 +1155,10 @@ type ConsentEventEntity {
 }
 
 """
-Where a consent change came from: CHECKOUT, ACCOUNT_SETTINGS, STAFF_REQUEST or EMAIL_LINK
+Where a consent change came from: CHECKOUT, ACCOUNT_SETTINGS, STAFF_REQUEST, EMAIL_LINK or ACCOUNT_CLOSED (every marketing consent withdrawn when the account was closed)
 """
 enum ConsentSource {
+  ACCOUNT_CLOSED
   ACCOUNT_SETTINGS
   CHECKOUT
   EMAIL_LINK
@@ -3441,6 +3455,16 @@ type Mutation {
 
   """Clears the user’s wishlist"""
   clearWishlist: Wishlist!
+
+  """
+  Close a customer's account on their request, with the same effects and refusals as closeMyAccount (user.manage + step-up; audited with the reason). FORBIDDEN STAFF_ACCOUNT for a staff account.
+  """
+  closeCustomerAccount(input: CloseCustomerAccountInput!): User!
+
+  """
+  Close your account for good (Data Protection Act 2012, erasure): your name, email, phone, addresses, sign-in methods, cart, wishlist and marketing consent are removed, points forfeited and every session ended; orders, payments and refunds stay for tax records, reviews and questions stay shown as "Customer". Needs your password (BAD_REQUEST PASSWORD_REQUIRED; FORBIDDEN WRONG_PASSWORD) and, with two-factor authentication, a step-up (FORBIDDEN STEP_UP_REQUIRED). CONFLICT OPEN_ORDERS, OPEN_RETURNS or OPEN_REFUNDS while something is unfinished.
+  """
+  closeMyAccount(input: CloseMyAccountInput): Boolean!
 
   """
   Closes one of your conversations (CONFLICT + SUPPORT_THREAD_CLOSED if it already is)
@@ -6143,6 +6167,11 @@ type Query {
     """Last day included (YYYY-MM-DD); at most 731 days after firstDay"""
     lastDay: String!
   ): MarginReport!
+
+  """
+  Everything the store holds about you, as one JSON document (Data Protection Act 2012, right of access): profile, addresses, orders with lines and payments/refunds, returns, reviews, questions, loyalty ledger, referrals, notification preferences and consent history, cart, saved items, wishlist, recently viewed. At most 5 per hour.
+  """
+  myDataExport: JSONObject!
 
   """
   Shipments assigned to the signed-in rider: open ones by default, oldest assignment first
@@ -9829,6 +9858,11 @@ type User {
 
   """Google ID for social login"""
   authProvider: String
+
+  """
+  When the account was closed (closeMyAccount / closeCustomerAccount); its personal data is cleared
+  """
+  closedAt: DateTime
 
   """Date of account creation"""
   createdAt: DateTime!

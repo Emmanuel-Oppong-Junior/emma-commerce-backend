@@ -64,6 +64,7 @@ import { DeliveryModule } from './delivery/delivery.module';
 import { ImportsModule } from './imports/imports.module';
 import { ExportsModule } from './exports/exports.module';
 import { AuditLogModule } from './audit-log/audit-log.module';
+import { DataProtectionModule } from './data-protection/data-protection.module';
 import { AppMetrics } from './observability/metrics';
 import { graphqlMetricsPlugin } from './observability/graphql-metrics.plugin';
 import { HttpMetricsMiddleware } from './observability/http-metrics.middleware';
@@ -125,6 +126,11 @@ const THROTTLERS: ThrottlerOptions[] = [
     name: 'productView',
     ttl: 60000, // 1 minute
     limit: 60, // recordProductView calls per minute
+  },
+  {
+    name: 'dataExport',
+    ttl: 3600000, // 1 hour
+    limit: 5, // myDataExport documents per hour
   },
 ];
 
@@ -205,6 +211,7 @@ const THROTTLERS: ThrottlerOptions[] = [
     ImportsModule,
     ExportsModule,
     AuditLogModule,
+    DataProtectionModule,
     ContentModule,
     StoreFeaturesModule,
   ],

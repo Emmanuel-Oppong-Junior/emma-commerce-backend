@@ -20,6 +20,16 @@ import { NotificationsService } from '../notifications/notifications.service';
 import { assertMayGrantRole, assertMayManageStaff } from '../iam/authorization/staff-rules';
 import { MANAGER_ROLE_KEY, OWNER_ROLE_KEY } from '../iam/authorization/permissions';
 
+/** A closed account (P10-K.5) had its personal data erased: staff must not bring it back or refill it. */
+function assertNotClosed(user: User, action: string): void {
+  if (user.closedAt) {
+    throw new ConflictException({
+      message: `A closed account cannot be ${action}`,
+      extensions: { reason: 'ACCOUNT_CLOSED' },
+    });
+  }
+}
+
 @Injectable()
 export class UsersService {
   constructor(
@@ -294,6 +304,7 @@ export class UsersService {
    */
   async adminUpdateUser(id: string, updateUserInput: UpdateUserInput, actor: StaffActor) {
     const user = await this.findUserByIdOrThrow(id);
+    assertNotClosed(user, 'updated');
     await this.ensureActorMayManage(user, actor, 'updated');
     const { email, ...otherChanges } = updateUserInput;
     const newEmail = email && email !== user.email ? email : undefined;
@@ -385,6 +396,7 @@ export class UsersService {
    */
   async deArchiveUser(id: string, actor: StaffActor) {
     const user = await this.findUserByIdOrThrow(id);
+    assertNotClosed(user, 'restored');
     await this.ensureActorMayManage(user, actor, 'restored');
     return this.auditService.record(
       (tx) => this.usersRepository.update(id, { isActive: true }, tx),

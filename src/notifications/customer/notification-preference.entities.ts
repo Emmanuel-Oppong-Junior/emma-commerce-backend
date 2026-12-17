@@ -10,7 +10,8 @@ registerEnumType(NotificationChannel, { name: 'NotificationChannel' });
 registerEnumType(ConsentAction, { name: 'ConsentAction' });
 registerEnumType(ConsentSource, {
   name: 'ConsentSource',
-  description: 'Where a consent change came from: CHECKOUT, ACCOUNT_SETTINGS, STAFF_REQUEST or EMAIL_LINK',
+  description:
+    'Where a consent change came from: CHECKOUT, ACCOUNT_SETTINGS, STAFF_REQUEST, EMAIL_LINK or ACCOUNT_CLOSED (every marketing consent withdrawn when the account was closed)',
 });
 
 /** The sources a customer may name for their own change; staff and email links have their own operations. */

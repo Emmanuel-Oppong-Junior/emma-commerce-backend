@@ -63,6 +63,7 @@ const mockUser: User = {
   name: 'John Doe',
   email: 'john@example.com',
   isActive: true,
+  closedAt: null,
   role: Role.USER,
   createdAt: new Date(),
   updatedAt: new Date(),
@@ -502,6 +503,16 @@ describe('UsersService', () => {
 
       expect(usersRepository.update).toHaveBeenCalledWith('1', { isActive: true }, AUDIT_TX);
       expect(result).toEqual(activeUser);
+    });
+
+    it('refuses a closed account, whose personal data was erased', async () => {
+      mockUsersRepository.findById.mockResolvedValue({ ...mockUser, isActive: false, closedAt: new Date() });
+      mockUsersRepository.update.mockClear();
+
+      await expect(service.deArchiveUser('1', MANAGER)).rejects.toMatchObject({
+        response: { extensions: { reason: 'ACCOUNT_CLOSED' } },
+      });
+      expect(usersRepository.update).not.toHaveBeenCalled();
     });
   });
 

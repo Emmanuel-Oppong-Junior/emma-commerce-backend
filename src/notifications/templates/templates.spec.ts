@@ -406,6 +406,14 @@ describe('customer messages and staff alerts (P10-K)', () => {
     );
   });
 
+  it('tells a closed account what was removed and kept, without the reset-password advice', () => {
+    const closed = renderEmail('account.security_changed', { change: 'ACCOUNT_CLOSED', maskedNewEmail: null });
+
+    expect(closed.subject).toBe('Emma Commerce: your account was closed');
+    expect(closed.text).toContain('We keep your orders and payments for our tax records.');
+    expect(closed.text).not.toContain('reset your password');
+  });
+
   it('dates a points-expiry reminder and keeps it transactional', () => {
     expect(renderEmail('loyalty.points_expiring', { points: 300, expiresOn: '2026-12-30T00:00:00.000Z' }).subject).toBe(
       '300 loyalty points expire on 30 Dec 2026',
