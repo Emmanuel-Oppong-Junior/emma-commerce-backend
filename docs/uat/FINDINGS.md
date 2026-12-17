@@ -107,19 +107,19 @@ Next free ID: **UAT-086**. Add a row to the index and a section below, in the sa
 
 | ID | Title | Type | Sev | Persona | Journey | Status |
 |---|---|---|---|---|---|---|
-| [UAT-001](#uat-001-custom-staff-roles-cannot-be-deleted) | Custom staff roles cannot be deleted | Gap | S3 | Owner | O-03 | Open |
-| [UAT-002](#uat-002-storefront-taxonomy-reads-are-public-in-some-forms-and-not-others) | Storefront taxonomy reads are public in some forms and not others | Bug | S3 | Guest | G-02 | Open |
+| [UAT-001](#uat-001-custom-staff-roles-cannot-be-deleted) | Custom staff roles cannot be deleted | Gap | S3 | Owner | O-03 | Fixed in 8ac2c24 (repro e2e; journey not re-run) |
+| [UAT-002](#uat-002-storefront-taxonomy-reads-are-public-in-some-forms-and-not-others) | Storefront taxonomy reads are public in some forms and not others | Bug | S3 | Guest | G-02 | Fixed in 400a1d7 (repro e2e; journey not re-run) |
 | [UAT-003](#uat-003-activeshippingzones-with-weight-bands-exceeds-the-query-cost-limit) | `activeShippingZones` with weight bands exceeds the query cost limit | Performance | S3 | Guest | G-07 | Open |
-| [UAT-004](#uat-004-no-payments-by-order-read) | No payments-by-order read | Gap | S2 | Manager | M-21 | Open |
+| [UAT-004](#uat-004-no-payments-by-order-read) | No payments-by-order read | Gap | S2 | Manager | M-21 | Fixed in 5efe5a0 (repro e2e; journey not re-run) |
 | [UAT-005](#uat-005-updateshipmentstatusdelivered-on-a-cod-order-has-no-reason) | `updateShipmentStatus(DELIVERED)` on a COD order has no reason | API | S4 | Cashier | CA-04 | Open |
 | [UAT-006](#uat-006-documentation-drift) | Documentation drift in `FRONTEND_API_DOCUMENTATION.md` | Docs | S4 | All staff | — | Open |
 | [UAT-007](#uat-007-racing-cash-remittances-lose-without-a-reason) | Racing cash remittances lose without a reason | API | S4 | Cashier | CA-06 | Open |
-| [UAT-008](#uat-008-a-customer-cannot-see-the-refund-on-their-return) | A customer cannot see the refund on their return | Gap | S3 | Customer | C-25 | Open |
-| [UAT-009](#uat-009-userorders-has-no-paging) | `userOrders` has no paging | Performance | S3 | Customer | C-21 | Open |
-| [UAT-010](#uat-010-no-query-reads-the-audit-log) | No query reads the audit log | Gap | S2 | Owner | O-11 | Open |
+| [UAT-008](#uat-008-a-customer-cannot-see-the-refund-on-their-return) | A customer cannot see the refund on their return | Gap | S3 | Customer | C-25 | Fixed in 5efe5a0 (repro e2e; journey not re-run) |
+| [UAT-009](#uat-009-userorders-has-no-paging) | `userOrders` has no paging | Performance | S3 | Customer | C-21 | Fixed in 8f24005 (repro e2e; journey not re-run) |
+| [UAT-010](#uat-010-no-query-reads-the-audit-log) | No query reads the audit log | Gap | S2 | Owner | O-11 | Fixed in 8ac2c24 (repro e2e; journey not re-run) |
 | [UAT-011](#uat-011-provider-only-flows-cannot-be-tested-locally) | Provider-only flows cannot be tested locally | Testability | S2 | All | many | Fixed in 62e085c (repro e2e; journey not re-run) |
-| [UAT-012](#uat-012-products-cannot-be-sorted-by-price-rating-or-popularity) | Products cannot be sorted by price, rating or popularity | Gap | S2 | Guest | G-04 | Open |
-| [UAT-013](#uat-013-a-guest-order-cannot-be-found-without-its-link) | A guest order cannot be found without its link | Dead end | S2 | Guest | G-10 | Open |
+| [UAT-012](#uat-012-products-cannot-be-sorted-by-price-rating-or-popularity) | Products cannot be sorted by price, rating or popularity | Gap | S2 | Guest | G-04 | Fixed in 61851a6 (repro e2e; journey not re-run) |
+| [UAT-013](#uat-013-a-guest-order-cannot-be-found-without-its-link) | A guest order cannot be found without its link | Dead end | S2 | Guest | G-10 | Fixed in 35c6bf7 (repro e2e; journey not re-run) |
 | [UAT-014](#uat-014-carts-carry-no-totals) | Carts carry no totals | Gap | S3 | Guest, Customer | G-08 | Open |
 | [UAT-015](#uat-015-stock-and-coupon-refusals-have-no-reason-code) | Stock and coupon refusals have no reason code | API | S3 | Guest, Customer | G-08, G-11 | Open |
 | [UAT-016](#uat-016-no-related-products-on-a-product) | No related products on a product | Gap | S3 | Guest | G-05 | Open |
@@ -127,9 +127,9 @@ Next free ID: **UAT-086**. Add a row to the index and a section below, in the sa
 | [UAT-018](#uat-018-internal-stock-settings-are-readable-anonymously) | Internal stock settings are readable anonymously | Security | S4 | Guest | G-05 | Open |
 | [UAT-019](#uat-019-a-success-after-a-declined-attempt-is-ignored-customer-charged-order-unpaid) | A success after a declined attempt is ignored: customer charged, order unpaid | Bug | S1 | Customer | C-18 | Fixed in ecf98cb (repro e2e; journey not re-run) |
 | [UAT-020](#uat-020-verifypayment-on-a-settled-attempt-is-a-500) | `verifyPayment` on a settled attempt is a 500 | Bug | S2 | Customer, Guest | C-18 | Fixed in ecf98cb (repro e2e; journey not re-run) |
-| [UAT-021](#uat-021-the-example-paystack-callback-url-is-a-404) | The example Paystack callback URL is a 404 | Bug | S3 | Customer, Guest | C-18 | Open |
-| [UAT-022](#uat-022-payment-initialize-returns-the-raw-order-row) | `POST /payment/initialize` returns the raw order row | API | S4 | Customer | C-18 | Open |
-| [UAT-023](#uat-023-a-refunded-payment-still-shows-captured-to-the-customer) | A refunded payment still shows CAPTURED to the customer | Gap | S3 | Customer | C-18 | Open |
+| [UAT-021](#uat-021-the-example-paystack-callback-url-is-a-404) | The example Paystack callback URL is a 404 | Bug | S3 | Customer, Guest | C-18 | Fixed in 5efe5a0 (repro e2e; journey not re-run) |
+| [UAT-022](#uat-022-payment-initialize-returns-the-raw-order-row) | `POST /payment/initialize` returns the raw order row | API | S4 | Customer | C-18 | Fixed in 5efe5a0 (repro e2e; journey not re-run) |
+| [UAT-023](#uat-023-a-refunded-payment-still-shows-captured-to-the-customer) | A refunded payment still shows CAPTURED to the customer | Gap | S3 | Customer | C-18 | Fixed in 5efe5a0 (repro e2e; journey not re-run) |
 | [UAT-024](#uat-024-paystack-refunds-are-recorded-processed-while-paystack-still-has-them-pending) | Paystack refunds are recorded PROCESSED while Paystack still has them pending | Gap | S2 | Customer, Manager | C-18 | Fixed in a2e9ad2 (repro e2e; journey not re-run) |
 | [UAT-025](#uat-025-names-are-saved-in-lower-case) | Names are saved in lower case | Bug | S3 | Customer | C-01, C-06 | Open |
 | [UAT-026](#uat-026-sign-in-reveals-which-emails-have-accounts) | Sign-in reveals which emails have accounts | Security | S3 | Customer | C-03, C-04 | Fixed in 3a80e15 (repro e2e; journey not re-run) |
@@ -147,13 +147,13 @@ Next free ID: **UAT-086**. Add a row to the index and a section below, in the sa
 | [UAT-038](#uat-038-no-receipt-or-tax-invoice-for-an-order) | No receipt or tax invoice for an order | Gap | S3 | Customer | C-22 | Open |
 | [UAT-039](#uat-039-no-buy-again-from-a-past-order) | No "buy again" from a past order | Gap | S3 | Customer | C-21 | Open |
 | [UAT-040](#uat-040-a-customer-cannot-contact-the-store-about-an-order) | A customer cannot contact the store about an order | Gap | S2 | Customer, Support | C-32 | Open |
-| [UAT-041](#uat-041-a-referral-is-disqualified-silently-for-an-unverified-phone) | A referral is disqualified silently for an unverified phone | Gap | S3 | Customer | C-29, C-30 | Open |
+| [UAT-041](#uat-041-a-referral-is-disqualified-silently-for-an-unverified-phone) | A referral is disqualified silently for an unverified phone | Gap | S3 | Customer | C-29, C-30 | Fixed in 35c6bf7 (repro e2e; journey not re-run) |
 | [UAT-042](#uat-042-return-and-report-refusals-have-no-reason-code) | Return and report refusals have no reason code | API | S4 | Customer, Manager | C-25, C-26 | Open |
-| [UAT-043](#uat-043-staff-cannot-find-an-order-by-number-phone-name-or-date) | Staff cannot find an order by number, phone, name or date | Gap | S2 | Cashier, Support, Manager | CA-02 | Open |
-| [UAT-044](#uat-044-the-cashier-cannot-see-whose-order-it-is) | The cashier cannot see whose order it is | Gap | S3 | Cashier | CA-03, CA-05 | Open |
+| [UAT-043](#uat-043-staff-cannot-find-an-order-by-number-phone-name-or-date) | Staff cannot find an order by number, phone, name or date | Gap | S2 | Cashier, Support, Manager | CA-02 | Fixed in 8f24005 (repro e2e; journey not re-run) |
+| [UAT-044](#uat-044-the-cashier-cannot-see-whose-order-it-is) | The cashier cannot see whose order it is | Gap | S3 | Cashier | CA-03, CA-05 | Fixed in 8f24005 (repro e2e; journey not re-run) |
 | [UAT-045](#uat-045-a-collector-can-record-receiving-their-own-cash) | A collector can record receiving their own cash | Security | S2 | Cashier | CA-06 | Fixed in 07c8e8c (repro e2e; journey not re-run) |
 | [UAT-046](#uat-046-no-walk-in-sale-at-the-shop) | No walk-in sale at the shop | Gap | S2 | Cashier | CA-08 | Open |
-| [UAT-047](#uat-047-the-customer-is-not-told-about-a-failed-delivery-attempt) | The customer is not told about a failed delivery attempt | Gap | S3 | Customer, Rider | R-03 | Open |
+| [UAT-047](#uat-047-the-customer-is-not-told-about-a-failed-delivery-attempt) | The customer is not told about a failed delivery attempt | Gap | S3 | Customer, Rider | R-03 | Fixed in 35c6bf7 (repro e2e; journey not re-run) |
 | [UAT-048](#uat-048-cashier-refusals-do-not-say-what-is-missing) | Cashier refusals do not say what is missing | API | S4 | Cashier | CA-03, CA-04, CA-06, CA-09 | Open |
 | [UAT-049](#uat-049-deleting-a-product-wipes-its-stock-ledger-purchase-lines-and-serials) | Deleting a product wipes its stock ledger, purchase lines and serials | Bug | S1 | Manager, Inventory clerk | M-02 | Fixed in 784b834 (repro e2e; journey not re-run) |
 | [UAT-050](#uat-050-deleting-a-brand-silently-unbrands-its-products) | Deleting a brand silently unbrands its products | Bug | S3 | Manager | M-01 | Fixed in 0215a31 (repro e2e; journey not re-run) |
@@ -165,17 +165,17 @@ Next free ID: **UAT-086**. Add a row to the index and a section below, in the sa
 | [UAT-056](#uat-056-coupon-and-catalogue-refusals-have-no-reason-code) | Coupon and catalogue refusals have no reason code | API | S3 | Customer, Manager | M-02, M-08 | Open |
 | [UAT-057](#uat-057-staff-cannot-see-what-is-low-on-stock-between-digests) | Staff cannot see what is low on stock between digests | Gap | S3 | Manager, Inventory clerk | M-15 | Open |
 | [UAT-058](#uat-058-a-refunded-unit-is-shipped-again) | A refunded unit is shipped again | Bug | S2 | Manager | M-20, M-24 | Fixed in 6e82134 (repro e2e; journey not re-run) |
-| [UAT-059](#uat-059-users-refuses-every-filter) | `users` refuses every filter | Bug | S2 | Support, Manager | M-32, S-03 | Open |
+| [UAT-059](#uat-059-users-refuses-every-filter) | `users` refuses every filter | Bug | S2 | Support, Manager | M-32, S-03 | Fixed in 8ac2c24 (repro e2e; journey not re-run) |
 | [UAT-060](#uat-060-product-reports-count-a-cancelled-paid-order-as-sold) | Product reports count a cancelled paid order as sold | Bug | S3 | Manager | M-33 | Open |
 | [UAT-061](#uat-061-a-town-in-a-delivery-zone-matches-that-name-in-every-region) | A town in a delivery zone matches that name in every region | Gap | S3 | Manager, Customer | M-29 | Open |
 | [UAT-062](#uat-062-a-delivery-closure-can-be-added-for-a-past-date) | A delivery closure can be added for a past date | Bug | S4 | Manager | M-29 | Open |
 | [UAT-063](#uat-063-refund-quantity-refusals-have-no-reason-code) | Refund quantity refusals have no reason code | API | S4 | Manager | M-24 | Open |
 | [UAT-064](#uat-064-an-archived-account-still-signs-in) | An archived account still signs in | Security | S3 | Owner, Customer | O-04 | Fixed in 3a80e15 (repro e2e; journey not re-run) |
 | [UAT-065](#uat-065-maintenance-jobs-are-lost-on-a-database-pool-timeout) | Maintenance jobs are lost on a database pool timeout | Performance | S3 | Owner | O-12 | Open |
-| [UAT-066](#uat-066-the-store-has-no-business-address) | The store has no business address | Gap | S3 | Owner | O-01, O-02 | Open |
-| [UAT-067](#uat-067-a-vat-registered-store-can-clear-its-tin) | A VAT-registered store can clear its TIN | Bug | S4 | Owner | O-02 | Open |
+| [UAT-066](#uat-066-the-store-has-no-business-address) | The store has no business address | Gap | S3 | Owner | O-01, O-02 | Fixed in 8ac2c24 (repro e2e; journey not re-run) |
+| [UAT-067](#uat-067-a-vat-registered-store-can-clear-its-tin) | A VAT-registered store can clear its TIN | Bug | S4 | Owner | O-02 | Fixed in 8ac2c24 (repro e2e; journey not re-run) |
 | [UAT-068](#uat-068-a-one-day-export-is-refused) | A one-day export is refused | API | S4 | Owner, Manager | O-10 | Open |
-| [UAT-069](#uat-069-a-new-store-cannot-get-its-owner-without-500-sample-products) | A new store cannot get its Owner without 500 sample products | Gap | S2 | Owner | O-01 | Open |
+| [UAT-069](#uat-069-a-new-store-cannot-get-its-owner-without-500-sample-products) | A new store cannot get its Owner without 500 sample products | Gap | S2 | Owner | O-01 | Fixed in 8ac2c24 (repro e2e; journey not re-run) |
 | [UAT-070](#uat-070-two-factor-codes-can-be-guessed-without-a-per-account-limit) | Two-factor codes can be guessed without a per-account limit | Security | S2 | Owner, Manager | X-03 | Fixed in 41c6d17 (repro e2e; journey not re-run) |
 | [UAT-071](#uat-071-rate-limits-trust-a-client-sent-x-forwarded-for) | Rate limits trust a client-sent X-Forwarded-For | Security | S3 | All | X-03 | Open |
 | [UAT-072](#uat-072-a-reused-refresh-token-does-not-end-the-session) | A reused refresh token does not end the session | Security | S3 | Customer, staff | X-03 | Open |
@@ -185,9 +185,9 @@ Next free ID: **UAT-086**. Add a row to the index and a section below, in the sa
 | [UAT-076](#uat-076-a-double-submitted-order-answers-cart-is-empty) | A double-submitted order answers "Cart is empty" | API | S4 | Customer | X-06 | Open |
 | [UAT-077](#uat-077-a-refund-with-an-unknown-outcome-stays-sending-forever) | A refund with an unknown outcome stays SENDING forever | Dead end | S2 | Manager, Owner, Customer | X-07 | Fixed in a2e9ad2 (repro e2e; journey not re-run) |
 | [UAT-078](#uat-078-a-returned-shipment-or-a-refund-of-undelivered-units-leaves-the-order-in-fulfilment-forever) | A returned shipment, or a refund of undelivered units, leaves the order in fulfilment forever | Dead end | S2 | Manager, Customer | X-07 | Fixed in 6e82134 (repro e2e; journey not re-run) |
-| [UAT-079](#uat-079-nobody-is-told-to-send-the-refund-of-a-late-payment) | Nobody is told to send the refund of a late payment | Gap | S3 | Manager, Customer | X-07 | Open |
+| [UAT-079](#uat-079-nobody-is-told-to-send-the-refund-of-a-late-payment) | Nobody is told to send the refund of a late payment | Gap | S3 | Manager, Customer | X-07 | Fixed in 5efe5a0 (repro e2e; journey not re-run) |
 | [UAT-080](#uat-080-an-import-can-stay-applying-with-no-way-out) | An import can stay APPLYING with no way out | Dead end | S3 | Owner, Manager, Inventory clerk | X-07 | Open |
-| [UAT-081](#uat-081-customers-and-staff-are-not-told-about-several-events) | Customers and staff are not told about several events | Gap | S2 | Customer, Manager, Owner | X-10 | Open |
+| [UAT-081](#uat-081-customers-and-staff-are-not-told-about-several-events) | Customers and staff are not told about several events | Gap | S2 | Customer, Manager, Owner | X-10 | Fixed in 35c6bf7 (repro e2e; journey not re-run) |
 | [UAT-082](#uat-082-ninety-kinds-of-refusal-have-no-reason-code) | Ninety kinds of refusal have no reason code | API | S3 | All | X-09 | Open |
 | [UAT-083](#uat-083-the-margin-report-is-over-the-cost-limit-above-13-rows) | The margin report is over the cost limit above 13 rows | API | S3 | Owner, Manager | X-08 | Open |
 | [UAT-084](#uat-084-low-stock-alerts-are-used-up-when-nobody-can-receive-them) | Low-stock alerts are used up when nobody can receive them | Bug | S4 | Owner, Inventory clerk | X-07 | Open |
@@ -196,14 +196,14 @@ Next free ID: **UAT-086**. Add a row to the index and a section below, in the sa
 ## Findings
 
 ### UAT-001 Custom staff roles cannot be deleted
-- **Journey:** O-03 · **Persona:** Owner · **Type:** Gap · **Severity:** S3 · **Status:** Open
+- **Journey:** O-03 · **Persona:** Owner · **Type:** Gap · **Severity:** S3 · **Status:** Fixed in 8ac2c24 (repro e2e; journey not re-run)
 - **Steps:** create a custom role, then try to remove it.
 - **Expected:** a `deleteStaffRole` for a role no one holds (audited), so test or obsolete roles can be cleaned up.
 - **Actual:** no operation (`createStaffRole`, `updateStaffRole` exist); each console e2e run of the staff screens leaves a `CONSOLE_C9A_<n>` role behind.
 - **Evidence:** schema.
 
 ### UAT-002 Storefront taxonomy reads are public in some forms and not others
-- **Journey:** G-02 · **Persona:** Guest · **Type:** Bug · **Severity:** S3 · **Status:** Open
+- **Journey:** G-02 · **Persona:** Guest · **Type:** Bug · **Severity:** S3 · **Status:** Fixed in 400a1d7 (repro e2e; journey not re-run)
 - **Steps:** call `tags`, `tag`, `subCategories`, `subCategory`, `category(id)` and `categories`, `categoryBySlug`, `subCategoryBySlug`, `brands`, `brand`, `brandBySlug` anonymously.
 - **Expected:** one rule for storefront taxonomy (all public, as the slug forms are).
 - **Actual:** the first group gives `UNAUTHENTICATED`, the second answers. The docs say tags are for signed-in users, so that part may be intended, but `category(id)` needing sign-in while `categories` and `categoryBySlug` are public looks accidental.
@@ -218,7 +218,7 @@ Next free ID: **UAT-086**. Add a row to the index and a section below, in the sa
 - **Evidence:** request `abe0f06c-6891-4a8c-9d52-f4a8a24500f5`; still refused 2026-12-15 (cost 3431, request `d6ead14c-4416-4e4f-81e5-a6a57df7e570`, G-07).
 
 ### UAT-004 No payments-by-order read
-- **Journey:** M-21 · **Persona:** Manager, Support · **Type:** Gap · **Severity:** S2 · **Status:** Open
+- **Journey:** M-21 · **Persona:** Manager, Support · **Type:** Gap · **Severity:** S2 · **Status:** Fixed in 5efe5a0 (repro e2e; journey not re-run)
 - **Expected:** staff see an order's payment attempts on the order (`Order.payments` for staff, or `payments(orderId)`).
 - **Actual:** no field or query; the console filters `getUserPayment(userId)` client-side, which needs `payment.view` and cannot show a guest order's payments at all.
 - **Evidence:** schema.
@@ -244,18 +244,18 @@ Next free ID: **UAT-086**. Add a row to the index and a section below, in the sa
 - **Actual:** `CONFLICT` without `reason` (read in `src/payment/cash/cash.service.ts` near line 97, not exercised).
 
 ### UAT-008 A customer cannot see the refund on their return
-- **Journey:** C-25 · **Persona:** Customer · **Type:** Gap · **Severity:** S3 · **Status:** Open
+- **Journey:** C-25 · **Persona:** Customer · **Type:** Gap · **Severity:** S3 · **Status:** Fixed in 5efe5a0 (repro e2e; journey not re-run)
 - **Expected:** the return shows its refund (amount, status, when), as shops show "refund issued" on the return.
 - **Actual:** `CustomerReturn` has no refund; it is visible only through `Order.refunds`.
 - **C-25 (2026-12-15):** return of 1 cable on #10165 refunded GHS 59.00 (cash, PROCESSED): `myReturns` shows REFUNDED and the lines only; `order.refunds` shows the amount with `reasonLabel` "Returned items" but nothing links it to the return. Requests `4f3aee96-180b-4c54-8599-2b74e80e1597` (myReturns), `049200bf-d558-43b0-b346-6c9983c017be` (order refunds).
 
 ### UAT-009 `userOrders` has no paging
-- **Journey:** C-21 · **Persona:** Customer · **Type:** Performance · **Severity:** S3 · **Status:** Open
+- **Journey:** C-21 · **Persona:** Customer · **Type:** Performance · **Severity:** S3 · **Status:** Fixed in 8f24005 (repro e2e; journey not re-run)
 - **Expected:** order history pages like the other lists.
 - **Actual:** `userOrders` returns every order at once; slows down and grows without bound for regular customers.
 
 ### UAT-010 No query reads the audit log
-- **Journey:** O-11 · **Persona:** Owner · **Type:** Gap · **Severity:** S2 · **Status:** Open
+- **Journey:** O-11 · **Persona:** Owner · **Type:** Gap · **Severity:** S2 · **Status:** Fixed in 8ac2c24 (repro e2e; journey not re-run)
 - **Expected:** staff with a suitable permission list audit entries (entity, action, actor, time, details), so an Owner can answer "who changed this price / refunded this order".
 - **Actual:** many mutations write `AuditLog` rows, but no query returns them.
 
@@ -276,7 +276,7 @@ Next free ID: **UAT-086**. Add a row to the index and a section below, in the sa
 | Referral reward | The reward needs the referee's phone verified (SMS). With Paystack test keys the first order can complete (C-30: #10166 paid by card, COMPLETED, referral DISQUALIFIED `PHONE_NOT_VERIFIED`), so only the REWARDED path stays blocked | `settleOrder` → Referral REWARDED |
 
 ### UAT-012 Products cannot be sorted by price, rating or popularity
-- **Journey:** G-04 · **Persona:** Guest, Customer · **Type:** Gap · **Severity:** S2 · **Status:** Open
+- **Journey:** G-04 · **Persona:** Guest, Customer · **Type:** Gap · **Severity:** S2 · **Status:** Fixed in 61851a6 (repro e2e; journey not re-run)
 - **Steps:** `products(sortArgs: { sortBy })` on any listing or search.
 - **Expected:** "Price: low to high / high to low", "Top rated" and "Best selling" (or "Popular"), the sorts every shop offers on a listing.
 - **Actual:** `ProductSortField` has only CREATED_AT, NAME, RELEVANCE, UPDATED_AT. A shopper on a budget cannot order phones by price; `Product.rating` exists but cannot be sorted on.
@@ -284,7 +284,7 @@ Next free ID: **UAT-086**. Add a row to the index and a section below, in the sa
 - **Evidence:** schema 2026-12-15.
 
 ### UAT-013 A guest order cannot be found without its link
-- **Journey:** G-10 · **Persona:** Guest, Support · **Type:** Dead end · **Severity:** S2 · **Status:** Open
+- **Journey:** G-10 · **Persona:** Guest, Support · **Type:** Dead end · **Severity:** S2 · **Status:** Fixed in 35c6bf7 (repro e2e; journey not re-run)
 - **Steps:** place a guest order; lose the SMS/email with the `guest-order#token=` link; try to see the order or pay for it later.
 - **Expected:** a "track your order" form (order number + the phone or email used), or staff can resend the link.
 - **Actual:** `guestOrder(orderAccessToken)` is the only way in, and no operation resends the link (the schema has no guest lookup, CLAUDE.md: "No guest tracking lookup"). An unpaid online guest order then expires with nobody able to finish paying; a paid one can be tracked only by phoning the shop, whose staff cannot send the link either.
@@ -341,21 +341,21 @@ Next free ID: **UAT-086**. Add a row to the index and a section below, in the sa
 - **Evidence:** order #10159 (repeat call), request `06ea858c-5b4a-4573-a0c6-37a41607a896` (FAILED attempt). Likely cause: the already-settled path of `settleAttempt` returns the record without the order relation (`WITH_ORDER` is only on the update path).
 
 ### UAT-021 The example Paystack callback URL is a 404
-- **Journey:** C-18 · **Persona:** Customer, Guest · **Type:** Bug · **Severity:** S3 · **Status:** Open
+- **Journey:** C-18 · **Persona:** Customer, Guest · **Type:** Bug · **Severity:** S3 · **Status:** Fixed in 5efe5a0 (repro e2e; journey not re-run)
 - **Steps:** set the Paystack test key with `.env.example`'s `PAYSTACK_CALLBACK_URL=http://localhost:3000/payment/callback`; pay on Paystack.
 - **Expected:** Paystack sends the customer back to a page that verifies the payment and shows the order (the storefront's callback page).
 - **Actual:** the customer lands on the API, which has no such route: a JSON 404 page. The payment is only settled later by the webhook or the 15-minute sweep. The callback should default to `FRONTEND_URL` + a documented path (and the per-store config should say the same).
 - **Evidence:** orders #10157, #10159 (browser on `localhost:3000/payment/callback?trxref=…&reference=…` → 404).
 
 ### UAT-022 `POST /payment/initialize` returns the raw order row
-- **Journey:** C-18 · **Persona:** Customer · **Type:** API · **Severity:** S4 · **Status:** Open
+- **Journey:** C-18 · **Persona:** Customer · **Type:** API · **Severity:** S4 · **Status:** Fixed in 5efe5a0 (repro e2e; journey not re-run)
 - **Steps:** `POST /payment/initialize` for an online order.
 - **Expected:** the authorization URL, reference and a documented payment shape (money as `{ amount: "59.00", currency }`).
 - **Actual:** the response embeds the whole database order row, internal columns included (`stockLocationId`, `codPhone`, `deleted`, …), and the amount as `"59"`. Internal fields leak to the customer and the shape follows the table, not the API.
 - **Evidence:** order #10157 initialize response (2026-12-15 08:02 UTC).
 
 ### UAT-023 A refunded payment still shows CAPTURED to the customer
-- **Journey:** C-18 · **Persona:** Customer · **Type:** Gap · **Severity:** S3 · **Status:** Open
+- **Journey:** C-18 · **Persona:** Customer · **Type:** Gap · **Severity:** S3 · **Status:** Fixed in 5efe5a0 (repro e2e; journey not re-run)
 - **Steps:** staff refund an online order fully through Paystack (two `refundOrder` calls, GHS 20 + 39; both PROCESSED with a Paystack reference); the customer reads `getMyPayments`.
 - **Expected:** the payment shows it was refunded (status or refunded amount), like `Order.paymentStatus` does (REFUNDED).
 - **Actual:** `getMyPayments` still says `status: CAPTURED`, amount 59.00, no refund. Related: UAT-008 (no refund on the customer's return).
@@ -479,7 +479,7 @@ Next free ID: **UAT-086**. Add a row to the index and a section below, in the sa
 - **Actual:** no contact, ticket or message operation exists. The store's public `supportEmail`/`supportPhone` are the only route, outside the system, with nothing linking a message to the order or recording the answer. The Support role has review and Q&A moderation but nothing to answer customers with.
 
 ### UAT-041 A referral is disqualified silently for an unverified phone
-- **Journeys:** C-29, C-30 · **Persona:** Customer · **Type:** Gap · **Severity:** S3 · **Status:** Open
+- **Journeys:** C-29, C-30 · **Persona:** Customer · **Type:** Gap · **Severity:** S3 · **Status:** Fixed in 35c6bf7 (repro e2e; journey not re-run)
 - **Steps:** sign up with kwabena's referral code, never verify the phone, place and complete a first order (#10166, Paystack card, pickup).
 - **Expected:** the new customer is told before their first order that the reward needs a verified phone, and both sides can see what happened to the referral and why.
 - **Actual:** the referral becomes DISQUALIFIED `PHONE_NOT_VERIFIED` at completion, for good (verifying the phone afterwards does not help). The referee's `myReferrals` shows only `referredBy: "Kwabena"` (no status or condition); the referrer sees `status: DISQUALIFIED` without the reason; only staff (`customerReferrals`) see `disqualifiedReason`. Nothing in `applyReferralCode`, `signUp` or `checkoutQuote` mentions the condition.
@@ -491,14 +491,14 @@ Next free ID: **UAT-086**. Add a row to the index and a section below, in the sa
 - **Actual:** `BAD_REQUEST` with a message only for: a return line with reason OTHER and no note (`c1754978-9870-4f1e-92c1-50629c70b716`), an exchange without the wanted variant (`a1d10988-ea20-4d54-a633-f66a89af478f`), receiving more units than returned (`ec7c7fd5-67e2-4ffa-9017-8d58c80463ab`), restock + write-off not adding up (`65ddf15f-5707-4b7f-937c-bec7eb20b1d3`), reporting your own review (`9dbba9c9-a520-4447-8a8e-239cfa8b3e97`); a second refund of a refunded return is `CONFLICT` without reason (`1fc5bebf-0da6-4b72-9efd-b7fd692c54c3`).
 
 ### UAT-043 Staff cannot find an order by number, phone, name or date
-- **Journey:** CA-02 · **Persona:** Cashier, Support, Manager · **Type:** Gap · **Severity:** S2 · **Status:** Open
+- **Journey:** CA-02 · **Persona:** Cashier, Support, Manager · **Type:** Gap · **Severity:** S2 · **Status:** Fixed in 8f24005 (repro e2e; journey not re-run)
 - **Steps:** a customer at the counter says "order 10170" or gives their phone number.
 - **Expected:** staff search orders by order number, customer phone, name or email and filter by date, fulfilment type and payment method.
 - **Actual:** `orders(first, after, status)` filters by status only, newest first, at most 100 a page; `viewOrder(id)` needs the internal id. Staff page through the list until they spot the number. (`serialUnitLookup` finds an order by serial; nothing finds one by its number.)
 - **Evidence:** `73bc91be-4335-42f4-b7c6-2e14df4914db` (8 CONFIRMED orders listed, no search argument), `6f64da3f-c0c0-4d22-aeda-495f206fddb1` (first 101 refused).
 
 ### UAT-044 The cashier cannot see whose order it is
-- **Journeys:** CA-03, CA-05 · **Persona:** Cashier · **Type:** Gap · **Severity:** S3 · **Status:** Open
+- **Journeys:** CA-03, CA-05 · **Persona:** Cashier · **Type:** Gap · **Severity:** S3 · **Status:** Fixed in 8f24005 (repro e2e; journey not re-run)
 - **Steps:** as the Cashier, `viewOrder` for adwoa's pickup order #10170.
 - **Expected:** the name of the person the goods are for (the pickup point asks customers to "bring your order number and a photo ID"), with the phone.
 - **Actual:** `contactName` is null on signed-in customers' orders (it is set only for guests) and `Order.user` needs `user.view`, so the Cashier sees the phone number alone and cannot check the ID against a name. For deliveries the address snapshot carries a recipient name; pickups have none.
@@ -517,7 +517,7 @@ Next free ID: **UAT-086**. Add a row to the index and a section below, in the sa
 - **Actual:** no staff order creation exists; `createOrder` is the customer's own checkout. A walk-in customer must create an account (or a guest cart, which needs an SMS code), order for pickup and wait while the cashier ships it to themselves: four shipment calls and `recordCodPayment`. Shop stock sold over the counter can only be taken off with a manual adjustment, which loses the sale.
 
 ### UAT-047 The customer is not told about a failed delivery attempt
-- **Journey:** R-03 · **Persona:** Customer, Rider · **Type:** Gap · **Severity:** S3 · **Status:** Open
+- **Journey:** R-03 · **Persona:** Customer, Rider · **Type:** Gap · **Severity:** S3 · **Status:** Fixed in 35c6bf7 (repro e2e; journey not re-run)
 - **Steps:** rider1 starts #10169, `failMyDelivery` ("customer not reachable"), starts it again.
 - **Expected:** the customer gets an SMS/in-app message that the rider could not deliver, why, and what happens next (another attempt, call the store).
 - **Actual:** tracking shows FAILED_DELIVERY without the reason; the feed shows "Out for delivery" twice and nothing in between; no SMS or email is sent for FAILED_DELIVERY.
@@ -586,7 +586,7 @@ Next free ID: **UAT-086**. Add a row to the index and a section below, in the sa
 - **Actual:** the shipment holds Black ×1 **and White ×1** (`343fc882-7784-455a-bf6d-1a9c20fc8a1f`), and it went on to DELIVERED: the customer got the White kettle and its money back. `unshippedQuantities` in `src/order/shipment-allocation.ts` subtracts shipped units only, never refunded ones, while order completion already counts refunded units as done. The `ShipmentItem_within_order` trigger checks the ordered quantity only.
 
 ### UAT-059 `users` refuses every filter
-- **Journeys:** M-32, S-03 · **Persona:** Support, Manager · **Type:** Bug · **Severity:** S2 · **Status:** Open
+- **Journeys:** M-32, S-03 · **Persona:** Support, Manager · **Type:** Bug · **Severity:** S2 · **Status:** Fixed in 8ac2c24 (repro e2e; journey not re-run)
 - **Steps:** `users(filter: { first: 3, email: "adwoa" })`, then the same with `name`, `phoneNumber` or `isActive`.
 - **Expected:** the customers matching, as the schema documents ("partial match, case-insensitive" for email and name, exact phone).
 - **Actual:** `BAD_USER_INPUT` "property email should not exist" (`2922d884-12e4-42ad-8d04-9495f0396940`), "property name should not exist" (`ff626608-4e41-484f-8fe2-6eb4e0b8bf1f`), "property phoneNumber should not exist" (`1996809d-01a3-493f-9d82-42f9e2fb1928`), "property isActive should not exist" (`7d78ddec-bce5-458b-b552-3dd5536cfd3f`). The fields of `src/users/dto/user-paginate.args.ts` have `@Field` but no class-validator decorator, so the whitelisting `ValidationPipe` rejects them. Support can find a customer only by their exact email (`userByEmail`, whose `orders` then lists their orders); a caller who gives a phone number or name cannot be found (see also UAT-043).
@@ -627,12 +627,12 @@ Next free ID: **UAT-086**. Add a row to the index and a section below, in the sa
 - **Actual:** `analytics.rollup` (08:15 UTC), `payments.sweep` and `payments.diff-previous-day` failed with "Transaction API error: Unable to start a transaction in the given time" after 1 of 1 attempts (repeatable jobs get a single attempt). `retryFailedJob` re-ran the rollup fine (`e418a156-1c9f-404a-bc24-a42fba568a12`), so the work was possible; only the pool was busy. No alert fires on a failed maintenance job, so nobody learns of it without looking.
 
 ### UAT-066 The store has no business address
-- **Journeys:** O-01, O-02 · **Persona:** Owner · **Type:** Gap · **Severity:** S3 · **Status:** Open
+- **Journeys:** O-01, O-02 · **Persona:** Owner · **Type:** Gap · **Severity:** S3 · **Status:** Fixed in 8ac2c24 (repro e2e; journey not re-run)
 - **Expected:** the store's postal address (and GhanaPost GPS) alongside its legal name and TIN, for invoices, receipts, emails and the contact page; a logo for emails.
 - **Actual:** `StoreSettings` has legal and trading name, TIN, VAT flag, support email and phone, return window, reminder delay; no address or logo, and `currency` is fixed (GHS). A Ghana VAT invoice needs the supplier's address (see UAT-038).
 
 ### UAT-067 A VAT-registered store can clear its TIN
-- **Journey:** O-02 · **Persona:** Owner · **Type:** Bug · **Severity:** S4 · **Status:** Open
+- **Journey:** O-02 · **Persona:** Owner · **Type:** Bug · **Severity:** S4 · **Status:** Fixed in 8ac2c24 (repro e2e; journey not re-run)
 - **Steps:** `updateStoreSettings({ vatRegistered: true, tin: null })`.
 - **Expected:** `BAD_REQUEST`: a VAT-registered business has a TIN.
 - **Actual:** accepted (`c7070fbf-f685-4e5f-80d6-6857fc662f88`); the setting was put back at once.
@@ -644,7 +644,7 @@ Next free ID: **UAT-086**. Add a row to the index and a section below, in the sa
 - **Actual:** `400` "from must be before to"; it works with `to=2026-12-16`. Without dates the message is "from must be a valid ISO 8601 date string" (`003b47b4-d62f-4e54-b429-64a5d2079e91`). Reports and exports use different range conventions.
 
 ### UAT-069 A new store cannot get its Owner without 500 sample products
-- **Journey:** O-01 · **Persona:** Owner · **Type:** Gap · **Severity:** S2 · **Status:** Open
+- **Journey:** O-01 · **Persona:** Owner · **Type:** Gap · **Severity:** S2 · **Status:** Fixed in 8ac2c24 (repro e2e; journey not re-run)
 - **Steps:** on an empty database (`emma_uat_fresh`, 2026-12-15) run the migrations and the documented seed (`npx prisma db seed` with `SUPER_ADMIN_EMAIL` / `SUPER_ADMIN_PASSWORD`), then set the store up as its Owner and sell.
 - **Expected:** a way to create the first Owner of a real store on its own (a bootstrap command or a first-run sign-up), leaving the catalogue empty; sample data only on request.
 - **Actual:** `prisma/seeders/main.ts` is the only path to the first Owner and always also creates 10 brands, 11 categories with subcategories and 500 **PUBLISHED** faker products, each with stock up to 1,000 units at the default location and placeholder images, so a store launched this way sells invented goods until someone removes them. The Owner is named "Super Admin" with the email not verified. The rest of O-01 works from an empty database: store details, VAT 15% + NHIL 2.5%, a Greater Accra zone with a rate, a pickup point with hours, a category, a product, a Manager account, then a customer signs up, places order #10001 (GHS 377.50) and pays on Paystack's test checkout; `verifyPayment` makes it CAPTURED and the order CONFIRMED (`09c50e45-0391-4716-9cba-38da566c3334`).
@@ -715,7 +715,7 @@ Next free ID: **UAT-086**. Add a row to the index and a section below, in the sa
 - **Knock-on:** no loyalty points are earned, the referral stays PENDING and the goods are off the books until someone records a FOUND adjustment. The only way out today is a hack: create a shipment of leftover units, then cancel it.
 
 ### UAT-079 Nobody is told to send the refund of a late payment
-- **Journey:** X-07 · **Persona:** Manager, Customer · **Type:** Gap · **Severity:** S3 · **Status:** Open
+- **Journey:** X-07 · **Persona:** Manager, Customer · **Type:** Gap · **Severity:** S3 · **Status:** Fixed in 5efe5a0 (repro e2e; journey not re-run)
 - **Steps:** a payment is captured after its order was cancelled or expired (or is otherwise not accepted).
 - **Expected:** the refund is sent automatically, or staff get an alert and a work queue.
 - **Actual:** the order moves to PAYMENT_REVIEW and a PENDING auto-refund is created (`payment.repository.ts:495-515`). The only trace is a warning in the log (`payment.service.ts:358`): no outbox event, no email, no staff list beyond filtering `refunds(status: PENDING)`. Until someone runs `processPendingRefund`, the customer's money stays held and the order stays in review. The same applies to the PENDING refund a paid order's cancellation records.
@@ -732,7 +732,7 @@ Next free ID: **UAT-086**. Add a row to the index and a section below, in the sa
 - **Evidence:** read in code; not reproduced live.
 
 ### UAT-081 Customers and staff are not told about several events
-- **Journey:** X-10 · **Persona:** Customer, Manager, Owner · **Type:** Gap · **Severity:** S2 · **Status:** Open
+- **Journey:** X-10 · **Persona:** Customer, Manager, Owner · **Type:** Gap · **Severity:** S2 · **Status:** Fixed in 35c6bf7 (repro e2e; journey not re-run)
 - **Steps:** cancel an order (customer or staff), let an online order expire, approve or reject a return, answer a question, reply to a review, change a password or MFA, let points near expiry, open a dispute, record a short remittance.
 - **Expected:** what a shop sends: a cancellation or expiry email/SMS (with the refund, if any), the return decision, a notice when a question is answered, a security notice to the account, a points-expiry reminder, and an alert to staff for disputes and cash shortfalls.
 - **Actual:** the sender (`notification-sender.ts`) emails order status only for COMPLETED (`EMAILED_ORDER_STATUSES`).
