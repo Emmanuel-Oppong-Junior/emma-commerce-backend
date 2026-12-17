@@ -1,5 +1,5 @@
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { Brand, Category, Prisma, Product, SubCategory, Tag } from '../generated/prisma/client';
+import { Brand, Category, Prisma, Product, ProductStatus, SubCategory, Tag } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { PriceChangeOrigin } from '../price-history/price-change';
 import { insertRepricedChanges } from '../price-history/price-history.repository';
@@ -89,6 +89,18 @@ export class ProductsRepository {
   }
 
   /** The products with these ids, in no particular order. */
+  /** Moves the product from `from` to `to`; null when its status is no longer `from`. */
+  async moveStatus(
+    tx: Prisma.TransactionClient,
+    id: string,
+    from: ProductStatus,
+    to: ProductStatus,
+    publishedAt: Date | null,
+  ): Promise<Product | null> {
+    const { count } = await tx.product.updateMany({ where: { id, status: from }, data: { status: to, publishedAt } });
+    return count === 1 ? tx.product.findUniqueOrThrow({ where: { id } }) : null;
+  }
+
   async findManyByIds(ids: string[], select?: Prisma.ProductSelect): Promise<Product[]> {
     if (ids.length === 0) return [];
     const queryOptions: Prisma.ProductFindManyArgs = { where: { id: { in: ids } } };

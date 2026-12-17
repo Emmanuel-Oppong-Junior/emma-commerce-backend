@@ -8,6 +8,7 @@ import { ProductTypesLoader } from '../product-types/product-types.loader';
 import { CreateProductInput } from './dto/create-product.input';
 import { UpdateProductInput } from './dto/update-product.input';
 import { ProductFilterArgs } from './dto/product-filter.args';
+import { ProductStatusEnum } from './enums/product.enum';
 import { Product } from './entities/product.entity';
 import { PaginationArgs } from '../commons/dto/paginate.args';
 import { Prisma } from '../generated/prisma/client';
@@ -21,8 +22,7 @@ const mockProductsService = {
   findPublishedById: jest.fn(),
   update: jest.fn(),
   remove: jest.fn(),
-  archiveProduct: jest.fn(),
-  restoreProduct: jest.fn(),
+  setStatus: jest.fn(),
 };
 const mockVariantSummaryLoaderFn = jest.fn();
 const mockVariantSummaryLoader = { loader: { load: mockVariantSummaryLoaderFn } };
@@ -32,7 +32,7 @@ const mockProduct = {
   id: 'prod1',
   name: 'T-Shirt',
   categoryId: 'cat1',
-  isActive: true,
+  status: 'PUBLISHED',
   images: [],
 };
 jest.mock('../commons/useful-functions', () => ({
@@ -68,7 +68,7 @@ describe('ProductsResolver', () => {
         variants: [{ basePrice: new Decimal('19.99'), quantity: 100 }],
         isTaxable: false,
         categoryId: 'cat1',
-        isActive: true,
+        status: ProductStatusEnum.PUBLISHED,
       };
       const product: Product = { id: 'prod1', ...input, images: [] } as unknown as Product;
       mockProductsService.create.mockResolvedValue(product);
@@ -109,22 +109,13 @@ describe('ProductsResolver', () => {
     });
   });
 
-  describe('archiveProduct', () => {
-    it('should archive a product', async () => {
-      const product: Product = { ...mockProduct, isActive: false } as unknown as Product;
-      mockProductsService.archiveProduct.mockResolvedValue(product);
-      const result = await resolver.archiveProduct('admin1', 'prod1');
-      expect(service.archiveProduct).toHaveBeenCalledWith('prod1', 'admin1');
+  describe('setProductStatus', () => {
+    it('moves the product to the status given', async () => {
+      const product: Product = { ...mockProduct, status: 'ARCHIVED' } as unknown as Product;
+      mockProductsService.setStatus.mockResolvedValue(product);
+      const result = await resolver.setProductStatus('admin1', 'prod1', ProductStatusEnum.ARCHIVED);
+      expect(service.setStatus).toHaveBeenCalledWith('prod1', 'ARCHIVED', 'admin1');
       expect(result).toEqual(product);
-    });
-  });
-
-  describe('restoreProduct', () => {
-    it('should restore a product', async () => {
-      mockProductsService.restoreProduct.mockResolvedValue(mockProduct);
-      const result = await resolver.restoreProduct('admin1', 'prod1');
-      expect(service.restoreProduct).toHaveBeenCalledWith('prod1', 'admin1');
-      expect(result).toEqual(mockProduct);
     });
   });
   describe('findAll', () => {
@@ -167,7 +158,7 @@ describe('ProductsResolver', () => {
 
   describe('adminFindAll', () => {
     it('lists products in any status for admins', async () => {
-      const filter: ProductFilterArgs = { isActive: false };
+      const filter: ProductFilterArgs = { status: ProductStatusEnum.ARCHIVED };
       mockProductsService.findAll.mockResolvedValue({ edges: [], pageInfo: {} });
 
       await resolver.adminFindAll({ first: 5 }, filter);

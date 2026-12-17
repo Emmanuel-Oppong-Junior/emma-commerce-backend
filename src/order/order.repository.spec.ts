@@ -408,7 +408,7 @@ describe('OrdersRepository', () => {
       const [sql, variantId] = mockTx.$queryRaw.mock.calls[0] as [TemplateStringsArray, string];
       const query = sql.join('?');
       expect(variantId).toBe('var1');
-      expect(query).toContain(`v."isActive" AND p."isActive" AND p.status = 'PUBLISHED'`);
+      expect(query).toContain(`v."isActive" AND p.status = 'PUBLISHED'`);
       expect(query).toContain('FOR SHARE OF v, p');
     });
 

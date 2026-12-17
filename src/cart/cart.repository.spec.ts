@@ -20,7 +20,7 @@ const mockVariant = {
   price: new Prisma.Decimal(50),
   quantity: 10,
   isActive: true,
-  product: { id: 'prod1', name: 'T-Shirt', isActive: true, status: 'PUBLISHED' },
+  product: { id: 'prod1', name: 'T-Shirt', status: 'PUBLISHED' },
 } as unknown as Variant & { product: Product };
 
 const mockCartItem = {

@@ -333,7 +333,6 @@ describe('Orders (e2e)', () => {
           currency: 'USD',
           variants: { create: { id: 'e2e_var_usd', sku: 'E2E-CAM-USD', price: 50, basePrice: 50 } },
           images: [],
-          isActive: true,
           status: 'PUBLISHED',
           categoryId: 'seed_cat',
           brandId: 'seed_brand',

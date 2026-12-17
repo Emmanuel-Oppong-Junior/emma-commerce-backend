@@ -230,7 +230,7 @@ describe('ReturnsService', () => {
           sku: 'KET-2',
           price: new Prisma.Decimal(110),
           isActive: true,
-          product: { name: 'Kettle', isActive: true, status: 'PUBLISHED' },
+          product: { name: 'Kettle', status: 'PUBLISHED' },
         },
       ]);
 
@@ -501,7 +501,7 @@ describe('ReturnsService', () => {
       optionValues: { colour: 'Red' },
       price: new Prisma.Decimal(100),
       isActive: true,
-      product: { name: 'Kettle', isActive: true, status: 'PUBLISHED' },
+      product: { name: 'Kettle', status: 'PUBLISHED' },
     };
 
     beforeEach(() => {

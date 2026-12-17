@@ -3,11 +3,12 @@ import { Field, InputType, OmitType, PartialType } from '@nestjs/graphql';
 import { IsBoolean, IsOptional } from 'class-validator';
 import { PriceChangeReasonField } from '../../price-history/dto/price-change-reason.field';
 
-// Variants are managed with createVariant/updateVariant/deleteVariant, and their stock through restock/adjust.
-// The flags are redeclared without the create defaults: an omitted flag must leave the product as it is.
+// Variants are managed with createVariant/updateVariant/deleteVariant, and their stock through restock/adjust; the
+// status through setProductStatus (its machine). isTaxable is redeclared without the create default: an omitted flag
+// must leave the product as it is.
 @InputType()
 export class UpdateProductInput extends PartialType(
-  OmitType(CreateProductInput, ['variants', 'isActive', 'isTaxable'] as const),
+  OmitType(CreateProductInput, ['variants', 'status', 'isTaxable'] as const),
 ) {
   @Field(() => Boolean, {
     nullable: true,
@@ -16,11 +17,6 @@ export class UpdateProductInput extends PartialType(
   @IsOptional()
   @IsBoolean()
   isTaxable?: boolean;
-
-  @Field(() => Boolean, { nullable: true, description: 'Whether the product is visible to customers' })
-  @IsOptional()
-  @IsBoolean()
-  isActive?: boolean;
 
   @PriceChangeReasonField()
   priceChangeReason?: string;

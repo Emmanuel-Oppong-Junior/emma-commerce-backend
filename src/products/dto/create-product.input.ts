@@ -82,11 +82,11 @@ export class CreateProductInput extends SeoFieldsInput {
   @IsEnum(CurrencyEnum, { message: 'currency must be a valid Currency value' })
   currency?: CurrencyEnum;
 
-  @Field(() => Boolean, { description: 'Whether the product is visible to customers', defaultValue: false })
-  @IsBoolean()
-  isActive: boolean = false;
-
-  @Field(() => ProductStatusEnum, { nullable: true, description: 'Publishing lifecycle status (defaults to DRAFT)' })
+  @Field(() => ProductStatusEnum, {
+    nullable: true,
+    description:
+      'DRAFT (default, not on the shop) or PUBLISHED (on the shop); later changes go through setProductStatus',
+  })
   @IsOptional()
   @IsEnum(ProductStatusEnum, { message: 'status must be a valid ProductStatus value' })
   status?: ProductStatusEnum;

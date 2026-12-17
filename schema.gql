@@ -428,7 +428,7 @@ type Brand {
   """HTTPS URL of the image shown when the page is shared"""
   ogImageUrl: String
 
-  """Active, PUBLISHED products only"""
+  """PUBLISHED products only"""
   products(
     """Maximum number of products to return (1–100), newest first"""
     first: Int! = 20
@@ -598,7 +598,7 @@ type Category {
   """HTTPS URL of the image shown when the page is shared"""
   ogImageUrl: String
 
-  """Active, PUBLISHED products only"""
+  """PUBLISHED products only"""
   products(
     """Maximum number of products to return (1–100), newest first"""
     first: Int! = 20
@@ -1806,9 +1806,6 @@ input CreateProductInput {
   """HTTPS URLs to product images (max 10)"""
   images: [String!]
 
-  """Whether the product is visible to customers"""
-  isActive: Boolean! = false
-
   """Perishable goods (defaults to false)"""
   isPerishable: Boolean
 
@@ -1854,7 +1851,9 @@ input CreateProductInput {
   """
   slug: String
 
-  """Publishing lifecycle status (defaults to DRAFT)"""
+  """
+  DRAFT (default, not on the shop) or PUBLISHED (on the shop); later changes go through setProductStatus
+  """
   status: ProductStatus
 
   """ID of the subcategory"""
@@ -3497,7 +3496,6 @@ type Mutation {
   Approve a SUBMITTED stock-take: every non-zero variance becomes a STOCK_TAKE adjustment
   """
   approveStockTake(id: ID!): StockTake!
-  archiveProduct(productId: String!): Product!
 
   """Archive (soft delete) a user"""
   archiveUser(id: String!): User!
@@ -4090,7 +4088,6 @@ type Mutation {
   """
   restockVariant(input: RestockVariantInput!): StockMovement!
   restorePayment(id: String!): Payment!
-  restoreProduct(productId: String!): Product!
 
   """
   Send a failed job back to the queue with its attempts reset (super admin only; audited)
@@ -4131,6 +4128,11 @@ type Mutation {
   Admin: set variants' prices in a price list; each entry replaces the variant's entry and tiers
   """
   setPriceListEntries(input: SetPriceListEntriesInput!): PriceList!
+
+  """
+  Moves a product between DRAFT, PUBLISHED and ARCHIVED; only PUBLISHED products are on the shop. Allowed: DRAFT -> PUBLISHED | ARCHIVED, PUBLISHED -> DRAFT | ARCHIVED, ARCHIVED -> DRAFT (CONFLICT + PRODUCT_STATUS_TRANSITION_REFUSED otherwise). publishedAt is set the first time it is published.
+  """
+  setProductStatus(productId: String!, status: ProductStatus!): Product!
 
   """
   Sets whether a product type's products can be returned and its return window (system types too)
@@ -5346,9 +5348,6 @@ type Product {
   """Whether an active variant has stock"""
   inStock: Boolean!
 
-  """Whether the product is visible to customers"""
-  isActive: Boolean!
-
   """Perishable goods (expiry tracking comes with the inventory ledger)"""
   isPerishable: Boolean!
 
@@ -5378,7 +5377,7 @@ type Product {
   """ID of the product type"""
   productTypeId: ID!
 
-  """When the product was published"""
+  """When the product was first published"""
   publishedAt: DateTime
 
   """Rating over the published reviews"""
@@ -5410,8 +5409,10 @@ type Product {
   """URL key, unique per kind (see resolveSlug for old slugs)"""
   slug: String!
 
-  """Publishing lifecycle status"""
-  status: ProductStatus
+  """
+  DRAFT and ARCHIVED products are off the shop; only PUBLISHED ones are visible to customers
+  """
+  status: ProductStatus!
   subcategory: SubCategory
   subcategoryId: String
   tags: [Tag!]
@@ -5505,11 +5506,6 @@ input ProductFilterArgs {
   inStock: Boolean
 
   """
-  Admin queries only: filter by active status; absent or null matches active and archived products
-  """
-  isActive: Boolean
-
-  """
   Maximum price (inclusive) of an active variant, on its stored selling price (see priceMin)
   """
   priceMax: Decimal
@@ -5528,7 +5524,7 @@ input ProductFilterArgs {
   search: String
 
   """
-  Filter by publishing status (admin queries only; public queries always return PUBLISHED)
+  Admin queries only: products in this status (absent: every status); public queries always return PUBLISHED
   """
   status: ProductStatus
 
@@ -6100,7 +6096,7 @@ type Query {
   adminProduct(productId: String!): Product
 
   """
-  Admin: all products in any status, including DRAFT, ARCHIVED and inactive
+  Admin: products in every status (DRAFT, PUBLISHED, ARCHIVED); filterArgs.status narrows to one
   """
   adminProducts(filterArgs: ProductFilterArgs, paginationArgs: PaginationArgs, sortArgs: ProductSortArgs): ProductConnection!
 
@@ -6564,11 +6560,11 @@ type Query {
   """Admin: price lists, newest first"""
   priceLists(isActive: Boolean): [PriceList!]!
 
-  """Public catalogue: null unless the product is active and PUBLISHED"""
+  """Public catalogue: null unless the product is PUBLISHED"""
   product(productId: String!): Product
 
   """
-  Public catalogue: the active, PUBLISHED product with this current slug, else null (an old slug: resolveSlug)
+  Public catalogue: the PUBLISHED product with this current slug, else null (an old slug: resolveSlug)
   """
   productBySlug(slug: String!): Product
 
@@ -6613,9 +6609,7 @@ type Query {
   """Product types and their attribute definitions, by name"""
   productTypes: [ProductType!]!
 
-  """
-  Public catalogue: only active, PUBLISHED products, whatever filter is sent
-  """
+  """Public catalogue: only PUBLISHED products, whatever filter is sent"""
   products(filterArgs: ProductFilterArgs, paginationArgs: PaginationArgs, sortArgs: ProductSortArgs): ProductConnection!
 
   """Admin: one promotion with its targets and coupon codes"""
@@ -9165,7 +9159,7 @@ type SubCategory {
   """HTTPS URL of the image shown when the page is shared"""
   ogImageUrl: String
 
-  """Active, PUBLISHED products only"""
+  """PUBLISHED products only"""
   products(
     """Maximum number of products to return (1–100), newest first"""
     first: Int! = 20
@@ -9755,9 +9749,6 @@ input UpdateProductInput {
   """HTTPS URLs to product images (max 10)"""
   images: [String!]
 
-  """Whether the product is visible to customers"""
-  isActive: Boolean
-
   """Perishable goods (defaults to false)"""
   isPerishable: Boolean
 
@@ -9807,9 +9798,6 @@ input UpdateProductInput {
   URL key, unique per kind: lower-case letters and digits in words joined by hyphens, at most 100 characters. Omitted on create: made from the name (accents dropped, "-2", "-3"... on a clash). A change keeps the old slug as a redirect (resolveSlug); taking an old slug of another entity removes its redirect. Never null.
   """
   slug: String
-
-  """Publishing lifecycle status (defaults to DRAFT)"""
-  status: ProductStatus
 
   """ID of the subcategory"""
   subcategoryId: String

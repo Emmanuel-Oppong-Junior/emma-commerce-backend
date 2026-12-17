@@ -54,6 +54,7 @@ const mockProductsRepository = {
   findTagById: jest.fn(),
   countHistory: jest.fn(),
   repriceVariants: jest.fn(),
+  moveStatus: jest.fn(),
 };
 
 const mockTaxService = {
@@ -106,7 +107,7 @@ describe('ProductsService', () => {
       isTaxable: false,
       categoryId: 'cat1',
       subcategoryId: 'sub1',
-      isActive: true,
+      status: ProductStatusEnum.PUBLISHED,
       images: ['https://example.com/tshirt.jpg'],
     };
 
@@ -126,7 +127,8 @@ describe('ProductsService', () => {
           isTaxable: false,
           categoryId: 'cat1',
           subcategoryId: 'sub1',
-          isActive: true,
+          status: 'PUBLISHED',
+          publishedAt: expect.any(Date),
           images: ['https://example.com/tshirt.jpg'],
           productTypeId: 'product_type_general',
           attributes: {},
@@ -135,6 +137,26 @@ describe('ProductsService', () => {
         AUDIT_TX,
       );
       expect(result).toEqual(product);
+    });
+
+    it('creates a draft by default, without publishedAt', async () => {
+      mockProductsRepository.findCategoryById.mockResolvedValue({ id: 'cat1' });
+      mockProductsRepository.findSubCategoryById.mockResolvedValue({ id: 'sub1', categoryId: 'cat1' });
+      mockProductsRepository.create.mockResolvedValue({ id: 'prod1' });
+
+      await service.create({ ...input, status: undefined }, 'admin1');
+
+      expect(mockProductsRepository.create.mock.calls[0][0]).toMatchObject({ status: 'DRAFT', publishedAt: null });
+    });
+
+    it('refuses to create an archived product', async () => {
+      mockProductsRepository.findCategoryById.mockResolvedValue({ id: 'cat1' });
+      mockProductsRepository.findSubCategoryById.mockResolvedValue({ id: 'sub1', categoryId: 'cat1' });
+
+      await expect(service.create({ ...input, status: ProductStatusEnum.ARCHIVED }, 'admin1')).rejects.toThrow(
+        new BadRequestException('A new product starts as DRAFT or PUBLISHED, not ARCHIVED'),
+      );
+      expect(mockProductsRepository.create).not.toHaveBeenCalled();
     });
 
     it('passes only scalar foreign keys (never a relation next to them) with category, subcategory and brand', async () => {
@@ -324,7 +346,7 @@ describe('ProductsService', () => {
   });
 
   describe('public visibility', () => {
-    const published = { isActive: true, status: 'PUBLISHED' };
+    const published = { status: 'PUBLISHED' };
     const searchArg = () => mockProductSearch.search.mock.calls[0][0];
 
     beforeEach(() => {
@@ -332,30 +354,23 @@ describe('ProductsService', () => {
       mockProductsRepository.findManyByIds.mockResolvedValue([]);
     });
 
-    it('forces active and PUBLISHED on the public list, overriding the client filter', async () => {
-      await service.findAllPublished(
-        { first: 5 },
-        { categoryId: 'cat1', isActive: false, status: ProductStatusEnum.DRAFT },
-      );
+    it('forces PUBLISHED on the public list, overriding the client filter', async () => {
+      await service.findAllPublished({ first: 5 }, { categoryId: 'cat1', status: ProductStatusEnum.DRAFT });
 
       expect(searchArg().filters).toEqual(expect.objectContaining({ visibility: 'PUBLIC', categoryId: 'cat1' }));
-      expect(searchArg().filters).not.toHaveProperty('isActive');
       expect(searchArg().filters).not.toHaveProperty('status');
     });
 
-    it('lets the admin list filter by any status and inactive products', async () => {
-      await service.findAll({ first: 5 }, { isActive: false, status: ProductStatusEnum.ARCHIVED });
+    it('lets the admin list filter by any status', async () => {
+      await service.findAll({ first: 5 }, { status: ProductStatusEnum.ARCHIVED });
 
-      expect(searchArg().filters).toEqual(
-        expect.objectContaining({ visibility: 'ADMIN', isActive: false, status: 'ARCHIVED' }),
-      );
+      expect(searchArg().filters).toEqual(expect.objectContaining({ visibility: 'ADMIN', status: 'ARCHIVED' }));
     });
 
     it('counts facets over public products only, with the same filters as the list', async () => {
       mockProductSearch.facets.mockResolvedValue({ totalCount: 0 });
 
       await service.findPublishedFacets({
-        isActive: false,
         status: ProductStatusEnum.DRAFT,
         attributes: [{ key: 'colour', values: ['Red'] }],
       });
@@ -431,7 +446,7 @@ describe('ProductsService', () => {
         name: 'T-Shirt',
         price: 19.99,
         categoryId: 'cat1',
-        isActive: true,
+        status: 'PUBLISHED',
         createdAt: new Date(),
         updatedAt: new Date(),
         images: [],
@@ -463,7 +478,7 @@ describe('ProductsService', () => {
         name: 'T-Shirt',
         categoryId: 'cat1',
         isTaxable: false,
-        isActive: true,
+        status: 'PUBLISHED',
         createdAt: new Date(),
         updatedAt: new Date(),
         images: [],
@@ -601,7 +616,7 @@ describe('ProductsService', () => {
       const product = {
         id: 'prod1',
         name: 'T-Shirt',
-        isActive: true,
+        status: 'PUBLISHED',
         categoryId: 'cat1',
         createdAt: new Date(),
         updatedAt: new Date(),
@@ -634,61 +649,71 @@ describe('ProductsService', () => {
     });
   });
 
-  describe('archiveProduct', () => {
-    it('should archive a product successfully', async () => {
-      const product = {
-        id: 'prod1',
-        name: 'T-Shirt',
-        isActive: true,
-        categoryId: 'cat1',
-        createdAt: new Date(),
-        updatedAt: new Date(),
-        images: [],
-      };
-      const archivedProduct = { ...product, isActive: false };
-      mockProductsRepository.findById.mockResolvedValue(product);
-      mockProductsRepository.update.mockResolvedValue(archivedProduct);
+  describe('setStatus', () => {
+    const draft = { id: 'prod1', name: 'T-Shirt', status: 'DRAFT', publishedAt: null };
+    const firstPublished = new Date('2026-01-01T00:00:00Z');
 
-      const result = await service.archiveProduct('prod1', 'admin1');
+    it('publishes a draft and stamps publishedAt the first time', async () => {
+      mockProductsRepository.findById.mockResolvedValue(draft);
+      mockProductsRepository.moveStatus.mockImplementation(async (_tx, _id, _from, status, publishedAt) => ({
+        ...draft,
+        status,
+        publishedAt,
+      }));
 
-      expect(productsRepository.update).toHaveBeenCalledWith('prod1', { isActive: false }, undefined, AUDIT_TX);
-      expect(result).toEqual(archivedProduct);
+      const result = await service.setStatus('prod1', 'PUBLISHED', 'admin1');
+
+      expect(mockProductsRepository.moveStatus).toHaveBeenCalledWith(
+        AUDIT_TX,
+        'prod1',
+        'DRAFT',
+        'PUBLISHED',
+        expect.any(Date),
+      );
+      expect(result).toMatchObject({ status: 'PUBLISHED', publishedAt: expect.any(Date) });
     });
 
-    it('should throw NotFoundException if product does not exist', async () => {
-      mockProductsRepository.findById.mockResolvedValue(null);
+    it('keeps the first publication time when the product is archived', async () => {
+      mockProductsRepository.findById.mockResolvedValue({ ...draft, status: 'PUBLISHED', publishedAt: firstPublished });
+      mockProductsRepository.moveStatus.mockResolvedValue({
+        ...draft,
+        status: 'ARCHIVED',
+        publishedAt: firstPublished,
+      });
 
-      await expect(service.archiveProduct('prod999', 'admin1')).rejects.toThrow(
-        new NotFoundException('Product not found'),
+      await service.setStatus('prod1', 'ARCHIVED', 'admin1');
+
+      expect(mockProductsRepository.moveStatus).toHaveBeenCalledWith(
+        AUDIT_TX,
+        'prod1',
+        'PUBLISHED',
+        'ARCHIVED',
+        firstPublished,
       );
     });
-  });
 
-  describe('restoreProduct', () => {
-    it('should restore a product successfully', async () => {
-      const product = {
-        id: 'prod1',
-        name: 'T-Shirt',
-        isActive: false,
-        categoryId: 'cat1',
-        createdAt: new Date(),
-        updatedAt: new Date(),
-        images: [],
-      };
-      const restoredProduct = { ...product, isActive: true };
-      mockProductsRepository.findById.mockResolvedValue(product);
-      mockProductsRepository.update.mockResolvedValue(restoredProduct);
+    it('refuses a move the machine does not allow with CONFLICT and a reason, writing nothing', async () => {
+      mockProductsRepository.findById.mockResolvedValue({ ...draft, status: 'ARCHIVED' });
 
-      const result = await service.restoreProduct('prod1', 'admin1');
+      await expect(service.setStatus('prod1', 'PUBLISHED', 'admin1')).rejects.toMatchObject({
+        status: 409,
+        response: { extensions: { reason: 'PRODUCT_STATUS_TRANSITION_REFUSED' } },
+      });
+      expect(mockProductsRepository.moveStatus).not.toHaveBeenCalled();
+      expect(mockAuditService.record).not.toHaveBeenCalled();
+    });
 
-      expect(productsRepository.update).toHaveBeenCalledWith('prod1', { isActive: true }, undefined, AUDIT_TX);
-      expect(result).toEqual(restoredProduct);
+    it('answers CONFLICT when the status changed since it was read', async () => {
+      mockProductsRepository.findById.mockResolvedValue(draft);
+      mockProductsRepository.moveStatus.mockResolvedValue(null);
+
+      await expect(service.setStatus('prod1', 'PUBLISHED', 'admin1')).rejects.toThrow(ConflictException);
     });
 
     it('should throw NotFoundException if product does not exist', async () => {
       mockProductsRepository.findById.mockResolvedValue(null);
 
-      await expect(service.restoreProduct('prod999', 'admin1')).rejects.toThrow(
+      await expect(service.setStatus('prod999', 'ARCHIVED', 'admin1')).rejects.toThrow(
         new NotFoundException('Product not found'),
       );
     });
@@ -699,8 +724,8 @@ describe('ProductsService', () => {
       id: 'prod1',
       name: 'T-Shirt',
       isTaxable: false,
-      isActive: true,
       status: 'PUBLISHED',
+      publishedAt: new Date('2026-01-01T00:00:00Z'),
       categoryId: null,
     };
 
@@ -713,6 +738,10 @@ describe('ProductsService', () => {
       mockProductsRepository.update.mockImplementation(async (_id, data) => ({ ...existing, ...data }));
       mockProductsRepository.delete.mockResolvedValue(existing);
       mockProductsRepository.updateTags.mockResolvedValue(existing);
+      mockProductsRepository.moveStatus.mockImplementation(async (_tx, _id, _from, status) => ({
+        ...existing,
+        status,
+      }));
       mockTaxService.getTotalActiveRate.mockResolvedValue(new Prisma.Decimal('0.2'));
     });
 
@@ -725,7 +754,7 @@ describe('ProductsService', () => {
               name: 'Mug',
               variants: [{ basePrice: new Decimal('10.00'), quantity: 1 }],
               isTaxable: true,
-              isActive: true,
+              status: ProductStatusEnum.PUBLISHED,
             },
             'admin1',
           ),
@@ -733,7 +762,12 @@ describe('ProductsService', () => {
           entityId: 'prod2',
           action: 'CREATE',
           details: {
-            after: expect.objectContaining({ name: 'Mug', isTaxable: true, isActive: true }),
+            after: expect.objectContaining({
+              name: 'Mug',
+              isTaxable: true,
+              status: 'PUBLISHED',
+              publishedAt: expect.any(String),
+            }),
             variants: 1,
           },
         },
@@ -761,14 +795,13 @@ describe('ProductsService', () => {
         },
       ],
       [
-        'archiveProduct',
-        () => service.archiveProduct('prod1', 'admin1'),
-        { entityId: 'prod1', action: 'ARCHIVE', details: { changes: { isActive: { from: true, to: false } } } },
-      ],
-      [
-        'restoreProduct',
-        () => service.restoreProduct('prod1', 'admin1'),
-        { entityId: 'prod1', action: 'RESTORE', details: { changes: {} } },
+        'setStatus',
+        () => service.setStatus('prod1', 'ARCHIVED', 'admin1'),
+        {
+          entityId: 'prod1',
+          action: 'STATUS_CHANGE',
+          details: { changes: { status: { from: 'PUBLISHED', to: 'ARCHIVED' } } },
+        },
       ],
       [
         'addTagToProduct',
@@ -843,7 +876,6 @@ describe('ProductsService', () => {
       name: 'Phone',
       variants: [{ basePrice: new Decimal('10'), quantity: 1 }],
       isTaxable: false,
-      isActive: true,
     };
 
     it('validates attributes against the chosen type and stores them normalised', async () => {

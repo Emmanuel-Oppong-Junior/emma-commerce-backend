@@ -126,7 +126,6 @@ describe('Checkout quote and the quote hash on createOrder (P2-A.2, e2e)', () =>
         id: 'quote_kente',
         name: 'Kente cloth',
         images: [],
-        isActive: true,
         isTaxable: true,
         status: 'PUBLISHED',
         variants: {

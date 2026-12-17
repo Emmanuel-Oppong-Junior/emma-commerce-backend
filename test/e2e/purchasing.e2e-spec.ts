@@ -57,7 +57,6 @@ describe('Purchasing (P4-E.1, e2e)', () => {
         id: `po_prod_${seq}`,
         name: `Purchased item ${seq}`,
         images: [],
-        isActive: true,
         status: 'PUBLISHED',
         ...tracking,
         variants: { create: { id, sku: `PO-${seq}`, price: 20, basePrice: 20, lowStockThreshold: 0 } },

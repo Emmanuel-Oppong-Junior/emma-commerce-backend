@@ -708,7 +708,7 @@ Refusals (both mutations): `CONFLICT` + `reason` `OPEN_ORDERS` (an order is `PLA
 
 > **Optional sign-in (P2-W.1):** `products` and `product` (and `brands`, `brand`, `categories`) need no token, but a valid bearer token makes the viewer's prices personal: see `Variant.customerPrice` / `priceTiers` in [2.8](#28-variants). An invalid or expired token fails with `UNAUTHENTICATED`.
 
-> **Visibility:** the public `products` and `product` queries only ever return products that are active **and** `PUBLISHED`; `isActive`/`status` sent in `filterArgs` cannot widen that. `product` returns `null` for a draft, archived or inactive product. Admins list and open products in any state with `adminProducts` / `adminProduct`. Nested `products` on `Category`, `SubCategory` and `Brand` also return published products only, newest first, capped by `first` (default 20, 1–100; anything else is an error).
+> **Visibility (P10-C.2):** a product has one state, `status`: `DRAFT` (being prepared), `PUBLISHED` (on the shop) or `ARCHIVED` (withdrawn). Only `PUBLISHED` products are public: the public `products` and `product` queries (and search, facets, suggestions, slugs, collections, banner links, reviews, Q&A, recently viewed, cart and checkout) only ever see them; `status` sent in `filterArgs` cannot widen that. `product` returns `null` for a draft or archived product. Change the state with [`setProductStatus`](#setproductstatus-catalogproductwrite). Admins list and open products in any state with `adminProducts` / `adminProduct`. Nested `products` on `Category`, `SubCategory` and `Brand` also return published products only, newest first, capped by `first` (default 20, 1–100; anything else is an error).
 
 > **Price and stock live on the variant (P1-V.3, ADR-0003).** A product is sold only through its variants (SKUs, see [2.8](#28-variants)): each variant has its own `basePrice`, `price`, `discountedPrice`, `sku`, `barcode` and `quantity`. A variant's `price` (what customers pay and checkout charges) is `basePrice × (1 + sum of active tax rates)` when the product `isTaxable`, otherwise `basePrice`. The product shows summaries: `priceRange`, `totalStock` and `inStock`. Customers pick a variant from `Product.variants` and put that in the cart.
 
@@ -740,8 +740,7 @@ Refusals (both mutations): `CONFLICT` + `reason` `OPEN_ORDERS` (an order is `PLA
   categoryName?: string;      // Exact, case-insensitive
   subCategoryName?: string;   // The sub-category's name, exact, case-insensitive
   subcategoryId?: string;
-  isActive?: boolean;         // Admin queries only (ignored by public ones). Absent or null: active and archived alike (breaking change: no default of true)
-  status?: ProductStatus;     // DRAFT | PUBLISHED | ARCHIVED; ignored by public queries
+  status?: ProductStatus;     // Admin queries only: DRAFT | PUBLISHED | ARCHIVED (absent: every status); ignored by public queries
   search?: string;            // Full-text search, max 200 characters: see "Search" below
   createdAfter?: string;      // ISO date string
   priceMin?: Decimal;         // Inclusive, compared with an active variant's price
@@ -802,9 +801,8 @@ Refusals (both mutations): `CONFLICT` + `reason` `OPEN_ORDERS` (an order is `PLA
   serialFormat: SerialFormat;   // P4-D.1: FREE_TEXT | IMEI, how serials of a trackSerials product are checked
   warrantyMonths?: number;      // P4-D.1: warranty of each serialised unit from delivery; null = none
   fulfilmentKind: FulfilmentKind; unitOfMeasure: UnitOfMeasure;   // Capability fields, see 2.26
-  status?: ProductStatus;       // DRAFT | PUBLISHED | ARCHIVED
-  isActive: boolean;
-  publishedAt?: DateTime;       // Not set by any API operation
+  status: ProductStatus;        // DRAFT | PUBLISHED | ARCHIVED; only PUBLISHED is on the shop (non-null since P10-C.2)
+  publishedAt?: DateTime;       // When it was first published (kept when it leaves the shop); null if never published
   deliveryOptions?: DeliveryOptions[];
   selectedDeliveryRegions?: string[];
   expiryDate?: DateTime;
@@ -910,7 +908,7 @@ query { searchSuggestions(prefix: "gal", first: 5) { products { id name } brands
 - **Type**: Query
 - **Roles**: `ADMIN`, `SUPER_ADMIN`
 - **Args**: same as `products`: `paginationArgs: PaginationArgs`, `filterArgs: ProductFilterArgs`, `sortArgs: ProductSortArgs`
-- **Description**: Products in any status, including `DRAFT`, `ARCHIVED` and inactive. Use `filterArgs.status` / `filterArgs.isActive` to narrow. Without `isActive` (omitted or `null`) active and archived products are both returned. **Breaking change** `[breaking-api]`: `ProductFilterArgs.isActive` no longer defaults to `true`, and `null` no longer behaves as `true`.
+- **Description**: Products in every status (`DRAFT`, `PUBLISHED`, `ARCHIVED`). Use `filterArgs.status` to list one, e.g. the drafts waiting to be published: the status alone says whether a product is on the shop.
 - **Response**: `ProductConnection!`
 
 ---
@@ -934,11 +932,10 @@ query { searchSuggestions(prefix: "gal", first: 5) { products { id name } brands
 {
   name: string;                  // Required. 1–255 chars.
   variants: VariantFieldsInput[]; // Required. 1–100 variants (SKUs) to sell; a product without options has one, with no optionValues.
-  isActive: boolean;             // Default false.
   isTaxable: boolean;            // Default false. Variant prices add tax to their basePrice.
   productTypeId?: string;        // Default General (see 2.26).
   attributes?: JSONObject;       // Non-axis attribute values (see 2.26).
-  status?: ProductStatus;        // Default DRAFT. Must be PUBLISHED (and isActive true) to appear publicly.
+  status?: ProductStatus;        // DRAFT (default) or PUBLISHED (on the shop at once, publishedAt set); ARCHIVED is BAD_REQUEST.
   shortDescription?: string;     // Max 500 chars.
   description?: string;          // Max 5000 chars.
   images?: string[];             // Max 10 HTTPS URLs.
@@ -988,7 +985,7 @@ Promotions target variants, products, categories or brands from the promotion si
 
 - **Auth**: `catalog.product.write`; when `isTaxable` is sent also `catalog.price.write` (`FORBIDDEN` naming it) and step-up (see [2.25](#225-two-factor-authentication-and-step-up))
 
-`UpdateProductInput` has the `CreateProductInput` fields, all optional, **except `variants`**: it has no price, stock, SKU or barcode fields (sending one is a schema error, HTTP 400). Change prices, SKUs and barcodes with `updateVariant`, add variants with `createVariant`, and change stock with `restockVariant` / `adjustVariantStock`. Omitted fields, including `isActive` and `isTaxable`, are left unchanged. Changing `isTaxable` reprices every variant of the product from its `basePrice` in the same transaction (variants without a `basePrice` keep their price), and records each price that moved in the price history (source `ADMIN_EDIT`, see [Price history](#price-history)). Optional `priceChangeReason?: string` (max 500 characters) is stored on those price history entries; it is not a product field.
+`UpdateProductInput` has the `CreateProductInput` fields, all optional, **except `variants` and `status`** (change the status with `setProductStatus`): it has no price, stock, SKU or barcode fields (sending one is a schema error, HTTP 400). Change prices, SKUs and barcodes with `updateVariant`, add variants with `createVariant`, and change stock with `restockVariant` / `adjustVariantStock`. Omitted fields, including `isTaxable`, are left unchanged. Changing `isTaxable` reprices every variant of the product from its `basePrice` in the same transaction (variants without a `basePrice` keep their price), and records each price that moved in the price history (source `ADMIN_EDIT`, see [Price history](#price-history)). Optional `priceChangeReason?: string` (max 500 characters) is stored on those price history entries; it is not a product field.
 
 **Breaking change (P1-V.3):** `basePrice`, `sku`, `barcode`, `stockStatus`, `lowStockAlert` → removed from `UpdateProductInput` (set them per variant); the step-up condition changed from "`basePrice` is sent" to "`isTaxable` is sent".
 
@@ -998,16 +995,19 @@ Promotions target variants, products, categories or brands from the promotion si
 - **Type**: Mutation
 - **Args**: `productId: String!`
 - **Response**: `Product!`
-- **Description**: Deletes a product created by mistake, with its variants (and their price history, price-list entries and saved-for-later rows). Refused while any variant has history: an order or cart line, a stock level, reservation or movement, a stock transfer or stock-take line, a lot, a serial unit, a purchase order line or a cost change. Archive such a product instead (`archiveProduct`); the database refuses the delete too (UAT-049).
+- **Description**: Deletes a product created by mistake, with its variants (and their price history, price-list entries and saved-for-later rows). Refused while any variant has history: an order or cart line, a stock level, reservation or movement, a stock transfer or stock-take line, a lot, a serial unit, a purchase order line or a cost change. Archive such a product instead (`setProductStatus(status: ARCHIVED)`); the database refuses the delete too (UAT-049).
 - **Possible Errors**: `NOT_FOUND`; `CONFLICT` + `reason: PRODUCT_HAS_HISTORY` (the message lists the counts, e.g. "Product "…" is referenced by 17 stock movement(s), 1 stock level(s); archive it instead of deleting it").
 
 ---
 
-#### `archiveProduct` / `restoreProduct` (ADMIN, SUPER_ADMIN)
+#### `setProductStatus` (`catalog.product.write`)
 - **Type**: Mutation
-- **Args**: `productId: String!`
-- **Description**: `archiveProduct` sets `isActive = false`; `restoreProduct` sets `isActive = true`. Neither changes `status`; use `updateProduct` to set `status` (e.g. `ARCHIVED` or `PUBLISHED`).
+- **Args**: `productId: String!`, `status: ProductStatus!`
 - **Response**: `Product!`
+- **Description** (P10-C.2): moves the product to `status`. Allowed moves: `DRAFT` → `PUBLISHED` (on the shop) or `ARCHIVED`; `PUBLISHED` → `DRAFT` (off the shop while it is reworked) or `ARCHIVED` (withdrawn); `ARCHIVED` → `DRAFT` (publish it again from there). `publishedAt` is set the first time the product is published and kept afterwards. Audited (`Product`, `STATUS_CHANGE`, status and publishedAt before/after).
+- **Possible Errors**: `NOT_FOUND`; `CONFLICT` + `reason: PRODUCT_STATUS_TRANSITION_REFUSED` for any other move (including to the status it already has), e.g. "A product cannot move from ARCHIVED to PUBLISHED; from ARCHIVED it can become DRAFT"; `CONFLICT` when another request changed the status meanwhile (read it again).
+
+**Breaking changes (P10-C.2, UAT-051)** `[breaking-api]`: `Product.isActive`, `CreateProductInput.isActive`, `UpdateProductInput.isActive` and `ProductFilterArgs.isActive` are removed; `UpdateProductInput.status` is removed; `archiveProduct` and `restoreProduct` are removed (use `setProductStatus` with `ARCHIVED`, then `DRAFT`); `Product.status` is non-null. Data: products that were archived (`isActive: false`) are `ARCHIVED`, published products without `publishedAt` got their creation time. A product import's `status` column follows the same moves (a new product cannot be `ARCHIVED`; `PUBLISHED` stamps `publishedAt`).
 
 ---
 
@@ -4232,7 +4232,7 @@ A Pharmacist role comes with its vertical. The Owner can create **custom roles**
 | Permission | Allows |
 |---|---|
 | `catalog.product.read` | `adminProducts`, `adminProduct`, `variant`, `variants`, `priceChanges`; the `Variant.priceHistory` field |
-| `catalog.product.write` | `createProduct`, `updateProduct`, `archiveProduct`, `restoreProduct`, `permanentlyDeleteProduct`, `addTagToProduct`, `removeTagFromProduct`, `createVariant`, `updateVariant`, `deleteVariant` |
+| `catalog.product.write` | `createProduct`, `updateProduct`, `setProductStatus`, `permanentlyDeleteProduct`, `addTagToProduct`, `removeTagFromProduct`, `createVariant`, `updateVariant`, `deleteVariant` |
 | `catalog.price.write` | Setting or changing a price (P10-S.3; held by Owner and Manager, not the Inventory clerk): `createProduct`, `createVariant`, `updateVariant` with `basePrice`, `updateProduct` with `isTaxable`. Price imports stay under `catalog.import` |
 | `catalog.taxonomy.write` | create/update/delete brands, categories, sub-categories, tags and product types (with their attribute definitions); `addProductsToTag`, `removeProductsFromTag` |
 | `catalog.media.upload` | `POST /upload/single-image`, `POST /upload/multiple-images` |
@@ -4555,7 +4555,7 @@ P8-I. Staff import products, prices and stock from **CSV** (UTF-8, header row, c
 
 | Kind | Columns (required in bold) | Rules |
 |---|---|---|
-| `PRODUCTS` | **`sku`**, `product_id`, `product_key`, `name`, `description`, `short_description`, `product_type` (key), `category`, `subcategory`, `brand` (by name), `tags` (names separated by `\|`), `status` (`DRAFT`/`PUBLISHED`/`ARCHIVED`), `is_taxable`, `barcode`, `base_price`, `weight_grams`, `low_stock_threshold`, `is_active`, `attr.<key>` (product attributes), `option.<key>` (variant options) | Keyed by SKU (any letter case). An existing SKU updates its variant and product. A new SKU joins the product `product_id`, else a new product grouped by `product_key` (the SKU when blank); a new product needs `name`, a new SKU needs `base_price` (tax-exclusive; the selling price adds tax when the product is taxable). Attributes and options are checked against the product type exactly like `createProduct`. Categories, brands and tags must exist (never created). Not by import: changing an existing product's type or `is_taxable`, the price of an existing SKU (warning; use `PRICES`), removing tags, opening stock (use `STOCK`), images. The rows of one product are all-or-nothing. Variants created get `PriceChange` rows with source `IMPORT`. |
+| `PRODUCTS` | **`sku`**, `product_id`, `product_key`, `name`, `description`, `short_description`, `product_type` (key), `category`, `subcategory`, `brand` (by name), `tags` (names separated by `\|`), `status` (`DRAFT`/`PUBLISHED`/`ARCHIVED`; a new product `DRAFT` or `PUBLISHED`, an existing one only by the moves of `setProductStatus`), `is_taxable`, `barcode`, `base_price`, `weight_grams`, `low_stock_threshold`, `is_active`, `attr.<key>` (product attributes), `option.<key>` (variant options) | Keyed by SKU (any letter case). An existing SKU updates its variant and product. A new SKU joins the product `product_id`, else a new product grouped by `product_key` (the SKU when blank); a new product needs `name`, a new SKU needs `base_price` (tax-exclusive; the selling price adds tax when the product is taxable). Attributes and options are checked against the product type exactly like `createProduct`. Categories, brands and tags must exist (never created). Not by import: changing an existing product's type or `is_taxable`, the price of an existing SKU (warning; use `PRICES`), removing tags, opening stock (use `STOCK`), images. The rows of one product are all-or-nothing. Variants created get `PriceChange` rows with source `IMPORT`. |
 | `PRICES` | **`sku`**, **`base_price`**, `reason` | Sets the tax-exclusive `basePrice`; `price` follows (tax added for a taxable product). Records `PriceChange` rows with source `IMPORT` (the `reason`, else `Import <job id>`). Uploading and `applyPriceImport` need step-up. Unchanged prices are `SKIPPED`. |
 | `STOCK` | **`sku`**, `location` (id or name; blank: the default location), `delta` or `count` (exactly one), `reason`, `note` | `delta`: a signed change with a reason (`DAMAGED`, `LOST`, `EXPIRED` remove; `FOUND` adds; `CORRECTION`, `OTHER` either way; `OTHER` needs a note). `count`: the counted quantity; the change is count minus on-hand (reason default `CORRECTION`). Written as `ADJUSTMENT` stock movements with `refType: "ImportJob"`, never below what is reserved. Lot- or serial-tracked products are refused per row (adjust them in the admin, naming lots/serials). |
 
@@ -5522,7 +5522,7 @@ query {
 
 ### Filtering Options per Resource
 
-**Products** (`ProductFilterArgs`): `categoryId`, `categoryName`, `subCategoryName`, `subcategoryId`, `isActive` (default `true`, admin only), `status` (admin only), `search`, `createdAfter` (ISO date), `priceMin`, `priceMax`, `brand` (exact name), `brandId`, `productTypeId`, `inStock` (`true` = an active variant a customer can buy now, `false` = none), `tagId`, `tagName`, `attributes` (P6-S.2, AND across keys, OR within one). All filters combine; with `inStock: true` the price bounds and the stock must hold for the same active variant. See [2.3](#23-products).
+**Products** (`ProductFilterArgs`): `categoryId`, `categoryName`, `subCategoryName`, `subcategoryId`, `status` (admin only), `search`, `createdAfter` (ISO date), `priceMin`, `priceMax`, `brand` (exact name), `brandId`, `productTypeId`, `inStock` (`true` = an active variant a customer can buy now, `false` = none), `tagId`, `tagName`, `attributes` (P6-S.2, AND across keys, OR within one). All filters combine; with `inStock: true` the price bounds and the stock must hold for the same active variant. See [2.3](#23-products).
 
 **Users** (`UserPaginateArgs`): `email` (partial), `phoneNumber` (exact), `role`, `isActive`, `name` (partial), `createdAfter`.
 
@@ -5966,7 +5966,7 @@ refetchQueries: [{ query: ADMIN_PRODUCTS_QUERY }]
 
 ```graphql
 fragment ProductSummary on Product {
-  id name currency isActive status images categoryId inStock totalStock
+  id name currency status images categoryId inStock totalStock
   priceRange { min { amount currency } max { amount currency } }
   category { id name }
   brand { id name logo }

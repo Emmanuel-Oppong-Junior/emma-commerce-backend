@@ -61,7 +61,6 @@ describe('Product search (e2e)', () => {
         id: fixture.id,
         name: fixture.name,
         description: fixture.description,
-        isActive: true,
         status: fixture.status ?? 'PUBLISHED',
         categoryId: fixture.categoryId,
         subcategoryId: fixture.subcategoryId,
@@ -103,7 +102,7 @@ describe('Product search (e2e)', () => {
     await resetDb(prisma);
     await seedMinimal(prisma);
     // seedMinimal's published Laptop and Phone stay out of the way: these tests look only at the products below.
-    await prisma.product.updateMany({ where: { id: { startsWith: 'seed_' } }, data: { isActive: false } });
+    await prisma.product.updateMany({ where: { id: { startsWith: 'seed_' } }, data: { status: 'ARCHIVED' } });
     const defaultLocation = await prisma.stockLocation.findFirstOrThrow({ where: { isDefault: true } });
     defaultLocationId = defaultLocation.id;
     inactiveLocationId = (
@@ -325,7 +324,7 @@ describe('Product search (e2e)', () => {
     });
 
     it('never shows a draft product publicly, whatever the filter says', async () => {
-      expect(await filtered('status: DRAFT, isActive: true, search: "samsung"')).not.toContain('s_draft');
+      expect(await filtered('status: DRAFT, search: "samsung"')).not.toContain('s_draft');
     });
 
     it('lets staff search drafts through adminProducts', async () => {

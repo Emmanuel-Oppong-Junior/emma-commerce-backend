@@ -44,13 +44,12 @@ export class Product extends SeoFields {
   @Field(() => Boolean, { description: 'Whether variant prices add tax to their basePrice' })
   isTaxable: boolean;
 
-  @Field(() => Boolean, { description: 'Whether the product is visible to customers', defaultValue: false })
-  isActive: boolean;
+  @Field(() => ProductStatusEnum, {
+    description: 'DRAFT and ARCHIVED products are off the shop; only PUBLISHED ones are visible to customers',
+  })
+  status: string;
 
-  @Field(() => ProductStatusEnum, { description: 'Publishing lifecycle status', nullable: true })
-  status?: string;
-
-  @Field(() => GraphQLISODateTime, { description: 'When the product was published', nullable: true })
+  @Field(() => GraphQLISODateTime, { description: 'When the product was first published', nullable: true })
   publishedAt?: Date;
 
   @Field(() => [DeliveryOptionsEnum], { description: 'Available delivery methods for this product', nullable: true })

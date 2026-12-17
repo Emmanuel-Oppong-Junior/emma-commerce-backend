@@ -6,20 +6,14 @@ describe('notSellableReason', () => {
     sku: 'TSHIRT-M',
     isActive: true,
     price: new Prisma.Decimal('19.99'),
-    product: { name: 'T-Shirt', isActive: true, status: 'PUBLISHED' },
+    product: { name: 'T-Shirt', status: 'PUBLISHED' },
   };
 
-  it('returns null for an active, priced variant of an active published product', () => {
+  it('returns null for an active, priced variant of a published product', () => {
     expect(notSellableReason(sellable)).toBeNull();
   });
 
-  it('refuses a variant of an inactive product', () => {
-    expect(notSellableReason({ ...sellable, product: { ...sellable.product, isActive: false } })).toBe(
-      '"T-Shirt" (TSHIRT-M) is not on sale',
-    );
-  });
-
-  it.each(['DRAFT', 'ARCHIVED', null])('refuses a variant of a product whose status is %s', (status) => {
+  it.each(['DRAFT', 'ARCHIVED'])('refuses a variant of a product whose status is %s', (status) => {
     expect(notSellableReason({ ...sellable, product: { ...sellable.product, status } })).toBe(
       '"T-Shirt" (TSHIRT-M) is not on sale',
     );

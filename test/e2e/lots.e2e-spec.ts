@@ -53,7 +53,6 @@ describe('Lots with expiry (P4-C.1, e2e)', () => {
         id: `lot_prod_${seq}`,
         name: `Lot item ${seq}`,
         images: [],
-        isActive: true,
         status: 'PUBLISHED',
         trackLots,
         categoryId: 'seed_cat',

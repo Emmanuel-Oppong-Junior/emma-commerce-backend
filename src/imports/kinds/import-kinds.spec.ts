@@ -324,6 +324,30 @@ describe('PRODUCTS rows', () => {
     ]);
   });
 
+  it('moves the status of an existing product only as setProductStatus may (P10-C.2)', () => {
+    const published = planProductGroup([{ rowNumber: 2, values: { sku: 'TEE-S', status: 'published' } }], facts());
+    expect(published.rows.get(2)!.errors).toEqual([]);
+    expect(published.plan!.product).toEqual({ kind: 'update', id: 'p_tee', data: { status: 'PUBLISHED' } });
+
+    const archivedFacts = facts();
+    archivedFacts.products.get('p_tee')!.status = 'ARCHIVED';
+    const refused = planProductGroup([{ rowNumber: 2, values: { sku: 'TEE-S', status: 'PUBLISHED' } }], archivedFacts);
+    expect(refused.rows.get(2)!.errors).toEqual([
+      'A product cannot move from ARCHIVED to PUBLISHED; from ARCHIVED it can become DRAFT',
+    ]);
+
+    const unchanged = planProductGroup([{ rowNumber: 2, values: { sku: 'TEE-S', status: 'archived' } }], archivedFacts);
+    expect(unchanged.rows.get(2)!.errors).toEqual([]);
+  });
+
+  it('refuses a new product that starts archived', () => {
+    const { rows } = planProductGroup(
+      [{ rowNumber: 2, values: { sku: 'NEW-1', name: 'New', base_price: '10', status: 'ARCHIVED' } }],
+      facts(),
+    );
+    expect(rows.get(2)!.errors).toEqual(['A new product starts as DRAFT or PUBLISHED, not ARCHIVED']);
+  });
+
   it('adds a variant to an existing product by product_id, refusing a clashing option or taken barcode', () => {
     const outcomes = validateProductRows(
       [

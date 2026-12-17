@@ -34,7 +34,6 @@ describe('Stock adjustments with reasons (P4-B.1, e2e)', () => {
         id: `adj_prod_${seq}`,
         name: `Adjusted item ${seq}`,
         images: [],
-        isActive: true,
         status: 'PUBLISHED',
         variants: { create: { id, sku: `ADJ-${seq}`, price: 20, basePrice: 20, lowStockThreshold: 0 } },
       },

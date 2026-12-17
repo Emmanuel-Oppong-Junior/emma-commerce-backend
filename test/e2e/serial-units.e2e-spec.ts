@@ -79,7 +79,6 @@ describe('Serial units (P4-D.1, e2e)', () => {
         id: `sn_prod_${seq}`,
         name: `Phone ${seq}`,
         images: [],
-        isActive: true,
         status: 'PUBLISHED',
         trackSerials: true,
         serialFormat: 'IMEI',

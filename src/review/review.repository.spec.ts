@@ -28,7 +28,7 @@ describe('ReviewRepository', () => {
 
     await expect(repository.isPublicProduct('prod1')).resolves.toBe(true);
     expect(prisma.product.count).toHaveBeenCalledWith({
-      where: { id: 'prod1', isActive: true, status: 'PUBLISHED' },
+      where: { id: 'prod1', status: 'PUBLISHED' },
     });
   });
 

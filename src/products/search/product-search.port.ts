@@ -3,7 +3,7 @@ import { Prisma } from '../../generated/prisma/client';
 // The search port of ADR-0010: the products module asks it which products match and in what order, then loads them
 // itself. The Postgres adapter is the only one today; a Meilisearch adapter would implement the same contract.
 
-/** PUBLIC: only active, PUBLISHED products. ADMIN: any, narrowed by isActive/status when given. */
+/** PUBLIC: only PUBLISHED products. ADMIN: any, narrowed by status when given. */
 export type SearchVisibility = 'PUBLIC' | 'ADMIN';
 
 /**
@@ -29,9 +29,7 @@ export interface AttributeFilter {
 
 export interface ProductSearchFilters {
   visibility: SearchVisibility;
-  /** ADMIN only; absent means active and archived alike. */
-  isActive?: boolean;
-  /** ADMIN only. */
+  /** ADMIN only; absent means every status. */
   status?: 'DRAFT' | 'PUBLISHED' | 'ARCHIVED';
   /** Trimmed search text with at least one letter or digit; absent means no text search. */
   text?: string;

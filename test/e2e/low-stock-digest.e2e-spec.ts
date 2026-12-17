@@ -31,7 +31,6 @@ describe('Low-stock staff digest (P4-B.2, e2e)', () => {
         id: `low_prod_${seq}`,
         name: `Low item ${seq}`,
         images: [],
-        isActive: true,
         status: 'PUBLISHED',
         variants: { create: { id, sku: `LOW-${seq}`, price: 10, basePrice: 10, lowStockThreshold } },
       },

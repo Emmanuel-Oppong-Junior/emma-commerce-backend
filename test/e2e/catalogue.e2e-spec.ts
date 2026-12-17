@@ -31,7 +31,7 @@ describe('Public Catalogue (e2e)', () => {
                 name
                 priceRange { min { amount currency } max { amount currency } }
                 totalStock
-                isActive
+                status
               }
               cursor
             }
@@ -131,7 +131,7 @@ describe('Public Catalogue (e2e)', () => {
             id
             name
             totalStock
-            isActive
+            status
             variants { price { amount currency } available sku }
           }
         }
@@ -145,7 +145,7 @@ describe('Public Catalogue (e2e)', () => {
       expect(res.body.data.product).toMatchObject({
         id: productId,
         name: 'Laptop',
-        isActive: true,
+        status: 'PUBLISHED',
         variants: [{ price: ghs('999.99'), sku: 'SEED-LAP-001' }],
       });
     });
