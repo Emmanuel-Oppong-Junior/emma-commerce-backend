@@ -1,8 +1,14 @@
 import { Field, ID, Int, ObjectType } from '@nestjs/graphql';
 import { Decimal } from '@prisma/client/runtime/client';
 import { MoneyObject } from '../../commons/money/money.object';
+import { listSize } from '../../commons/graphql/query-limits';
 import { GhanaRegion } from '../../addresses/enums/ghana-region.enum';
 import { DeliveryServiceLevel, ZoneAreaLevel } from '../enums/delivery.enums';
+
+// Query cost hints (UAT-003): one active rule per service level (two levels), a handful of weight bands. Both lists
+// are loaded with the zone in one query.
+const RATE_RULES_COST_SIZE = 2;
+const WEIGHT_BANDS_COST_SIZE = 5;
 
 @ObjectType({ description: 'A region, a town, or an area within a town that a zone delivers to' })
 export class ZoneAreaEntity {
@@ -51,7 +57,10 @@ export class RateRuleEntity {
   })
   freeAbove: Decimal | null;
 
-  @Field(() => [WeightBandEntity], { description: 'Ascending; the heaviest band the cart reaches sets the fee' })
+  @Field(() => [WeightBandEntity], {
+    description: 'Ascending; the heaviest band the cart reaches sets the fee',
+    complexity: listSize(WEIGHT_BANDS_COST_SIZE),
+  })
   weightBands: WeightBandEntity[];
 
   @Field()
@@ -77,6 +86,7 @@ export class ShippingZoneEntity {
 
   @Field(() => [RateRuleEntity], {
     description: 'Delivery fees per service level (activeShippingZones lists the active ones only)',
+    complexity: listSize(RATE_RULES_COST_SIZE),
   })
   rateRules: RateRuleEntity[];
 

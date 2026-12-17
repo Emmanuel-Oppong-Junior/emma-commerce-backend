@@ -716,4 +716,85 @@ describe('Analytics reports (P8-A, e2e)', () => {
     expect(late.buckets[1]).toEqual(before.buckets[1]);
     expect(await prisma.analyticsDailyVariant.count({ where: { day: day(D3) } })).toBe(1);
   });
+
+  it('counts the refund of a cancelled paid order against its lines, delivery left unallocated (UAT-060)', async () => {
+    const MAR1 = '2026-03-02';
+    const MAR2 = '2026-03-03';
+    // K: one unit kept. L: two units, one refunded by line on MAR1, then the order cancelled and the rest (the other
+    // unit and the delivery) refunded on MAR2 by the ORDER_CANCELLED refund, which has no lines.
+    await createOrder('K', {
+      userId: 'seed_user',
+      createdAt: at(MAR1, '08:00:00'),
+      grandTotal: '50.00',
+      taxTotal: '10.00',
+      line: { ...V1, quantity: 1, lineTotal: '50.00' },
+    });
+    await payOnline('K', at(MAR1), 50);
+    await createOrder('L', {
+      userId: 'seed_user',
+      createdAt: at(MAR1, '09:00:00'),
+      grandTotal: '120.00',
+      shippingTotal: '20.00',
+      taxTotal: '20.00',
+      status: 'CANCELLED',
+      line: { ...V1, quantity: 2, lineTotal: '100.00' },
+    });
+    const { paymentId } = await payOnline('L', at(MAR1, '10:00:00'), 120);
+    await refund('L', paymentId, at(MAR1, '12:00:00'), { amount: '50.00', taxAmount: '10.00', quantity: 1 });
+    await prisma.refund.create({
+      data: {
+        attemptId: paymentId,
+        amount: '70.00',
+        taxAmount: '10.00',
+        status: 'PROCESSED',
+        idempotencyKey: `cancel:${orderIds.L}`,
+        reason: 'ORDER_CANCELLED',
+        method: 'PROVIDER',
+        createdAt: at(MAR2),
+        updatedAt: at(MAR2),
+      },
+    });
+
+    await rollups.rebuild({ from: day(MAR1), to: day('2026-03-04') });
+    const read = () =>
+      gql<{ topProducts: unknown[]; marginReport: Record<string, unknown> }>(
+        `{
+          topProducts(firstDay: "${MAR1}", lastDay: "${MAR2}") { productId unitsSold unitsRefunded sales ${M} refunds ${M} netSales ${M} }
+          marginReport(firstDay: "${MAR1}", lastDay: "${MAR2}") { overall { costedNetSales ${M} } unallocatedRefunds ${M} }
+        }`,
+      );
+    const first = await read();
+    await rollups.rebuild({ from: day(MAR1), to: day('2026-03-04') });
+
+    expect(first.topProducts).toEqual([
+      {
+        productId: 'ana_prod1',
+        unitsSold: 3,
+        unitsRefunded: 2,
+        sales: amount('150.00'),
+        refunds: amount('100.00'),
+        netSales: amount('50.00'),
+      },
+    ]);
+    // Ex-tax: 40 + 80 sold, 40 + 40 refunded.
+    expect(first.marginReport).toEqual({
+      overall: { costedNetSales: amount('40.00') },
+      unallocatedRefunds: amount('20.00'),
+    });
+    expect(await read()).toEqual(first);
+  });
+
+  it('answers the margin report with per-row money fields for 100 rows within the cost limit (UAT-083)', async () => {
+    const MONEY = '{ amount currency }';
+    const data = await gql<{ marginReport: { byProduct: unknown[] } }>(
+      `{ marginReport(firstDay: "${D1}", lastDay: "${D3}", first: 100) {
+        overall { unitsSold netSales ${MONEY} cogs ${MONEY} grossMargin ${MONEY} marginRate unknownCostUnits }
+        unallocatedRefunds ${MONEY}
+        byProduct { productId productName unitsSold netSales ${MONEY} grossMargin ${MONEY} marginRate }
+        byCategory { categoryId categoryName unitsSold netSales ${MONEY} grossMargin ${MONEY} marginRate }
+      } }`,
+    );
+
+    expect(data.marginReport.byProduct).toHaveLength(2);
+  });
 });

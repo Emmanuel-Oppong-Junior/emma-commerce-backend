@@ -1,19 +1,20 @@
 import { Controller, Get, Query, StreamableFile } from '@nestjs/common';
-import { IsDateString } from 'class-validator';
+import { Matches } from 'class-validator';
 import { ActiveUser } from '../iam/authentication/decorators/active-user.decorator';
 import { RequirePermission, RequireStepUp } from '../iam/authorization/policy.decorators';
 import { SpreadsheetFormatQuery } from '../imports/dto/import-upload.dto';
 import { spreadsheetDownload } from '../imports/spreadsheet/download';
 import { ExportsService } from './exports.service';
 
-export class OrderExportQuery extends SpreadsheetFormatQuery {
-  /** Inclusive start, ISO 8601 */
-  @IsDateString()
-  from: string;
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
-  /** Exclusive end, ISO 8601 */
-  @IsDateString()
-  to: string;
+/** Whole UTC days, both included, like the reports' firstDay/lastDay. */
+export class OrderExportQuery extends SpreadsheetFormatQuery {
+  @Matches(DAY, { message: 'firstDay must be a day (YYYY-MM-DD)' })
+  firstDay: string;
+
+  @Matches(DAY, { message: 'lastDay must be a day (YYYY-MM-DD)' })
+  lastDay: string;
 }
 
 /**
@@ -60,8 +61,7 @@ export class ExportsController {
 
   private async orderExport(actorId: string, query: OrderExportQuery, withCustomers: boolean): Promise<StreamableFile> {
     const format = query.format ?? 'csv';
-    const range = { from: new Date(query.from), to: new Date(query.to) };
-    const file = await this.exportsService.orders(range, withCustomers, format, actorId);
+    const file = await this.exportsService.orders(query.firstDay, query.lastDay, withCustomers, format, actorId);
     return spreadsheetDownload(file, format, withCustomers ? 'orders-with-customers' : 'orders');
   }
 }

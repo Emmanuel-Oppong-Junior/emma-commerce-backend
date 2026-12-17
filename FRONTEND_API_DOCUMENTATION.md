@@ -161,7 +161,7 @@ PostgreSQL via Prisma. Product search (P6-S.1, ADR-0010) runs on Postgres full-t
 |---|---|
 | Selection depth | 8 |
 | Aliases per document | 15 |
-| Estimated cost | 3000 (each field 1; a list costs its `first`/`paginationArgs.first`, or 10, times its fields) |
+| Estimated cost | 3000 (each field 1; a list costs its `first`/`paginationArgs.first`, or 10, times its fields; `first` on an object, as on `marginReport`, sizes the lists inside it; a few small nested lists carry their usual size instead of 10: `ShippingZone.rateRules` 2, `RateRule.weightBands` 5 (P10-A.4)) |
 
 Introspection does not count towards the limits and is disabled in production.
 
@@ -4592,10 +4592,12 @@ All need a Bearer token; downloads take `?format=csv` (default) or `xlsx` and ar
 | `GET /imports/catalog/:id/report`, `/imports/stock/:id/report` | `catalog.import` / `inventory.import` | columns `row, sku, status, action, errors, warnings, entity_id` |
 | `GET /exports/products` | `catalog.export` | one row per variant: the products-import columns, `price`, and `on_hand.<location name>` per location |
 | `GET /exports/stock` | `catalog.export` | `sku, product_name, location, on_hand, reserved, available` |
-| `GET /exports/orders?from=…&to=…` | `order.view` | ISO dates, `[from, to)`, at most 366 days; one row per order (guest orders included): number, date, status, payment status and method, fulfilment, guest, units, totals, currency, delivery zone. No customer data. |
-| `GET /exports/orders/with-customers?from=…&to=…` | `order.view` + `customer.data.export` + step-up | adds `customer_name`, `customer_email`, `customer_phone`, `delivery_address` |
+| `GET /exports/orders?firstDay=…&lastDay=…` | `order.view` | Whole UTC days `YYYY-MM-DD`, both included (as the reports' `firstDay`/`lastDay`; one day: the same date twice), at most 366 days; one row per order (guest orders included): number, date, status, payment status and method, fulfilment, guest, units, totals, currency, delivery zone. No customer data. |
+| `GET /exports/orders/with-customers?firstDay=…&lastDay=…` | `order.view` + `customer.data.export` + step-up | adds `customer_name`, `customer_email`, `customer_phone`, `delivery_address` |
 
 Exports are built in one request, at most 50,000 rows (`400` above: narrow the range). Every export is audited (`EXPORT`).
+
+**Breaking change (P10-A.4, UAT-068)** `[breaking-api]`: the order exports take `firstDay`/`lastDay` (`YYYY-MM-DD`, both included) instead of `from`/`to` (ISO timestamps, `to` excluded); `400` for a day that does not exist, a last day before the first or more than 366 days.
 
 New enum values: `PriceChangeSource.IMPORT`, `JobQueue.IMPORTS` (`failedJobs`/`retryFailedJob`).
 
@@ -5695,7 +5697,7 @@ Reports read **daily rollups** (UTC days = Ghana time), not live order data. A m
 - **Refunds**: refunds with status `PROCESSED` against accepted payments, counted on the day they were processed; pending, sending and failed refunds are not deducted. Returns and cancellations reach revenue only through their refunds, so nothing is counted twice.
 - **Net revenue** = gross revenue - refunds. **Average order value** = net revenue / paid orders.
 - **Products and categories**: `sales` is the lines' share of `itemSales` (Σ over products = `itemSales` of the same days), `refunds` the line refunds processed in the period, `netSales = sales - refunds`. Categories are the products' current categories; archived products are labelled.
-- **Margins**: each order line keeps the variant's weighted-average unit cost from the moment its stock was consumed (`OrderItem.unitCost`: online payment captured, cash-on-delivery dispatch); later cost changes never change past margins. Net sales are tax-exclusive (line charge minus its tax) net of line refunds (refunded amount × the line's tax-exclusive share). COGS = units sold × unit cost, minus units put back in stock (paid order cancelled before dispatch, returned goods restocked) × that cost, on the day they came back. `grossMargin = costedNetSales - cogs`. Lines whose cost was unknown when sold are reported in `unknownCostUnits`/`unknownCostNetSales` and left out of the margin, never counted at zero cost. Refunds not attributed to lines are `unallocatedRefunds` (in net revenue, not in margins).
+- **Margins**: each order line keeps the variant's weighted-average unit cost from the moment its stock was consumed (`OrderItem.unitCost`: online payment captured, cash-on-delivery dispatch); later cost changes never change past margins. Net sales are tax-exclusive (line charge minus its tax) net of line refunds (refunded amount × the line's tax-exclusive share). COGS = units sold × unit cost, minus units put back in stock (paid order cancelled before dispatch, returned goods restocked) × that cost, on the day they came back. `grossMargin = costedNetSales - cogs`. Lines whose cost was unknown when sold are reported in `unknownCostUnits`/`unknownCostNetSales` and left out of the margin, never counted at zero cost. Refunds not attributed to lines are `unallocatedRefunds` (in net revenue, not in margins). The refund of a paid order cancelled before dispatch (reason `ORDER_CANCELLED`, recorded without lines) counts against the order's lines: every unit not refunded otherwise, at the line charge not refunded yet; only its delivery part is unallocated (P10-A.4, UAT-060; rebuild older days with `rebuildAnalytics` to apply it to them).
 - **Conversion** (no tracking pixel): `cartsStarted` = add-to-cart calls that put the first item into an empty cart (account or guest), `checkoutQuotes` = checkout quotes given (`checkoutQuote`, `guestCheckoutQuote`; refusals not counted), both counted per day in Redis; `ordersPlaced` = orders created that day (admin-deleted excluded); `paidOrders` as above. Each step counts on its own day, so ratios over a short period can exceed 1; a ratio is null when the step before is 0.
 - **Cohorts**: a customer is an account, or the verified phone of a guest order not attached to an account. A cohort is the customers whose first paid order fell in the month; `repeatCustomers` paid for at least one more order since (any time). `months[offset]` gives the customers active that month, their paid orders and their paid totals minus refunds processed that month.
 - **Inventory valuation**: on-hand units × the variant's current cost price, per stock location; variants without a cost price are counted apart (`unknownCostUnits`, `unknownCostVariants`).

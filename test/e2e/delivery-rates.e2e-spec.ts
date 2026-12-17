@@ -304,4 +304,17 @@ describe('Delivery zones and rate rules (P5-A.1, e2e)', () => {
       expect(zones.find((zone) => zone.id === 'z_eastern')!.rateRules).toEqual([]);
     });
   });
+
+  describe('query cost (UAT-003)', () => {
+    it("reads every zone's areas, rate rules and weight bands in one query within the cost limit (UAT-003)", async () => {
+      const res = await gqlRequest(
+        app,
+        `{ activeShippingZones { id name codEnabled areas { id level region town area }
+            rateRules { id serviceLevel isActive baseFee ${M} freeAbove ${M} weightBands { fromGrams fee ${M} } } } }`,
+      ).expect(200);
+
+      expect(res.body.errors).toBeUndefined();
+      expect(res.body.data.activeShippingZones.length).toBeGreaterThan(0);
+    });
+  });
 });

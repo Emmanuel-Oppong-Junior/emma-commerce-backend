@@ -619,7 +619,7 @@ describe('Bulk imports and exports (P8-I, e2e)', () => {
           createdAt: new Date('2026-11-11T10:00:00Z'),
         },
       });
-      const range = 'from=2026-11-01T00:00:00Z&to=2026-12-01T00:00:00Z';
+      const range = 'firstDay=2026-11-01&lastDay=2026-11-30';
 
       const plain = await request(server()).get(`/exports/orders?${range}`).set(getAuthHeader(adminToken)).expect(200);
       const [header, ...rows] = parse(plain.text.replace(/^﻿/, '')) as string[][];
@@ -631,10 +631,17 @@ describe('Bulk imports and exports (P8-I, e2e)', () => {
 
       await request(server()).get(`/exports/orders/with-customers?${range}`).set(getAuthHeader(adminToken)).expect(403);
       await request(server())
-        .get(`/exports/orders?from=2026-12-01T00:00:00Z&to=2026-11-01T00:00:00Z`)
+        .get(`/exports/orders?firstDay=2026-11-30&lastDay=2026-11-01`)
         .set(getAuthHeader(adminToken))
         .expect(400);
       await request(server()).get('/exports/orders').set(getAuthHeader(adminToken)).expect(400);
+
+      // One whole day, both ends included (UAT-068).
+      const oneDay = await request(server())
+        .get('/exports/orders?firstDay=2026-11-11&lastDay=2026-11-11')
+        .set(getAuthHeader(adminToken))
+        .expect(200);
+      expect((parse(oneDay.text.replace(/^﻿/, '')) as string[][]).slice(1).map((row) => row[0])).toEqual(['990002']);
 
       const ownerToken = await signInSuperAdmin(app);
       const full = await request(server())

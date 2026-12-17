@@ -12,7 +12,12 @@ import {
   SelectionSetNode,
   ValidationContext,
 } from 'graphql';
-import { ComplexityEstimatorArgs, getComplexity } from 'graphql-query-complexity';
+import {
+  ComplexityEstimator,
+  ComplexityEstimatorArgs,
+  fieldExtensionsEstimator,
+  getComplexity,
+} from 'graphql-query-complexity';
 
 export const MAX_QUERY_DEPTH = 8;
 export const MAX_ALIASES = 15;
@@ -93,11 +98,27 @@ export function listAwareEstimator({ type, field, args, childComplexity }: Compl
     (type.name.endsWith('Page') && field.name === 'nodes');
   const pageType = getNamedType(field.type).name;
   const isPage = pageType.endsWith('Connection') || pageType.endsWith('Page');
+  const isList = isPage || (isListType(returnType) && !isPageItems);
+  // `first` on an object (marginReport, searchSuggestions) sizes the lists inside it, already costed at the default.
+  if (typeof requested === 'number' && !isList && !isPageItems) {
+    return 1 + Math.ceil((childComplexity * requested) / DEFAULT_LIST_SIZE);
+  }
   let size = 1;
   if (typeof requested === 'number') size = requested;
-  else if (isPage || (isListType(returnType) && !isPageItems)) size = DEFAULT_LIST_SIZE;
+  else if (isList) size = DEFAULT_LIST_SIZE;
   return 1 + size * childComplexity;
 }
+
+/**
+ * Field option `complexity` for a nested list loaded with its parent whose usual length is known, so it is not costed
+ * at DEFAULT_LIST_SIZE items: `@Field(() => [Band], { complexity: listSize(5) })`.
+ */
+export function listSize(size: number): (args: { childComplexity: number }) => number {
+  return ({ childComplexity }) => 1 + size * childComplexity;
+}
+
+// A field's own `complexity` option first, then the list-aware default.
+export const QUERY_COST_ESTIMATORS: ComplexityEstimator[] = [fieldExtensionsEstimator(), listAwareEstimator];
 
 export function queryCostPlugin(maxCost = MAX_QUERY_COST): ApolloServerPlugin {
   return {
@@ -113,7 +134,7 @@ export function queryCostPlugin(maxCost = MAX_QUERY_COST): ApolloServerPlugin {
             query: document,
             operationName: request.operationName ?? undefined,
             variables,
-            estimators: [listAwareEstimator],
+            estimators: QUERY_COST_ESTIMATORS,
           });
           if (cost > maxCost) {
             throw new GraphQLError(`Query cost ${cost} exceeds the maximum of ${maxCost}`, {

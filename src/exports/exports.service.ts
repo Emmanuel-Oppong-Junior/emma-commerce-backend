@@ -3,16 +3,11 @@ import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../commons/audit.service';
 import { SpreadsheetFormat, toSpreadsheet } from '../imports/spreadsheet/table-writer';
 import { ExportTable, orderExportTable, productExportTable, stockExportTable } from './export-rows';
+import { reportRange } from '../analytics/domain/report-range';
 
 /** Exports are built in one request; a larger set must be narrowed (for orders, a shorter date range). */
 export const MAX_EXPORT_ROWS = 50_000;
 export const MAX_ORDER_EXPORT_DAYS = 366;
-const DAY_MS = 24 * 60 * 60 * 1000;
-
-export interface OrderExportRange {
-  from: Date;
-  to: Date;
-}
 
 /**
  * CSV/XLSX exports (P8-I), generated synchronously and streamed back: products with their variants, prices,
@@ -91,17 +86,20 @@ export class ExportsService {
     return this.finish('stock', table, format, actorId, {});
   }
 
-  /** @throws BadRequestException for an empty, reversed or too long range, or too many orders in it. */
+  /**
+   * Orders placed on the UTC days `firstDay`..`lastDay` (YYYY-MM-DD, both included).
+   * @throws BadRequestException for a day that does not exist, a reversed or too long range, or too many orders.
+   */
   async orders(
-    range: OrderExportRange,
+    firstDay: string,
+    lastDay: string,
     withCustomers: boolean,
     format: SpreadsheetFormat,
     actorId: string,
   ): Promise<Buffer> {
-    if (!(range.from < range.to)) throw new BadRequestException('from must be before to');
-    if (range.to.getTime() - range.from.getTime() > MAX_ORDER_EXPORT_DAYS * DAY_MS) {
-      throw new BadRequestException(`The range must be at most ${MAX_ORDER_EXPORT_DAYS} days`);
-    }
+    const checked = reportRange(firstDay, lastDay, MAX_ORDER_EXPORT_DAYS);
+    if ('problem' in checked) throw new BadRequestException(checked.problem);
+    const { range } = checked;
     const where = { deleted: false, createdAt: { gte: range.from, lt: range.to } };
     this.assertWithinLimit(await this.prisma.order.count({ where }), 'orders');
     const orders = await this.prisma.order.findMany({
@@ -129,8 +127,8 @@ export class ExportsService {
       withCustomers,
     );
     return this.finish('orders', table, format, actorId, {
-      from: range.from.toISOString(),
-      to: range.to.toISOString(),
+      firstDay,
+      lastDay,
       customerDetails: withCustomers,
     });
   }

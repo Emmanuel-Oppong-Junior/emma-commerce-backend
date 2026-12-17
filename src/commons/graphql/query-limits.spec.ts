@@ -1,7 +1,22 @@
 import { GraphQLRequestContextDidResolveOperation, GraphQLRequestListener } from '@apollo/server';
-import { buildSchema, getIntrospectionQuery, GraphQLError, OperationDefinitionNode, parse, validate } from 'graphql';
+import {
+  buildSchema,
+  getIntrospectionQuery,
+  GraphQLObjectType,
+  GraphQLError,
+  OperationDefinitionNode,
+  parse,
+  validate,
+} from 'graphql';
 import { getComplexity } from 'graphql-query-complexity';
-import { aliasLimitRule, depthLimitRule, listAwareEstimator, queryCostPlugin } from './query-limits';
+import {
+  aliasLimitRule,
+  depthLimitRule,
+  listAwareEstimator,
+  listSize,
+  QUERY_COST_ESTIMATORS,
+  queryCostPlugin,
+} from './query-limits';
 
 const schema = buildSchema(`
   input PaginationArgs { first: Int }
@@ -15,13 +30,23 @@ const schema = buildSchema(`
   type Tier { minQuantity: Int! }
   type Entry { id: ID! tiers: [Tier!]! }
   type EntryPage { nodes: [Entry!]! totalCount: Int! }
+  type Money { amount: String! currency: String! }
+  type Row { id: ID! sales: Money! }
+  type Report { total: Money! rows: [Row!]! }
+  type Band { fromGrams: Int! fee: Money! }
+  type Rule { id: ID! bands: [Band!]! }
   type Query {
+    report(first: Int): Report!
+    rules: [Rule!]!
     entries(first: Int): EntryPage!
     products(paginationArgs: PaginationArgs): ProductConnection!
     product(id: ID!): Product
     categories: [Category!]!
   }
 `);
+
+// The size hint a resolver would set with @Field({ complexity: listSize(3) }).
+(schema.getType('Rule') as GraphQLObjectType).getFields().bands.extensions = { complexity: listSize(3) };
 
 const errorsFor = (query: string, rule: ReturnType<typeof depthLimitRule>) =>
   validate(schema, parse(query), [rule]).map((e) => e.message);
@@ -108,6 +133,24 @@ describe('listAwareEstimator', () => {
 
   it('does not charge for introspection', () => {
     expect(cost('{ __schema { types { name fields { name } } } }')).toBe(0);
+  });
+
+  it('sizes the lists inside an object by its first, not the whole object', () => {
+    // rows at the default: 1 + 10 × (id 1 + sales 3) = 41; total 3; report 1 + 44 × 100 / 10
+    const query = '{ report(first: 100) { total { amount currency } rows { id sales { amount currency } } } }';
+
+    expect(cost(query)).toBe(441);
+    expect(cost(query.replace('100', '10'))).toBe(45);
+  });
+});
+
+describe('QUERY_COST_ESTIMATORS', () => {
+  const hinted = (query: string) =>
+    getComplexity({ schema, query: parse(query), variables: {}, estimators: QUERY_COST_ESTIMATORS });
+
+  it('uses a field list size hint, and the list-aware default elsewhere', () => {
+    // rules 1 + 10 × (id 1 + bands (1 + 3 × (fromGrams 1 + fee 3)))
+    expect(hinted('{ rules { id bands { fromGrams fee { amount currency } } } }')).toBe(141);
   });
 });
 
