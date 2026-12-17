@@ -304,4 +304,54 @@ describe('Delivery zones and rate rules (P5-A.1, e2e)', () => {
       expect(zones.find((zone) => zone.id === 'z_eastern')!.rateRules).toEqual([]);
     });
   });
+
+  describe('towns in a region (UAT-061)', () => {
+    it('sends a town name found in two regions to the zone of each region', async () => {
+      const zone = await adminGql(
+        'mutation { createShippingZone(input: { name: "Uatville East", areas: [{ region: EASTERN, town: "Uatville" }] }) { id areas { level region town } } }',
+      );
+      expect(zone.body.errors).toBeUndefined();
+      const zoneId = zone.body.data.createShippingZone.id as string;
+      expect(zone.body.data.createShippingZone.areas).toEqual([{ level: 'TOWN', region: 'EASTERN', town: 'uatville' }]);
+      await adminGql(
+        `mutation { createRateRule(zoneId: "${zoneId}", input: { serviceLevel: STANDARD, baseFee: "15" }) { id } }`,
+      );
+
+      const inEastern = await newShopper({ city: 'Uatville', region: 'EASTERN' });
+      const inVolta = await newShopper({ city: 'Uatville', region: 'VOLTA' });
+
+      const quote = await orders.checkoutQuote(inEastern.userId, inEastern.delivery());
+      const elsewhere = await orders.checkoutQuote(inVolta.userId, inVolta.delivery()).catch((e: unknown) => e);
+
+      expect(quote.delivery).toMatchObject({ zoneId });
+      expect(quote.shippingTotal.toFixed(2)).toBe('15.00');
+      expect(reasonOf(elsewhere)).toBe('DELIVERY_UNAVAILABLE');
+    });
+
+    it('lets the same town be listed again for another region, but not twice for one region', async () => {
+      const other = await adminGql(
+        'mutation { createShippingZone(input: { name: "Uatville Volta", areas: [{ region: VOLTA, town: "uatville" }] }) { id } }',
+      );
+      const clash = await adminGql(
+        'mutation { createShippingZone(input: { name: "Uatville Again", areas: [{ region: EASTERN, town: "UATVILLE" }] }) { id } }',
+      );
+
+      expect(other.body.errors).toBeUndefined();
+      expect(clash.body.errors[0].extensions.code).toBe('CONFLICT');
+      expect(clash.body.errors[0].message).toContain('TOWN:EASTERN|uatville');
+    });
+  });
+
+  describe('query cost (UAT-003)', () => {
+    it("reads every zone's areas, rate rules and weight bands in one query within the cost limit (UAT-003)", async () => {
+      const res = await gqlRequest(
+        app,
+        `{ activeShippingZones { id name codEnabled areas { id level region town area }
+            rateRules { id serviceLevel isActive baseFee ${M} freeAbove ${M} weightBands { fromGrams fee ${M} } } } }`,
+      ).expect(200);
+
+      expect(res.body.errors).toBeUndefined();
+      expect(res.body.data.activeShippingZones.length).toBeGreaterThan(0);
+    });
+  });
 });

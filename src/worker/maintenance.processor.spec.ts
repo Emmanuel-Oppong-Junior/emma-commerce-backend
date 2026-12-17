@@ -3,6 +3,7 @@ import { MaintenanceProcessor } from './maintenance.processor';
 import { MaintenanceJob } from './maintenance-jobs';
 import { ANALYTICS_REBUILD_JOB } from '../analytics/rollup/analytics-rollup.service';
 import { CDN_FLUSH_JOB } from '../cdn/cdn-purges';
+import { Prisma } from '../generated/prisma/client';
 
 function buildProcessor() {
   const expiredOrders = { cancelAbandonedOrders: jest.fn().mockResolvedValue(undefined) };
@@ -40,6 +41,7 @@ function buildProcessor() {
     analyticsRollup as never,
     cdnPurges as never,
   );
+  processor.retryDelaysMs = [0, 0];
   return {
     processor,
     expiredOrders,
@@ -134,6 +136,40 @@ describe('MaintenanceProcessor', () => {
     built.payments.sweep.mockRejectedValue(new Error('Paystack unreachable'));
 
     await expect(built.processor.process(job(MaintenanceJob.SweepPayments))).rejects.toThrow('Paystack unreachable');
+  });
+
+  it('runs a job again when the database pool is busy, then succeeds', async () => {
+    const built = buildProcessor();
+    const busy = new Prisma.PrismaClientKnownRequestError(
+      'Transaction API error: Unable to start a transaction in the given time',
+      { code: 'P2028', clientVersion: 'test' },
+    );
+    built.payments.sweep.mockRejectedValueOnce(busy).mockResolvedValueOnce(undefined);
+
+    await built.processor.process(job(MaintenanceJob.SweepPayments));
+
+    expect(built.payments.sweep).toHaveBeenCalledTimes(2);
+    expect(built.logger.warn).toHaveBeenCalledWith(expect.stringContaining('retry 1/2'), 'MaintenanceProcessor');
+  });
+
+  it('fails after the retries when the pool stays busy', async () => {
+    const built = buildProcessor();
+    const timeout = new Prisma.PrismaClientKnownRequestError('Timed out fetching a new connection', {
+      code: 'P2024',
+      clientVersion: 'test',
+    });
+    built.analyticsRollup.rebuildRecent.mockRejectedValue(timeout);
+
+    await expect(built.processor.process(job(MaintenanceJob.RollupAnalytics))).rejects.toBe(timeout);
+    expect(built.analyticsRollup.rebuildRecent).toHaveBeenCalledTimes(3);
+  });
+
+  it('does not run a job again for an error that is not a busy database', async () => {
+    const built = buildProcessor();
+    built.payments.sweep.mockRejectedValue(new Error('Paystack unreachable'));
+
+    await expect(built.processor.process(job(MaintenanceJob.SweepPayments))).rejects.toThrow('Paystack unreachable');
+    expect(built.payments.sweep).toHaveBeenCalledTimes(1);
   });
 
   it('logs a failure on the last attempt as an error naming the job, without its data', () => {

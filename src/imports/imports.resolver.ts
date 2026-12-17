@@ -68,7 +68,8 @@ export class ImportsResolver {
 
   @RequirePermission('catalog.import')
   @Mutation(() => ImportJobEntity, {
-    description: 'Staff (catalog.import): cancels a queued or validated catalogue import',
+    description:
+      'Staff (catalog.import): cancels a catalogue import not yet finished (an apply stops at its next batch)',
   })
   cancelCatalogImport(@ActiveUser('id') actorId: string, @Args('id', { type: () => ID }) id: string) {
     return this.importsService.cancel(id, CATALOG_IMPORT_KINDS, actorId);
@@ -76,7 +77,7 @@ export class ImportsResolver {
 
   @RequirePermission('inventory.import')
   @Mutation(() => ImportJobEntity, {
-    description: 'Staff (inventory.import): cancels a queued or validated stock import',
+    description: 'Staff (inventory.import): cancels a stock import not yet finished (an apply stops at its next batch)',
   })
   cancelStockImport(@ActiveUser('id') actorId: string, @Args('id', { type: () => ID }) id: string) {
     return this.importsService.cancel(id, STOCK_IMPORT_KINDS, actorId);

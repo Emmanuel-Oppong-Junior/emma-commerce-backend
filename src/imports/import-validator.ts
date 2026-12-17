@@ -40,10 +40,7 @@ export class ImportValidator {
       where: { id: importJobId, status: { in: importStatusesBefore(ImportJobStatus.VALIDATING) } },
       data: { status: ImportJobStatus.VALIDATING },
     });
-    if (claimed.count === 0) {
-      this.logger.log(`Import job ${importJobId} is no longer waiting for validation; skipped`, CONTEXT);
-      return;
-    }
+    if (claimed.count === 0) return this.resumeApply(importJobId);
     const job = await this.prisma.importJob.findUniqueOrThrow({ where: { id: importJobId } });
     if (!job.file) return this.fail(importJobId, 'The uploaded file is no longer stored; upload it again');
 
@@ -140,6 +137,24 @@ export class ImportValidator {
     );
     const data: ImportQueueJobData = { importJobId };
     await this.queue.add(IMPORT_APPLY_JOB, withJobMeta(data), { jobId: applyQueueJobId(importJobId, run) });
+  }
+
+  /**
+   * A retried validation run of a job that already moved on. When the earlier run set it APPLYING but could not queue
+   * the apply (a Redis blip), queue it now: the same queue job id, so an apply already queued is not doubled.
+   */
+  private async resumeApply(importJobId: string): Promise<void> {
+    const job = await this.prisma.importJob.findUnique({
+      where: { id: importJobId },
+      select: { status: true, applyAfterValidation: true, applyRuns: true },
+    });
+    if (job?.status !== ImportJobStatus.APPLYING || !job.applyAfterValidation || job.applyRuns === 0) {
+      this.logger.log(`Import job ${importJobId} is no longer waiting for validation; skipped`, CONTEXT);
+      return;
+    }
+    const data: ImportQueueJobData = { importJobId };
+    await this.queue.add(IMPORT_APPLY_JOB, withJobMeta(data), { jobId: applyQueueJobId(importJobId, job.applyRuns) });
+    this.logger.log(`Import job ${importJobId} was already applying; its apply run is queued`, CONTEXT);
   }
 
   private async fail(importJobId: string, error: string): Promise<void> {

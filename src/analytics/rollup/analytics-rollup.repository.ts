@@ -39,7 +39,7 @@ function paidOrders({ from, to }: DayRange): Prisma.Sql {
 /** Refunds of accepted payments processed in the range, with their day and order. */
 function processedRefunds({ from, to }: DayRange): Prisma.Sql {
   return Prisma.sql`
-    SELECT r.id, r.amount, r."shippingAmount", r."taxAmount", r."updatedAt"::date AS day, intent."orderId"
+    SELECT r.id, r.amount, r."shippingAmount", r."taxAmount", r.reason, r."updatedAt"::date AS day, intent."orderId"
     FROM "Refund" r
     JOIN "PaymentAttempt" pa ON pa.id = r."attemptId"
     JOIN "PaymentIntent" intent ON intent.id = pa."intentId"
@@ -47,6 +47,34 @@ function processedRefunds({ from, to }: DayRange): Prisma.Sql {
       AND r."updatedAt" >= ${dayKey(from)}::date AND r."updatedAt" < ${dayKey(to)}::date
   `;
 }
+
+/**
+ * The order lines each refund of `refunds` (a CTE named so) gives money back for: its RefundLines, or, for the refund
+ * of a paid order cancelled before dispatch (ORDER_CANCELLED, recorded without lines), every unit of each line not
+ * refunded by another processed refund, with the line's charge not yet refunded, scaled down when the refund's goods
+ * amount is smaller. What no line takes (delivery) stays unallocated.
+ */
+const REFUND_ALLOCATIONS = Prisma.sql`
+  SELECT rl."refundId", rl."orderItemId", rl.quantity, rl.amount
+  FROM refunds r JOIN "RefundLine" rl ON rl."refundId" = r.id
+  UNION ALL
+  SELECT c."refundId", c."orderItemId", c.units,
+    ROUND(c.charge * LEAST(1, c."goodsAmount" / NULLIF(sum(c.charge) OVER (PARTITION BY c."refundId"), 0)), 2)
+  FROM (
+    SELECT r.id AS "refundId", r.amount - r."shippingAmount" AS "goodsAmount", oi.id AS "orderItemId",
+      oi.quantity - COALESCE(done.units, 0) AS units,
+      (oi."lineTotal" + oi."orderAdjustmentShare") - COALESCE(done.amount, 0) AS charge
+    FROM refunds r
+    JOIN "OrderItem" oi ON oi."orderId" = r."orderId"
+    CROSS JOIN LATERAL (
+      SELECT sum(rl.quantity) AS units, sum(rl.amount) AS amount
+      FROM "RefundLine" rl JOIN "Refund" other ON other.id = rl."refundId"
+      WHERE rl."orderItemId" = oi.id AND other.status = 'PROCESSED'
+    ) done
+    WHERE r.reason = 'ORDER_CANCELLED' AND NOT EXISTS (SELECT 1 FROM "RefundLine" own WHERE own."refundId" = r.id)
+  ) c
+  WHERE c.units > 0
+`;
 
 /**
  * Rebuilds the daily rollups of whole UTC days (P8-A) from the order, payment, refund and stock tables. Each table is
@@ -67,6 +95,8 @@ export class AnalyticsRollupRepository {
     const { from, to } = range;
     await tx.$executeRaw`
       WITH paid AS (${paidOrders(range)}),
+      refunds AS (${processedRefunds(range)}),
+      allocations AS (${REFUND_ALLOCATIONS}),
       order_days AS (
         SELECT p."paidAt"::date AS day,
           count(*)::int AS "paidOrders",
@@ -103,9 +133,9 @@ export class AnalyticsRollupRepository {
           sum(r."shippingAmount") AS "refundedShipping",
           sum(COALESCE(r."taxAmount", 0)) AS "refundedTax",
           sum(r.amount - r."shippingAmount" - COALESCE(
-            (SELECT sum(rl.amount) FROM "RefundLine" rl WHERE rl."refundId" = r.id), 0
+            (SELECT sum(al.amount) FROM allocations al WHERE al."refundId" = r.id), 0
           )) AS "unallocatedRefunds"
-        FROM (${processedRefunds(range)}) r
+        FROM refunds r
         GROUP BY 1
       ),
       placed_days AS (
@@ -147,7 +177,7 @@ export class AnalyticsRollupRepository {
   }
 
   /**
-   * Sales on the order's paid day, line refunds on the refund's day, restocks (a paid order cancelled before
+   * Sales on the order's paid day, line refunds (a cancelled order's refund over its lines) on the refund's day, restocks (a paid order cancelled before
    * dispatch, or returned goods put back on the shelf) on the movement's day at the line's snapshotted cost.
    */
   private async rebuildVariants(tx: Tx, range: DayRange): Promise<void> {
@@ -156,6 +186,7 @@ export class AnalyticsRollupRepository {
     await tx.$executeRaw`
       WITH paid AS (${paidOrders(range)}),
       refunds AS (${processedRefunds(range)}),
+      allocations AS (${REFUND_ALLOCATIONS}),
       facts AS (
         SELECT p."paidAt"::date AS day, oi."variantId", oi."productId",
           oi.quantity AS "unitsSold", ${LINE_CHARGED} AS sales, 0 AS "unitsRefunded", 0::numeric AS refunds,
@@ -172,7 +203,7 @@ export class AnalyticsRollupRepository {
           0, 0,
           CASE WHEN oi."unitCost" IS NULL THEN -${REFUND_EX_TAX} ELSE 0 END
         FROM refunds r
-        JOIN "RefundLine" rl ON rl."refundId" = r.id
+        JOIN allocations rl ON rl."refundId" = r.id
         JOIN "OrderItem" oi ON oi.id = rl."orderItemId"
         UNION ALL
         SELECT m."createdAt"::date, m."variantId", line."productId",

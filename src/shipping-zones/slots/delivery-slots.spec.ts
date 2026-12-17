@@ -1,6 +1,7 @@
 import {
   bookableSlot,
   bookingKey,
+  closureDateProblem,
   formatMinutes,
   parseTime,
   SlotCalendar,
@@ -113,4 +114,18 @@ describe('times and dates', () => {
     [{ startMinute: 600, endMinute: 700, capacity: 0, cutoffHours: 0 }],
     [{ startMinute: 600, endMinute: 700, capacity: 1, cutoffHours: -1 }],
   ])('refuses the template %p', (slot) => expect(slotTemplateProblem(slot)).toEqual(expect.any(String)));
+});
+
+describe('closureDateProblem', () => {
+  it('accepts today and later dates (UTC = Africa/Accra)', () => {
+    expect(closureDateProblem('2026-11-23', monday9am)).toBeNull();
+    expect(closureDateProblem('2026-12-25', monday9am)).toBeNull();
+  });
+
+  it('refuses a past date and a date that does not exist (UAT-062)', () => {
+    expect(closureDateProblem('2026-11-22', monday9am)).toBe(
+      '2026-11-22 is in the past; a closure starts today (2026-11-23) or later',
+    );
+    expect(closureDateProblem('2026-02-30', monday9am)).toBe('"2026-02-30" is not a date');
+  });
 });

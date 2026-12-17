@@ -80,6 +80,14 @@ export function weekdayOf(date: string): Weekday | null {
   return WEEKDAYS[new Date(time).getUTCDay()];
 }
 
+/** Why a closure date cannot be added, or null: not a real date, or before today (UTC = Africa/Accra). */
+export function closureDateProblem(date: string, now: Date): string | null {
+  if (!weekdayOf(date)) return `"${date}" is not a date`;
+  const today = now.toISOString().slice(0, 10);
+  if (date < today) return `${date} is in the past; a closure starts today (${today}) or later`;
+  return null;
+}
+
 /** Why a slot template is invalid, or null. */
 export function slotTemplateProblem(
   slot: Pick<SlotTemplate, 'startMinute' | 'endMinute' | 'capacity' | 'cutoffHours'>,

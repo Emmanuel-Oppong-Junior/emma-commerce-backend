@@ -411,7 +411,15 @@ describe('apply batches and job status', () => {
     expect(canMoveImportJob('VALIDATED', 'APPLYING')).toBe(true);
     expect(canMoveImportJob('FAILED', 'APPLYING')).toBe(true);
     expect(canMoveImportJob('COMPLETED', 'APPLYING')).toBe(false);
-    expect(canMoveImportJob('APPLYING', 'CANCELLED')).toBe(false);
-    expect(importStatusesBefore('CANCELLED').sort()).toEqual(['QUEUED', 'VALIDATED']);
+    expect(canMoveImportJob('COMPLETED', 'CANCELLED')).toBe(false);
+    expect(canMoveImportJob('FAILED', 'CANCELLED')).toBe(false);
+    expect(importStatusesBefore('CANCELLED').sort()).toEqual(['APPLYING', 'QUEUED', 'VALIDATED', 'VALIDATING']);
+  });
+
+  it('lets a job whose queue job was lost be applied again or cancelled', () => {
+    expect(canMoveImportJob('APPLYING', 'APPLYING')).toBe(true);
+    expect(canMoveImportJob('APPLYING', 'CANCELLED')).toBe(true);
+    expect(canMoveImportJob('VALIDATING', 'CANCELLED')).toBe(true);
+    expect(importStatusesBefore('APPLYING').sort()).toEqual(['APPLYING', 'FAILED', 'VALIDATED']);
   });
 });

@@ -52,6 +52,9 @@ class UnitRefused extends Error {
 /** Another run already moved a row out of VALID: this run stops and leaves the job to it. */
 class RowAlreadyHandled extends Error {}
 
+/** Staff cancelled the job (or it failed) while this run was applying it: the run stops. */
+class JobNoLongerApplying extends Error {}
+
 const rowValues = (row: ImportRow) => row.values as Record<string, string>;
 const parsed = (row: ImportRow): ParsedRow => ({ rowNumber: row.rowNumber, values: rowValues(row) });
 
@@ -93,6 +96,10 @@ export class ImportApplier {
           this.logger.warn(`Import job ${importJobId}: another run applied these rows; this run stops`, CONTEXT);
           return;
         }
+        if (error instanceof JobNoLongerApplying) {
+          this.logger.warn(`Import job ${importJobId} is no longer being applied; this run stops`, CONTEXT);
+          return;
+        }
         throw error;
       }
     }
@@ -114,6 +121,7 @@ export class ImportApplier {
         const taxRate = await this.taxService.getTotalActiveRate();
         await this.prisma.$transaction(
           async (tx) => {
+            await this.assertStillApplying(tx, job.id);
             for (const unit of remaining) {
               const results = await this.refusingOn(unit, () => this.applyUnit(tx, job, unit, taxRate));
               for (const result of results) await this.markDone(tx, result);
@@ -129,6 +137,13 @@ export class ImportApplier {
         remaining = remaining.filter((unit) => !unit.some((row) => refused.has(row.id)));
       }
     }
+  }
+
+  // FOR SHARE: concurrent runs of one job do not block each other, but a cancel waits for this batch to commit.
+  private async assertStillApplying(tx: Tx, importJobId: string): Promise<void> {
+    const [job] = await tx.$queryRaw<{ status: ImportJobStatus }[]>`
+      SELECT status FROM "ImportJob" WHERE id = ${importJobId} FOR SHARE`;
+    if (job?.status !== ImportJobStatus.APPLYING) throw new JobNoLongerApplying();
   }
 
   /** Domain refusals (4xx from the services, unique clashes) become a UnitRefused for the unit; anything else rethrows. */

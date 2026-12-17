@@ -11,6 +11,7 @@ import {
   SlotCalendar,
   slotTemplateProblem,
   weekdayOf,
+  closureDateProblem,
 } from './delivery-slots';
 import { DeliverySlotsRepository, fromDbDate, SlotData } from './delivery-slots.repository';
 import {
@@ -195,8 +196,14 @@ export class DeliverySlotsService {
     return toSlotEntity(slot);
   }
 
-  async addClosure(zoneId: string, input: DeliveryClosureInput, actorId: string): Promise<DeliveryClosureEntity> {
-    if (!weekdayOf(input.date)) throw new BadRequestException(`"${input.date}" is not a date`);
+  async addClosure(
+    zoneId: string,
+    input: DeliveryClosureInput,
+    actorId: string,
+    now = new Date(),
+  ): Promise<DeliveryClosureEntity> {
+    const problem = closureDateProblem(input.date, now);
+    if (problem) throw new BadRequestException(problem);
     const closure = await this.auditService.record(
       (tx) => this.repository.createClosure(zoneId, { date: input.date, reason: input.reason ?? null }, tx),
       (created) => ({
