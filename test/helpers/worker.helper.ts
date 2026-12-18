@@ -10,6 +10,8 @@ import { WorkerHealthServer } from '../../src/worker/worker-health.server';
 import { MaintenanceScheduler } from '../../src/worker/maintenance.scheduler';
 import { LoggerService } from '../../src/commons/logger.service';
 import { JobQueue } from '../../src/jobs/job-queues';
+import { PrismaService } from '../../src/prisma/prisma.service';
+import { setTimeout as sleep } from 'node:timers/promises';
 
 /**
  * Starts the `ROLE=worker` process in-process: relay loop and queue processors run against the test database and
@@ -53,4 +55,27 @@ async function scanKeys(redis: Redis, pattern: string): Promise<string[]> {
     cursor = next;
   } while (cursor !== '0');
   return keys;
+}
+
+/**
+ * Waits until the worker has nothing left to do: every outbox event published and no queue holding waiting, active
+ * or delayed jobs, seen twice in a row (a finishing job can queue a follow-up, e.g. an event's SMS job).
+ */
+export async function waitForWorkerIdle(app: INestApplicationContext, timeoutMs = 20_000): Promise<void> {
+  const prisma = app.get(PrismaService);
+  const isIdle = async () => {
+    if ((await prisma.outboxEvent.count({ where: { publishedAt: null } })) > 0) return false;
+    for (const name of Object.values(JobQueue)) {
+      const counts = await getQueue(app, name).getJobCounts('waiting', 'active', 'delayed', 'prioritized');
+      if (Object.values(counts).some((count) => count > 0)) return false;
+    }
+    return true;
+  };
+  const deadline = Date.now() + timeoutMs;
+  let idleReads = 0;
+  while (idleReads < 2) {
+    if (Date.now() > deadline) throw new Error('Timed out waiting for the worker to go idle');
+    idleReads = (await isIdle()) ? idleReads + 1 : 0;
+    await sleep(50);
+  }
 }

@@ -102,10 +102,12 @@ describe('Dev providers: dev outbox and image upload stub (P10-T.1, e2e)', () =>
     });
     expect(message).toMatchObject({ channel: 'SMS', template: 'account.phone_otp', to: PHONE, subject: null });
     const code = /^(\d{6}) is your verification code/.exec(message.text)![1];
-    expect(await prisma.notification.findUniqueOrThrow({ where: { id: message.notificationId } })).toMatchObject({
-      status: 'SKIPPED',
-      errorCode: 'NOT_CONFIGURED',
+    // The dispatcher captures the message before it marks the row, so the row may still be QUEUED for a moment.
+    const row = await waitFor(async () => {
+      const found = await prisma.notification.findUniqueOrThrow({ where: { id: message.notificationId } });
+      return found.status === 'QUEUED' ? undefined : found;
     });
+    expect(row).toMatchObject({ status: 'SKIPPED', errorCode: 'NOT_CONFIGURED' });
 
     const verified = await gql(`mutation { verifyPhone(input: { code: "${code}" }) { phoneVerified } }`, userToken);
 

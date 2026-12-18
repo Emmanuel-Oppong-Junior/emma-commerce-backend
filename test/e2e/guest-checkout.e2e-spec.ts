@@ -10,7 +10,7 @@ import { EmailService } from '../../src/notifications/email/email.service';
 import { otpKeys } from '../../src/phone-verification/phone-otp';
 import { guestOtpSubject } from '../../src/guest-checkout/guest-cart-token';
 import { createTestApp } from '../helpers/app.helper';
-import { clearQueues, createTestWorker } from '../helpers/worker.helper';
+import { clearQueues, createTestWorker, waitForWorkerIdle } from '../helpers/worker.helper';
 import { gqlRequest } from '../helpers/graphql.helper';
 import { signInAdmin, signInUser } from '../helpers/auth.helper';
 import { relaxVelocityLimits, resetDb, seedMinimal, setStock } from '../helpers/db.helper';
@@ -475,6 +475,8 @@ describe('Guest checkout with phone verification (P6-G.1, e2e)', () => {
       const first = await placeGuestOrder(SIGN_UP_PHONE);
       const second = await placeGuestOrder(SIGN_UP_PHONE);
       const unrelated = await placeGuestOrder(OTHER_PHONE);
+      // The order texts are sent (and their rows written) by the worker; a real sign-up comes well after them.
+      await waitForWorkerIdle(worker);
 
       const signUp = await gql(`mutation ($input: SignUpInput!) { signUp(input: $input) { accessToken } }`, {
         input: {
