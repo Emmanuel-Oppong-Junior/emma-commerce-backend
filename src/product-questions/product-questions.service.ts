@@ -1,14 +1,15 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { ContentReportReason, ModerationStatus, ProductQuestion } from '../generated/prisma/client';
 import { AuditService } from '../commons/audit.service';
 import { StoreFeaturesService } from '../store-features/store-features.service';
 import { ContentPageArgs } from '../review/dto/review-list.args';
 import { ModerateContentInput, ReportContentInput } from '../review/dto/review-moderation.inputs';
 import { cleanText, ModerationAction, moderationRefusal, reportRefusal } from '../review/review-rules';
-import { ALREADY_REPORTED } from '../review/review.service';
+import { ALREADY_REPORTED, CANNOT_REPORT_OWN, REPORT_NOTE_REQUIRED } from '../review/review.service';
 import { AnswerProductQuestionInput, AskProductQuestionInput, ProductQuestionsArgs } from './product-questions.inputs';
 import { ProductQuestionsRepository } from './product-questions.repository';
 import { OutboxService } from '../outbox/outbox.service';
+import { badRequest, conflict, Refusal } from '../commons/refusals';
 
 export interface QuestionViewer {
   userId?: string;
@@ -94,10 +95,10 @@ export class ProductQuestionsService {
     await this.features.assertEnabled('PRODUCT_QA');
     const question = await this.getQuestion(input.id, { canModerate: false });
     const refusal = reportRefusal(question.userId, userId);
-    if (refusal) throw new BadRequestException(refusal);
+    if (refusal) throw badRequest(CANNOT_REPORT_OWN, refusal);
     const note = cleanText(input.note);
     if (input.reason === ContentReportReason.OTHER && !note) {
-      throw new BadRequestException('A note is required when the reason is OTHER');
+      throw badRequest(REPORT_NOTE_REQUIRED, 'A note is required when the reason is OTHER');
     }
     if (await this.repository.findReport(question.id, userId)) {
       throw new ConflictException({
@@ -141,7 +142,11 @@ export class ProductQuestionsService {
       const current = await this.repository.lock(tx, input.id);
       if (!current) throw new NotFoundException(`Question "${input.id}" not found`);
       const refusal = moderationRefusal(current.status, action);
-      if (refusal) throw new ConflictException(`Question "${current.id}": ${refusal}`);
+      if (refusal) {
+        throw conflict(Refusal.INVALID_STATUS_TRANSITION, `Question "${current.id}": ${refusal}`, {
+          status: current.status,
+        });
+      }
       const now = new Date();
       const question = await this.repository.update(
         tx,

@@ -4,6 +4,7 @@ import { AttributeDefinition, Prisma, Variant } from '../generated/prisma/client
 import { PrismaService } from '../prisma/prisma.service';
 import { VariantPrices } from '../price-history/price-change';
 import { countVariantHistory, VariantHistory } from './variant-history';
+import { conflict, Refusal } from '../commons/refusals';
 
 export type VariantWithProduct = Variant & { product: { id: string; name: string } };
 export type ProductForVariants = {
@@ -24,17 +25,25 @@ export function generateSku(): string {
   return `SKU-${randomBytes(6).toString('hex').toUpperCase()}`;
 }
 
-function conflictMessage(e: Prisma.PrismaClientKnownRequestError): string {
+function duplicateRefusal(e: Prisma.PrismaClientKnownRequestError): ConflictException {
   const target = String((e.meta?.target as string[] | string | undefined) ?? '');
-  if (target.includes('sku')) return 'Another variant already uses this SKU';
-  if (target.includes('barcode')) return 'Another variant already uses this barcode';
-  if (target.includes('optionsKey')) return 'The product already has an active variant with these options';
-  return 'The variant conflicts with an existing one';
+  if (target.includes('sku')) {
+    return conflict(Refusal.ALREADY_EXISTS, 'Another variant already uses this SKU', { fields: ['sku'] });
+  }
+  if (target.includes('barcode')) {
+    return conflict(Refusal.ALREADY_EXISTS, 'Another variant already uses this barcode', { fields: ['barcode'] });
+  }
+  if (target.includes('optionsKey')) {
+    return conflict(Refusal.ALREADY_EXISTS, 'The product already has an active variant with these options', {
+      fields: ['optionValues'],
+    });
+  }
+  return conflict(Refusal.ALREADY_EXISTS, 'The variant conflicts with an existing one');
 }
 
 function translate(e: unknown, variantId?: string): unknown {
   if (e instanceof Prisma.PrismaClientKnownRequestError) {
-    if (e.code === 'P2002') return new ConflictException(conflictMessage(e));
+    if (e.code === 'P2002') return duplicateRefusal(e);
     if (e.code === 'P2025' && variantId) return new NotFoundException(`Variant "${variantId}" not found`);
   }
   return e;

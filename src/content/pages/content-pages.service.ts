@@ -1,10 +1,11 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { ContentPage, Prisma } from '../../generated/prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService, fieldChanges, fieldValues } from '../../commons/audit.service';
 import { liveWhere, scheduleProblem } from '../schedule';
 import { contentPageBodyProblem, contentPagePath } from './content-page-rules';
 import { CreateContentPageInput, UpdateContentPageInput } from './content-page.entities';
+import { badRequest, conflict, Refusal } from '../../commons/refusals';
 
 // The body is audited by length only: a policy page can be 50,000 characters, the audit row is no archive.
 const AUDITED_FIELDS = [
@@ -65,7 +66,7 @@ export class ContentPagesService {
   async update(id: string, input: UpdateContentPageInput, actorId: string): Promise<ContentPage> {
     const existing = await this.findOrThrow(id);
     const nulled = REQUIRED_FIELDS.find((field) => input[field] === null);
-    if (nulled) throw new BadRequestException(`${nulled} cannot be null`);
+    if (nulled) throw badRequest('FIELD_NOT_NULLABLE', `${nulled} cannot be null`, { fields: [nulled] });
     const data: Prisma.ContentPageUpdateInput = { ...input };
     if (input.path !== undefined) {
       data.path = this.checkedPath(input.path);
@@ -113,23 +114,23 @@ export class ContentPagesService {
 
   private checkedPath(path: string): string {
     const checked = contentPagePath(path);
-    if (checked.problem !== undefined) throw new BadRequestException(`path: ${checked.problem}`);
+    if (checked.problem !== undefined) throw badRequest('INVALID_PATH', `path: ${checked.problem}`, { field: 'path' });
     return checked.path;
   }
 
   private async assertPathFree(path: string): Promise<void> {
     if (await this.prisma.contentPage.findUnique({ where: { path } })) {
-      throw new ConflictException(`A content page already uses "${path}"`);
+      throw conflict(Refusal.ALREADY_EXISTS, `A content page already uses "${path}"`, { fields: ['path'] });
     }
   }
 
   private assertBody(body: string): void {
     const problem = contentPageBodyProblem(body);
-    if (problem) throw new BadRequestException(`body: ${problem}`);
+    if (problem) throw badRequest('INVALID_CONTENT_BODY', `body: ${problem}`);
   }
 
   private assertSchedule(startsAt: Date | null, endsAt: Date | null): void {
     const problem = scheduleProblem(startsAt, endsAt);
-    if (problem) throw new BadRequestException(problem);
+    if (problem) throw badRequest('INVALID_DATE_RANGE', problem);
   }
 }

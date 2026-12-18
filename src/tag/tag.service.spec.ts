@@ -1,7 +1,7 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { TagService } from './tag.service';
 import { TagRepository } from './tag.repository';
-import { BadRequestException, NotFoundException } from '@nestjs/common';
+import { NotFoundException } from '@nestjs/common';
 import { Tag } from '../generated/prisma/client';
 
 const mockTagRepository = {
@@ -49,12 +49,16 @@ describe('TagService', () => {
       expect(result).toEqual(mockTag);
     });
 
-    it('should throw BadRequestException if tag name already exists', async () => {
+    it('should refuse with CONFLICT + ALREADY_EXISTS if tag name already exists', async () => {
       mockTagRepository.findByName.mockResolvedValue(mockTag);
 
-      await expect(service.createTag('Summer')).rejects.toThrow(
-        new BadRequestException(`Tag name "Summer" is already in use`),
-      );
+      await expect(service.createTag('Summer')).rejects.toMatchObject({
+        status: 409,
+        response: {
+          message: `Tag name "Summer" is already in use`,
+          extensions: { reason: 'ALREADY_EXISTS', fields: ['name'] },
+        },
+      });
       expect(tagRepository.create).not.toHaveBeenCalled();
     });
   });
@@ -115,13 +119,17 @@ describe('TagService', () => {
       expect(tagRepository.update).not.toHaveBeenCalled();
     });
 
-    it('should throw BadRequestException if new name is already in use', async () => {
+    it('should refuse with CONFLICT + ALREADY_EXISTS if new name is already in use', async () => {
       mockTagRepository.findById.mockResolvedValue(mockTag);
       mockTagRepository.findByName.mockResolvedValue({ id: 'tag2', name: 'Winter' });
 
-      await expect(service.updateTag('tag1', 'Winter')).rejects.toThrow(
-        new BadRequestException(`Tag name "Winter" is already in use`),
-      );
+      await expect(service.updateTag('tag1', 'Winter')).rejects.toMatchObject({
+        status: 409,
+        response: {
+          message: `Tag name "Winter" is already in use`,
+          extensions: { reason: 'ALREADY_EXISTS', fields: ['name'] },
+        },
+      });
       expect(tagRepository.update).not.toHaveBeenCalled();
     });
 

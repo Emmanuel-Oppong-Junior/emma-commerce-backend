@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { Collection, CollectionType, Prisma } from '../../generated/prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService, fieldChanges, fieldValues } from '../../commons/audit.service';
@@ -15,6 +15,7 @@ import {
   MAX_COLLECTION_PRODUCTS,
   UpdateCollectionInput,
 } from './dto/collection.input';
+import { badRequest } from '../../commons/refusals';
 
 const AUDITED_FIELDS = [
   'name',
@@ -48,10 +49,11 @@ export class CollectionsService {
     await this.slugs.assertAvailable('COLLECTION', fields.slug);
     let rules: CollectionRules | undefined;
     if (input.type === CollectionType.RULE) {
-      if (productIds) throw new BadRequestException('A rule-based collection takes rules, not productIds');
+      if (productIds)
+        throw badRequest('COLLECTION_TYPE_MISMATCH', 'A rule-based collection takes rules, not productIds');
       rules = await this.checkRules(rulesInput);
     } else {
-      if (rulesInput) throw new BadRequestException('A manual collection takes productIds, not rules');
+      if (rulesInput) throw badRequest('COLLECTION_TYPE_MISMATCH', 'A manual collection takes productIds, not rules');
       await this.assertProductsExist(productIds ?? []);
     }
     return this.audit.record(
@@ -79,11 +81,13 @@ export class CollectionsService {
       fields.startsAt !== undefined ? fields.startsAt : existing.startsAt,
       fields.endsAt !== undefined ? fields.endsAt : existing.endsAt,
     );
-    if (fields.name === null) throw new BadRequestException('name cannot be null');
+    if (fields.name === null) throw badRequest('FIELD_NOT_NULLABLE', 'name cannot be null', { fields: ['name'] });
     await this.slugs.assertAvailable('COLLECTION', fields.slug, id);
     const data: Prisma.CollectionUpdateInput = { ...fields, name: fields.name ?? undefined };
     if (rulesInput !== undefined) {
-      if (existing.type !== CollectionType.RULE) throw new BadRequestException('A manual collection has no rules');
+      if (existing.type !== CollectionType.RULE) {
+        throw badRequest('COLLECTION_TYPE_MISMATCH', 'A manual collection has no rules');
+      }
       data.rules = (await this.checkRules(rulesInput)) as Prisma.InputJsonObject;
     }
     return this.audit.record(
@@ -102,7 +106,10 @@ export class CollectionsService {
   async setProducts(id: string, productIds: string[], actorId: string): Promise<Collection> {
     const existing = await this.findOrThrow(id);
     if (existing.type !== CollectionType.MANUAL) {
-      throw new BadRequestException('A rule-based collection lists the products matching its rules; change its rules');
+      throw badRequest(
+        'COLLECTION_TYPE_MISMATCH',
+        'A rule-based collection lists the products matching its rules; change its rules',
+      );
     }
     await this.assertProductsExist(productIds);
     const before = await this.productIds(id);
@@ -187,13 +194,13 @@ export class CollectionsService {
 
   private assertSchedule(startsAt: Date | null, endsAt: Date | null): void {
     const problem = scheduleProblem(startsAt, endsAt);
-    if (problem) throw new BadRequestException(problem);
+    if (problem) throw badRequest('INVALID_DATE_RANGE', problem);
   }
 
   private async checkRules(input: CollectionRulesInput | undefined): Promise<CollectionRules> {
     const rules = toCollectionRules(input ?? {});
     const problem = rulesProblem(rules);
-    if (problem) throw new BadRequestException(problem);
+    if (problem) throw badRequest('INVALID_COLLECTION_RULES', problem);
     const missing = await this.missingRuleTargets(rules);
     if (missing) throw new NotFoundException(missing);
     return rules;
@@ -216,10 +223,12 @@ export class CollectionsService {
 
   private async assertProductsExist(productIds: string[]): Promise<void> {
     if (productIds.length > MAX_COLLECTION_PRODUCTS) {
-      throw new BadRequestException(`A collection holds at most ${MAX_COLLECTION_PRODUCTS} products`);
+      throw badRequest('COLLECTION_PRODUCT_LIMIT', `A collection holds at most ${MAX_COLLECTION_PRODUCTS} products`);
     }
     const repeated = productIds.find((id, index) => productIds.indexOf(id) !== index);
-    if (repeated) throw new BadRequestException(`Product "${repeated}" is listed twice`);
+    if (repeated) {
+      throw badRequest('DUPLICATE_PRODUCT', `Product "${repeated}" is listed twice`, { productId: repeated });
+    }
     if (!productIds.length) return;
     const found = await this.prisma.product.findMany({ where: { id: { in: productIds } }, select: { id: true } });
     const known = new Set(found.map((product) => product.id));

@@ -1,6 +1,7 @@
-import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { Brand, Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { conflict, Refusal } from '../commons/refusals';
 
 @Injectable()
 export class BrandRepository {
@@ -11,7 +12,7 @@ export class BrandRepository {
       return await this.prisma.brand.create({ data });
     } catch (e) {
       if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') {
-        throw new ConflictException('A brand with this name already exists');
+        throw conflict(Refusal.ALREADY_EXISTS, 'A brand with this name already exists', { fields: ['name'] });
       }
       throw e;
     }

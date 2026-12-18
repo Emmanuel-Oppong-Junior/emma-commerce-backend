@@ -1,9 +1,10 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma, Product, ProductRelationKind } from '../../generated/prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../../commons/audit.service';
 import { PUBLIC_PRODUCT_WHERE } from '../products.service';
 import { relatedProductsProblem } from './related-products';
+import { badRequest } from '../../commons/refusals';
 
 type Db = Prisma.TransactionClient;
 
@@ -33,7 +34,7 @@ export class RelatedProductsService {
     actorId: string,
   ): Promise<Product[]> {
     const problem = relatedProductsProblem(productId, relatedProductIds);
-    if (problem) throw new BadRequestException(problem);
+    if (problem) throw badRequest('INVALID_RELATED_PRODUCTS', problem);
     return this.prisma.$transaction(async (tx) => {
       const locked = await tx.$queryRaw<{ id: string }[]>`
         SELECT "id" FROM "Product" WHERE "id" = ${productId} FOR UPDATE`;

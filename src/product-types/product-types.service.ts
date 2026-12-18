@@ -1,10 +1,16 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { AttributeDefinition } from '../generated/prisma/client';
 import { AuditService, fieldChanges, fieldValues } from '../commons/audit.service';
 import { ProductTypesRepository, ProductTypeWithAttributes } from './product-types.repository';
 import { CreateProductTypeInput, ProductTypeReturnPolicyInput, UpdateProductTypeInput } from './dto/product-type.input';
 import { AttributeDefinitionInput, UpdateAttributeDefinitionInput } from './dto/attribute-definition.input';
-import { AttributeRule, checkAttributeRule } from './domain/attribute-validation';
+import {
+  AttributeRefusal,
+  attributeRefusalDetails,
+  AttributeRule,
+  checkAttributeRule,
+} from './domain/attribute-validation';
+import { badRequest, conflict, Refusal } from '../commons/refusals';
 
 const AUDITED_TYPE_FIELDS = [
   'key',
@@ -30,7 +36,11 @@ function ensureCoherent(rule: AttributeRule): void {
   const problems = checkAttributeRule(rule);
   if (problems.length) {
     const messages = problems.map((problem) => problem.message).join('; ');
-    throw new BadRequestException(`Invalid attribute definition "${rule.key}": ${messages}`);
+    throw badRequest(
+      AttributeRefusal.INVALID_ATTRIBUTE_DEFINITION,
+      `Invalid attribute definition "${rule.key}": ${messages}`,
+      { attribute: rule.key, ...attributeRefusalDetails(problems) },
+    );
   }
 }
 
@@ -72,7 +82,10 @@ export class ProductTypesService {
     const keys = attributes.map((attribute) => attribute.key);
     const duplicates = keys.filter((key, index) => keys.indexOf(key) !== index);
     if (duplicates.length) {
-      throw new BadRequestException(`Attribute keys must be unique; repeated: ${[...new Set(duplicates)].join(', ')}`);
+      const repeated = [...new Set(duplicates)];
+      throw badRequest('DUPLICATE_ATTRIBUTE_KEYS', `Attribute keys must be unique; repeated: ${repeated.join(', ')}`, {
+        attributes: repeated,
+      });
     }
     const attributeRows = attributes.map(attributeData);
     return this.auditService.record(
@@ -263,7 +276,7 @@ export class ProductTypesService {
   private async findEditable(id: string): Promise<ProductTypeWithAttributes> {
     const productType = await this.findOne(id);
     if (productType.isSystem) {
-      throw new ConflictException(`Product type "${productType.key}" is a system type and cannot be changed`);
+      throw conflict('SYSTEM_PRODUCT_TYPE', `Product type "${productType.key}" is a system type and cannot be changed`);
     }
     return productType;
   }
@@ -277,8 +290,10 @@ export class ProductTypesService {
   private async ensureUnused(productTypeId: string, change: string): Promise<void> {
     const products = await this.repository.countProducts(productTypeId);
     if (products > 0) {
-      throw new ConflictException(
+      throw conflict(
+        Refusal.IN_USE,
         `Product type "${productTypeId}" is used by ${products} product(s) and cannot be ${change}`,
+        { productCount: products },
       );
     }
   }

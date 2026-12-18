@@ -1,4 +1,4 @@
-import { BadRequestException, NotFoundException } from '@nestjs/common';
+import { NotFoundException } from '@nestjs/common';
 import { Args, Int, Parent, ResolveField, Resolver } from '@nestjs/graphql';
 import { Variant } from '../variant/entities/variant.entity';
 import { MoneyObject } from '../commons/money/money.object';
@@ -11,6 +11,7 @@ import { VariantOffer } from '../promotions/entities/variant-offer.entity';
 import { PromotionLoader } from './loaders/promotion.loader';
 import { ProductsLoader } from './loaders/products.loader';
 import { Product } from './entities/product.entity';
+import { badRequest } from '../commons/refusals';
 
 const DEFAULT_OFFERS_SHOWN = 3;
 const MAX_OFFERS_SHOWN = 10;
@@ -110,7 +111,7 @@ export class VariantFieldsResolver {
     first: number,
   ): Promise<VariantOffer[]> {
     if (!Number.isInteger(first) || first < 1 || first > MAX_OFFERS_SHOWN) {
-      throw new BadRequestException(`first must be an integer from 1 to ${MAX_OFFERS_SHOWN}, got ${first}`);
+      throw badRequest('INVALID_PAGE_SIZE', `first must be an integer from 1 to ${MAX_OFFERS_SHOWN}, got ${first}`);
     }
     const { quantityOffers } = await this.promotionLoader.loader.load({
       userId: userId ?? null,

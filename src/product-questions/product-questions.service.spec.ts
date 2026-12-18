@@ -153,6 +153,9 @@ describe('ProductQuestionsService', () => {
       note: null,
     });
     await expect(service.report('asker', { id: 'q1', reason: 'SPAM' })).rejects.toThrow(BadRequestException);
+    await expect(service.report('asker', { id: 'q1', reason: 'SPAM' })).rejects.toMatchObject({
+      response: { extensions: { reason: 'CANNOT_REPORT_OWN' } },
+    });
     await expect(service.report('reader', { id: 'q1', reason: 'OTHER' })).rejects.toThrow(/note is required/);
     repo.findReport.mockResolvedValue({ id: 'r1' });
     await expect(service.report('reader', { id: 'q1', reason: 'SPAM' })).rejects.toThrow(ConflictException);

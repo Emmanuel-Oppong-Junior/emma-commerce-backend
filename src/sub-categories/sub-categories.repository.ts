@@ -1,7 +1,8 @@
-import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma, SubCategory } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateSubCategoryInput } from './dto/create-sub-category.input';
+import { conflict, Refusal } from '../commons/refusals';
 
 @Injectable()
 export class SubCategoriesRepository {
@@ -23,7 +24,9 @@ export class SubCategoriesRepository {
       });
     } catch (e) {
       if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') {
-        throw new ConflictException('A subcategory with this name already exists in this category');
+        throw conflict(Refusal.ALREADY_EXISTS, 'A subcategory with this name already exists in this category', {
+          fields: ['name', 'categoryId'],
+        });
       }
       throw e;
     }

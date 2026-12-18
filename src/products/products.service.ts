@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { CreateProductInput } from './dto/create-product.input';
 import { UpdateProductInput } from './dto/update-product.input';
 import { ProductFilterArgs } from './dto/product-filter.args';
@@ -11,6 +11,8 @@ import { TaxService } from '../tax/tax.service';
 import { AuditService, fieldChanges, fieldValues } from '../commons/audit.service';
 import { ProductTypesRepository, ProductTypeWithAttributes } from '../product-types/product-types.repository';
 import {
+  AttributeRefusal,
+  attributeRefusalDetails,
   checkOptionValues,
   checkProductAttributes,
   describeProblems,
@@ -31,6 +33,7 @@ import {
 import { searchFiltersProblem, toSearchFilters, toSearchRequest } from './search/product-search-request';
 import { SlugsService } from '../seo/slugs.service';
 import { initialProductStatusRefusal, productStatusRefusal, publishedAtAfter } from './product-status';
+import { badRequest, conflict, Refusal } from '../commons/refusals';
 
 export const GENERAL_PRODUCT_TYPE_ID = 'product_type_general';
 
@@ -85,7 +88,7 @@ export class ProductsService {
     const { variants, isTaxable, productTypeId, attributes: rawAttributes, ...rest } = createProductInput;
     const status = rest.status ?? ProductStatus.DRAFT;
     const statusRefusal = initialProductStatusRefusal(status);
-    if (statusRefusal) throw new BadRequestException(statusRefusal);
+    if (statusRefusal) throw badRequest('INVALID_INITIAL_STATUS', statusRefusal, { status });
     const productType = await this.findProductType(productTypeId ?? GENERAL_PRODUCT_TYPE_ID);
     const attributes = this.checkAttributes(productType, rawAttributes);
     assertNoSerialisedOpeningStock(rest.trackSerials ?? false, variants);
@@ -229,7 +232,7 @@ export class ProductsService {
     first: number,
   ): Promise<Product[]> {
     if (!Number.isInteger(first) || first < 1 || first > MAX_NESTED_PRODUCTS) {
-      throw new BadRequestException(`first must be an integer from 1 to ${MAX_NESTED_PRODUCTS}, got ${first}`);
+      throw badRequest('INVALID_PAGE_SIZE', `first must be an integer from 1 to ${MAX_NESTED_PRODUCTS}, got ${first}`);
     }
     return this.productsRepository.findMany(
       { take: first },
@@ -242,7 +245,7 @@ export class ProductsService {
   async findPublishedFacets(filter: ProductFilterArgs = {}): Promise<ProductFacets> {
     const filters = toSearchFilters(filter, 'PUBLIC');
     const problem = searchFiltersProblem(filters);
-    if (problem) throw new BadRequestException(problem);
+    if (problem) throw badRequest(problem.reason, problem.message, { attribute: problem.attribute });
     return this.productSearch.facets(filters);
   }
 
@@ -270,7 +273,7 @@ export class ProductsService {
    */
   async findPage(request: ProductSearchRequest, requestedData?: Prisma.ProductSelect): Promise<ProductConnection> {
     const problem = searchFiltersProblem(request.filters);
-    if (problem) throw new BadRequestException(problem);
+    if (problem) throw badRequest(problem.reason, problem.message, { attribute: problem.attribute });
     const page = await this.productSearch.search(request);
     const products = await this.productsRepository.findManyByIds(
       page.items.map((item) => item.id),
@@ -312,7 +315,11 @@ export class ProductsService {
     return this.auditService.record(
       async (tx) => {
         const moved = await this.productsRepository.moveStatus(tx, id, existing.status, status, publishedAt);
-        if (!moved) throw new ConflictException(`Product "${id}" changed status meanwhile; read it again`);
+        if (!moved) {
+          throw conflict(Refusal.INVALID_STATUS_TRANSITION, `Product "${id}" changed status meanwhile; read it again`, {
+            status: existing.status,
+          });
+        }
         return moved;
       },
       (updated) => ({
@@ -344,8 +351,10 @@ export class ProductsService {
     return variants.map((variant) => {
       const checked = checkOptionValues(productType.attributes, variant.optionValues);
       if (!checked.ok) {
-        throw new BadRequestException(
+        throw badRequest(
+          AttributeRefusal.INVALID_ATTRIBUTES,
           `Variant "${variant.id}" does not fit product type "${productType.key}": ${describeProblems(checked.problems)}`,
+          { variantId: variant.id, ...attributeRefusalDetails(checked.problems) },
         );
       }
       return { id: variant.id, optionValues: checked.value.values, optionsKey: checked.value.optionsKey };
@@ -361,8 +370,10 @@ export class ProductsService {
   private checkAttributes(productType: ProductTypeWithAttributes, attributes: unknown): Prisma.InputJsonObject {
     const checked = checkProductAttributes(productType.attributes, attributes);
     if (!checked.ok) {
-      throw new BadRequestException(
+      throw badRequest(
+        AttributeRefusal.INVALID_ATTRIBUTES,
         `Invalid attributes for product type "${productType.key}": ${describeProblems(checked.problems)}`,
+        attributeRefusalDetails(checked.problems),
       );
     }
     return checked.value;
@@ -386,7 +397,10 @@ export class ProductsService {
       const subcategory = await this.productsRepository.findSubCategoryById(subcategoryId);
       if (!subcategory) throw new NotFoundException(`Subcategory ID "${subcategoryId}" not found`);
       if (subcategory.categoryId !== categoryId) {
-        throw new ConflictException(`Subcategory ID "${subcategoryId}" does not belong to category ID "${categoryId}"`);
+        throw conflict(
+          'SUBCATEGORY_NOT_IN_CATEGORY',
+          `Subcategory ID "${subcategoryId}" does not belong to category ID "${categoryId}"`,
+        );
       }
     }
   }

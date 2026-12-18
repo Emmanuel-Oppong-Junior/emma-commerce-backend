@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { Prisma } from '../../../generated/prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
 import {
@@ -25,6 +25,7 @@ import {
 } from './product-search-sql';
 import { SearchSynonymsRepository } from '../synonyms/search-synonyms.repository';
 import { expandSearchText } from '../synonyms/synonym-rules';
+import { badRequest } from '../../../commons/refusals';
 
 interface FacetRow {
   totalCount: number;
@@ -109,7 +110,9 @@ export class PostgresProductSearch extends ProductSearch {
 
   private cursor({ after, sort }: ProductSearchRequest): SearchCursor {
     const cursor = decodeCursor(after!, sort.key, sort.direction);
-    if (!cursor) throw new BadRequestException(`Invalid cursor "${after}" for this sort; start from the first page`);
+    if (!cursor) {
+      throw badRequest('INVALID_CURSOR', `Invalid cursor "${after}" for this sort; start from the first page`);
+    }
     return cursor;
   }
 

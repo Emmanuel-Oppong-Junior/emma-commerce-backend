@@ -90,7 +90,7 @@ describe('product search request', () => {
     it('refuses a minimum price above the maximum', () => {
       expect(
         searchFiltersProblem({ visibility: 'PUBLIC', priceMin: new Decimal('10.5'), priceMax: new Decimal(10) }),
-      ).toBe('priceMin 10.50 is above priceMax 10.00');
+      ).toEqual({ reason: 'INVALID_PRICE_RANGE', message: 'priceMin 10.50 is above priceMax 10.00' });
     });
 
     it('refuses an attribute filtered twice', () => {
@@ -102,7 +102,11 @@ describe('product search request', () => {
             { key: 'colour', values: ['Blue'] },
           ],
         }),
-      ).toBe('Attribute "colour" is filtered twice; put all its values in one filter');
+      ).toEqual({
+        reason: 'DUPLICATE_ATTRIBUTE_FILTER',
+        message: 'Attribute "colour" is filtered twice; put all its values in one filter',
+        attribute: 'colour',
+      });
     });
 
     it('accepts equal bounds and a single bound', () => {

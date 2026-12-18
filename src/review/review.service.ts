@@ -15,11 +15,14 @@ import { ProductReviewsArgs, ContentPageArgs } from './dto/review-list.args';
 import { ReviewRepository } from './review.repository';
 import { OutboxService } from '../outbox/outbox.service';
 import { cleanText, MAX_REVIEW_PHOTOS, moderationRefusal, reportRefusal, verifyingLine } from './review-rules';
+import { badRequest, conflict, forbidden, Refusal } from '../commons/refusals';
 
 export const REVIEW_NOT_VERIFIED_PURCHASE = 'REVIEW_NOT_VERIFIED_PURCHASE';
 export const REVIEW_ALREADY_EXISTS = 'REVIEW_ALREADY_EXISTS';
 export const ALREADY_REPORTED = 'ALREADY_REPORTED';
 export const REVIEW_PHOTO_LIMIT = 'REVIEW_PHOTO_LIMIT';
+export const CANNOT_REPORT_OWN = 'CANNOT_REPORT_OWN';
+export const REPORT_NOTE_REQUIRED = 'REPORT_NOTE_REQUIRED';
 
 export interface ReviewViewer {
   userId?: string;
@@ -126,10 +129,10 @@ export class ReviewService {
     await this.features.assertEnabled('REVIEWS');
     const review = await this.getReview(input.id, { canModerate: false });
     const refusal = reportRefusal(review.userId, userId);
-    if (refusal) throw new BadRequestException(refusal);
+    if (refusal) throw badRequest(CANNOT_REPORT_OWN, refusal);
     const note = cleanText(input.note);
     if (input.reason === ContentReportReason.OTHER && !note) {
-      throw new BadRequestException('A note is required when the reason is OTHER');
+      throw badRequest(REPORT_NOTE_REQUIRED, 'A note is required when the reason is OTHER');
     }
     if (await this.reviewRepository.findReport(review.id, userId)) {
       throw new ConflictException({
@@ -231,7 +234,11 @@ export class ReviewService {
       const current = await this.reviewRepository.findById(existing.id, tx);
       if (!current) throw new NotFoundException(`Review "${input.id}" not found`);
       const refusal = moderationRefusal(current.status, action);
-      if (refusal) throw new ConflictException(`Review "${current.id}": ${refusal}`);
+      if (refusal) {
+        throw conflict(Refusal.INVALID_STATUS_TRANSITION, `Review "${current.id}": ${refusal}`, {
+          status: current.status,
+        });
+      }
       const now = new Date();
       const review = await this.reviewRepository.update(
         tx,
@@ -279,7 +286,7 @@ export class ReviewService {
 
   private async ownReview(userId: string, reviewId: string): Promise<Review> {
     const review = await this.existingReview(reviewId);
-    if (review.userId !== userId) throw new ForbiddenException('You can only modify your own reviews');
+    if (review.userId !== userId) throw forbidden('NOT_REVIEW_AUTHOR', 'You can only modify your own reviews');
     return review;
   }
 }

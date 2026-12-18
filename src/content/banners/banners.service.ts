@@ -1,10 +1,11 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { Banner as BannerRow, Prisma } from '../../generated/prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService, fieldChanges, fieldValues } from '../../commons/audit.service';
 import { isLive, liveWhere, scheduleProblem } from '../schedule';
 import { BannerLinkColumns, bannerLinkColumns, bannerLinkOf, BannerLinkType } from './banner-link';
 import { Banner, BannerLink, CreateBannerInput, UpdateBannerInput } from './banner.entities';
+import { badRequest } from '../../commons/refusals';
 
 export const MAX_BANNERS_PER_PLACEMENT = 20;
 
@@ -65,7 +66,7 @@ export class BannersService {
     const existing = await this.findOrThrow(id);
     const { link, ...fields } = input;
     const nulled = REQUIRED_FIELDS.find((field) => fields[field] === null);
-    if (nulled) throw new BadRequestException(`${nulled} cannot be null`);
+    if (nulled) throw badRequest('FIELD_NOT_NULLABLE', `${nulled} cannot be null`, { fields: [nulled] });
     this.assertSchedule(
       fields.startsAt !== undefined ? fields.startsAt : existing.startsAt,
       fields.endsAt !== undefined ? fields.endsAt : existing.endsAt,
@@ -129,13 +130,13 @@ export class BannersService {
 
   private assertSchedule(startsAt: Date | null, endsAt: Date | null): void {
     const problem = scheduleProblem(startsAt, endsAt);
-    if (problem) throw new BadRequestException(problem);
+    if (problem) throw badRequest('INVALID_DATE_RANGE', problem);
   }
 
   /** The link columns, after checking the link and that its product, category or collection exists. */
   private async linkColumns(link: Parameters<typeof bannerLinkColumns>[0]): Promise<BannerLinkColumns> {
     const result = bannerLinkColumns(link);
-    if (result.problem !== undefined) throw new BadRequestException(result.problem);
+    if (result.problem !== undefined) throw badRequest('INVALID_BANNER_LINK', result.problem);
     const { linkProductId, linkCategoryId, linkCollectionId } = result.columns;
     const missing =
       (linkProductId && !(await this.prisma.product.findUnique({ where: { id: linkProductId } })) && 'Product') ||

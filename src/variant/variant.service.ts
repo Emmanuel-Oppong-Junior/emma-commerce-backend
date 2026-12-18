@@ -7,11 +7,18 @@ import { describeVariantHistory } from './variant-history';
 import { AuditService, fieldChanges, fieldValues } from '../commons/audit.service';
 import { TaxService } from '../tax/tax.service';
 import { sellingPrice } from '../tax/tax-inclusive-price';
-import { checkOptionValues, CheckedOptions, describeProblems } from '../product-types/domain/attribute-validation';
+import {
+  AttributeRefusal,
+  attributeRefusalDetails,
+  checkOptionValues,
+  CheckedOptions,
+  describeProblems,
+} from '../product-types/domain/attribute-validation';
 import { PaginationArgs } from '../commons/dto/paginate.args';
 import { StockLedgerService } from '../inventory/stock-ledger.service';
 import { PriceHistoryService } from '../price-history/price-history.service';
 import { assertNoSerialisedOpeningStock } from '../inventory/serials/serial-rules';
+import { badRequest, conflict, Refusal } from '../commons/refusals';
 
 const AUDITED_VARIANT_FIELDS = [
   'productId',
@@ -86,7 +93,9 @@ export class VariantService {
       if (seenKeys.has(options.optionsKey)) throw this.duplicateOptions(options);
       seenKeys.add(options.optionsKey);
       for (const code of [input.sku?.toLowerCase(), input.barcode].filter((c): c is string => !!c)) {
-        if (seenCodes.has(code)) throw new BadRequestException(`SKU or barcode "${code}" is repeated`);
+        if (seenCodes.has(code)) {
+          throw badRequest('DUPLICATE_VARIANT_CODE', `SKU or barcode "${code}" is repeated`, { code });
+        }
         seenCodes.add(code);
       }
       await this.ensureCodesFree(input.sku, input.barcode);
@@ -110,8 +119,7 @@ export class VariantService {
     }
     for (const key of product.id ? seenKeys : []) {
       const clash = await this.variantRepository.findActiveWithOptions(product.id!, key);
-      if (clash)
-        throw new ConflictException(`The product already has an active variant (${clash.id}) with these options`);
+      if (clash) throw this.optionsTaken(clash.id);
     }
     return prepared;
   }
@@ -182,8 +190,7 @@ export class VariantService {
     const willBeActive = input.isActive ?? existing.isActive;
     if (willBeActive && (optionsKey !== existing.optionsKey || !existing.isActive)) {
       const clash = await this.variantRepository.findActiveWithOptions(product.id, optionsKey, variantId);
-      if (clash)
-        throw new ConflictException(`The product already has an active variant (${clash.id}) with these options`);
+      if (clash) throw this.optionsTaken(clash.id);
     }
     if (input.basePrice !== undefined) {
       const rate = product.isTaxable ? await this.taxService.getTotalActiveRate() : new Prisma.Decimal(0);
@@ -221,7 +228,10 @@ export class VariantService {
   async deleteVariant(variantId: string, actorId: string): Promise<Variant> {
     const existing = await this.retrieveVariant(variantId);
     if ((await this.variantRepository.countVariants(existing.productId)) <= 1) {
-      throw new ConflictException(`Variant "${variantId}" is the product's only variant; a product needs at least one`);
+      throw conflict(
+        'LAST_VARIANT',
+        `Variant "${variantId}" is the product's only variant; a product needs at least one`,
+      );
     }
     return this.auditService.record(
       async (tx) => {
@@ -247,22 +257,42 @@ export class VariantService {
   private checkOptions(product: Pick<ProductForVariants, 'productType'>, optionValues: unknown): CheckedOptions {
     const checked = checkOptionValues(product.productType.attributes, optionValues);
     if (!checked.ok) {
-      throw new BadRequestException(
+      throw badRequest(
+        AttributeRefusal.INVALID_ATTRIBUTES,
         `Invalid option values for product type "${product.productType.key}": ${describeProblems(checked.problems)}`,
+        attributeRefusalDetails(checked.problems),
       );
     }
     return checked.value;
   }
 
   private duplicateOptions(options: CheckedOptions): BadRequestException {
-    return new BadRequestException(`Two variants have the same options (${options.optionsKey || 'none'})`);
+    return badRequest(
+      'DUPLICATE_VARIANT_OPTIONS',
+      `Two variants have the same options (${options.optionsKey || 'none'})`,
+      {
+        optionsKey: options.optionsKey,
+      },
+    );
+  }
+
+  private optionsTaken(variantId: string): ConflictException {
+    return conflict(
+      Refusal.ALREADY_EXISTS,
+      `The product already has an active variant (${variantId}) with these options`,
+      { fields: ['optionValues'], variantId },
+    );
   }
 
   private async ensureCodesFree(sku: string | undefined, barcode: string | undefined, exceptId?: string) {
     const taken = await this.variantRepository.findBySkuOrBarcode(sku, barcode, exceptId);
     if (!taken) return;
     const what = sku && taken.sku?.toLowerCase() === sku.toLowerCase() ? `SKU "${sku}"` : `barcode "${barcode}"`;
-    throw new ConflictException(`${what} is already used by variant "${taken.id}"`);
+    const field = what.startsWith('SKU') ? 'sku' : 'barcode';
+    throw conflict(Refusal.ALREADY_EXISTS, `${what} is already used by variant "${taken.id}"`, {
+      fields: [field],
+      variantId: taken.id,
+    });
   }
 
   private async findProduct(productId: string): Promise<ProductForVariants> {

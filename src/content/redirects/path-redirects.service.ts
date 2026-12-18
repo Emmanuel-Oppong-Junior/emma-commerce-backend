@@ -1,10 +1,11 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { PathRedirect } from '../../generated/prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService, fieldValues } from '../../commons/audit.service';
 import { internalPathProblem, normalisePath } from '../links';
 import { chainStatus, MAX_REDIRECT_HOPS, redirectKey, wouldLoop } from './path-redirect-rules';
 import { CreatePathRedirectInput, PathResolution } from './path-redirect.entities';
+import { badRequest, conflict, Refusal } from '../../commons/refusals';
 
 // Path redirects are written one at a time (this lock, in the write transaction), so two concurrent writes cannot
 // each pass the loop check and close a loop together.
@@ -28,16 +29,18 @@ export class PathRedirectsService {
    */
   async create(input: CreatePathRedirectInput, actorId: string): Promise<PathRedirect> {
     const fromProblem = internalPathProblem(input.fromPath, false);
-    if (fromProblem) throw new BadRequestException(`fromPath: ${fromProblem}`);
+    if (fromProblem) throw badRequest('INVALID_PATH', `fromPath: ${fromProblem}`, { field: 'fromPath' });
     const toProblem = internalPathProblem(input.toPath);
-    if (toProblem) throw new BadRequestException(`toPath: ${toProblem}`);
+    if (toProblem) throw badRequest('INVALID_PATH', `toPath: ${toProblem}`, { field: 'toPath' });
     const fromPath = normalisePath(input.fromPath);
     const toPath = normalisePath(input.toPath);
     return this.audit.record(
       async (tx) => {
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(${PATH_REDIRECT_LOCK})`;
         if (await tx.pathRedirect.findUnique({ where: { fromPath } })) {
-          throw new ConflictException(`"${fromPath}" already redirects; delete that redirect first`);
+          throw conflict(Refusal.ALREADY_EXISTS, `"${fromPath}" already redirects; delete that redirect first`, {
+            fields: ['fromPath'],
+          });
         }
         const existing = await tx.pathRedirect.findMany({ select: { fromPath: true, toPath: true } });
         const targets = new Map(existing.map((redirect) => [redirect.fromPath, redirect.toPath]));

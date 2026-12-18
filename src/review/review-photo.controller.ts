@@ -1,4 +1,4 @@
-import { BadRequestException, Controller, Param, Post, UploadedFile, UseInterceptors } from '@nestjs/common';
+import { Controller, Param, Post, UploadedFile, UseInterceptors } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { memoryStorage } from 'multer';
@@ -11,6 +11,7 @@ import { CustomerOnly } from '../iam/authorization/policy.decorators';
 import { ReviewService } from './review.service';
 import { reviewPhotoFolder } from './review-rules';
 import { RequireFeature } from '../store-features/require-feature';
+import { badRequest } from '../commons/refusals';
 
 const multerOptions = { storage: memoryStorage(), limits: { fileSize: MAX_IMAGE_FILE_SIZE_BYTES } };
 
@@ -41,7 +42,7 @@ export class ReviewPhotoController {
     @Param('reviewId') reviewId: string,
     @UploadedFile() file: Express.Multer.File | undefined,
   ): Promise<UploadedReviewPhoto> {
-    if (!file) throw new BadRequestException('No file was uploaded (field "file")');
+    if (!file) throw badRequest('FILE_REQUIRED', 'No file was uploaded (field "file")');
     assertAllowedImage(file.buffer, file.originalname);
     await this.reviewService.assertCanAddPhoto(userId, reviewId);
     const result = (await this.cloudinary.uploadImage(file, reviewPhotoFolder(reviewId))) as Record<string, unknown>;

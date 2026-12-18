@@ -15,8 +15,21 @@ export interface AttributeRule {
 export type AttributeValue = string | number | boolean;
 export type AttributeMap = Record<string, AttributeValue>;
 
+export const AttributeRefusal = {
+  INVALID_ATTRIBUTES: 'INVALID_ATTRIBUTES',
+  UNKNOWN_ATTRIBUTE: 'UNKNOWN_ATTRIBUTE',
+  ATTRIBUTE_REQUIRED: 'ATTRIBUTE_REQUIRED',
+  ATTRIBUTE_WRONG_TYPE: 'ATTRIBUTE_WRONG_TYPE',
+  ATTRIBUTE_VALUE_NOT_ALLOWED: 'ATTRIBUTE_VALUE_NOT_ALLOWED',
+  ATTRIBUTE_INVALID_VALUE: 'ATTRIBUTE_INVALID_VALUE',
+  INVALID_ATTRIBUTE_DEFINITION: 'INVALID_ATTRIBUTE_DEFINITION',
+} as const;
+
+export type AttributeProblemReason = (typeof AttributeRefusal)[keyof typeof AttributeRefusal];
+
 export interface AttributeProblem {
   key: string;
+  reason: AttributeProblemReason;
   message: string;
 }
 
@@ -34,23 +47,31 @@ const DECIMAL = /^-?\d+(\.\d+)?$/;
 // optionsKey joins key=value pairs with "|", so an option value must not contain it.
 const OPTIONS_SEPARATOR = '|';
 
-type Parsed = { ok: true; value: AttributeValue } | { ok: false; message: string };
+type Parsed = { ok: true; value: AttributeValue } | { ok: false; reason: AttributeProblemReason; message: string };
 
-const fail = (message: string): Parsed => ({ ok: false, message });
+const wrongType = (message: string): Parsed => ({ ok: false, reason: AttributeRefusal.ATTRIBUTE_WRONG_TYPE, message });
+const invalid = (message: string): Parsed => ({ ok: false, reason: AttributeRefusal.ATTRIBUTE_INVALID_VALUE, message });
+const notAllowed = (message: string): Parsed => ({
+  ok: false,
+  reason: AttributeRefusal.ATTRIBUTE_VALUE_NOT_ALLOWED,
+  message,
+});
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 function parseText(rule: AttributeRule, raw: unknown): Parsed {
-  if (typeof raw !== 'string') return fail('must be text');
+  if (typeof raw !== 'string') return wrongType('must be text');
   const text = raw.trim();
-  if (text === '') return fail('must not be blank');
-  if (text.length > MAX_TEXT_LENGTH) return fail(`must be at most ${MAX_TEXT_LENGTH} characters`);
-  if (rule.isVariantAxis && text.includes(OPTIONS_SEPARATOR)) return fail(`must not contain "${OPTIONS_SEPARATOR}"`);
+  if (text === '') return invalid('must not be blank');
+  if (text.length > MAX_TEXT_LENGTH) return invalid(`must be at most ${MAX_TEXT_LENGTH} characters`);
+  if (rule.isVariantAxis && text.includes(OPTIONS_SEPARATOR)) return invalid(`must not contain "${OPTIONS_SEPARATOR}"`);
   if (rule.allowedValues.length === 0) return { ok: true, value: text };
   const allowed = rule.allowedValues.find((value) => value.toLowerCase() === text.toLowerCase());
-  return allowed === undefined ? fail(`must be one of ${rule.allowedValues.join(', ')}`) : { ok: true, value: allowed };
+  return allowed === undefined
+    ? notAllowed(`must be one of ${rule.allowedValues.join(', ')}`)
+    : { ok: true, value: allowed };
 }
 
 function parseNumberText(raw: unknown): number | undefined {
@@ -63,17 +84,17 @@ function parseNumber(rule: AttributeRule, raw: unknown): Parsed {
   let amount: unknown = raw;
   if (isPlainObject(raw)) {
     const extra = Object.keys(raw).filter((key) => key !== 'value' && key !== 'unit');
-    if (extra.length) return fail(`takes only "value" and "unit", not ${extra.join(', ')}`);
-    if (rule.unit === null) return fail('has no unit; send a plain number');
+    if (extra.length) return wrongType(`takes only "value" and "unit", not ${extra.join(', ')}`);
+    if (rule.unit === null) return wrongType('has no unit; send a plain number');
     if (typeof raw.unit !== 'string' || raw.unit.trim().toLowerCase() !== rule.unit.toLowerCase()) {
-      return fail(`must be in ${rule.unit}`);
+      return wrongType(`must be in ${rule.unit}`);
     }
     amount = raw.value;
   }
   const value = parseNumberText(amount);
-  if (value === undefined) return fail(rule.unit ? `must be a number of ${rule.unit}` : 'must be a number');
+  if (value === undefined) return wrongType(rule.unit ? `must be a number of ${rule.unit}` : 'must be a number');
   if (rule.allowedValues.length > 0 && !rule.allowedValues.some((allowed) => Number(allowed) === value)) {
-    return fail(`must be one of ${rule.allowedValues.join(', ')}${rule.unit ? ` ${rule.unit}` : ''}`);
+    return notAllowed(`must be one of ${rule.allowedValues.join(', ')}${rule.unit ? ` ${rule.unit}` : ''}`);
   }
   return { ok: true, value };
 }
@@ -81,7 +102,7 @@ function parseNumber(rule: AttributeRule, raw: unknown): Parsed {
 function parseBoolean(raw: unknown): Parsed {
   if (typeof raw === 'boolean') return { ok: true, value: raw };
   if (raw === 'true' || raw === 'false') return { ok: true, value: raw === 'true' };
-  return fail('must be true or false');
+  return wrongType('must be true or false');
 }
 
 function parseValue(rule: AttributeRule, raw: unknown): Parsed {
@@ -97,7 +118,11 @@ function checkAgainst(
   side: 'attributes' | 'options',
 ): Checked<AttributeMap> {
   if (input === null || input === undefined) input = {};
-  if (!isPlainObject(input)) return { ok: false, problems: [{ key: '', message: 'must be an object of key: value' }] };
+  if (!isPlainObject(input))
+    return {
+      ok: false,
+      problems: [{ key: '', reason: AttributeRefusal.INVALID_ATTRIBUTES, message: 'must be an object of key: value' }],
+    };
 
   const wanted = rules.filter((rule) => rule.isVariantAxis === (side === 'options'));
   const byKey = new Map(wanted.map((rule) => [rule.key, rule]));
@@ -110,6 +135,7 @@ function checkAgainst(
     if (!rule) {
       problems.push({
         key,
+        reason: AttributeRefusal.UNKNOWN_ATTRIBUTE,
         message: otherSide.has(key)
           ? side === 'attributes'
             ? 'is a variant option; set it on each variant'
@@ -121,12 +147,12 @@ function checkAgainst(
     if (raw === null || raw === undefined) continue;
     const parsed = parseValue(rule, raw);
     if (parsed.ok) values[key] = parsed.value;
-    else problems.push({ key, message: parsed.message });
+    else problems.push({ key, reason: parsed.reason, message: parsed.message });
   }
 
   for (const rule of wanted) {
     if (rule.isRequired && !(rule.key in values) && !problems.some((problem) => problem.key === rule.key)) {
-      problems.push({ key: rule.key, message: 'is required' });
+      problems.push({ key: rule.key, reason: AttributeRefusal.ATTRIBUTE_REQUIRED, message: 'is required' });
     }
   }
   return problems.length ? { ok: false, problems } : { ok: true, value: values };
@@ -181,7 +207,18 @@ export function checkAttributeRule(rule: AttributeRule): AttributeProblem[] {
       problems.push(`variant option values must not contain "${OPTIONS_SEPARATOR}"`);
     }
   }
-  return problems.map((message) => ({ key: rule.key, message }));
+  return problems.map((message) => ({
+    key: rule.key,
+    reason: AttributeRefusal.INVALID_ATTRIBUTE_DEFINITION,
+    message,
+  }));
+}
+
+/** The refusal extensions for attribute problems: each problem's attribute key, reason and message. */
+export function attributeRefusalDetails(problems: readonly AttributeProblem[]) {
+  return {
+    problems: problems.map((problem) => ({ attribute: problem.key, reason: problem.reason, message: problem.message })),
+  };
 }
 
 /** One line for an error message, e.g. `size must be one of S, M; colour is required`. */

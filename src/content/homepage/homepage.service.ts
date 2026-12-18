@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { HomepageSection as SectionRow, HomepageSectionType, Prisma } from '../../generated/prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService, fieldChanges, fieldValues } from '../../commons/audit.service';
@@ -22,6 +22,7 @@ import {
   HomepageSection,
   UpdateHomepageSectionInput,
 } from './homepage.entities';
+import { badRequest } from '../../commons/refusals';
 
 /** Live sections the homepage shows at most. */
 export const MAX_HOMEPAGE_SECTIONS = 20;
@@ -72,9 +73,11 @@ export class HomepageService {
     if (!existing) throw new NotFoundException(`Homepage section "${id}" not found`);
     const { config: values, ...fields } = input;
     if (fields.position === null || fields.isActive === null) {
-      throw new BadRequestException('position and isActive cannot be null');
+      throw badRequest('FIELD_NOT_NULLABLE', 'position and isActive cannot be null', {
+        fields: ['position', 'isActive'],
+      });
     }
-    if (values === null) throw new BadRequestException('config cannot be null');
+    if (values === null) throw badRequest('FIELD_NOT_NULLABLE', 'config cannot be null', { fields: ['config'] });
     this.assertSchedule(
       fields.startsAt !== undefined ? fields.startsAt : existing.startsAt,
       fields.endsAt !== undefined ? fields.endsAt : existing.endsAt,
@@ -189,13 +192,13 @@ export class HomepageService {
 
   private assertSchedule(startsAt: Date | null, endsAt: Date | null): void {
     const problem = scheduleProblem(startsAt, endsAt);
-    if (problem) throw new BadRequestException(problem);
+    if (problem) throw badRequest('INVALID_DATE_RANGE', problem);
   }
 
   /** The stored config, after checking it fits the type and that what it names exists. */
   private async checkConfig(type: HomepageSectionType, values: SectionConfigValues): Promise<SectionConfig> {
     const checked = checkSectionConfig(type, values);
-    if (checked.problem !== undefined) throw new BadRequestException(checked.problem);
+    if (checked.problem !== undefined) throw badRequest('INVALID_SECTION_CONFIG', checked.problem);
     const config = checked.config;
     if (
       'collectionId' in config &&

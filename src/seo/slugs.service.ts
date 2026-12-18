@@ -1,7 +1,8 @@
-import { BadRequestException, ConflictException, Injectable } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { SlugEntityType } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { SLUG_ENTITY_LABELS } from './slug';
+import { badRequest, conflict, Refusal } from '../commons/refusals';
 
 @Injectable()
 export class SlugsService {
@@ -13,10 +14,16 @@ export class SlugsService {
    */
   async assertAvailable(type: SlugEntityType, slug: string | null | undefined, exceptId?: string): Promise<void> {
     if (slug === undefined) return;
-    if (slug === null) throw new BadRequestException('slug cannot be null; omit it to keep the current slug');
+    if (slug === null) {
+      throw badRequest('FIELD_NOT_NULLABLE', 'slug cannot be null; omit it to keep the current slug', {
+        fields: ['slug'],
+      });
+    }
     const ownerId = await this.ownerOf(type, slug);
     if (ownerId && ownerId !== exceptId) {
-      throw new ConflictException(`Slug "${slug}" is already used by another ${SLUG_ENTITY_LABELS[type]}`);
+      throw conflict(Refusal.ALREADY_EXISTS, `Slug "${slug}" is already used by another ${SLUG_ENTITY_LABELS[type]}`, {
+        fields: ['slug'],
+      });
     }
   }
 

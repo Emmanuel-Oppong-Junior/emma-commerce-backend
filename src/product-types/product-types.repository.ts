@@ -1,6 +1,7 @@
-import { ConflictException, Injectable } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { AttributeDefinition, Prisma, ProductType } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { conflict, Refusal } from '../commons/refusals';
 
 export type ProductTypeWithAttributes = ProductType & { attributes: AttributeDefinition[] };
 
@@ -9,7 +10,9 @@ const WITH_ATTRIBUTES = {
 } satisfies Prisma.ProductTypeInclude;
 
 function conflictOnDuplicate(e: unknown, message: string): unknown {
-  if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') return new ConflictException(message);
+  if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') {
+    return conflict(Refusal.ALREADY_EXISTS, message, { fields: ['key'] });
+  }
   return e;
 }
 
