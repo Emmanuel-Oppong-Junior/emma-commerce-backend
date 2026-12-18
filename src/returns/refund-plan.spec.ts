@@ -1,8 +1,18 @@
-import { BadRequestException, ConflictException } from '@nestjs/common';
+import { BadRequestException, ConflictException, HttpException } from '@nestjs/common';
 import { Prisma } from '../generated/prisma/client';
 import { planRefund, RefundableLine, RefundableOrder, RefundRequestParts } from './refund-plan';
 
 const d = (value: string) => new Prisma.Decimal(value);
+
+function refusalOf(run: () => unknown): { status: number; reason: unknown } {
+  try {
+    run();
+  } catch (error) {
+    const response = (error as HttpException).getResponse() as { extensions: { reason: unknown } };
+    return { status: (error as HttpException).getStatus(), reason: response.extensions.reason };
+  }
+  throw new Error('expected a refusal');
+}
 
 // Line A: 3 x 115.00 (100 net + 15 tax), share of a GHS 30 cart coupon -20.00.
 // Line B: 1 x 57.50 (50 net + 7.50 tax), share -10.00. Shipping 20.00. Charged 345 + 57.50 - 30 + 20 = 392.50.
@@ -112,6 +122,9 @@ describe('planRefund', () => {
       expect(() => planRefund(partlyRefunded, request({ lines: [{ orderItemId: 'a', quantity: 2 }] }))).toThrow(
         new ConflictException('Order line "a" has 1 of 3 units left to refund; 2 requested'),
       );
+      expect(
+        refusalOf(() => planRefund(partlyRefunded, request({ lines: [{ orderItemId: 'a', quantity: 2 }] }))),
+      ).toEqual({ status: 409, reason: 'REFUND_QUANTITY_EXCEEDED' });
     });
 
     it('refuses unknown, repeated and non-positive lines', () => {
@@ -194,6 +207,10 @@ describe('planRefund', () => {
       expect(() => planRefund(afterReturn, request({ amount: d('50.01') }))).toThrow(
         new ConflictException("Refund of 50.01 GHS exceeds the 50.00 GHS still refundable on this order's payment"),
       );
+      expect(refusalOf(() => planRefund(afterReturn, request({ amount: d('50.01') })))).toEqual({
+        status: 409,
+        reason: 'REFUND_AMOUNT_EXCEEDED',
+      });
       expect(fixed(planRefund(afterReturn, request({ amount: d('50.00') })).amount)).toBe('50.00');
       expect(() => planRefund(afterReturn, request({ lines: [{ orderItemId: 'a', quantity: 1 }] }))).toThrow(
         ConflictException,

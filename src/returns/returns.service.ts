@@ -1,4 +1,5 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { badRequest, conflict, Refusal } from '../commons/refusals';
 import {
   OrderStatus,
   PaymentStatus,
@@ -34,7 +35,10 @@ import {
   EXCHANGE_OUT_OF_STOCK,
   exchangeRefusal,
   inspectionProblem,
+  INVALID_RETURN_LINES,
+  NOTHING_RECEIVED,
   receiptProblem,
+  RETURN_ALREADY_REFUNDED,
   replacementLines,
   RequestedReturnLine,
   returnLineRefusal,
@@ -173,7 +177,8 @@ export class ReturnsService {
   async approveReturn(returnRequestId: string, staffNote: string | undefined, actorId: string) {
     const request = await this.findOrThrow(returnRequestId);
     if (request.lines.length === 0) {
-      throw new BadRequestException(
+      throw badRequest(
+        'LEGACY_RETURN',
         `Return request "${returnRequestId}" is a legacy whole-order request: reject it, or refund the order with refundOrder`,
       );
     }
@@ -217,7 +222,7 @@ export class ReturnsService {
   ) {
     const request = await this.findOrThrow(returnRequestId);
     const problem = receiptProblem(request.lines, lines);
-    if (problem) throw new BadRequestException(problem);
+    if (problem) throw badRequest(problem.reason, problem.message);
     return this.move(request, ReturnStatus.RECEIVED, [ReturnStatus.APPROVED], actorId, {
       staffNote,
       details: { lines },
@@ -248,7 +253,7 @@ export class ReturnsService {
     const request = await this.findOrThrow(returnRequestId);
     const received = request.lines.map((line) => ({ id: line.id, receivedQuantity: line.receivedQuantity ?? 0 }));
     const problem = inspectionProblem(received, lines);
-    if (problem) throw new BadRequestException(problem);
+    if (problem) throw badRequest(problem.reason, problem.message);
     const order = await this.prisma.order.findUniqueOrThrow({
       where: { id: request.orderId },
       select: { stockLocationId: true },
@@ -270,7 +275,10 @@ export class ReturnsService {
           await this.repository.setDisposition(tx, line.id, entry.restockQuantity, entry.writeOffQuantity);
           if (entry.restockQuantity === 0) {
             if (entry.lot || entry.serials?.length) {
-              throw new BadRequestException(`Return line "${line.id}" restocks nothing; leave its lot and serials out`);
+              throw badRequest(
+                'INVALID_RETURN_INSPECTION',
+                `Return line "${line.id}" restocks nothing; leave its lot and serials out`,
+              );
             }
             continue;
           }
@@ -316,8 +324,10 @@ export class ReturnsService {
       await this.refundLegacy(request, actorId);
     } else {
       if (request.status !== ReturnStatus.INSPECTED && request.status !== ReturnStatus.REFUND_PENDING) {
-        throw new ConflictException(
+        throw conflict(
+          request.status === ReturnStatus.REFUNDED ? RETURN_ALREADY_REFUNDED : Refusal.INVALID_STATUS_TRANSITION,
           `Return request "${returnRequestId}" is ${request.status}; it is refunded once its goods are received and inspected`,
+          { status: request.status },
         );
       }
       await this.refundsService.refundReturnLines(
@@ -339,7 +349,8 @@ export class ReturnsService {
   async exchangeReturn(returnRequestId: string, staffNote: string | undefined, actorId: string) {
     const request = await this.findOrThrow(returnRequestId);
     if (request.resolution !== ReturnResolution.EXCHANGE) {
-      throw new BadRequestException(
+      throw badRequest(
+        'RETURN_NOT_EXCHANGE',
         `Return request "${returnRequestId}" asks for a refund; settle it with refundReturn`,
       );
     }
@@ -351,7 +362,7 @@ export class ReturnsService {
         receivedQuantity: line.receivedQuantity,
       })),
     );
-    if (wanted.length === 0) throw new BadRequestException('No units were received: there is nothing to exchange');
+    if (wanted.length === 0) throw badRequest(NOTHING_RECEIVED, 'No units were received: there is nothing to exchange');
     let replacementOrderId = '';
     return this.move(request, ReturnStatus.EXCHANGED, [ReturnStatus.INSPECTED], actorId, {
       staffNote,
@@ -371,7 +382,7 @@ export class ReturnsService {
 
   async findReturns(filter: ReturnFilter, first: number, after?: string): Promise<Page<ReturnRequestEntity>> {
     if (filter.createdFrom && filter.createdTo && filter.createdFrom >= filter.createdTo) {
-      throw new BadRequestException('createdFrom must be before createdTo');
+      throw badRequest('INVALID_DATE_RANGE', 'createdFrom must be before createdTo');
     }
     const page = await this.page(filter, first, after);
     return { ...page, nodes: page.nodes.map((request) => this.staffView(request)) };
@@ -398,13 +409,15 @@ export class ReturnsService {
     policyOverride: boolean,
   ): Promise<CheckedReturnLine[]> {
     const lines = checkReturnLines(params.orderId, params.resolution, params.lines);
-    if (typeof lines === 'string') throw new BadRequestException(lines);
+    if (!Array.isArray(lines)) throw badRequest(lines.reason, lines.message);
     const orderLines = await this.repository.returnableLines(tx, params.orderId);
     const storeWindowDays = await this.repository.storeWindowDays(tx);
     const now = new Date();
     for (const line of lines) {
       const orderLine = orderLines.find((candidate) => candidate.id === line.orderItemId);
-      if (!orderLine) throw new BadRequestException(`Order line "${line.orderItemId}" is not part of this order`);
+      if (!orderLine) {
+        throw badRequest(INVALID_RETURN_LINES, `Order line "${line.orderItemId}" is not part of this order`);
+      }
       const refusal = returnLineRefusal(
         { orderItemId: line.orderItemId, productName: orderLine.productName, quantity: line.quantity },
         orderLine.units,
@@ -413,8 +426,9 @@ export class ReturnsService {
         policyOverride,
       );
       if (refusal) {
-        const body = { message: refusal.message, extensions: { reason: refusal.reason } };
-        throw refusal.kind === 'CONFLICT' ? new ConflictException(body) : new BadRequestException(body);
+        throw refusal.kind === 'CONFLICT'
+          ? conflict(refusal.reason, refusal.message)
+          : badRequest(refusal.reason, refusal.message);
       }
     }
     if (params.resolution === ReturnResolution.EXCHANGE) await this.checkExchange(tx, lines, orderLines);
@@ -502,7 +516,12 @@ export class ReturnsService {
       actorId,
       reason: `Replacement for return request ${request.id}: paid by the returned units`,
     });
-    if (!confirmed) throw new ConflictException(`Replacement order "${replacement.id}" changed while it was placed`);
+    if (!confirmed) {
+      throw conflict(
+        Refusal.INVALID_STATUS_TRANSITION,
+        `Replacement order "${replacement.id}" changed while it was placed`,
+      );
+    }
     await this.outbox.record(tx, {
       type: 'order.placed.v1',
       aggregateId: replacement.id,
@@ -521,11 +540,15 @@ export class ReturnsService {
 
   private async openLegacyRefund(request: ReturnRequest, actorId: string): Promise<string> {
     if (request.status !== ReturnStatus.APPROVED) {
-      throw new BadRequestException('Only approved return requests can be refunded');
+      throw badRequest(
+        request.status === ReturnStatus.REFUNDED ? RETURN_ALREADY_REFUNDED : Refusal.INVALID_STATUS_TRANSITION,
+        'Only approved return requests can be refunded',
+        { status: request.status },
+      );
     }
     const { refundAmount } = request;
     if (!refundAmount || refundAmount.lte(0)) {
-      throw new BadRequestException('Refund amount not set');
+      throw badRequest('REFUND_AMOUNT_NOT_SET', 'Refund amount not set');
     }
     // The attempt that paid the order comes first; a late duplicate charge flagged for review is refunded on its own.
     const payment = await this.prisma.paymentAttempt.findFirst({
@@ -533,7 +556,7 @@ export class ReturnsService {
       orderBy: [{ reviewReason: { sort: 'asc', nulls: 'first' } }, { createdAt: 'desc' }],
     });
     if (!payment?.reference) {
-      throw new BadRequestException('No payment transaction found for this order');
+      throw badRequest('NO_CAPTURED_PAYMENT', 'No payment transaction found for this order');
     }
     const refund = await this.refundsService.openForReturn({ ...request, refundAmount }, payment.id, actorId);
     return refund.id;
@@ -542,7 +565,7 @@ export class ReturnsService {
   private async legacyRefundId(request: ReturnRequest): Promise<string> {
     const refund = await this.refundRepository.findByReturnRequest(request.id);
     if (!refund) {
-      throw new ConflictException(`Return request "${request.id}" is REFUND_PENDING but has no refund`);
+      throw conflict('REFUND_MISSING', `Return request "${request.id}" is REFUND_PENDING but has no refund`);
     }
     return refund.id;
   }
@@ -567,7 +590,11 @@ export class ReturnsService {
   ): Promise<ReturnRequestEntity> {
     assertReturnTransition(request.id, request.status, to);
     if (!from.includes(request.status)) {
-      throw new ConflictException(`Return request "${request.id}" is ${request.status}; expected ${from.join(' or ')}`);
+      throw conflict(
+        Refusal.INVALID_STATUS_TRANSITION,
+        `Return request "${request.id}" is ${request.status}; expected ${from.join(' or ')}`,
+        { status: request.status },
+      );
     }
     // Only from the status the staff member acted on: a return another request moved meanwhile is a CONFLICT, even
     // when the new status would also allow this step (e.g. a reject racing an approval).
@@ -618,14 +645,17 @@ export class ReturnsService {
   }
 
   private changedMeanwhile(id: string): ConflictException {
-    return new ConflictException(`Return request "${id}" was changed by another request; reload it and try again`);
+    return conflict(
+      Refusal.INVALID_STATUS_TRANSITION,
+      `Return request "${id}" was changed by another request; reload it and try again`,
+    );
   }
 
   private exchangeOutOfStock(): BadRequestException {
-    return new BadRequestException({
-      message: 'The variants wanted are not in stock at one location serving this order: refund the return instead',
-      extensions: { reason: EXCHANGE_OUT_OF_STOCK },
-    });
+    return badRequest(
+      EXCHANGE_OUT_OF_STOCK,
+      'The variants wanted are not in stock at one location serving this order: refund the return instead',
+    );
   }
 
   private lineView(line: ReturnWithLines['lines'][number]): ReturnLine {

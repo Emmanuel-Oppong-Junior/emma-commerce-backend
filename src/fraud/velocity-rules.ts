@@ -1,4 +1,4 @@
-import { BadRequestException } from '@nestjs/common';
+import { badRequest } from '../commons/refusals';
 import { createHash } from 'node:crypto';
 import { VelocityLevel, VelocityRule } from '../generated/prisma/client';
 import { normaliseGhanaPhone } from '../commons/phone/ghana-phone';
@@ -154,22 +154,30 @@ export function effectiveLimits(
   return limits;
 }
 
+const INVALID_VELOCITY_LIMITS = 'INVALID_VELOCITY_LIMITS';
+
 /** Refuses a limits update that names a rule twice or has a non-positive limit or a hard limit below the soft one. */
 export function assertValidLimits(updates: readonly ({ rule: VelocityRule } & VelocityLimits)[]): void {
   const seen = new Set<VelocityRule>();
   for (const { rule: name, softLimit, hardLimit } of updates) {
-    if (seen.has(name)) throw new BadRequestException(`Velocity rule ${name} is listed more than once`);
+    if (seen.has(name)) throw badRequest(INVALID_VELOCITY_LIMITS, `Velocity rule ${name} is listed more than once`);
     seen.add(name);
     for (const [field, value] of [
       ['softLimit', softLimit],
       ['hardLimit', hardLimit],
     ] as const) {
       if (!Number.isInteger(value) || value < 1 || value > MAX_LIMIT) {
-        throw new BadRequestException(`${name}: ${field} must be a whole number from 1 to ${MAX_LIMIT}, got ${value}`);
+        throw badRequest(
+          INVALID_VELOCITY_LIMITS,
+          `${name}: ${field} must be a whole number from 1 to ${MAX_LIMIT}, got ${value}`,
+        );
       }
     }
     if (hardLimit < softLimit) {
-      throw new BadRequestException(`${name}: hardLimit (${hardLimit}) must be at least softLimit (${softLimit})`);
+      throw badRequest(
+        INVALID_VELOCITY_LIMITS,
+        `${name}: hardLimit (${hardLimit}) must be at least softLimit (${softLimit})`,
+      );
     }
   }
 }

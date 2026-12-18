@@ -11,6 +11,17 @@ export const OUTSIDE_RETURN_WINDOW = 'OUTSIDE_RETURN_WINDOW';
 export const RETURN_QUANTITY_EXCEEDED = 'RETURN_QUANTITY_EXCEEDED';
 export const EXCHANGE_NOT_ALLOWED = 'EXCHANGE_NOT_ALLOWED';
 export const EXCHANGE_OUT_OF_STOCK = 'EXCHANGE_OUT_OF_STOCK';
+export const INVALID_RETURN_LINES = 'INVALID_RETURN_LINES';
+export const RETURN_NOTE_REQUIRED = 'RETURN_NOTE_REQUIRED';
+export const INVALID_RETURN_PHOTOS = 'INVALID_RETURN_PHOTOS';
+export const EXCHANGE_VARIANT_REQUIRED = 'EXCHANGE_VARIANT_REQUIRED';
+export const EXCHANGE_VARIANT_NOT_ALLOWED = 'EXCHANGE_VARIANT_NOT_ALLOWED';
+export const INVALID_RETURN_RECEIPT = 'INVALID_RETURN_RECEIPT';
+export const RETURN_RECEIPT_EXCEEDS_REQUEST = 'RETURN_RECEIPT_EXCEEDS_REQUEST';
+export const NOTHING_RECEIVED = 'NOTHING_RECEIVED';
+export const INVALID_RETURN_INSPECTION = 'INVALID_RETURN_INSPECTION';
+export const INSPECTION_QUANTITIES_MISMATCH = 'INSPECTION_QUANTITIES_MISMATCH';
+export const RETURN_ALREADY_REFUNDED = 'RETURN_ALREADY_REFUNDED';
 
 /** Cloudinary folder of a customer's return photos for one order. */
 export function returnPhotoFolder(orderId: string): string {
@@ -58,10 +69,13 @@ export function returnableInWindow(units: LineUnits, windowDays: number, now: Da
   return Math.min(inWindow, returnableUnits(units));
 }
 
-export interface LineRefusal {
-  kind: 'BAD_REQUEST' | 'CONFLICT';
+export interface ReturnProblem {
   reason: string;
   message: string;
+}
+
+export interface LineRefusal extends ReturnProblem {
+  kind: 'BAD_REQUEST' | 'CONFLICT';
 }
 
 /**
@@ -125,6 +139,10 @@ export interface CheckedReturnLine {
   exchangeVariantId: string | null;
 }
 
+function problem(reason: string, message: string): ReturnProblem {
+  return { reason, message };
+}
+
 /**
  * Checks the shape of a request and returns its lines normalised (notes trimmed, null when blank), or the problem.
  * Every line of an EXCHANGE names the variant wanted; a REFUND names none. Photos must come from the order's upload
@@ -134,34 +152,53 @@ export function checkReturnLines(
   orderId: string,
   resolution: ReturnResolution,
   lines: RequestedReturnLine[],
-): CheckedReturnLine[] | string {
-  if (lines.length === 0) return 'Choose at least one order line to return';
-  if (lines.length > MAX_RETURN_LINES) return `A return has at most ${MAX_RETURN_LINES} lines`;
+): CheckedReturnLine[] | ReturnProblem {
+  if (lines.length === 0) return problem(INVALID_RETURN_LINES, 'Choose at least one order line to return');
+  if (lines.length > MAX_RETURN_LINES)
+    return problem(INVALID_RETURN_LINES, `A return has at most ${MAX_RETURN_LINES} lines`);
   const seen = new Set<string>();
   const checked: CheckedReturnLine[] = [];
   for (const line of lines) {
-    if (seen.has(line.orderItemId)) return `Order line "${line.orderItemId}" is listed more than once`;
+    if (seen.has(line.orderItemId))
+      return problem(INVALID_RETURN_LINES, `Order line "${line.orderItemId}" is listed more than once`);
     seen.add(line.orderItemId);
     if (!Number.isInteger(line.quantity) || line.quantity < 1) {
-      return `Quantity for order line "${line.orderItemId}" must be a whole number of at least 1`;
+      return problem(
+        INVALID_RETURN_LINES,
+        `Quantity for order line "${line.orderItemId}" must be a whole number of at least 1`,
+      );
     }
     const note = line.note?.trim() || null;
     if (line.reason === ReturnReason.OTHER && !note) {
-      return `A note is required when the reason for order line "${line.orderItemId}" is OTHER`;
+      return problem(
+        RETURN_NOTE_REQUIRED,
+        `A note is required when the reason for order line "${line.orderItemId}" is OTHER`,
+      );
     }
     const photos = line.photoPublicIds ?? [];
     if (photos.length > RETURN_PHOTO_LIMIT) {
-      return `At most ${RETURN_PHOTO_LIMIT} photos per line; order line "${line.orderItemId}" has ${photos.length}`;
+      return problem(
+        INVALID_RETURN_PHOTOS,
+        `At most ${RETURN_PHOTO_LIMIT} photos per line; order line "${line.orderItemId}" has ${photos.length}`,
+      );
     }
-    if (new Set(photos).size !== photos.length) return `Order line "${line.orderItemId}" lists a photo twice`;
+    if (new Set(photos).size !== photos.length)
+      return problem(INVALID_RETURN_PHOTOS, `Order line "${line.orderItemId}" lists a photo twice`);
     const foreign = photos.find((publicId) => !publicId.startsWith(`${returnPhotoFolder(orderId)}/`));
-    if (foreign !== undefined) return `Photo "${foreign}" was not uploaded for order "${orderId}"`;
+    if (foreign !== undefined)
+      return problem(INVALID_RETURN_PHOTOS, `Photo "${foreign}" was not uploaded for order "${orderId}"`);
     const exchangeVariantId = line.exchangeVariantId ?? null;
     if (resolution === ReturnResolution.EXCHANGE && !exchangeVariantId) {
-      return `An exchange names the variant wanted for every line; order line "${line.orderItemId}" has none`;
+      return problem(
+        EXCHANGE_VARIANT_REQUIRED,
+        `An exchange names the variant wanted for every line; order line "${line.orderItemId}" has none`,
+      );
     }
     if (resolution === ReturnResolution.REFUND && exchangeVariantId) {
-      return `A refund return names no exchange variant; ask for resolution EXCHANGE instead`;
+      return problem(
+        EXCHANGE_VARIANT_NOT_ALLOWED,
+        `A refund return names no exchange variant; ask for resolution EXCHANGE instead`,
+      );
     }
     checked.push({
       orderItemId: line.orderItemId,
@@ -211,25 +248,33 @@ export function exchangeRefusal(
 export function receiptProblem(
   lines: { id: string; quantity: number }[],
   received: { returnLineId: string; receivedQuantity: number }[],
-): string | null {
+): ReturnProblem | null {
   const byId = new Map(lines.map((line) => [line.id, line]));
   const seen = new Set<string>();
   for (const entry of received) {
     const line = byId.get(entry.returnLineId);
-    if (!line) return `Return line "${entry.returnLineId}" is not part of this return`;
-    if (seen.has(entry.returnLineId)) return `Return line "${entry.returnLineId}" is listed more than once`;
+    if (!line) return problem(INVALID_RETURN_RECEIPT, `Return line "${entry.returnLineId}" is not part of this return`);
+    if (seen.has(entry.returnLineId))
+      return problem(INVALID_RETURN_RECEIPT, `Return line "${entry.returnLineId}" is listed more than once`);
     seen.add(entry.returnLineId);
     if (!Number.isInteger(entry.receivedQuantity) || entry.receivedQuantity < 0) {
-      return `Received quantity for return line "${entry.returnLineId}" must be a whole number of at least 0`;
+      return problem(
+        INVALID_RETURN_RECEIPT,
+        `Received quantity for return line "${entry.returnLineId}" must be a whole number of at least 0`,
+      );
     }
     if (entry.receivedQuantity > line.quantity) {
-      return `Return line "${entry.returnLineId}" returns ${line.quantity} units; ${entry.receivedQuantity} received`;
+      return problem(
+        RETURN_RECEIPT_EXCEEDS_REQUEST,
+        `Return line "${entry.returnLineId}" returns ${line.quantity} units; ${entry.receivedQuantity} received`,
+      );
     }
   }
   const missing = lines.find((line) => !seen.has(line.id));
-  if (missing) return `Say how many units of return line "${missing.id}" arrived (0 if none)`;
+  if (missing)
+    return problem(INVALID_RETURN_RECEIPT, `Say how many units of return line "${missing.id}" arrived (0 if none)`);
   if (received.every((entry) => entry.receivedQuantity === 0)) {
-    return 'Nothing arrived: reject the return instead of receiving it';
+    return problem(NOTHING_RECEIVED, 'Nothing arrived: reject the return instead of receiving it');
   }
   return null;
 }
@@ -238,27 +283,34 @@ export function receiptProblem(
 export function inspectionProblem(
   lines: { id: string; receivedQuantity: number }[],
   inspected: { returnLineId: string; restockQuantity: number; writeOffQuantity: number }[],
-): string | null {
+): ReturnProblem | null {
   const byId = new Map(lines.map((line) => [line.id, line]));
   const seen = new Set<string>();
   for (const entry of inspected) {
     const line = byId.get(entry.returnLineId);
-    if (!line) return `Return line "${entry.returnLineId}" is not part of this return`;
-    if (seen.has(entry.returnLineId)) return `Return line "${entry.returnLineId}" is listed more than once`;
+    if (!line)
+      return problem(INVALID_RETURN_INSPECTION, `Return line "${entry.returnLineId}" is not part of this return`);
+    if (seen.has(entry.returnLineId))
+      return problem(INVALID_RETURN_INSPECTION, `Return line "${entry.returnLineId}" is listed more than once`);
     seen.add(entry.returnLineId);
     const counts = [entry.restockQuantity, entry.writeOffQuantity];
     if (counts.some((count) => !Number.isInteger(count) || count < 0)) {
-      return `Restock and write-off quantities for return line "${entry.returnLineId}" must be whole numbers of at least 0`;
+      return problem(
+        INVALID_RETURN_INSPECTION,
+        `Restock and write-off quantities for return line "${entry.returnLineId}" must be whole numbers of at least 0`,
+      );
     }
     if (entry.restockQuantity + entry.writeOffQuantity !== line.receivedQuantity) {
-      return (
+      return problem(
+        INSPECTION_QUANTITIES_MISMATCH,
         `Return line "${entry.returnLineId}" received ${line.receivedQuantity} units; restock and write-off must add ` +
-        `up to that, got ${entry.restockQuantity} + ${entry.writeOffQuantity}`
+          `up to that, got ${entry.restockQuantity} + ${entry.writeOffQuantity}`,
       );
     }
   }
   const missing = lines.find((line) => line.receivedQuantity > 0 && !seen.has(line.id));
-  if (missing) return `Say what happens to the units received on return line "${missing.id}"`;
+  if (missing)
+    return problem(INVALID_RETURN_INSPECTION, `Say what happens to the units received on return line "${missing.id}"`);
   return null;
 }
 

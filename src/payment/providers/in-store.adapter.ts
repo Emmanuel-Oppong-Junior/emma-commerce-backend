@@ -1,4 +1,5 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
+import { badRequest } from '../../commons/refusals';
 import { PaymentProvider as ProviderName } from '../../generated/prisma/client';
 import { PaymentProvider } from './payment-provider.port';
 
@@ -43,7 +44,10 @@ export class InStoreAdapter implements PaymentProvider {
 
   private unsupported(operation: string): Promise<never> {
     return Promise.reject(
-      new BadRequestException(`In-store payments are recorded at the counter; ${operation} is not available for them`),
+      badRequest(
+        'PROVIDER_OPERATION_UNSUPPORTED',
+        `In-store payments are recorded at the counter; ${operation} is not available for them`,
+      ),
     );
   }
 }

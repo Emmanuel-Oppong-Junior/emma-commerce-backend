@@ -1,5 +1,6 @@
 import { LoyaltyLedger } from '../loyalty/loyalty-ledger.service';
-import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
+import { conflict, Refusal } from '../commons/refusals';
 import {
   CashCollection,
   Order,
@@ -246,7 +247,11 @@ export class PaymentRepository {
         order,
         rider && { isActive: rider.isActive, isStaff: !!membership, isRider: isRiderRole(membership?.role ?? null) },
       );
-      const changed = () => new ConflictException(`Order "${orderId}" changed while its cash collection was recorded`);
+      const changed = () =>
+        conflict(
+          Refusal.INVALID_STATUS_TRANSITION,
+          `Order "${orderId}" changed while its cash collection was recorded`,
+        );
 
       const amount = order.grandTotal;
       const currency = await this.storeRepository.findCurrency(tx);
@@ -482,7 +487,12 @@ export class PaymentRepository {
           ...(outcome.kind === 'review' && { reviewReason: outcome.reason }),
         },
       });
-      if (count === 0) throw new ConflictException(`Payment attempt "${attemptId}" was settled by another request`);
+      if (count === 0) {
+        throw conflict(
+          Refusal.INVALID_STATUS_TRANSITION,
+          `Payment attempt "${attemptId}" was settled by another request`,
+        );
+      }
 
       let refundId: string | undefined;
       if (outcome.kind === 'paid') {
@@ -491,7 +501,10 @@ export class PaymentRepository {
           data: { status: PaymentIntentStatus.CAPTURED },
         });
         if (captured === 0)
-          throw new ConflictException(`Payment of order "${intent.orderId}" changed while it settled`);
+          throw conflict(
+            Refusal.INVALID_STATUS_TRANSITION,
+            `Payment of order "${intent.orderId}" changed while it settled`,
+          );
         const moved = await this.ordersRepository.transitionStatus(
           tx,
           intent.orderId,
@@ -499,7 +512,12 @@ export class PaymentRepository {
           [OrderStatus.PLACED],
           { reason: 'Payment captured' },
         );
-        if (!moved) throw new ConflictException(`Order "${intent.orderId}" left PLACED while its payment settled`);
+        if (!moved) {
+          throw conflict(
+            Refusal.INVALID_STATUS_TRANSITION,
+            `Order "${intent.orderId}" left PLACED while its payment settled`,
+          );
+        }
         // The captured payment is the sale. A payment for an order that already expired (its stock released) never
         // gets here: decideVerification flags it ORDER_NOT_PAYABLE for review and refund, so nothing is oversold.
         await this.stockLedger.consumeOrder(tx, intent.orderId);

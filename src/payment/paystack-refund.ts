@@ -1,4 +1,4 @@
-import { BadRequestException } from '@nestjs/common';
+import { badRequest } from '../commons/refusals';
 import { Prisma } from '../generated/prisma/client';
 import { fromSubunits } from './payment-verification';
 import { ProviderRefund, ProviderRefundState, RefundNotice } from './refund-notice';
@@ -71,5 +71,5 @@ function text(value: unknown): string | null {
 }
 
 function refuse(event: string, field: string): never {
-  throw new BadRequestException(`Paystack ${event} webhook has no valid ${field}`);
+  throw badRequest('INVALID_WEBHOOK', `Paystack ${event} webhook has no valid ${field}`);
 }

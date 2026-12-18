@@ -1,4 +1,5 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
+import { badRequest } from '../../commons/refusals';
 import { PaymentProvider as ProviderName } from '../../generated/prisma/client';
 import { PaymentProvider } from './payment-provider.port';
 
@@ -42,7 +43,10 @@ export class CashOnDeliveryAdapter implements PaymentProvider {
 
   private unsupported(operation: string): Promise<never> {
     return Promise.reject(
-      new BadRequestException(`Cash on delivery is collected in person; ${operation} is not available for it`),
+      badRequest(
+        'PROVIDER_OPERATION_UNSUPPORTED',
+        `Cash on delivery is collected in person; ${operation} is not available for it`,
+      ),
     );
   }
 }

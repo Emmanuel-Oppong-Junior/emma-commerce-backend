@@ -38,6 +38,13 @@ describe('return status transitions', () => {
   it('refuses a move the table does not allow with CONFLICT naming both statuses', () => {
     expect(() => assertReturnTransition('rr1', RECEIVED, REFUNDED)).toThrow(ConflictException);
     expect(() => assertReturnTransition('rr1', RECEIVED, REFUNDED)).toThrow(/RECEIVED and cannot move to REFUNDED/);
+    expect(() => assertReturnTransition('rr1', RECEIVED, REFUNDED)).toThrow(
+      expect.objectContaining({
+        response: expect.objectContaining({
+          extensions: { reason: 'INVALID_STATUS_TRANSITION', status: RECEIVED },
+        }),
+      }),
+    );
     expect(() => assertReturnTransition('rr1', REQUESTED, APPROVED)).not.toThrow();
   });
 });

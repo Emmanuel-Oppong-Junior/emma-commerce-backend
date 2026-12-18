@@ -1,4 +1,4 @@
-import { BadRequestException } from '@nestjs/common';
+import { badRequest } from '../commons/refusals';
 import { Prisma } from '../generated/prisma/client';
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import { PAYSTACK_WEBHOOK_CRYPTO_ALGO } from './constant';
@@ -36,10 +36,10 @@ export function parsePaystackWebhook(rawBody: Buffer): PaystackWebhookEvent {
   try {
     body = JSON.parse(rawBody.toString('utf8'));
   } catch {
-    throw new BadRequestException('Webhook body is not valid JSON');
+    throw badRequest('INVALID_WEBHOOK', 'Webhook body is not valid JSON');
   }
   if (!isRecord(body) || typeof body.event !== 'string' || body.event === '' || !isRecord(body.data)) {
-    throw new BadRequestException('Webhook body must have an "event" string and a "data" object');
+    throw badRequest('INVALID_WEBHOOK', 'Webhook body must have an "event" string and a "data" object');
   }
 
   const { event, data } = body;

@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import { OrderStatus, PaymentIntentStatus, PaymentMethod, PaymentStatus } from '../generated/prisma/client';
 import { assertOrderPayable, checkoutUrlForReplay, PayableOrder } from './payment-initiation';
 
@@ -35,8 +35,8 @@ describe('assertOrderPayable', () => {
     expect(check({ ...payable, deleted: true })).toThrow(new NotFoundException('Order "order1" not found'));
   });
 
-  it("refuses another user's order", () => {
-    expect(check({ ...payable, userId: 'user2' })).toThrow(new ForbiddenException('Order does not belong to you'));
+  it("answers another user's order as not found", () => {
+    expect(check({ ...payable, userId: 'user2' })).toThrow(new NotFoundException('Order "order1" not found'));
   });
 
   it('refuses a cash-on-delivery order', () => {

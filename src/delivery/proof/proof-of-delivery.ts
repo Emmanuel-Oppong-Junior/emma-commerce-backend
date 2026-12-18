@@ -1,4 +1,5 @@
-import { BadRequestException, ConflictException, ForbiddenException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException } from '@nestjs/common';
+import { badRequest, conflict, Refusal } from '../../commons/refusals';
 import { PaymentMethod, ProofOfDeliveryMethod, ShipmentStatus } from '../../generated/prisma/client';
 import { Permission } from '../../iam/authorization/permissions';
 import { DeliveryCodeCheck } from '../code/delivery-codes.service';
@@ -19,6 +20,7 @@ export enum ProofOfDeliveryReason {
   CASH_COLLECTION_REQUIRED = 'CASH_COLLECTION_REQUIRED',
   NO_CASH_TO_COLLECT = 'NO_CASH_TO_COLLECT',
   INVALID_DELIVERY_PHOTO = 'INVALID_DELIVERY_PHOTO',
+  INVALID_POSITION = 'INVALID_POSITION',
 }
 
 export function deliveryPhotoFolder(shipmentId: string): string {
@@ -75,8 +77,10 @@ export function assertConfirmable(shipment: ShipmentForProof): Date {
     });
   }
   if (shipment.status !== ShipmentStatus.OUT_FOR_DELIVERY || !shipment.dispatchedAt) {
-    throw new ConflictException(
+    throw conflict(
+      Refusal.INVALID_STATUS_TRANSITION,
       `Shipment "${shipment.id}" is ${shipment.status}; only one out for delivery is delivered`,
+      { status: shipment.status },
     );
   }
   return shipment.dispatchedAt;
@@ -138,7 +142,7 @@ export function assertDeliveryPhoto(shipmentId: string, publicId: string | undef
 
 export function assertPosition(latitude: number | undefined, longitude: number | undefined): void {
   if ((latitude === undefined) !== (longitude === undefined)) {
-    throw new BadRequestException('Send latitude and longitude together');
+    throw badRequest(ProofOfDeliveryReason.INVALID_POSITION, 'Send latitude and longitude together');
   }
 }
 

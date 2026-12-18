@@ -1,4 +1,5 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
+import { badRequest, conflict, Refusal } from '../commons/refusals';
 import {
   Prisma,
   Refund,
@@ -212,7 +213,7 @@ export class RefundsService {
     if (returnRequest.status === ReturnStatus.REFUND_PENDING) {
       const existing = await this.refundRepository.findByReturnRequest(returnRequest.id);
       if (!existing) {
-        throw new ConflictException(`Return request "${returnRequest.id}" is REFUND_PENDING but has no refund`);
+        throw conflict('REFUND_MISSING', `Return request "${returnRequest.id}" is REFUND_PENDING but has no refund`);
       }
       return (await this.send(existing.id, adminUserId)).refund;
     }
@@ -351,7 +352,8 @@ export class RefundsService {
           'RefundsService',
         );
         await this.recordRejected(refund, reason, adminUserId);
-        throw new BadRequestException(
+        throw badRequest(
+          'PROVIDER_REFUSED_REFUND',
           `${provider.label} refused refund "${refund.id}": ${reason}. Nothing was refunded; it can be sent again.`,
         );
       }
@@ -474,7 +476,11 @@ export class RefundsService {
     const refund = await this.refundRepository.findById(params.refundId);
     if (!refund) throw new NotFoundException(`Refund "${params.refundId}" not found`);
     if (refund.status !== RefundStatus.SENDING) {
-      throw new ConflictException(`Refund "${refund.id}" is ${refund.status}; only a SENDING refund can be settled`);
+      throw conflict(
+        Refusal.INVALID_STATUS_TRANSITION,
+        `Refund "${refund.id}" is ${refund.status}; only a SENDING refund can be settled`,
+        { status: refund.status },
+      );
     }
     const state = params.outcome === 'PROCESSED' ? ProviderRefundState.PROCESSED : ProviderRefundState.FAILED;
     const { refund: settled } = await this.settle(

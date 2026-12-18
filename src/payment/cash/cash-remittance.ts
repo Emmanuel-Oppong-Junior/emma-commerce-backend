@@ -1,10 +1,14 @@
 import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import { badRequest } from '../../commons/refusals';
 import { Prisma } from '../../generated/prisma/client';
 import { COLLECTED_AT_CLOCK_SKEW_MS, RIDER_NOT_STAFF } from './cash-collection';
 
 export const DISCREPANCY_NOTE_REQUIRED = 'DISCREPANCY_NOTE_REQUIRED';
 export const COLLECTION_ALREADY_REMITTED = 'COLLECTION_ALREADY_REMITTED';
 export const SELF_REMITTANCE = 'SELF_REMITTANCE';
+export const INVALID_REMITTANCE = 'INVALID_REMITTANCE';
+export const COLLECTION_NOT_RIDERS = 'COLLECTION_NOT_RIDERS';
+export const INVALID_REMITTANCE_TIME = 'INVALID_REMITTANCE_TIME';
 
 export enum DiscrepancyKind {
   SHORT = 'SHORT',
@@ -48,10 +52,10 @@ export function remittanceNote(totals: RemittanceTotals, note: string | null | u
  */
 export function assertRemittanceNotEmpty(collectionIds: string[], amount: Prisma.Decimal): void {
   if (collectionIds.length === 0 && amount.isZero()) {
-    throw new BadRequestException('A remittance needs at least one collection or an amount');
+    throw badRequest(INVALID_REMITTANCE, 'A remittance needs at least one collection or an amount');
   }
   if (new Set(collectionIds).size !== collectionIds.length) {
-    throw new BadRequestException('A collection is listed more than once');
+    throw badRequest(INVALID_REMITTANCE, 'A collection is listed more than once');
   }
 }
 
@@ -68,7 +72,7 @@ export function assertSeparateReceiver(riderId: string, receivedById: string): v
 
 export function assertReceivedAt(receivedAt: Date, now: Date): void {
   if (receivedAt.getTime() > now.getTime() + COLLECTED_AT_CLOCK_SKEW_MS) {
-    throw new BadRequestException(`receivedAt ${receivedAt.toISOString()} is in the future`);
+    throw badRequest(INVALID_REMITTANCE_TIME, `receivedAt ${receivedAt.toISOString()} is in the future`);
   }
 }
 
@@ -89,7 +93,8 @@ export function assertCollectionsRemittable(
   if (missing.length > 0) throw new NotFoundException(`Cash collection(s) not found: ${missing.join(', ')}`);
   const otherRider = found.filter((collection) => collection.riderId !== riderId);
   if (otherRider.length > 0) {
-    throw new BadRequestException(
+    throw badRequest(
+      COLLECTION_NOT_RIDERS,
       `Cash collection(s) ${otherRider.map(({ id }) => id).join(', ')} were not collected by rider "${riderId}"`,
     );
   }

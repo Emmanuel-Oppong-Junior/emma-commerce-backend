@@ -1,4 +1,5 @@
-import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import { NotFoundException } from '@nestjs/common';
+import { badRequest, conflict, Refusal } from '../commons/refusals';
 import { OrderStatus, PaymentIntentStatus, PaymentMethod, PaymentStatus } from '../generated/prisma/client';
 import { Decimal } from '@prisma/client/runtime/client';
 import { PAID_INTENT_STATUSES } from './payment-intent-status';
@@ -31,32 +32,45 @@ export function assertOrderPayable<T extends PayableOrder>(
   orderId: string,
   userId: string | null,
 ): asserts order is T {
-  if (!order || order.deleted) throw new NotFoundException(`Order "${orderId}" not found`);
-  if (userId !== null && order.userId !== userId) throw new ForbiddenException('Order does not belong to you');
+  // Someone else's order answers like a missing one, as every customer-scoped read does.
+  if (!order || order.deleted || (userId !== null && order.userId !== userId)) {
+    throw new NotFoundException(`Order "${orderId}" not found`);
+  }
   if (order.paymentMethod === PaymentMethod.CASH_ON_DELIVERY) {
-    throw new BadRequestException('This order uses cash on delivery. Online payment is not available.');
+    throw badRequest('CASH_ON_DELIVERY_ORDER', 'This order uses cash on delivery. Online payment is not available.');
   }
   const intent = order.paymentIntent;
   if (
     (intent && PAID_INTENT_STATUSES.includes(intent.status)) ||
     intent?.attempts.some((attempt) => attempt.status === PaymentStatus.CAPTURED)
   ) {
-    throw new BadRequestException('Payment for this order has already been completed');
+    throw badRequest('ORDER_ALREADY_PAID', 'Payment for this order has already been completed');
   }
   if (order.status !== OrderStatus.PLACED) {
-    throw new BadRequestException(`Order "${orderId}" is ${order.status} and can no longer be paid`);
+    throw badRequest(
+      Refusal.INVALID_STATUS_TRANSITION,
+      `Order "${orderId}" is ${order.status} and can no longer be paid`,
+      {
+        status: order.status,
+      },
+    );
   }
 }
 
 /** The checkout URL to hand back when a request repeats an idempotency key. */
 export function checkoutUrlForReplay(attempt: KeyedAttempt): string {
   if (attempt.status !== PaymentStatus.PENDING) {
-    throw new ConflictException(
+    throw conflict(
+      'PAYMENT_ATTEMPT_CLOSED',
       `The payment attempt for this idempotency key is ${attempt.status}; start a new attempt with a new key`,
+      { status: attempt.status },
     );
   }
   if (!attempt.authorizationUrl) {
-    throw new ConflictException('A payment attempt with this idempotency key is still being set up; retry shortly');
+    throw conflict(
+      'PAYMENT_ATTEMPT_IN_PROGRESS',
+      'A payment attempt with this idempotency key is still being set up; retry shortly',
+    );
   }
   return attempt.authorizationUrl;
 }

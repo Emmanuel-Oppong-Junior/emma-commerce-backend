@@ -1,4 +1,5 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
+import { badRequest, conflict, Refusal } from '../../commons/refusals';
 import {
   Dispute,
   DisputeSource,
@@ -131,7 +132,8 @@ export class DisputesService {
   async recordDispute(params: RecordDisputeParams, actorId: string): Promise<DisputeRecord> {
     const status = params.status ?? DisputeStatus.OPEN;
     if (!UNRESOLVED_DISPUTE_STATUSES.includes(status)) {
-      throw new BadRequestException(
+      throw badRequest(
+        'INVALID_DISPUTE_STATUS',
         `A new dispute starts unresolved (OPEN, AWAITING_EVIDENCE or UNDER_REVIEW), got ${status}`,
       );
     }
@@ -287,13 +289,21 @@ function assertDisputable(
 ): asserts attempt is DisputedAttempt {
   if (!attempt) throw new NotFoundException(`Payment "${paymentId}" not found`);
   if (paidInPerson(attempt.provider)) {
-    throw new BadRequestException(`Payment "${paymentId}" was paid in person; only online payments can be disputed`);
+    throw badRequest(
+      'PAID_IN_PERSON',
+      `Payment "${paymentId}" was paid in person; only online payments can be disputed`,
+    );
   }
   if (attempt.status !== PaymentStatus.CAPTURED) {
-    throw new ConflictException(`Payment "${paymentId}" is ${attempt.status}; only a captured payment can be disputed`);
+    throw conflict(
+      Refusal.INVALID_STATUS_TRANSITION,
+      `Payment "${paymentId}" is ${attempt.status}; only a captured payment can be disputed`,
+      { status: attempt.status },
+    );
   }
   if (amount.lte(0) || amount.gt(attempt.amount)) {
-    throw new BadRequestException(
+    throw badRequest(
+      'INVALID_DISPUTE_AMOUNT',
       `Dispute amount must be more than 0 and at most the ${attempt.amount.toFixed(2)} ${attempt.currency} captured, got ${amount.toFixed(2)}`,
     );
   }

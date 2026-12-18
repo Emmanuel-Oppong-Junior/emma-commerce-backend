@@ -1,4 +1,5 @@
 import { BadRequestException } from '@nestjs/common';
+import { badRequest } from '../commons/refusals';
 import { Prisma } from '../generated/prisma/client';
 
 /** `extensions.reason` createOrder refuses cash on delivery with when the account's phone is not verified. */
@@ -85,12 +86,14 @@ export function assertValidCodRiskSettings(update: Partial<CodRiskSettings>): vo
       maxOpenOrdersPerPhone < 1 ||
       maxOpenOrdersPerPhone > MAX_OPEN_ORDERS_LIMIT)
   ) {
-    throw new BadRequestException(
+    throw badRequest(
+      'INVALID_COD_SETTINGS',
       `maxOpenOrdersPerPhone must be a whole number from 1 to ${MAX_OPEN_ORDERS_LIMIT}, got ${maxOpenOrdersPerPhone}`,
     );
   }
   if (maxOrderTotal !== undefined && (maxOrderTotal.lte(0) || maxOrderTotal.decimalPlaces() > 2)) {
-    throw new BadRequestException(
+    throw badRequest(
+      'INVALID_COD_SETTINGS',
       `maxOrderTotal must be above 0 with at most 2 decimals, got ${maxOrderTotal.toString()}`,
     );
   }

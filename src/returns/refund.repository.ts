@@ -1,5 +1,6 @@
 import { LoyaltyLedger } from '../loyalty/loyalty-ledger.service';
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
+import { badRequest, conflict, Refusal } from '../commons/refusals';
 import {
   OrderStatus,
   PaymentProvider,
@@ -134,13 +135,18 @@ export class RefundRepository {
         where: { intent: { orderId: request.orderId }, status: PaymentStatus.CAPTURED, reviewReason: null },
         select: { id: true },
       });
-      if (!payment) throw new BadRequestException(`Order "${request.orderId}" has no captured payment to refund`);
+      if (!payment) {
+        throw badRequest('NO_CAPTURED_PAYMENT', `Order "${request.orderId}" has no captured payment to refund`);
+      }
       const ledger = await this.lockLedger(tx, payment.id);
 
       const existing = await tx.refund.findUnique({ where: { idempotencyKey: request.idempotencyKey } });
       if (existing) {
         if (existing.attemptId !== payment.id) {
-          throw new ConflictException('This idempotency key was already used for a refund of another order');
+          throw conflict(
+            'IDEMPOTENCY_KEY_REUSED',
+            'This idempotency key was already used for a refund of another order',
+          );
         }
         return { refund: existing, replayed: true };
       }
@@ -187,7 +193,7 @@ export class RefundRepository {
         actorId,
       });
       if (!left) {
-        throw new ConflictException(`Return request "${returnRequest.id}" is no longer APPROVED`);
+        throw conflict(Refusal.INVALID_STATUS_TRANSITION, `Return request "${returnRequest.id}" is no longer APPROVED`);
       }
       const ledger = await this.lockLedger(tx, attemptId);
       await check(tx, ledger);
@@ -232,7 +238,7 @@ export class RefundRepository {
         select: { id: true, provider: true },
       });
       if (!payment) {
-        throw new BadRequestException(`Order "${returnRequest.orderId}" has no captured payment to refund`);
+        throw badRequest('NO_CAPTURED_PAYMENT', `Order "${returnRequest.orderId}" has no captured payment to refund`);
       }
       const method = refundMethodFor(payment.provider);
       const left = await transitionReturn(
@@ -242,7 +248,12 @@ export class RefundRepository {
         [ReturnStatus.INSPECTED],
         { actorId: request.actorId, note: request.note },
       );
-      if (!left) throw new ConflictException(`Return request "${returnRequest.id}" is no longer INSPECTED`);
+      if (!left) {
+        throw conflict(
+          Refusal.INVALID_STATUS_TRANSITION,
+          `Return request "${returnRequest.id}" is no longer INSPECTED`,
+        );
+      }
       const ledger = await this.lockLedger(tx, payment.id);
       const plan = planRefund(
         await this.refundableOrder(tx, returnRequest.orderId, ledger),
@@ -330,14 +341,20 @@ export class RefundRepository {
       const ledger = await this.lockLedger(tx, found.attemptId);
       const refund = await tx.refund.findUniqueOrThrow({ where: { id: refundId } });
       if (!SENDABLE_REFUND_STATUSES.includes(refund.status)) {
-        throw new ConflictException(`Refund "${refundId}" is ${refund.status} and cannot be sent again`);
+        throw conflict(
+          Refusal.INVALID_STATUS_TRANSITION,
+          `Refund "${refundId}" is ${refund.status} and cannot be sent again`,
+          { status: refund.status },
+        );
       }
       check(ledger, refund);
       const { count } = await tx.refund.updateMany({
         where: { id: refundId, status: { in: SENDABLE_REFUND_STATUSES } },
         data: { status: RefundStatus.SENDING, failureReason: null },
       });
-      if (count === 0) throw new ConflictException(`Refund "${refundId}" was claimed by another request`);
+      if (count === 0) {
+        throw conflict(Refusal.INVALID_STATUS_TRANSITION, `Refund "${refundId}" was claimed by another request`);
+      }
       await onClaimed(tx, refund);
       return { refund, ledger };
     });
@@ -482,7 +499,8 @@ export class RefundRepository {
           { actorId },
         );
         if (!left) {
-          throw new ConflictException(
+          throw conflict(
+            Refusal.INVALID_STATUS_TRANSITION,
             `Return request "${refund.returnRequestId}" left REFUND_PENDING during its refund`,
           );
         }
@@ -525,7 +543,7 @@ export class RefundRepository {
 
   private async finishSending(tx: Tx, refundId: string, data: Prisma.RefundUpdateManyMutationInput): Promise<Refund> {
     const { count } = await tx.refund.updateMany({ where: { id: refundId, status: RefundStatus.SENDING }, data });
-    if (count === 0) throw new ConflictException(`Refund "${refundId}" is no longer SENDING`);
+    if (count === 0) throw conflict(Refusal.INVALID_STATUS_TRANSITION, `Refund "${refundId}" is no longer SENDING`);
     return tx.refund.findUniqueOrThrow({ where: { id: refundId } });
   }
 

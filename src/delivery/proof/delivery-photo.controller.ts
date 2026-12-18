@@ -1,15 +1,8 @@
-import {
-  BadRequestException,
-  Controller,
-  NotFoundException,
-  Param,
-  Post,
-  UploadedFile,
-  UseInterceptors,
-} from '@nestjs/common';
+import { Controller, NotFoundException, Param, Post, UploadedFile, UseInterceptors } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { memoryStorage } from 'multer';
+import { badRequest } from '../../commons/refusals';
 import { CloudinaryService } from '../../commons/cloudinary.service';
 import { assertAllowedImage, MAX_IMAGE_FILE_SIZE_BYTES } from '../../commons/image-upload-validation';
 import { ActiveUser } from '../../iam/authentication/decorators/active-user.decorator';
@@ -66,7 +59,7 @@ export class DeliveryPhotoController {
   }
 
   private async upload(shipmentId: string, file: Express.Multer.File | undefined): Promise<DeliveryPhoto> {
-    if (!file) throw new BadRequestException('No file was uploaded (field "file")');
+    if (!file) throw badRequest('FILE_REQUIRED', 'No file was uploaded (field "file")');
     assertAllowedImage(file.buffer, file.originalname);
     const result = (await this.cloudinary.uploadImage(file, deliveryPhotoFolder(shipmentId))) as Record<
       string,

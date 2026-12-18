@@ -96,6 +96,9 @@ describe('assertReportRange', () => {
     const at = new Date('2026-11-22T00:00:00Z');
 
     expect(() => assertReportRange(at, at)).toThrow(BadRequestException);
+    expect(() => assertReportRange(at, at)).toThrow(
+      expect.objectContaining({ response: expect.objectContaining({ extensions: { reason: 'INVALID_DATE_RANGE' } }) }),
+    );
     expect(() => assertReportRange(new Date('2026-11-23T00:00:00Z'), at)).toThrow(BadRequestException);
     expect(() => assertReportRange(at, new Date('2026-11-23T00:00:00Z'))).not.toThrow();
   });

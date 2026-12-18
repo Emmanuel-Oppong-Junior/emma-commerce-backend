@@ -55,6 +55,11 @@ describe('assertCodCollectable', () => {
       expect(check({ ...shipped, status })).toThrow(
         new ConflictException(`Order "order1" is ${status}; cash can only be recorded for a IN_FULFILMENT order`),
       );
+      expect(check({ ...shipped, status })).toThrow(
+        expect.objectContaining({
+          response: expect.objectContaining({ extensions: { reason: 'INVALID_STATUS_TRANSITION', status } }),
+        }),
+      );
     },
   );
 
@@ -79,5 +84,10 @@ describe('assertCodCollectable', () => {
 
     expect(check(paid)).toThrow(alreadyRecorded);
     expect(check(completed)).toThrow(alreadyRecorded);
+    expect(check(paid)).toThrow(
+      expect.objectContaining({
+        response: expect.objectContaining({ extensions: { reason: 'CASH_ALREADY_RECORDED' } }),
+      }),
+    );
   });
 });
