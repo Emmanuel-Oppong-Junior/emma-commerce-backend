@@ -256,10 +256,6 @@ Previously: none.
 ## Up next (in order)
 | # | Task | Run | Blocked by |
 |---|---|---|---|
-| 0a | **Phase 10 wave 1:** P10-P.1, P10-P.2, P10-O.1, P10-C.1, P10-S.1, P10-S.3, P10-T.1 (S1/S2 money, data, security + testability) | ∥ lanes | Emmanuel's go-ahead |
-| 0b | Phase 10 wave 2: P10-P.3, P10-P.4, P10-O.2, P10-C.4, P10-A.1, P10-A.2, P10-K.2, P10-K.3 | ∥ lanes | wave 1 of the same lane |
-| 0c | Phase 10 wave 3: P10-W.1, P10-K.4, P10-K.5, P10-C.2 | ∥ | the Phase 10 decisions under "Waiting on Emmanuel" |
-| 0d | Phase 10 wave 4 (remaining S3/S4), then wave 5 (P10-E.1, P10-E.2, P10-D.1 sweep) | ∥ then → | waves 1-3 |
 | 1c | P5-D couriers · P6-N.3 WhatsApp · P6-S.3 Meilisearch · P6-L.3 wallet/gift cards | — | a client needs one · BSP account · trigger · BoG legal sign-off |
 | 2 | P3-C.2 MoMo refunds · P3-D Flutterwave | → | Paystack MoMo-refund confirmation · Flutterwave account |
 | 3 | P2-T tax engine | → | Ghanaian tax adviser sign-off (ADR-0006) |
