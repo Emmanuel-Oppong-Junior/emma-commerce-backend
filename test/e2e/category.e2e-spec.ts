@@ -390,7 +390,10 @@ describe('Category E2E Test', () => {
         .expect(200);
 
       expect(response.body.errors).toBeDefined();
-      expect(response.body.errors[0].message).toContain('Forbidden');
+      expect(response.body.errors[0]).toMatchObject({
+        message: expect.stringMatching(/^This needs the \S+ permission/),
+        extensions: { code: 'FORBIDDEN' },
+      });
 
       // Verify in database
       const categoryInDb = await prisma.category.findUnique({
@@ -419,7 +422,10 @@ describe('Category E2E Test', () => {
         .expect(200);
 
       expect(response.body.errors).toBeDefined();
-      expect(response.body.errors[0].message).toContain('Forbidden');
+      expect(response.body.errors[0]).toMatchObject({
+        message: expect.stringMatching(/^This needs the \S+ permission/),
+        extensions: { code: 'FORBIDDEN' },
+      });
 
       // Verify in database
       const categoryInDb = await prisma.category.findUnique({
@@ -442,7 +448,10 @@ describe('Category E2E Test', () => {
         .expect(200);
 
       expect(response.body.errors).toBeDefined();
-      expect(response.body.errors[0].message).toContain('Forbidden');
+      expect(response.body.errors[0]).toMatchObject({
+        message: expect.stringMatching(/^This needs the \S+ permission/),
+        extensions: { code: 'FORBIDDEN' },
+      });
 
       // Verify in database
       const categoryInDb = await prisma.category.findUnique({

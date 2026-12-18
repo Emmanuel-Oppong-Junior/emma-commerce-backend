@@ -2996,13 +2996,13 @@ For a lot-tracked variant (P4-C.1), a removal without `lot` is drawn first expir
 - **Type**: Mutation (`inventory.location.manage`)
 - **Args**: `input: CreateStockLocationInput! { name: String! (1–120), type?: StockLocationType (default WAREHOUSE), isActive?: Boolean (default true) }`
 - **Response**: `StockLocation!`. Audited (entity `StockLocation`, action `CREATE`). A new location holds no stock and fulfils nothing until it is restocked (`restockVariant` with `locationId`) and added to a fulfilment list.
-- **Possible Errors** (P10-C.3): `CONFLICT` + `reason: LOCATION_NAME_TAKEN` when another location has the same name ignoring case and spacing.
+- **Possible Errors** (P10-C.3): `CONFLICT` + `reason: ALREADY_EXISTS` (`fields: ["name"]`; was `LOCATION_NAME_TAKEN` before P10-E.2) when another location has the same name ignoring case and spacing.
 
 #### `updateStockLocation` (P4-A.1)
 - **Type**: Mutation (`inventory.location.manage`)
 - **Args**: `id: ID!`, `input: UpdateStockLocationInput! { name?, type?, isActive?, isDefault? }`
 - **Response**: `StockLocation!`. Audited with the changed fields. `isDefault: true` makes the (active) location the default and takes the flag off the old one.
-- **Possible Errors**: `NOT_FOUND`; `BAD_REQUEST` when deactivating the default, sending `isDefault: false` for the default ("Make another location the default instead"), or making an inactive location the default; `CONFLICT` + `reason: LOCATION_NAME_TAKEN` for a name another location has (ignoring case and spacing; P10-C.3).
+- **Possible Errors**: `NOT_FOUND`; `BAD_REQUEST` when deactivating the default, sending `isDefault: false` for the default ("Make another location the default instead"), or making an inactive location the default; `CONFLICT` + `reason: ALREADY_EXISTS` for a name another location has (ignoring case and spacing; P10-C.3).
 
 #### `deleteStockLocation` (P4-A.1)
 - **Type**: Mutation (`inventory.location.manage`)
@@ -5517,8 +5517,9 @@ Every `BAD_REQUEST`, `CONFLICT` and `FORBIDDEN` refusal carries `extensions.reas
 | Database unique-index fallback (P2002) | `CONFLICT` "A record with this kind, value already exists" | `CONFLICT` `ALREADY_EXISTS` + `fields`, message "A &lt;Model&gt; with this name and value already exists" |
 | Database foreign-key fallback (P2003) | `CONFLICT`, no reason | `CONFLICT` `IN_USE` (message unchanged) |
 | Unknown coupon code | `NOT_FOUND`, no reason | `NOT_FOUND` `COUPON_NOT_FOUND`; codes are trimmed as well as upper-cased |
+| Stock location name taken (`createStockLocation`, `updateStockLocation`) | `CONFLICT` `LOCATION_NAME_TAKEN` | `CONFLICT` `ALREADY_EXISTS` + `fields: ["name"]`, like every other duplicate name |
 
-Every other refusal kept its code and message and only gained a `reason`. New reasons by module (the message says which value failed; the per-operation sections above list the important ones):
+Every other refusal kept its code and gained a `reason`. New reasons by module (the message says which value failed; the per-operation sections above list the important ones):
 
 | Module | `code` | `reason`s |
 |---|---|---|

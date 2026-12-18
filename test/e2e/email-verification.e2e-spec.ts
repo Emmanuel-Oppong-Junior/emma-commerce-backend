@@ -161,7 +161,10 @@ describe('Email verification (e2e)', () => {
 
       const res = await gqlRequest(app, RESEND, undefined, accessToken).expect(200);
 
-      expect(res.body.errors[0].extensions.code).toBe('BAD_REQUEST');
+      expect(res.body.errors[0].extensions).toMatchObject({
+        code: 'TOO_MANY_REQUESTS',
+        reason: 'VERIFICATION_EMAIL_COOLDOWN',
+      });
       expect(res.body.errors[0].message).toMatch(/less than a minute ago/i);
     });
 
@@ -187,7 +190,7 @@ describe('Email verification (e2e)', () => {
 
       expect(missing.body.errors[0].extensions.code).toBe('BAD_REQUEST');
       expect(missing.body.errors[0].message).toMatch(/currentPassword is required/i);
-      expect(wrong.body.errors[0].extensions.code).toBe('FORBIDDEN');
+      expect(wrong.body.errors[0].extensions).toMatchObject({ code: 'BAD_REQUEST', reason: 'WRONG_PASSWORD' });
       expect(await profile(accessToken)).toMatchObject({ email, pendingEmail: null });
     });
 

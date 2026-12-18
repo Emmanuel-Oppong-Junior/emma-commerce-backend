@@ -318,8 +318,8 @@ describe('Stock transfers (P4-A.2, e2e)', () => {
     );
 
     expect(codeOf(duplicate)).toBe('CONFLICT');
-    expect(reasonOf(duplicate)).toBe('LOCATION_NAME_TAKEN');
-    expect(reasonOf(renamed)).toBe('LOCATION_NAME_TAKEN');
+    expect(reasonOf(duplicate)).toBe('ALREADY_EXISTS');
+    expect(reasonOf(renamed)).toBe('ALREADY_EXISTS');
     expect(sameName.data!.updateStockLocation).toEqual({ name: 'Kumasi branch' });
   });
 
