@@ -1,4 +1,4 @@
-import { ConflictException, Inject, Injectable, UnauthorizedException } from '@nestjs/common';
+import { Inject, Injectable, UnauthorizedException } from '@nestjs/common';
 import { UsersService } from '../../users/users.service';
 import { Role } from '../../users/enums/role.enum';
 import { HashingService } from '../hashing/hashing.service';
@@ -16,7 +16,9 @@ import { LoggerService } from '../../commons/logger.service';
 import { EmailVerificationService } from '../../users/email-verification.service';
 import { MfaService } from '../mfa/mfa.service';
 import { StepUpStore } from '../mfa/step-up.store';
-import { accountInactive, mfaRequired } from '../authorization/policy-errors';
+import { accountInactive, invalidMfaCode, mfaRequired } from '../authorization/policy-errors';
+import { conflict } from '../../commons/refusals';
+import { EMAIL_IN_USE } from '../../users/user-refusals';
 import { GuestOrderClaims } from '../../guest-checkout/guest-order-claims.service';
 import { ReferralsService } from '../../referrals/referrals.service';
 import { AttemptCounter } from '../attempts/attempt-counter';
@@ -57,13 +59,14 @@ export class AuthenticationService {
    * that verifies the address. The welcome email follows verification. With a guest order token (P6-G.1) the guest's
    * verified phone becomes the account's and the guest orders placed with it are attached to the account.
    *
-   * @throws ConflictException - If a user with the provided email already exists.
+   * @throws ConflictException EMAIL_IN_USE - If a user with the provided email already exists.
    * @returns Access and refresh tokens for the newly created user.
    */
   async signUp(signUpInput: SignUpInput) {
     const { email, password, name, guestOrderToken, referralCode, guestCartToken } = signUpInput;
     const findUser = await this.userService.findUserByEmail(email);
-    if (findUser) throw new ConflictException('User already exist!');
+    if (findUser)
+      throw conflict(EMAIL_IN_USE, 'An account with this email already exists: sign in or reset your password');
     const phoneClaim = guestOrderToken ? await this.guestOrderClaims.phoneClaimForSignUp(guestOrderToken) : null;
     const referral = referralCode ? await this.referrals.check(referralCode) : null;
     const user = await this.userService.createUserByCredentials(
@@ -79,7 +82,7 @@ export class AuthenticationService {
   /**
    * Authenticates a user with email and password. Unknown emails get the same answer in about the same time (a dummy
    * hash is compared). Attempts are counted per email, known or not (SIGN_IN_ATTEMPTS); once used up, every attempt is
-   * FORBIDDEN TOO_MANY_ATTEMPTS until the cooldown ends.
+   * TOO_MANY_REQUESTS TOO_MANY_ATTEMPTS until the cooldown ends.
    *
    * @throws UnauthorizedException - If the credentials are invalid, or (only with the right password) the account is
    * inactive.
@@ -268,7 +271,7 @@ export class AuthenticationService {
   /**
    * Completes a sign-in that returned MFA_REQUIRED with an authenticator or recovery code. The new session counts as
    * freshly verified for step-up. A challenge takes MFA_CHALLENGE_ATTEMPTS codes, then it is void.
-   * @throws UnauthorizedException - If the challenge is invalid, expired or void, or the code does not match.
+   * @throws UnauthorizedException - If the challenge is invalid, expired or void; BadRequestException INVALID_MFA_CODE if the code does not match.
    */
   async completeMfaSignIn(challenge: string, code: string, guestCartToken?: string) {
     const { userId, challengeId } = await this.verifyMfaChallenge(challenge);
@@ -278,9 +281,7 @@ export class AuthenticationService {
     const user = await this.userService.findOne(userId);
     if (!user || !user.mfaEnabledAt) throw new UnauthorizedException('Invalid or expired challenge');
     if (!user.isActive) throw accountInactive();
-    if (!(await this.mfaService.verifySecondFactor(user.id, code))) {
-      throw new UnauthorizedException('Invalid two-factor code');
-    }
+    if (!(await this.mfaService.verifySecondFactor(user.id, code))) throw invalidMfaCode();
     return this.withGuestCart(user.id, await this.issueTokens(user, true), guestCartToken);
   }
 

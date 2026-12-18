@@ -1,4 +1,4 @@
-import { ForbiddenException, INestApplication } from '@nestjs/common';
+import { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { GraphQLModule, MiddlewareContext } from '@nestjs/graphql';
 import { ApolloDriver, ApolloDriverConfig } from '@nestjs/apollo';
@@ -38,7 +38,14 @@ describe('ownerOrAdmin', () => {
   ])('forbids %s', (_who, viewer) => {
     const { result, next } = run(viewer);
 
-    expect(result).toThrow(new ForbiddenException('Not allowed to read User.email'));
+    expect(result).toThrow(
+      expect.objectContaining({
+        message: 'This needs the user.view permission (to read User.email)',
+        response: expect.objectContaining({
+          extensions: { reason: 'MISSING_PERMISSION', permissions: ['user.view'] },
+        }),
+      }),
+    );
     expect(next).not.toHaveBeenCalled();
   });
 });

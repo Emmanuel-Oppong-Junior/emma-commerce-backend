@@ -1,10 +1,6 @@
-import {
-  BadRequestException,
-  ConflictException,
-  ForbiddenException,
-  Injectable,
-  NotFoundException,
-} from '@nestjs/common';
+import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { badRequest, conflict, forbidden } from '../commons/refusals';
+import { EMAIL_IN_USE, WRONG_PASSWORD } from './user-refusals';
 import { CreateUserInput } from './dto/create-user.input';
 import { UpdateUserInput } from './dto/update-user.input';
 import { HashingService } from '../iam/hashing/hashing.service';
@@ -94,7 +90,7 @@ export class UsersService {
 
   private async withHashedPassword(createUserInput: CreateUserInput): Promise<CreateUserInput> {
     if (createUserInput.role === Role.SUPER_ADMIN) {
-      throw new ForbiddenException('Super admin accounts cannot be created through the API');
+      throw forbidden('SUPER_ADMIN_NOT_ALLOWED', 'Super admin accounts cannot be created through the API');
     }
     const { password } = createUserInput;
     createUserInput.password = await this.passwordService.hash(password!);
@@ -112,7 +108,7 @@ export class UsersService {
     const { oldPassword, newPassword } = input;
     const user = await this.findUserByIdOrThrow(id);
     const isOldPasswordValid = await this.passwordService.compare(oldPassword, user.password ?? '');
-    if (!isOldPasswordValid) throw new ForbiddenException('Old password is incorrect');
+    if (!isOldPasswordValid) throw badRequest(WRONG_PASSWORD, 'Old password is incorrect');
     await this.compareNewPasswordToOld(newPassword, user.password ?? '');
     const hashedNewPassword = await this.passwordService.hash(newPassword);
     const updated = await this.usersRepository.updateAndRevokeSessions(id, { password: hashedNewPassword });
@@ -145,7 +141,8 @@ export class UsersService {
     const normalizedEmail = email.trim().toLowerCase();
     const existingUser = await this.findUserByEmail(normalizedEmail);
     if (existingUser) {
-      throw new ConflictException(
+      throw conflict(
+        EMAIL_IN_USE,
         `An account with this email already exists. Sign in with your email and password, then link ${provider} from your account.`,
       );
     }
@@ -332,17 +329,18 @@ export class UsersService {
 
   private async confirmPasswordForEmailChange(user: User, currentPassword: string | undefined) {
     if (!user.password) {
-      throw new BadRequestException('Set a password (via forgotPassword) before changing your email');
+      throw badRequest('PASSWORD_REQUIRED', 'Set a password (via forgotPassword) before changing your email');
     }
-    if (!currentPassword) throw new BadRequestException('currentPassword is required to change your email');
+    if (!currentPassword)
+      throw badRequest('CURRENT_PASSWORD_REQUIRED', 'currentPassword is required to change your email');
     const isPasswordValid = await this.passwordService.compare(currentPassword, user.password);
-    if (!isPasswordValid) throw new ForbiddenException('Current password is incorrect');
+    if (!isPasswordValid) throw badRequest(WRONG_PASSWORD, 'Current password is incorrect');
   }
 
   private async compareNewPasswordToOld(newPassword: string, oldEncryptedPassword: string) {
     const result = await this.passwordService.compare(newPassword, oldEncryptedPassword);
     if (result) {
-      throw new ForbiddenException('New password must be different from old password');
+      throw badRequest('PASSWORD_UNCHANGED', 'New password must be different from old password');
     }
   }
 

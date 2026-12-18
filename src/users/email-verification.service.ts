@@ -1,4 +1,6 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
+import { badRequest, conflict, tooManyRequests } from '../commons/refusals';
+import { EMAIL_IN_USE } from './user-refusals';
 import { Prisma, User } from '../generated/prisma/client';
 import { createHash, randomBytes } from 'crypto';
 import { UsersRepository } from './users.repository';
@@ -39,14 +41,16 @@ export class EmailVerificationService {
     const user = await this.usersRepository.findById(userId);
     if (!user) throw new NotFoundException('User not found');
     const target = user.pendingEmail ?? (user.emailVerifiedAt ? null : user.email);
-    if (!target) throw new BadRequestException('Your email address is already verified');
+    if (!target) throw badRequest('EMAIL_ALREADY_VERIFIED', 'Your email address is already verified');
 
     const lastSentAt = user.emailVerificationTokenExp
       ? user.emailVerificationTokenExp.getTime() - VERIFICATION_TOKEN_TTL_MS
       : null;
     if (lastSentAt !== null && Date.now() - lastSentAt < RESEND_COOLDOWN_MS) {
-      throw new BadRequestException(
+      throw tooManyRequests(
+        'VERIFICATION_EMAIL_COOLDOWN',
         'A verification email was sent less than a minute ago; please wait before retrying',
+        Math.max(1, Math.ceil((lastSentAt + RESEND_COOLDOWN_MS - Date.now()) / 1000)),
       );
     }
 
@@ -66,7 +70,7 @@ export class EmailVerificationService {
     tx?: Prisma.TransactionClient,
   ): Promise<User> {
     const owner = await this.usersRepository.findByEmail(newEmail);
-    if (owner && owner.id !== user.id) throw new ConflictException('This email address is already in use');
+    if (owner && owner.id !== user.id) throw conflict(EMAIL_IN_USE, 'This email address is already in use');
 
     const updated = await this.issueToken(user.id, newEmail, { ...otherChanges, pendingEmail: newEmail }, tx);
     this.notificationsService.sendEmailChangeRequested(user.id, user.email, newEmail);
@@ -83,9 +87,9 @@ export class EmailVerificationService {
     const outcome = await this.usersRepository.consumeEmailVerificationToken(this.hashToken(token));
     switch (outcome.status) {
       case 'invalid':
-        throw new BadRequestException('Invalid or expired verification token');
+        throw badRequest('INVALID_VERIFICATION_TOKEN', 'Invalid or expired verification token');
       case 'email-taken':
-        throw new ConflictException('This email address is already in use; the email change was cancelled');
+        throw conflict(EMAIL_IN_USE, 'This email address is already in use; the email change was cancelled');
       case 'verified':
         if (outcome.firstVerification) {
           this.notificationsService.sendWelcomeEmail(outcome.user.id, outcome.user.email, outcome.user.name ?? '');

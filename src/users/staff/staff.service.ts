@@ -1,10 +1,5 @@
-import {
-  BadRequestException,
-  ConflictException,
-  ForbiddenException,
-  Injectable,
-  NotFoundException,
-} from '@nestjs/common';
+import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { badRequest, conflict, forbidden, Refusal } from '../../commons/refusals';
 import { Prisma, StaffRole } from '../../generated/prisma/client';
 import { AuditService } from '../../commons/audit.service';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -108,7 +103,7 @@ export class StaffService {
     const role = await this.auditService.record(
       async (tx) => {
         if (await this.staffRepository.findRoleByKey(input.key, tx)) {
-          throw new ConflictException(`A role with key ${input.key} already exists`);
+          throw conflict(Refusal.ALREADY_EXISTS, `A role with key ${input.key} already exists`, { fields: ['key'] });
         }
         return this.staffRepository.createRole(tx, {
           key: input.key,
@@ -134,7 +129,7 @@ export class StaffService {
     const { after } = await this.auditService.record(
       async (tx) => {
         const before = await this.findRoleOrThrow(key, tx);
-        if (before.isSystem) throw new ForbiddenException('System roles cannot be changed');
+        if (before.isSystem) throw forbidden('SYSTEM_ROLE', 'System roles cannot be changed');
         assertHoldsPermissions(actor.access, [...before.permissions, ...(input.permissions ?? [])], 'change this role');
         const data: Prisma.StaffRoleUpdateInput = {
           name: input.name ?? undefined,
@@ -163,7 +158,7 @@ export class StaffService {
     const role = await this.auditService.record(
       async (tx) => {
         const role = await this.findRoleOrThrow(key, tx);
-        if (role.isSystem) throw new ForbiddenException('System roles cannot be deleted');
+        if (role.isSystem) throw forbidden('SYSTEM_ROLE', 'System roles cannot be deleted');
         assertHoldsPermissions(actor.access, role.permissions, 'delete this role');
         const holders = await this.staffRepository.countRoleMembers(tx, role.id);
         if (holders > 0) {
@@ -193,13 +188,14 @@ export class StaffService {
   /** Call inside the transaction that would drop `userId` as an Owner (role change, removal, archive, delete). */
   async assertAnotherOwnerRemains(tx: Prisma.TransactionClient, userId: string): Promise<void> {
     if ((await this.staffRepository.lockOwnersAndCountOthers(tx, userId)) === 0) {
-      throw new ForbiddenException(LAST_OWNER_MESSAGE);
+      throw forbidden('LAST_OWNER', LAST_OWNER_MESSAGE);
     }
   }
 
   private assertKnownPermissions(permissions: readonly string[]): void {
     const unknown = unknownPermissions(permissions);
-    if (unknown.length > 0) throw new BadRequestException(`Unknown permissions: ${unknown.join(', ')}`);
+    if (unknown.length > 0)
+      throw badRequest('UNKNOWN_PERMISSION', `Unknown permissions: ${unknown.join(', ')}`, { permissions: unknown });
   }
 
   private async findRoleOrThrow(key: string, tx: Prisma.TransactionClient): Promise<StaffRole> {

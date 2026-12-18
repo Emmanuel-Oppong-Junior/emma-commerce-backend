@@ -157,7 +157,7 @@ describe('Account closure and data export (e2e)', () => {
         reason: 'PASSWORD_REQUIRED',
       });
       const wrong = await gql(CLOSE_MINE, { input: { password: 'not-it' } }, closer.tokens.accessToken);
-      expect(errorOf(wrong)).toMatchObject({ code: 'FORBIDDEN', reason: 'WRONG_PASSWORD' });
+      expect(errorOf(wrong)).toMatchObject({ code: 'BAD_REQUEST', reason: 'WRONG_PASSWORD' });
     });
 
     it('is refused while an order is unfinished, and changes nothing', async () => {

@@ -1,6 +1,7 @@
 import { HttpException, HttpStatus } from '@nestjs/common';
 import { Prisma } from '../../generated/prisma/client';
 import { InputValidationException } from '../validation-pipe';
+import { Refusal } from '../refusals';
 
 export interface ClassifiedError {
   status: number;
@@ -68,11 +69,15 @@ export function uniqueViolationFields(error: unknown): string[] | undefined {
 function classifyPrisma(error: Prisma.PrismaClientKnownRequestError): ClassifiedError {
   switch (error.code) {
     case 'P2002': {
-      const fields = uniqueFields(error.meta)?.join(', ');
+      const fields = uniqueFields(error.meta);
+      const model = typeof error.meta?.modelName === 'string' ? `A ${error.meta.modelName}` : 'A record';
       return {
         status: HttpStatus.CONFLICT,
         code: 'CONFLICT',
-        message: fields ? `A record with this ${fields} already exists` : 'A record with these values already exists',
+        message: fields
+          ? `${model} with this ${fields.join(' and ')} already exists`
+          : `${model} with these values already exists`,
+        extensions: { reason: Refusal.ALREADY_EXISTS, ...(fields && { fields }) },
       };
     }
     case 'P2003':
@@ -80,6 +85,7 @@ function classifyPrisma(error: Prisma.PrismaClientKnownRequestError): Classified
         status: HttpStatus.CONFLICT,
         code: 'CONFLICT',
         message: 'This record is referenced by other records and cannot be changed or removed',
+        extensions: { reason: Refusal.IN_USE },
       };
     case 'P2025':
       return { status: HttpStatus.NOT_FOUND, code: 'NOT_FOUND', message: 'Record not found' };

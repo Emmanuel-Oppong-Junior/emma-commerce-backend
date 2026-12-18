@@ -1,4 +1,5 @@
-import { BadRequestException, HttpStatus, Injectable, ServiceUnavailableException } from '@nestjs/common';
+import { HttpStatus, Injectable, ServiceUnavailableException } from '@nestjs/common';
+import { badRequest } from './refusals';
 import { ConfigService } from '@nestjs/config';
 import { randomUUID } from 'node:crypto';
 import { v2 as cloudinary } from 'cloudinary';
@@ -56,7 +57,7 @@ export class CloudinaryService {
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
       this.logger.error('Error resizing image', reason);
-      throw new BadRequestException(`File "${file.originalname}" could not be decoded as an image: ${reason}`);
+      throw badRequest('IMAGE_UNREADABLE', `File "${file.originalname}" could not be decoded as an image: ${reason}`);
     }
 
     if (this.stub) {
@@ -85,7 +86,8 @@ export class CloudinaryService {
       'CloudinaryService',
     );
     if (status === HttpStatus.BAD_REQUEST) {
-      return new BadRequestException(
+      return badRequest(
+        'IMAGE_REFUSED',
         `File "${filename}" was refused by the image storage: upload a JPEG, PNG or WebP image`,
       );
     }

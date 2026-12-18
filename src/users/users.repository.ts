@@ -1,4 +1,6 @@
-import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
+import { conflict } from '../commons/refusals';
+import { EMAIL_IN_USE, PHONE_IN_USE } from './user-refusals';
 import { Prisma, RefreshToken, User } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { uniqueViolationFields } from '../commons/filters/error-classification';
@@ -25,9 +27,9 @@ export class UsersRepository {
     try {
       return await db.user.create({ data });
     } catch (e) {
-      if (isPhoneNumberTaken(e)) throw new ConflictException(PHONE_IN_USE_MESSAGE);
+      if (isPhoneNumberTaken(e)) throw conflict(PHONE_IN_USE, PHONE_IN_USE_MESSAGE);
       if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') {
-        throw new ConflictException('A user with this email already exists');
+        throw conflict(EMAIL_IN_USE, 'A user with this email already exists');
       }
       throw e;
     }
@@ -112,7 +114,7 @@ export class UsersRepository {
     try {
       return await db.user.update({ where: { id }, data });
     } catch (e) {
-      if (isPhoneNumberTaken(e)) throw new ConflictException(PHONE_IN_USE_MESSAGE);
+      if (isPhoneNumberTaken(e)) throw conflict(PHONE_IN_USE, PHONE_IN_USE_MESSAGE);
       if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2025') {
         throw new NotFoundException('User not found');
       }

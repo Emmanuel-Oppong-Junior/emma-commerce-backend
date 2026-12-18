@@ -1,13 +1,9 @@
-import {
-  BadRequestException,
-  ConflictException,
-  Injectable,
-  NotFoundException,
-  UnauthorizedException,
-} from '@nestjs/common';
+import { Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { randomBytes } from 'node:crypto';
 import { AuditService } from '../../commons/audit.service';
+import { badRequest, conflict } from '../../commons/refusals';
+import { invalidMfaCode } from '../authorization/policy-errors';
 import { MfaRepository } from './mfa.repository';
 import { NotificationsService } from '../../notifications/notifications.service';
 import { AttemptCounter } from '../attempts/attempt-counter';
@@ -26,7 +22,6 @@ import {
 export type SecondFactorMethod = 'totp' | 'recovery';
 
 const TOTP_SECRET_BYTES = 20;
-const INVALID_CODE = 'Invalid two-factor code';
 
 type MfaState = NonNullable<Awaited<ReturnType<MfaRepository['findMfaState']>>>;
 
@@ -48,10 +43,10 @@ export class MfaService {
   /** Creates a new secret (replacing an unconfirmed one) and returns it with the otpauth URI to scan. */
   async startEnrollment(userId: string): Promise<{ secret: string; otpauthUri: string }> {
     const state = await this.findStateOrThrow(userId);
-    if (state.mfaEnabledAt) throw new ConflictException('Two-factor authentication is already enabled');
+    if (state.mfaEnabledAt) throw conflict('MFA_ALREADY_ENABLED', 'Two-factor authentication is already enabled');
     const secret = base32Encode(randomBytes(TOTP_SECRET_BYTES));
     if (!(await this.mfaRepository.savePendingSecret(userId, sealSecret(this.key, secret, userId)))) {
-      throw new ConflictException('Two-factor authentication is already enabled');
+      throw conflict('MFA_ALREADY_ENABLED', 'Two-factor authentication is already enabled');
     }
     return { secret, otpauthUri: otpauthUri(await this.mfaRepository.findIssuerName(), state.email, secret) };
   }
@@ -62,19 +57,20 @@ export class MfaService {
    */
   async confirmEnrollment(userId: string, sessionId: string | undefined, code: string): Promise<string[]> {
     const state = await this.findStateOrThrow(userId);
-    if (state.mfaEnabledAt) throw new ConflictException('Two-factor authentication is already enabled');
-    if (!state.mfaSecret) throw new BadRequestException('Start enrolment with startMfaEnrollment first');
+    if (state.mfaEnabledAt) throw conflict('MFA_ALREADY_ENABLED', 'Two-factor authentication is already enabled');
+    if (!state.mfaSecret)
+      throw badRequest('MFA_ENROLLMENT_NOT_STARTED', 'Start enrolment with startMfaEnrollment first');
     const now = Date.now();
     const step = matchTotp(this.secretOf(state), code.trim(), now, state.mfaLastUsedStep);
-    if (step === null) throw new BadRequestException(INVALID_CODE);
+    if (step === null) throw invalidMfaCode();
 
     const codes = generateRecoveryCodes();
     const hashes = codes.map((recoveryCode) => hashRecoveryCode(this.key, userId, recoveryCode));
     await this.auditService.record(
       async (tx) => {
-        if (!(await this.mfaRepository.claimTimeStep(userId, step, tx))) throw new BadRequestException(INVALID_CODE);
+        if (!(await this.mfaRepository.claimTimeStep(userId, step, tx))) throw invalidMfaCode();
         if (!(await this.mfaRepository.enable(tx, userId, hashes, new Date(now)))) {
-          throw new ConflictException('Two-factor authentication is already enabled');
+          throw conflict('MFA_ALREADY_ENABLED', 'Two-factor authentication is already enabled');
         }
       },
       () => ({
@@ -93,7 +89,7 @@ export class MfaService {
   /**
    * Checks a second factor: a current TOTP code (6 digits) or an unused recovery code. A match is used up, so the
    * same TOTP step or recovery code is never accepted twice. Returns null if MFA is off or the code does not match.
-   * Each code counts against the account (SECOND_FACTOR_ATTEMPTS); once they are used up, FORBIDDEN TOO_MANY_ATTEMPTS.
+   * Each code counts against the account (SECOND_FACTOR_ATTEMPTS); once they are used up, TOO_MANY_REQUESTS TOO_MANY_ATTEMPTS.
    */
   async verifySecondFactor(userId: string, code: string): Promise<SecondFactorMethod | null> {
     const state = await this.mfaRepository.findMfaState(userId);
@@ -126,9 +122,9 @@ export class MfaService {
   async stepUp(userId: string, sessionId: string | undefined, code: string): Promise<Date> {
     if (!sessionId) throw new UnauthorizedException('This session predates step-up support: sign in again');
     const state = await this.findStateOrThrow(userId);
-    if (!state.mfaEnabledAt) throw new BadRequestException('Enrol two-factor authentication first');
+    if (!state.mfaEnabledAt) throw badRequest('MFA_NOT_ENABLED', 'Enrol two-factor authentication first');
     const method = await this.verifySecondFactor(userId, code);
-    if (!method) throw new BadRequestException(INVALID_CODE);
+    if (!method) throw invalidMfaCode();
     const now = Date.now();
     await this.auditService.log({ entity: 'User', entityId: userId, action: 'STEP_UP', userId, details: { method } });
     await this.stepUpStore.markVerified(userId, sessionId, now);

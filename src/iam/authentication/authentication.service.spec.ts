@@ -190,9 +190,10 @@ describe('AuthenticationService', () => {
     it('should throw ConflictException if user already exists', async () => {
       mockUsersService.findUserByEmail.mockResolvedValue({ id: '1' });
 
-      await expect(service.signUp({ email: 'test@example.com', password: 'p', name: 'T' })).rejects.toThrow(
-        'User already exist!',
-      );
+      await expect(service.signUp({ email: 'test@example.com', password: 'p', name: 'T' })).rejects.toMatchObject({
+        status: 409,
+        response: { extensions: { reason: 'EMAIL_IN_USE' } },
+      });
     });
 
     it("takes over a guest order's verified phone and attaches its guest orders (P6-G.1)", async () => {

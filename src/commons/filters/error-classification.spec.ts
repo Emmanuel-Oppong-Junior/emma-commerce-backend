@@ -104,22 +104,25 @@ describe('classifyError', () => {
       status: 409,
       code: 'CONFLICT',
       message: 'A record with this sku already exists',
+      extensions: { reason: 'ALREADY_EXISTS', fields: ['sku'] },
     });
   });
 
   it.each([
-    ['a single-field index', adapterUniqueMeta('Brand', { index: 'Brand_name_key' }), 'name'],
+    ['a single-field index', adapterUniqueMeta('Brand', { index: 'Brand_name_key' }), 'A Brand', ['name']],
     [
       'a compound index',
       adapterUniqueMeta('CouponUsage', { index: 'CouponUsage_couponId_userId_key' }),
-      'couponId, userId',
+      'A CouponUsage',
+      ['couponId', 'userId'],
     ],
-    ['reported fields', adapterUniqueMeta('Product', { fields: ['sku'] }), 'sku'],
-  ])('names the fields of a driver-adapter P2002 from %s', (_case, meta, fields) => {
+    ['reported fields', adapterUniqueMeta('Product', { fields: ['sku'] }), 'A Product', ['sku']],
+  ])('names the model and fields of a driver-adapter P2002 from %s', (_case, meta, model, fields) => {
     expect(classifyError(prismaError('P2002', meta))).toEqual({
       status: 409,
       code: 'CONFLICT',
-      message: `A record with this ${fields} already exists`,
+      message: `${model} with this ${fields.join(' and ')} already exists`,
+      extensions: { reason: 'ALREADY_EXISTS', fields },
     });
   });
 
@@ -127,7 +130,8 @@ describe('classifyError', () => {
     expect(classifyError(prismaError('P2002', adapterUniqueMeta('Brand', { index: 'brand_unique_name' })))).toEqual({
       status: 409,
       code: 'CONFLICT',
-      message: 'A record with these values already exists',
+      message: 'A Brand with these values already exists',
+      extensions: { reason: 'ALREADY_EXISTS' },
     });
   });
 
@@ -138,6 +142,7 @@ describe('classifyError', () => {
       status: 409,
       code: 'CONFLICT',
       message: 'This record is referenced by other records and cannot be changed or removed',
+      extensions: { reason: 'IN_USE' },
     });
   });
 

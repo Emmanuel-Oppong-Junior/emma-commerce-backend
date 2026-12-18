@@ -40,7 +40,7 @@ export class DataProtectionResolver {
       'Close your account for good (Data Protection Act 2012, erasure): your name, email, phone, addresses, sign-in ' +
       'methods, cart, wishlist and marketing consent are removed, points forfeited and every session ended; orders, ' +
       'payments and refunds stay for tax records, reviews and questions stay shown as "Customer". Needs your password ' +
-      '(BAD_REQUEST PASSWORD_REQUIRED; FORBIDDEN WRONG_PASSWORD) and, with two-factor authentication, a step-up ' +
+      '(BAD_REQUEST PASSWORD_REQUIRED or WRONG_PASSWORD) and, with two-factor authentication, a step-up ' +
       '(FORBIDDEN STEP_UP_REQUIRED). CONFLICT OPEN_ORDERS, OPEN_RETURNS or OPEN_REFUNDS while something is unfinished.',
   })
   async closeMyAccount(

@@ -1,4 +1,4 @@
-import { BadRequestException, ServiceUnavailableException } from '@nestjs/common';
+import { HttpException, ServiceUnavailableException } from '@nestjs/common';
 import { hashOtp, OtpLimit, otpHashKey } from './phone-otp';
 import { PhoneVerificationService } from './phone-verification.service';
 
@@ -39,8 +39,8 @@ async function reasonOf(promise: Promise<unknown>): Promise<unknown> {
     },
     (caught: unknown) => caught,
   );
-  expect(error).toBeInstanceOf(BadRequestException);
-  return ((error as BadRequestException).getResponse() as { extensions: Record<string, unknown> }).extensions;
+  expect(error).toBeInstanceOf(HttpException);
+  return ((error as HttpException).getResponse() as { extensions: Record<string, unknown> }).extensions;
 }
 
 describe('PhoneVerificationService', () => {
