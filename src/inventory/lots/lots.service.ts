@@ -1,6 +1,7 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { Lot, Prisma, StockMovement, StockMovementReason } from '../../generated/prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
+import { badRequest } from '../../commons/refusals';
 import { MovementSource, StockLedgerService } from '../stock-ledger.service';
 import { LotStockRepository, LotWithStock } from './lot-stock.repository';
 import {
@@ -10,6 +11,11 @@ import {
   expiringStockLines,
   ExpiringStockLine,
   expiringWindowProblem,
+  INVALID_EXPIRY_WINDOW,
+  INVALID_LOT,
+  LOT_NOT_FOUND,
+  LOT_REQUIRED,
+  LOT_TRACKING_HAS_STOCK,
   isExpired,
   LotQuantity,
   LotSpec,
@@ -50,7 +56,7 @@ export class LotsService {
     const lotNumber = spec.lotNumber.trim();
     const existing = lotNumber ? await this.repository.findLot(tx, variantId, lotNumber) : null;
     const problem = lotSpecProblem(spec, existing, now, expiryRequired);
-    if (problem) throw new BadRequestException(problem);
+    if (problem) throw badRequest(INVALID_LOT, problem);
     if (existing) return existing;
     const lot = await this.repository.insertLot(tx, {
       variantId,
@@ -60,7 +66,7 @@ export class LotsService {
     });
     // A concurrent receipt may have created the same lot number first: it must agree on the expiry too.
     const raced = lotSpecProblem(spec, lot, now, expiryRequired);
-    if (raced) throw new BadRequestException(raced);
+    if (raced) throw badRequest(INVALID_LOT, raced);
     return lot;
   }
 
@@ -71,9 +77,9 @@ export class LotsService {
   async existingLot(tx: Tx, variantId: string, spec: LotSpec, now: Date): Promise<Lot> {
     const lotNumber = spec.lotNumber.trim();
     const lot = await this.repository.findLot(tx, variantId, lotNumber);
-    if (!lot) throw new BadRequestException(`Variant "${variantId}" has no lot "${lotNumber}"`);
+    if (!lot) throw badRequest(LOT_NOT_FOUND, `Variant "${variantId}" has no lot "${lotNumber}"`);
     const problem = lotSpecProblem(spec, lot, now, false);
-    if (problem) throw new BadRequestException(problem);
+    if (problem) throw badRequest(INVALID_LOT, problem);
     return lot;
   }
 
@@ -84,9 +90,9 @@ export class LotsService {
   async lotToRemoveFrom(tx: Tx, variantId: string, spec: LotSpec): Promise<Lot> {
     const lotNumber = spec.lotNumber.trim();
     const lot = await this.repository.findLot(tx, variantId, lotNumber);
-    if (!lot) throw new BadRequestException(`Variant "${variantId}" has no lot "${lotNumber}"`);
+    if (!lot) throw badRequest(LOT_NOT_FOUND, `Variant "${variantId}" has no lot "${lotNumber}"`);
     if (spec.expiresAt && spec.expiresAt.getTime() !== lot.expiresAt.getTime()) {
-      throw new BadRequestException(`Lot "${lotNumber}" expires at ${lot.expiresAt.toISOString()}`);
+      throw badRequest(INVALID_LOT, `Lot "${lotNumber}" expires at ${lot.expiresAt.toISOString()}`);
     }
     return lot;
   }
@@ -135,7 +141,8 @@ export class LotsService {
     );
     const lots = allocateFromDrawn(drawn, quantity);
     if (!lots) {
-      throw new BadRequestException(
+      throw badRequest(
+        LOT_REQUIRED,
         `The order's sales of variant "${variantId}" drew fewer than ${quantity} units from unexpired lots; ` +
           'name the lot the returned units belong to',
       );
@@ -173,7 +180,7 @@ export class LotsService {
     if (!product) throw new NotFoundException('Product not found');
     if (product.trackLots === enable) return;
     const problem = lotTrackingChangeProblem(enable, await this.repository.trackingChangeStock(tx, productId));
-    if (problem) throw new BadRequestException(problem);
+    if (problem) throw badRequest(LOT_TRACKING_HAS_STOCK, problem);
   }
 
   /**
@@ -209,7 +216,7 @@ export class LotsService {
   ): Promise<ExpiringStockLine[]> {
     const withinDays = filter.withinDays ?? DEFAULT_EXPIRING_WITHIN_DAYS;
     const problem = expiringWindowProblem(withinDays);
-    if (problem) throw new BadRequestException(problem);
+    if (problem) throw badRequest(INVALID_EXPIRY_WINDOW, problem);
     const rows = await this.repository.findExpiringRows({
       before: new Date(now.getTime() + withinDays * DAY_MS),
       locationId: filter.locationId,

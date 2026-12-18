@@ -1,14 +1,16 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma, StockMovement, StockMovementReason } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { RestockVariantInput } from './dto/restock.input';
 import { AdjustVariantStockInput } from './dto/adjust-stock.input';
 import { AuditService } from '../commons/audit.service';
+import { badRequest } from '../commons/refusals';
 import { StockLedgerService } from './stock-ledger.service';
 import { MovementFilter, StockLedgerRepository } from './stock-ledger.repository';
 import { manualAdjustmentError } from './stock-adjustment';
 import { LotsService } from './lots/lots.service';
-import { LotQuantity, LotSpec } from './lots/lots';
+import { LOT_NOT_TRACKED, LOT_REQUIRED, LotQuantity, LotSpec } from './lots/lots';
+import { INSUFFICIENT_STOCK } from './stock';
 import { SerialUnitsService } from './serials/serial-units.service';
 
 export interface ReturnRestock {
@@ -62,7 +64,8 @@ export class InventoryService {
         const returned = await this.repository.findReturnRequestLocation(tx, input.returnRequestId);
         if (!returned) throw new NotFoundException(`Return request "${input.returnRequestId}" not found`);
         if (returned.lineCount > 0) {
-          throw new BadRequestException(
+          throw badRequest(
+            'ITEM_LEVEL_RETURN',
             `Return request "${input.returnRequestId}" is an item-level return: its units are restocked when it is inspected (inspectReturn)`,
           );
         }
@@ -153,11 +156,12 @@ export class InventoryService {
   ): Promise<LotQuantity[] | undefined> {
     if (!(await this.lots.isTracked(tx, input.variantId))) {
       if (input.lot)
-        throw new BadRequestException(`Variant "${input.variantId}" does not track lots; leave the lot out`);
+        throw badRequest(LOT_NOT_TRACKED, `Variant "${input.variantId}" does not track lots; leave the lot out`);
       return undefined;
     }
     if (!input.lot) {
-      throw new BadRequestException(
+      throw badRequest(
+        LOT_REQUIRED,
         `Variant "${input.variantId}" tracks lots: give the lot number and expiry of the units received`,
       );
     }
@@ -169,7 +173,7 @@ export class InventoryService {
   private async returnLots(tx: Prisma.TransactionClient, restock: ReturnRestock): Promise<LotQuantity[] | undefined> {
     if (!(await this.lots.isTracked(tx, restock.variantId))) {
       if (restock.lot)
-        throw new BadRequestException(`Variant "${restock.variantId}" does not track lots; leave the lot out`);
+        throw badRequest(LOT_NOT_TRACKED, `Variant "${restock.variantId}" does not track lots; leave the lot out`);
       return undefined;
     }
     const now = new Date();
@@ -191,7 +195,7 @@ export class InventoryService {
    */
   async adjustVariantStock(input: AdjustVariantStockInput, actorId: string): Promise<StockMovement> {
     const refusal = manualAdjustmentError(input);
-    if (refusal) throw new BadRequestException(refusal);
+    if (refusal) throw badRequest(refusal.reason, refusal.message);
     return this.prisma.$transaction(async (tx) => {
       await this.ensureVariant(tx, input.variantId);
       const locationId = await this.resolveLocation(tx, input.locationId);
@@ -206,7 +210,8 @@ export class InventoryService {
       }
       if (!movements) {
         const available = await this.ledger.availableAt(tx, input.variantId, locationId);
-        throw new BadRequestException(
+        throw badRequest(
+          INSUFFICIENT_STOCK,
           `Cannot remove ${-input.delta} units from variant "${input.variantId}": only ${available} available`,
         );
       }
@@ -238,13 +243,13 @@ export class InventoryService {
   ): Promise<LotQuantity[] | undefined | null> {
     if (!(await this.lots.isTracked(tx, input.variantId))) {
       if (input.lot)
-        throw new BadRequestException(`Variant "${input.variantId}" does not track lots; leave the lot out`);
+        throw badRequest(LOT_NOT_TRACKED, `Variant "${input.variantId}" does not track lots; leave the lot out`);
       return null;
     }
     const now = new Date();
     if (input.delta > 0) {
       if (!input.lot) {
-        throw new BadRequestException(`Variant "${input.variantId}" tracks lots: name the lot the units are added to`);
+        throw badRequest(LOT_REQUIRED, `Variant "${input.variantId}" tracks lots: name the lot the units are added to`);
       }
       const lot = await this.lots.resolveLot(tx, input.variantId, input.lot, now, false);
       return [{ lotId: lot.id, quantity: input.delta }];
@@ -253,7 +258,8 @@ export class InventoryService {
     const lot = await this.lots.lotToRemoveFrom(tx, input.variantId, input.lot);
     const held = await this.lots.lotOnHandAt(tx, lot.id, locationId);
     if (held < -input.delta) {
-      throw new BadRequestException(
+      throw badRequest(
+        INSUFFICIENT_STOCK,
         `Cannot remove ${-input.delta} units of lot "${lot.lotNumber}": only ${held} at this location`,
       );
     }

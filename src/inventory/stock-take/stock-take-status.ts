@@ -1,4 +1,4 @@
-import { ConflictException } from '@nestjs/common';
+import { conflict, Refusal } from '../../commons/refusals';
 import { StockTakeStatus } from '../../generated/prisma/client';
 
 const S = StockTakeStatus;
@@ -27,6 +27,8 @@ export function stockTakeStatusesFrom(to: StockTakeStatus): StockTakeStatus[] {
 
 export function assertStockTakeTransition(id: string, from: StockTakeStatus, to: StockTakeStatus): void {
   if (!canStockTakeTransition(from, to)) {
-    throw new ConflictException(`Stock-take "${id}" cannot move from ${from} to ${to}`);
+    throw conflict(Refusal.INVALID_STATUS_TRANSITION, `Stock-take "${id}" cannot move from ${from} to ${to}`, {
+      status: from,
+    });
   }
 }

@@ -52,7 +52,15 @@ export interface LineReceipt {
   varianceNote: string | null;
 }
 
-export type ReceiptOutcome = { problem: string } | { problem: null; status: StockTransferStatus; lines: LineReceipt[] };
+export enum ReceiptRefusal {
+  DUPLICATE_VARIANT = 'DUPLICATE_VARIANT',
+  VARIANT_NOT_ON_TRANSFER = 'VARIANT_NOT_ON_TRANSFER',
+  INVALID_RECEIVED_QUANTITY = 'INVALID_RECEIVED_QUANTITY',
+  VARIANCE_NOTE_REQUIRED = 'VARIANCE_NOTE_REQUIRED',
+}
+
+export type ReceiptOutcome =
+  { problem: string; reason: ReceiptRefusal } | { problem: null; status: StockTransferStatus; lines: LineReceipt[] };
 
 /**
  * What receiving a dispatched transfer records. Lines not mentioned arrive in full. A line can arrive short (never
@@ -61,20 +69,33 @@ export type ReceiptOutcome = { problem: string } | { problem: null; status: Stoc
  */
 export function receiptOf(dispatched: TransferLineDraft[], received: ReceivedLine[]): ReceiptOutcome {
   const byVariant = new Map(received.map((line) => [line.variantId, line]));
-  if (byVariant.size !== received.length) return { problem: 'A variant can appear only once in a receipt' };
+  if (byVariant.size !== received.length) {
+    return { reason: ReceiptRefusal.DUPLICATE_VARIANT, problem: 'A variant can appear only once in a receipt' };
+  }
   const unknown = received.find((line) => !dispatched.some((d) => d.variantId === line.variantId));
-  if (unknown) return { problem: `Variant "${unknown.variantId}" is not on this transfer` };
+  if (unknown) {
+    return {
+      reason: ReceiptRefusal.VARIANT_NOT_ON_TRANSFER,
+      problem: `Variant "${unknown.variantId}" is not on this transfer`,
+    };
+  }
   const lines: LineReceipt[] = [];
   for (const line of dispatched) {
     const entry = byVariant.get(line.variantId);
     const receivedQuantity = entry?.receivedQuantity ?? line.quantity;
     if (!Number.isInteger(receivedQuantity) || receivedQuantity < 0 || receivedQuantity > line.quantity) {
-      return { problem: `Received quantity of variant "${line.variantId}" must be between 0 and ${line.quantity}` };
+      return {
+        reason: ReceiptRefusal.INVALID_RECEIVED_QUANTITY,
+        problem: `Received quantity of variant "${line.variantId}" must be between 0 and ${line.quantity}`,
+      };
     }
     const variance = line.quantity - receivedQuantity;
     const note = entry?.note?.trim() || null;
     if (variance > 0 && !note) {
-      return { problem: `Explain the shortfall of ${variance} on variant "${line.variantId}" in a note` };
+      return {
+        reason: ReceiptRefusal.VARIANCE_NOTE_REQUIRED,
+        problem: `Explain the shortfall of ${variance} on variant "${line.variantId}" in a note`,
+      };
     }
     lines.push({ ...line, receivedQuantity, variance, varianceNote: variance > 0 ? note : null });
   }

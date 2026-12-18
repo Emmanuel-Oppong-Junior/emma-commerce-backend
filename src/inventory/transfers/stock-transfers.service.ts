@@ -1,10 +1,18 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma, StockMovement, StockTransferStatus } from '../../generated/prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../../commons/audit.service';
+import { badRequest, conflict, Refusal } from '../../commons/refusals';
+import { INSUFFICIENT_STOCK } from '../stock';
 import { StockLedgerService } from '../stock-ledger.service';
 import { LotsService } from '../lots/lots.service';
-import { canTransferTransition, ReceivedLine, receiptOf, transferDraftProblem } from './stock-transfer-rules';
+import {
+  canTransferTransition,
+  ReceivedLine,
+  receiptOf,
+  ReceiptRefusal,
+  transferDraftProblem,
+} from './stock-transfer-rules';
 import { StockTransfersRepository, TransferFilter, TransferWithLines } from './stock-transfers.repository';
 import { SerialUnitsService } from '../serials/serial-units.service';
 
@@ -77,12 +85,14 @@ export class StockTransfersService {
    */
   async create(input: NewTransfer, actorId: string): Promise<TransferWithLines> {
     const problem = transferDraftProblem(input.fromLocationId, input.toLocationId, input.lines);
-    if (problem) throw new BadRequestException(problem);
+    if (problem) throw badRequest('INVALID_TRANSFER', problem);
     return this.prisma.$transaction(async (tx) => {
       for (const locationId of [input.fromLocationId, input.toLocationId]) {
         const location = await this.repository.findLocation(tx, locationId);
         if (!location) throw new NotFoundException(`Stock location "${locationId}" not found`);
-        if (!location.isActive) throw new BadRequestException(`Stock location "${location.name}" is inactive`);
+        if (!location.isActive) {
+          throw badRequest('LOCATION_INACTIVE', `Stock location "${location.name}" is inactive`);
+        }
       }
       const variantIds = input.lines.map((line) => line.variantId);
       const known = new Set(await this.repository.existingVariantIds(tx, variantIds));
@@ -131,7 +141,8 @@ export class StockTransfersService {
         });
         if (!movement) {
           const available = await this.ledger.available(tx, line.variantId, transfer.fromLocationId);
-          throw new BadRequestException(
+          throw badRequest(
+            INSUFFICIENT_STOCK,
             `Cannot dispatch ${line.quantity} of variant "${line.variantId}": only ${available} available at the source`,
           );
         }
@@ -172,7 +183,7 @@ export class StockTransfersService {
       const current = await this.repository.findById(id, tx);
       if (!current) throw new NotFoundException(`Stock transfer "${id}" not found`);
       const outcome = receiptOf(current.lines, received);
-      if (outcome.problem !== null) throw new BadRequestException(outcome.problem);
+      if (outcome.problem !== null) throw badRequest(outcome.reason, outcome.problem);
       const transfer = await this.claim(tx, id, outcome.status, { receivedById: actorId, receivedAt: new Date() });
       await this.assertActive(tx, [transfer.toLocationId]);
       for (const line of outcome.lines) {
@@ -244,13 +255,15 @@ export class StockTransfersService {
 
   private serialsByVariant(lines: LineSerials[]): Map<string, string[]> {
     const byVariant = new Map(lines.map((line) => [line.variantId, line.serials]));
-    if (byVariant.size !== lines.length) throw new BadRequestException("Name each variant's serials once");
+    if (byVariant.size !== lines.length)
+      throw badRequest(ReceiptRefusal.DUPLICATE_VARIANT, "Name each variant's serials once");
     return byVariant;
   }
 
   private assertSerialsOnTransfer(serialsByVariant: Map<string, string[]>, transfer: TransferWithLines): void {
     const stranger = [...serialsByVariant.keys()].find((id) => !transfer.lines.some((line) => line.variantId === id));
-    if (stranger) throw new BadRequestException(`Variant "${stranger}" is not on this transfer`);
+    if (stranger)
+      throw badRequest(ReceiptRefusal.VARIANT_NOT_ON_TRANSFER, `Variant "${stranger}" is not on this transfer`);
   }
 
   /** Moves the transfer to `to` from the one status that leads there, only if it is still in that status. */
@@ -266,7 +279,11 @@ export class StockTransfersService {
     if (!claimed) {
       const current = await this.repository.findById(id, tx);
       if (!current) throw new NotFoundException(`Stock transfer "${id}" not found`);
-      throw new ConflictException(`Stock transfer "${id}" is ${current.status}; it cannot become ${to}`);
+      throw conflict(
+        Refusal.INVALID_STATUS_TRANSITION,
+        `Stock transfer "${id}" is ${current.status}; it cannot become ${to}`,
+        { status: current.status },
+      );
     }
     return this.repository.findByIdOrThrow(tx, id);
   }

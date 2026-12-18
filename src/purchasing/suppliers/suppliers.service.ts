@@ -1,7 +1,8 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { Currency, Prisma, Supplier } from '../../generated/prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService, fieldChanges, fieldValues } from '../../commons/audit.service';
+import { badRequest, conflict, Refusal } from '../../commons/refusals';
 import { CreateSupplierInput, UpdateSupplierInput } from './supplier.input';
 
 type Tx = Prisma.TransactionClient;
@@ -151,7 +152,7 @@ export class SuppliersService {
       const supplier = await tx.supplier.findUnique({ where: { id } });
       if (!supplier) throw new NotFoundException(`Supplier "${id}" not found`);
       if ((await tx.purchaseOrder.count({ where: { supplierId: id } })) > 0) {
-        throw new ConflictException(`Supplier "${supplier.name}" has purchase orders; deactivate it instead`);
+        throw conflict(Refusal.IN_USE, `Supplier "${supplier.name}" has purchase orders; deactivate it instead`);
       }
       await tx.supplier.delete({ where: { id } });
       await this.audit.log(
@@ -170,7 +171,7 @@ export class SuppliersService {
 
   private assertCurrency(currency: Currency | undefined, storeCurrency: Currency): void {
     if (currency !== undefined && currency !== storeCurrency) {
-      throw new BadRequestException(`Suppliers are paid in the store currency (${storeCurrency}) for now`);
+      throw badRequest('CURRENCY_MISMATCH', `Suppliers are paid in the store currency (${storeCurrency}) for now`);
     }
   }
 
@@ -179,6 +180,8 @@ export class SuppliersService {
       where: { storeId_nameKey: { storeId, nameKey: supplierNameKey(name) } },
       select: { name: true },
     });
-    if (taken) throw new ConflictException(`A supplier named "${taken.name}" already exists`);
+    if (taken) {
+      throw conflict(Refusal.ALREADY_EXISTS, `A supplier named "${taken.name}" already exists`, { fields: ['name'] });
+    }
   }
 }

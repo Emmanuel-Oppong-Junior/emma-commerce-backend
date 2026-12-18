@@ -1,8 +1,9 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { Decimal } from '@prisma/client/runtime/client';
 import { CostChange, CostChangeSource, Prisma } from '../../generated/prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../../commons/audit.service';
+import { badRequest } from '../../commons/refusals';
 import { weightedAverageCost } from './weighted-average-cost';
 
 type Tx = Prisma.TransactionClient;
@@ -80,7 +81,7 @@ export class VariantCostService {
   async setManually(variantId: string, cost: Decimal, reason: string, actorId: string): Promise<CostChange> {
     return this.prisma.$transaction(async (tx) => {
       const old = (await this.lockVariants(tx, [variantId])).get(variantId) ?? null;
-      if (old?.eq(cost)) throw new BadRequestException(`Variant "${variantId}" already costs ${old.toFixed(4)}`);
+      if (old?.eq(cost)) throw badRequest('COST_UNCHANGED', `Variant "${variantId}" already costs ${old.toFixed(4)}`);
       const change = await this.record(tx, {
         variantId,
         oldValue: old,

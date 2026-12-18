@@ -1,4 +1,4 @@
-import { BadRequestException } from '@nestjs/common';
+import { badRequest } from '../../commons/refusals';
 import { SerialUnitStatus } from '../../generated/prisma/client';
 
 const S = SerialUnitStatus;
@@ -129,11 +129,12 @@ export function trackSerialsChangeProblem(turnOn: boolean, facts: TrackingFacts)
 
 /**
  * A product that tracks serials takes no opening stock on its variants: its units are received with their serials
- * (restockVariant). Throws BadRequestException otherwise.
+ * (restockVariant). Throws BadRequestException (SERIALISED_OPENING_STOCK) otherwise.
  */
 export function assertNoSerialisedOpeningStock(trackSerials: boolean, variants: readonly { quantity: number }[]): void {
   if (trackSerials && variants.some((variant) => variant.quantity > 0)) {
-    throw new BadRequestException(
+    throw badRequest(
+      'SERIALISED_OPENING_STOCK',
       'This product tracks serial numbers: create its variants without opening stock and receive the units with ' +
         'their serials (restockVariant)',
     );

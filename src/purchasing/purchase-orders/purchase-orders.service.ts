@@ -1,11 +1,13 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { Decimal } from '@prisma/client/runtime/client';
 import { Prisma, PurchaseOrderStatus, StockMovement, StockMovementReason } from '../../generated/prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../../commons/audit.service';
+import { badRequest, conflict, Refusal } from '../../commons/refusals';
+import { RangeRefusal } from '../../analytics/domain/report-range';
 import { StockLedgerService } from '../../inventory/stock-ledger.service';
 import { LotsService } from '../../inventory/lots/lots.service';
-import { LotSpec } from '../../inventory/lots/lots';
+import { LOT_NOT_TRACKED, LOT_REQUIRED, LotSpec } from '../../inventory/lots/lots';
 import { SerialUnitsService } from '../../inventory/serials/serial-units.service';
 import { VariantCostService } from '../cost/variant-cost.service';
 import { canPurchaseOrderTransition, statusAfterReceipt } from './purchase-order-status';
@@ -73,7 +75,7 @@ export class PurchaseOrdersService {
   /** Purchase orders newest first, a page of at most 100 after the `after` cursor (a purchase order id). */
   async findMany(filter: PurchaseOrderFilter, first: number, after?: string): Promise<PurchaseOrderPage> {
     if (filter.createdFrom && filter.createdTo && filter.createdFrom >= filter.createdTo) {
-      throw new BadRequestException('createdFrom must be before createdTo');
+      throw badRequest(RangeRefusal.INVALID_DATE_RANGE, 'createdFrom must be before createdTo');
     }
     const take = Math.min(first, MAX_PAGE_SIZE);
     const [rows, totalCount] = await this.repository.findMany(filter, { take: take + 1, after });
@@ -130,12 +132,18 @@ export class PurchaseOrdersService {
       const before = await this.lockAndRead(tx, id);
       const draftOnly = changes.supplierId !== undefined || changes.locationId !== undefined || !!changes.lines;
       if (draftOnly && before.status !== S.DRAFT) {
-        throw new ConflictException(
+        throw conflict(
+          Refusal.INVALID_STATUS_TRANSITION,
           `Purchase order ${before.reference} is ${before.status}: its supplier, location and lines are frozen once sent`,
+          { status: before.status },
         );
       }
       if (FINAL.includes(before.status)) {
-        throw new ConflictException(`Purchase order ${before.reference} is ${before.status} and can no longer change`);
+        throw conflict(
+          Refusal.INVALID_STATUS_TRANSITION,
+          `Purchase order ${before.reference} is ${before.status} and can no longer change`,
+          { status: before.status },
+        );
       }
       const data: Prisma.PurchaseOrderUncheckedUpdateInput = {};
       if (changes.supplierId !== undefined && changes.supplierId !== before.supplierId) {
@@ -222,7 +230,7 @@ export class PurchaseOrdersService {
   /** PARTIALLY_RECEIVED -> CLOSED: the rest will not come; outstanding units are dropped, with the reason. */
   async close(id: string, reason: string, actorId: string): Promise<PurchaseOrderView> {
     const closeReason = reason.trim();
-    if (!closeReason) throw new BadRequestException('Say why the rest of the order will not arrive');
+    if (!closeReason) throw badRequest('CLOSE_REASON_REQUIRED', 'Say why the rest of the order will not arrive');
     return this.prisma.$transaction(async (tx) => {
       const order = await this.lockAndRead(tx, id);
       return this.move(tx, order, S.CLOSED, { closedById: actorId, closedAt: new Date(), closeReason }, actorId, {
@@ -247,8 +255,8 @@ export class PurchaseOrdersService {
       const plan = receiptPlan(order.status, order.lines, arriving);
       if (plan.refusal !== null) {
         throw plan.refusal === 'STATUS'
-          ? new ConflictException(`Purchase order ${order.reference}: ${plan.problem}`)
-          : new BadRequestException(plan.problem);
+          ? conflict(plan.reason, `Purchase order ${order.reference}: ${plan.problem}`, { status: order.status })
+          : badRequest(plan.reason, plan.problem);
       }
       await this.assertLocation(tx, order.locationId);
       await this.costs.lockVariants(
@@ -268,12 +276,13 @@ export class PurchaseOrdersService {
         const item = goods.get(line.variantId)!;
         const tracked = await this.lots.isTracked(tx, line.variantId);
         if (tracked && !item.lot) {
-          throw new BadRequestException(
+          throw badRequest(
+            LOT_REQUIRED,
             `Variant "${line.variantId}" tracks lots: give the lot number and expiry of the units received`,
           );
         }
         if (!tracked && item.lot) {
-          throw new BadRequestException(`Variant "${line.variantId}" does not track lots; leave the lot out`);
+          throw badRequest(LOT_NOT_TRACKED, `Variant "${line.variantId}" does not track lots; leave the lot out`);
         }
         await this.costs.applyReceipt(tx, {
           variantId: line.variantId,
@@ -320,7 +329,10 @@ export class PurchaseOrdersService {
           order.locationId,
         );
         if (!(await this.repository.addReceived(tx, line.id, quantity))) {
-          throw new ConflictException(`Line of variant "${line.variantId}" changed while it was being received`);
+          throw conflict(
+            Refusal.INVALID_STATUS_TRANSITION,
+            `Line of variant "${line.variantId}" changed while it was being received`,
+          );
         }
         await this.repository.createReceiptLine(tx, {
           receiptId: receipt.id,
@@ -361,10 +373,17 @@ export class PurchaseOrdersService {
     extra: Prisma.InputJsonObject = {},
   ): Promise<PurchaseOrderView> {
     if (!canPurchaseOrderTransition(order.status, to)) {
-      throw new ConflictException(`Purchase order ${order.reference} is ${order.status}; it cannot become ${to}`);
+      throw conflict(
+        Refusal.INVALID_STATUS_TRANSITION,
+        `Purchase order ${order.reference} is ${order.status}; it cannot become ${to}`,
+        { status: order.status },
+      );
     }
     if (!(await this.repository.transition(tx, order.id, order.status, to, stamp))) {
-      throw new ConflictException(`Purchase order ${order.reference} changed status concurrently; reload it`);
+      throw conflict(
+        Refusal.INVALID_STATUS_TRANSITION,
+        `Purchase order ${order.reference} changed status concurrently; reload it`,
+      );
     }
     await this.audit.log(
       {
@@ -381,19 +400,19 @@ export class PurchaseOrdersService {
 
   private assertLines(lines: PurchaseOrderLineDraft[]): void {
     const problem = purchaseOrderLinesProblem(lines);
-    if (problem) throw new BadRequestException(problem);
+    if (problem) throw badRequest('INVALID_PURCHASE_ORDER_LINES', problem);
   }
 
   private async assertSupplier(tx: Tx, supplierId: string): Promise<void> {
     const supplier = await this.repository.findSupplier(tx, supplierId);
     if (!supplier) throw new NotFoundException(`Supplier "${supplierId}" not found`);
-    if (!supplier.isActive) throw new BadRequestException(`Supplier "${supplier.name}" is inactive`);
+    if (!supplier.isActive) throw badRequest('SUPPLIER_INACTIVE', `Supplier "${supplier.name}" is inactive`);
   }
 
   private async assertLocation(tx: Tx, locationId: string): Promise<void> {
     const location = await this.repository.findLocation(tx, locationId);
     if (!location) throw new NotFoundException(`Stock location "${locationId}" not found`);
-    if (!location.isActive) throw new BadRequestException(`Stock location "${location.name}" is inactive`);
+    if (!location.isActive) throw badRequest('LOCATION_INACTIVE', `Stock location "${location.name}" is inactive`);
   }
 
   private async assertVariants(tx: Tx, lines: PurchaseOrderLineDraft[]): Promise<void> {

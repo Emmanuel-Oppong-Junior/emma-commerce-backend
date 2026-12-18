@@ -1,10 +1,11 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { InjectQueue } from '@nestjs/bullmq';
 import { Queue } from 'bullmq';
 import { Decimal } from '@prisma/client/runtime/client';
 import { AnalyticsDailySales, Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../commons/audit.service';
+import { badRequest } from '../commons/refusals';
 import { roundHalfUp } from '../commons/money/money';
 import { JobQueue } from '../jobs/job-queues';
 import { DEFAULT_LOW_STOCK_THRESHOLD } from '../inventory/stock';
@@ -30,6 +31,7 @@ import {
   daysOf,
   groupByBucket,
   ReportBucket,
+  RangeRefusal,
   reportRange,
   startOfUtcDay,
 } from './domain/report-range';
@@ -218,12 +220,15 @@ export class AnalyticsService {
   async cohortReport(firstMonthText: string, lastMonthText: string, followMonths: number, now = new Date()) {
     const firstMonth = parseMonth(firstMonthText);
     const lastMonth = parseMonth(lastMonthText);
-    if (!firstMonth || !lastMonth) throw new BadRequestException('Months are YYYY-MM');
+    if (!firstMonth || !lastMonth) throw badRequest('INVALID_MONTH', 'Months are YYYY-MM');
     if (lastMonth < firstMonth) {
-      throw new BadRequestException(`The last month ${lastMonthText} is before the first month ${firstMonthText}`);
+      throw badRequest(
+        RangeRefusal.INVALID_DATE_RANGE,
+        `The last month ${lastMonthText} is before the first month ${firstMonthText}`,
+      );
     }
     if (monthsBetween(firstMonth, lastMonth) >= MAX_COHORTS) {
-      throw new BadRequestException(`A cohort report covers at most ${MAX_COHORTS} months`);
+      throw badRequest(RangeRefusal.DATE_RANGE_TOO_LONG, `A cohort report covers at most ${MAX_COHORTS} months`);
     }
     const from = firstMonth;
     const to = addMonths(lastMonth, 1);
@@ -377,7 +382,7 @@ export class AnalyticsService {
 
 function toRange(firstDay: string, lastDay: string): DayRange {
   const result = reportRange(firstDay, lastDay);
-  if ('problem' in result) throw new BadRequestException(result.problem);
+  if ('problem' in result) throw badRequest(result.reason, result.problem);
   return result.range;
 }
 

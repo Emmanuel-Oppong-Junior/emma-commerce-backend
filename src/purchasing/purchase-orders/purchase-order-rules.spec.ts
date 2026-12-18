@@ -1,6 +1,12 @@
 import { Decimal } from '@prisma/client/runtime/client';
 import { PurchaseOrderStatus } from '../../generated/prisma/client';
-import { MAX_PURCHASE_ORDER_LINES, OrderedLine, purchaseOrderLinesProblem, receiptPlan } from './purchase-order-rules';
+import {
+  MAX_PURCHASE_ORDER_LINES,
+  OrderedLine,
+  purchaseOrderLinesProblem,
+  receiptPlan,
+  ReceiptRefusal,
+} from './purchase-order-rules';
 
 const S = PurchaseOrderStatus;
 const line = (variantId: string, quantity: number, unitCost = '1.00') => ({
@@ -51,12 +57,16 @@ describe('receiptPlan', () => {
   it('refuses over-receipt, with no tolerance', () => {
     expect(receiptPlan(S.SENT, ordered, [{ variantId: 'a', quantity: 7 }])).toEqual({
       refusal: 'INVALID',
+      reason: ReceiptRefusal.RECEIPT_EXCEEDS_OUTSTANDING,
       problem: 'Cannot receive 7 of variant "a": only 6 outstanding',
     });
   });
 
   it.each([S.DRAFT, S.RECEIVED, S.CLOSED, S.CANCELLED])('refuses a %s order by its status', (status) => {
-    expect(receiptPlan(status, ordered, [{ variantId: 'a', quantity: 1 }])).toMatchObject({ refusal: 'STATUS' });
+    expect(receiptPlan(status, ordered, [{ variantId: 'a', quantity: 1 }])).toMatchObject({
+      refusal: 'STATUS',
+      reason: 'INVALID_STATUS_TRANSITION',
+    });
   });
 
   it.each([

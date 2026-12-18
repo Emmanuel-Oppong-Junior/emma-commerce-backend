@@ -1,7 +1,8 @@
-import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectQueue } from '@nestjs/bullmq';
 import { Job, Queue } from 'bullmq';
 import { AuditService } from '../commons/audit.service';
+import { conflict, Refusal } from '../commons/refusals';
 import { JobQueue } from './job-queues';
 import { FailedJob } from './entities/failed-job.entity';
 
@@ -67,7 +68,11 @@ export class FailedJobsService {
     const job = await this.queues[queue].getJob(jobId);
     if (!job) throw new NotFoundException(`Job "${jobId}" not found in queue ${queue}`);
     const state = await job.getState();
-    if (state !== 'failed') throw new ConflictException(`Job "${jobId}" is ${state}; only failed jobs can be retried`);
+    if (state !== 'failed') {
+      throw conflict(Refusal.INVALID_STATUS_TRANSITION, `Job "${jobId}" is ${state}; only failed jobs can be retried`, {
+        status: state,
+      });
+    }
 
     const failed = toFailedJob(queue, job);
     await job.retry('failed', { resetAttemptsMade: true });

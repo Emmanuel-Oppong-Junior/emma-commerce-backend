@@ -1,5 +1,11 @@
 import { StockTransferStatus } from '../../generated/prisma/client';
-import { canTransferTransition, MAX_TRANSFER_LINES, receiptOf, transferDraftProblem } from './stock-transfer-rules';
+import {
+  canTransferTransition,
+  MAX_TRANSFER_LINES,
+  receiptOf,
+  ReceiptRefusal,
+  transferDraftProblem,
+} from './stock-transfer-rules';
 
 const { DRAFT, DISPATCHED, RECEIVED, PARTIALLY_RECEIVED, CANCELLED } = StockTransferStatus;
 
@@ -79,13 +85,17 @@ describe('receiptOf', () => {
   });
 
   it('needs a note for a shortfall', () => {
-    expect(receiptOf(dispatched, [{ variantId: 'v1', receivedQuantity: 4, note: '  ' }]).problem).toMatch(
-      /Explain the shortfall of 1/,
-    );
+    expect(receiptOf(dispatched, [{ variantId: 'v1', receivedQuantity: 4, note: '  ' }])).toEqual({
+      reason: ReceiptRefusal.VARIANCE_NOTE_REQUIRED,
+      problem: expect.stringMatching(/Explain the shortfall of 1/),
+    });
   });
 
   it('refuses receiving more than was dispatched, a negative quantity, an unknown or repeated variant', () => {
-    expect(receiptOf(dispatched, [{ variantId: 'v1', receivedQuantity: 6 }]).problem).toMatch(/between 0 and 5/);
+    expect(receiptOf(dispatched, [{ variantId: 'v1', receivedQuantity: 6 }])).toEqual({
+      reason: ReceiptRefusal.INVALID_RECEIVED_QUANTITY,
+      problem: expect.stringMatching(/between 0 and 5/),
+    });
     expect(receiptOf(dispatched, [{ variantId: 'v1', receivedQuantity: -1 }]).problem).toMatch(/between 0 and 5/);
     expect(receiptOf(dispatched, [{ variantId: 'v9', receivedQuantity: 1 }]).problem).toMatch(/not on this transfer/);
     expect(

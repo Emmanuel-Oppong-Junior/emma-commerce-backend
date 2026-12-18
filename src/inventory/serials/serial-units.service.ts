@@ -1,4 +1,5 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { badRequest } from '../../commons/refusals';
 import { Prisma, SerialUnit, SerialUnitStatus } from '../../generated/prisma/client';
 import { StockLedgerRepository } from '../stock-ledger.repository';
 import { normaliseSerials } from './serial-format';
@@ -26,6 +27,11 @@ export const SERIALS_REQUIRED = 'SERIALS_REQUIRED';
 export const SERIAL_ALREADY_KNOWN = 'SERIAL_ALREADY_KNOWN';
 export const SERIAL_NOT_AVAILABLE = 'SERIAL_NOT_AVAILABLE';
 export const SERIALS_NOT_ASSIGNED = 'SERIALS_NOT_ASSIGNED';
+export const SERIAL_COUNT_MISMATCH = 'SERIAL_COUNT_MISMATCH';
+export const SERIALS_NOT_TRACKED = 'SERIALS_NOT_TRACKED';
+export const SERIAL_NOT_IN_TRANSIT = 'SERIAL_NOT_IN_TRANSIT';
+export const INVALID_SERIAL = 'INVALID_SERIAL';
+export const SERIAL_TRACKING_HAS_STOCK = 'SERIAL_TRACKING_HAS_STOCK';
 
 /** A stock change of `quantity` units of a variant, naming the units by serial when its product tracks them. */
 export interface SerialisedChange {
@@ -154,14 +160,17 @@ export class SerialUnitsService {
     const inTransit = await this.repository.findInTransit(tx, line.transferId, line.variantId);
     let arrived = inTransit.map((unit) => unit.serial);
     if (line.receivedQuantity === 0) {
-      if (line.serials?.length) throw new BadRequestException('No unit arrived on this line: send no serials');
+      if (line.serials?.length)
+        throw badRequest(SERIAL_COUNT_MISMATCH, 'No unit arrived on this line: send no serials');
       arrived = [];
     } else if (line.serials !== undefined || line.receivedQuantity !== line.quantity) {
       arrived = this.normalise(tracking, line.receivedQuantity, line.serials);
       const travelling = new Set(inTransit.map((unit) => unit.serial));
       const strangers = arrived.filter((serial) => !travelling.has(serial));
       if (strangers.length > 0) {
-        throw new BadRequestException(`Not in transit on this transfer: ${strangers.join(', ')}`);
+        throw badRequest(SERIAL_NOT_IN_TRANSIT, `Not in transit on this transfer: ${strangers.join(', ')}`, {
+          serials: strangers,
+        });
       }
     }
     const arrivedSet = new Set(arrived);
@@ -243,7 +252,7 @@ export class SerialUnitsService {
       },
       serials.length,
     );
-    if (problem) throw new BadRequestException(problem);
+    if (problem) throw badRequest(SERIAL_COUNT_MISMATCH, problem);
     const locationId = await this.orderLocation(tx, line.orderId);
     const moved = await this.moveOrConflict(
       tx,
@@ -392,7 +401,7 @@ export class SerialUnitsService {
    */
   async assertTrackingChange(tx: Tx, productId: string, turnOn: boolean): Promise<void> {
     const problem = trackSerialsChangeProblem(turnOn, await this.repository.trackingFacts(tx, productId));
-    if (problem) throw new BadRequestException(problem);
+    if (problem) throw badRequest(SERIAL_TRACKING_HAS_STOCK, problem);
   }
 
   /** The variants among `variantIds` whose product tracks serials. */
@@ -406,7 +415,7 @@ export class SerialUnitsService {
    */
   async lookup(serial: string): Promise<SerialLookup[]> {
     const compact = serial.replace(/\s+/g, '').toUpperCase();
-    if (compact.length === 0) throw new BadRequestException('Give a serial to look up');
+    if (compact.length === 0) throw badRequest(INVALID_SERIAL, 'Give a serial to look up');
     return this.repository.lookup([...new Set([compact, compact.replace(/-/g, '')])]);
   }
 
@@ -448,7 +457,7 @@ export class SerialUnitsService {
       throw new BadRequestException({ message: countProblem, extensions: { reason: SERIALS_REQUIRED } });
     }
     const normalised = normaliseSerials(serials!, tracking.serialFormat);
-    if (!normalised.ok) throw new BadRequestException(normalised.problems.join('; '));
+    if (!normalised.ok) throw badRequest(INVALID_SERIAL, normalised.problems.join('; '));
     return normalised.serials;
   }
 
@@ -518,6 +527,6 @@ export class SerialUnitsService {
   }
 
   private untracked(variantId: string): BadRequestException {
-    return new BadRequestException(`Variant "${variantId}" does not track serial numbers: send no serials`);
+    return badRequest(SERIALS_NOT_TRACKED, `Variant "${variantId}" does not track serial numbers: send no serials`);
   }
 }
