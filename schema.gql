@@ -3775,7 +3775,7 @@ type Mutation {
   closeCustomerAccount(input: CloseCustomerAccountInput!): User!
 
   """
-  Close your account for good (Data Protection Act 2012, erasure): your name, email, phone, addresses, sign-in methods, cart, wishlist and marketing consent are removed, points forfeited and every session ended; orders, payments and refunds stay for tax records, reviews and questions stay shown as "Customer". Needs your password (BAD_REQUEST PASSWORD_REQUIRED; FORBIDDEN WRONG_PASSWORD) and, with two-factor authentication, a step-up (FORBIDDEN STEP_UP_REQUIRED). CONFLICT OPEN_ORDERS, OPEN_RETURNS or OPEN_REFUNDS while something is unfinished.
+  Close your account for good (Data Protection Act 2012, erasure): your name, email, phone, addresses, sign-in methods, cart, wishlist and marketing consent are removed, points forfeited and every session ended; orders, payments and refunds stay for tax records, reviews and questions stay shown as "Customer". Needs your password (BAD_REQUEST PASSWORD_REQUIRED or WRONG_PASSWORD) and, with two-factor authentication, a step-up (FORBIDDEN STEP_UP_REQUIRED). CONFLICT OPEN_ORDERS, OPEN_RETURNS or OPEN_REFUNDS while something is unfinished.
   """
   closeMyAccount(input: CloseMyAccountInput): Boolean!
 
@@ -4271,7 +4271,7 @@ type Mutation {
   requestGuestOrderLink(input: RequestGuestOrderLinkInput!): Boolean!
 
   """
-  Text a 6-digit code to the phone the guest orders with (valid 10 minutes; same limits as requestPhoneVerification: BAD_REQUEST with reason OTP_RATE_LIMITED, PHONE_ALREADY_VERIFIED). A new number replaces a verified one
+  Text a 6-digit code to the phone the guest orders with (valid 10 minutes; same limits as requestPhoneVerification: BAD_REQUEST with reason PHONE_ALREADY_VERIFIED, TOO_MANY_REQUESTS with reason OTP_RATE_LIMITED). A new number replaces a verified one
   """
   requestGuestPhoneVerification(
     """The token createGuestCart returned"""
@@ -4280,7 +4280,7 @@ type Mutation {
   ): PhoneVerificationRequest!
 
   """
-  Text a 6-digit code to the current user's phone number (valid 10 minutes, replacing an earlier one). BAD_REQUEST with reason PHONE_REQUIRED (no number on the profile), PHONE_ALREADY_VERIFIED, or OTP_RATE_LIMITED (limit: COOLDOWN 60 s between codes, PHONE_DAILY 5 per number or ACCOUNT_DAILY 10 per account a day; retryAfterSeconds)
+  Text a 6-digit code to the current user's phone number (valid 10 minutes, replacing an earlier one). BAD_REQUEST with reason PHONE_REQUIRED (no number on the profile) or PHONE_ALREADY_VERIFIED; TOO_MANY_REQUESTS with reason OTP_RATE_LIMITED (limit: COOLDOWN 60 s between codes, PHONE_DAILY 5 per number or ACCOUNT_DAILY 10 per account a day; retryAfterSeconds)
   """
   requestPhoneVerification: PhoneVerificationRequest!
 

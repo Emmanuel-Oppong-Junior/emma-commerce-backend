@@ -5480,6 +5480,120 @@ GraphQL errors follow the standard Apollo format:
 
 REST endpoints return the same `reason` field in their JSON error body.
 
+### Refusal reasons (P10-E.2)
+
+Every `BAD_REQUEST`, `CONFLICT` and `FORBIDDEN` refusal carries `extensions.reason` (UPPER_SNAKE), and the same failure has the same code and reason everywhere (a unit test, `src/commons/refusal-contract.spec.ts`, fails on a refusal without one). Branch on `code` + `reason`; show `message` when you have no text of your own. Some `NOT_FOUND`s carry one too (`COUPON_NOT_FOUND`, `PAYMENT_NOT_FOUND`, ...). Extra fields stay where they were (`retryAfterSeconds`, `attemptsRemaining`, `limit`, `codReason`, `feature`, ...).
+
+**Shared reasons**
+
+| `code` | `reason` | Meaning | Extra extensions |
+|---|---|---|---|
+| `FORBIDDEN` | `MISSING_PERMISSION` | The caller's role lacks a permission the operation (or a field, or a conditional argument such as a price) needs. Replaces "Forbidden resource" and "Not allowed to read Type.field" | `permissions`: the missing permission keys |
+| `FORBIDDEN` | `STAFF_ACCOUNT` | A staff account called a customer self-service operation | |
+| `FORBIDDEN` | `OWNER_ONLY` | Only an Owner may act on an Owner account or grant the Owner role | |
+| `CONFLICT` | `ALREADY_EXISTS` | A unique value is taken (name, SKU, code, key, ...), from an explicit check or a database unique index | `fields`: the column names, when known |
+| `CONFLICT` | `IN_USE` | Other records still refer to this one, so it cannot be changed or removed (specific ones such as `BRAND_IN_USE`, `ROLE_IN_USE`, `PRODUCT_HAS_HISTORY` stay) | |
+| `CONFLICT` / `BAD_REQUEST` | `INVALID_STATUS_TRANSITION` | The record's status does not allow this step (cancel a shipped order, receive a cancelled transfer, ...) or it changed since it was read (a concurrent request won): read it again | `status`: the current status, when known |
+| `BAD_REQUEST` | `INVALID_MFA_CODE` | A wrong authenticator or recovery code (`confirmMfaEnrollment`, `stepUp`, `completeMfaSignIn`) | |
+| `BAD_REQUEST` | `WRONG_PASSWORD` | The current/old password given to confirm a change is wrong (`changeUserPassword`, email change, `closeMyAccount`) | |
+| `CONFLICT` | `EMAIL_IN_USE` / `PHONE_IN_USE` | Another account has this email / phone (`signUp`, profile and staff changes, email verification, social sign-up) | |
+| `TOO_MANY_REQUESTS` | `RATE_LIMITED`, `TOO_MANY_ATTEMPTS`, `OTP_RATE_LIMITED`, `VERIFICATION_EMAIL_COOLDOWN` | Wait `retryAfterSeconds` | `retryAfterSeconds` |
+
+**Codes that changed** `[breaking-api]`
+
+| Refusal | Was | Now |
+|---|---|---|
+| Missing permission (every permission-guarded operation, REST included) | `FORBIDDEN` "Forbidden resource", no reason | `FORBIDDEN` `MISSING_PERMISSION` + `permissions`, message "This needs the order.refund permission" |
+| Staff-only field read by someone without the permission | `FORBIDDEN` "Not allowed to read Type.field" | `FORBIDDEN` `MISSING_PERMISSION` + `permissions`, message "This needs the &lt;permission&gt; permission (to read Type.field)" |
+| Wrong two-factor code in `completeMfaSignIn` | `UNAUTHENTICATED` "Invalid two-factor code" | `BAD_REQUEST` `INVALID_MFA_CODE` (as `stepUp` and `confirmMfaEnrollment`) |
+| Wrong old password (`changeUserPassword`), wrong current password (email change) | `FORBIDDEN` | `BAD_REQUEST` `WRONG_PASSWORD` |
+| Wrong password in `closeMyAccount` | `FORBIDDEN` `WRONG_PASSWORD` | `BAD_REQUEST` `WRONG_PASSWORD` |
+| New password equal to the old one | `FORBIDDEN` | `BAD_REQUEST` `PASSWORD_UNCHANGED` |
+| `signUp` with an email that has an account | `CONFLICT` "User already exist!" | `CONFLICT` `EMAIL_IN_USE` "An account with this email already exists: sign in or reset your password" |
+| `payment(id)` of another customer's payment | `UNAUTHENTICATED` "You do not have access to this payment" | `NOT_FOUND` `PAYMENT_NOT_FOUND` (as for an unknown id) |
+| `verifyPayment` / `verifyGuestPayment` with someone else's reference | `FORBIDDEN` "You do not have access to this payment" | `NOT_FOUND` `PAYMENT_NOT_FOUND` |
+| `POST /payment/initialize` for another customer's order | `403` "Order does not belong to you" | `404` "Order \"&lt;id&gt;\" not found" (as for an unknown order) |
+| `resendVerificationEmail` within a minute of the last one | `BAD_REQUEST` | `TOO_MANY_REQUESTS` `VERIFICATION_EMAIL_COOLDOWN` + `retryAfterSeconds` |
+| Database unique-index fallback (P2002) | `CONFLICT` "A record with this kind, value already exists" | `CONFLICT` `ALREADY_EXISTS` + `fields`, message "A &lt;Model&gt; with this name and value already exists" |
+| Database foreign-key fallback (P2003) | `CONFLICT`, no reason | `CONFLICT` `IN_USE` (message unchanged) |
+| Unknown coupon code | `NOT_FOUND`, no reason | `NOT_FOUND` `COUPON_NOT_FOUND`; codes are trimmed as well as upper-cased |
+
+Every other refusal kept its code and message and only gained a `reason`. New reasons by module (the message says which value failed; the per-operation sections above list the important ones):
+
+| Module | `code` | `reason`s |
+|---|---|---|
+| addresses | `BAD_REQUEST` | `ADDRESS_INCOMPLETE`, `ADDRESS_LIMIT_REACHED` |
+| addresses | `CONFLICT` | `ALREADY_EXISTS` |
+| addresses | `FORBIDDEN` | `MISSING_PERMISSION` |
+| analytics | `BAD_REQUEST` | `DATE_RANGE_TOO_LONG`, `INVALID_DATE_RANGE`, `INVALID_DAY`, `INVALID_MONTH` |
+| audit-log | `BAD_REQUEST` | `INVALID_CURSOR`, `INVALID_DATE_RANGE` |
+| brand | `CONFLICT` | `ALREADY_EXISTS` |
+| cart | `BAD_REQUEST` | `INSUFFICIENT_STOCK`, `VARIANT_NOT_SELLABLE` |
+| cart | `NOT_FOUND` | `GUEST_CART_EXPIRED` |
+| categories | `CONFLICT` | `ALREADY_EXISTS`, `IN_USE` |
+| cod | `BAD_REQUEST` | `INVALID_BLACKLIST_ENTRY`, `INVALID_COD_SETTINGS` |
+| commons | `BAD_REQUEST` | `FILE_REQUIRED`, `IMAGE_FORMAT_NOT_ALLOWED`, `IMAGE_REFUSED`, `IMAGE_TOO_LARGE`, `IMAGE_TOO_MANY_PIXELS`, `IMAGE_UNREADABLE` |
+| commons | `TOO_MANY_REQUESTS` | `RATE_LIMITED` |
+| content | `BAD_REQUEST` | `COLLECTION_PRODUCT_LIMIT`, `COLLECTION_TYPE_MISMATCH`, `DUPLICATE_PRODUCT`, `FIELD_NOT_NULLABLE`, `INVALID_BANNER_LINK`, `INVALID_COLLECTION_RULES`, `INVALID_CONTENT_BODY`, `INVALID_DATE_RANGE`, `INVALID_PATH`, `INVALID_SECTION_CONFIG` |
+| content | `CONFLICT` | `ALREADY_EXISTS` |
+| customer-groups | `BAD_REQUEST` | `FIELD_NOT_NULLABLE`, `UNKNOWN_USERS` |
+| customer-groups | `CONFLICT` | `ALREADY_EXISTS`, `IN_USE` |
+| delivery | `BAD_REQUEST` | `FILE_REQUIRED`, `INVALID_DATE`, `INVALID_POSITION` |
+| delivery | `CONFLICT` | `INVALID_STATUS_TRANSITION` |
+| exports | `BAD_REQUEST` | `EXPORT_TOO_LARGE` |
+| fraud | `BAD_REQUEST` | `INVALID_VELOCITY_LIMITS` |
+| iam | `BAD_REQUEST` | `EMAIL_REQUIRED`, `INVALID_MFA_CODE`, `MFA_ENROLLMENT_NOT_STARTED`, `MFA_NOT_ENABLED` |
+| iam | `CONFLICT` | `EMAIL_IN_USE`, `MFA_ALREADY_ENABLED` |
+| iam | `FORBIDDEN` | `MISSING_PERMISSION`, `OWNER_ONLY`, `STAFF_ACCOUNT` |
+| imports | `BAD_REQUEST` | `CSV_HAS_NO_SHEETS`, `CSV_NOT_UTF8`, `EMPTY_FILE`, `FILE_REQUIRED`, `FILE_TOO_LARGE`, `INVALID_SHEET_NAME`, `MACRO_ENABLED_WORKBOOK`, `UNREADABLE_FILE`, `UNSUPPORTED_FILE_FORMAT` |
+| imports | `CONFLICT` | `INVALID_STATUS_TRANSITION` |
+| inventory | `BAD_REQUEST` | `ADJUSTMENT_NOTE_REQUIRED`, `ADJUSTMENT_REASON_ADDS_ONLY`, `ADJUSTMENT_REASON_NOT_MANUAL`, `ADJUSTMENT_REASON_REMOVES_ONLY`, `DEFAULT_LOCATION`, `DUPLICATE_LOCATION`, `DUPLICATE_VARIANT`, `INSUFFICIENT_STOCK`, `INVALID_ADJUSTMENT_QUANTITY`, `INVALID_EXPIRY_WINDOW`, `INVALID_LOT`, `INVALID_RECEIVED_QUANTITY`, `INVALID_SERIAL`, `INVALID_STOCK_TAKE_SCOPE`, `INVALID_TRANSFER`, `ITEM_LEVEL_RETURN`, `LOCATION_INACTIVE`, `LOT_NOT_FOUND`, `LOT_NOT_TRACKED`, `LOT_REQUIRED`, `LOT_TRACKING_HAS_STOCK`, `NOTHING_COUNTED`, `NOTHING_TO_COUNT`, `REASON_TOO_LONG`, `SERIALISED_OPENING_STOCK`, `SERIALS_NOT_TRACKED`, `SERIAL_COUNT_MISMATCH`, `SERIAL_NOT_IN_TRANSIT`, `SERIAL_TRACKING_HAS_STOCK`, `TOO_MANY_LOCATIONS`, `VARIANCE_NOTE_REQUIRED`, `VARIANT_NOT_IN_STOCK_TAKE`, `VARIANT_NOT_ON_TRANSFER` |
+| inventory | `CONFLICT` | `ALREADY_EXISTS`, `DEFAULT_LOCATION`, `INVALID_STATUS_TRANSITION`, `IN_USE` |
+| jobs | `CONFLICT` | `INVALID_STATUS_TRANSITION` |
+| loyalty | `BAD_REQUEST` | `INVALID_CURSOR`, `STAFF_ACCOUNT` |
+| notifications | `BAD_REQUEST` | `INVALID_CURSOR`, `TOO_MANY_IDS` |
+| order | `BAD_REQUEST` | `ACCOUNT_INACTIVE`, `CASH_ON_DELIVERY_ORDER`, `COD_PAYMENT_REQUIRED`, `COUPON_AREA_NOT_COVERED`, `COUPON_CUSTOMER_LIMIT_REACHED`, `COUPON_EXPIRED`, `COUPON_INACTIVE`, `COUPON_MINIMUM_NOT_MET`, `COUPON_NOT_APPLICABLE`, `COUPON_NOT_ELIGIBLE`, `COUPON_NOT_STARTED`, `COUPON_SOLD_OUT`, `COUPON_USAGE_LIMIT_REACHED`, `INSUFFICIENT_STOCK`, `INVALID_COUNTER_SALE`, `INVALID_ORDER_SEARCH`, `NO_SINGLE_FULFILMENT_LOCATION`, `PAYMENT_FIELD_NOT_ALLOWED`, `PICKUP_LOCATION_REQUIRED`, `SHIPPING_ADDRESS_REQUIRED`, `TOO_MANY_ITEMS`, `USE_CANCEL_SHIPMENT`, `VARIANT_NOT_SELLABLE` |
+| order | `CONFLICT` | `ALREADY_DELETED`, `INVALID_STATUS_TRANSITION` |
+| payment | `BAD_REQUEST` | `CASH_ON_DELIVERY_ORDER`, `COLLECTION_NOT_RIDERS`, `INVALID_DATE_RANGE`, `INVALID_DISPUTE_AMOUNT`, `INVALID_DISPUTE_STATUS`, `INVALID_PAYSTACK_KEY`, `INVALID_REMITTANCE`, `INVALID_REMITTANCE_TIME`, `INVALID_STATUS_TRANSITION`, `INVALID_WEBHOOK`, `NOT_CASH_ON_DELIVERY`, `ORDER_ALREADY_PAID`, `PAYSTACK_KEY_MODE_MISMATCH`, `PROVIDER_OPERATION_UNSUPPORTED` |
+| payment | `CONFLICT` | `CASH_ALREADY_RECORDED`, `COLLECTION_ALREADY_REMITTED`, `INVALID_STATUS_TRANSITION`, `NOT_DISPATCHED`, `PAYMENT_ATTEMPT_CLOSED`, `PAYMENT_ATTEMPT_IN_PROGRESS` |
+| payment | `NOT_FOUND` | `PAYMENT_NOT_FOUND` |
+| pickup-locations | `BAD_REQUEST` | `INVALID_OPENING_HOURS`, `PICKUP_LOCATION_UNAVAILABLE` |
+| price-lists | `BAD_REQUEST` | `CUSTOMER_GROUP_NOT_FOUND`, `FIELD_NOT_NULLABLE`, `INVALID_DATE_RANGE`, `INVALID_PRICE_LIST_ENTRIES`, `NO_CHANGES`, `VARIANT_NOT_FOUND` |
+| price-lists | `CONFLICT` | `ALREADY_EXISTS` |
+| product-questions | `BAD_REQUEST` | `CANNOT_REPORT_OWN`, `REPORT_NOTE_REQUIRED` |
+| product-questions | `CONFLICT` | `INVALID_STATUS_TRANSITION` |
+| product-types | `BAD_REQUEST` | `ATTRIBUTE_INVALID_VALUE`, `ATTRIBUTE_REQUIRED`, `ATTRIBUTE_VALUE_NOT_ALLOWED`, `ATTRIBUTE_WRONG_TYPE`, `DUPLICATE_ATTRIBUTE_KEYS`, `INVALID_ATTRIBUTE_DEFINITION`, `UNKNOWN_ATTRIBUTE` |
+| product-types | `CONFLICT` | `ALREADY_EXISTS`, `IN_USE`, `SYSTEM_PRODUCT_TYPE` |
+| products | `BAD_REQUEST` | `DUPLICATE_ATTRIBUTE_FILTER`, `INVALID_ATTRIBUTES`, `INVALID_CURSOR`, `INVALID_INITIAL_STATUS`, `INVALID_PAGE_SIZE`, `INVALID_PRICE_RANGE`, `INVALID_RELATED_PRODUCTS`, `INVALID_SYNONYM_GROUP`, `SYNONYM_GROUP_LIMIT` |
+| products | `CONFLICT` | `ALREADY_EXISTS`, `INVALID_STATUS_TRANSITION`, `SUBCATEGORY_NOT_IN_CATEGORY` |
+| promotions | `BAD_REQUEST` | `CUSTOMER_GROUP_NOT_FOUND`, `FIELD_NOT_NULLABLE`, `INVALID_PROMOTION`, `NO_CHANGES`, `SHIPPING_ZONE_NOT_FOUND`, `TARGET_IDS_REQUIRED`, `TARGET_NOT_FOUND` |
+| promotions | `CONFLICT` | `ALREADY_EXISTS`, `IN_USE` |
+| promotions | `NOT_FOUND` | `COUPON_NOT_FOUND`, `PROMOTION_NOT_FOUND` |
+| purchasing | `BAD_REQUEST` | `CLOSE_REASON_REQUIRED`, `COST_UNCHANGED`, `EMPTY_RECEIPT`, `INVALID_DATE_RANGE`, `INVALID_PURCHASE_ORDER_LINES`, `LOCATION_INACTIVE`, `LOT_NOT_TRACKED`, `LOT_REQUIRED`, `RECEIPT_EXCEEDS_OUTSTANDING`, `SUPPLIER_INACTIVE`, `VARIANT_NOT_ON_ORDER` |
+| purchasing | `CONFLICT` | `ALREADY_EXISTS`, `INVALID_STATUS_TRANSITION`, `IN_USE` |
+| recently-viewed | `BAD_REQUEST` | `INVALID_PAGE_SIZE` |
+| returns | `BAD_REQUEST` | `EXCHANGE_VARIANT_NOT_ALLOWED`, `EXCHANGE_VARIANT_REQUIRED`, `FILE_REQUIRED`, `INSPECTION_QUANTITIES_MISMATCH`, `INVALID_DATE_RANGE`, `INVALID_REFUND_AMOUNT`, `INVALID_REFUND_LINES`, `INVALID_RETURN_INSPECTION`, `INVALID_RETURN_LINES`, `INVALID_RETURN_PHOTOS`, `INVALID_RETURN_RECEIPT`, `INVALID_STATUS_TRANSITION`, `LEGACY_RETURN`, `NOTHING_RECEIVED`, `NOTHING_TO_REFUND`, `NO_CAPTURED_PAYMENT`, `NO_SHIPPING_FEE`, `PROVIDER_REFUND_UNAVAILABLE`, `PROVIDER_REFUSED_REFUND`, `REFUND_AMOUNT_EXCEEDED`, `REFUND_AMOUNT_NOT_SET`, `REFUND_NOTE_REQUIRED`, `REFUND_REASON_NOT_ALLOWED`, `RETURN_ALREADY_REFUNDED`, `RETURN_NOTE_REQUIRED`, `RETURN_NOT_EXCHANGE`, `RETURN_RECEIPT_EXCEEDS_REQUEST` |
+| returns | `CONFLICT` | `IDEMPOTENCY_KEY_REUSED`, `INVALID_STATUS_TRANSITION`, `REFUND_AMOUNT_EXCEEDED`, `REFUND_MISSING`, `REFUND_QUANTITY_EXCEEDED`, `SHIPPING_ALREADY_REFUNDED` |
+| review | `BAD_REQUEST` | `CANNOT_REPORT_OWN`, `FILE_REQUIRED`, `REPORT_NOTE_REQUIRED` |
+| review | `CONFLICT` | `INVALID_STATUS_TRANSITION` |
+| review | `FORBIDDEN` | `NOT_REVIEW_AUTHOR` |
+| seo | `BAD_REQUEST` | `FIELD_NOT_NULLABLE` |
+| seo | `CONFLICT` | `ALREADY_EXISTS` |
+| shipping-zones | `BAD_REQUEST` | `INVALID_CLOSURE_DATE`, `INVALID_DATE`, `INVALID_RATE_RULE`, `INVALID_SLOT`, `INVALID_TIME`, `INVALID_ZONE_AREA` |
+| shipping-zones | `CONFLICT` | `ACTIVE_RATE_RULE_EXISTS`, `ALREADY_EXISTS`, `IN_USE`, `ZONE_AREA_TAKEN` |
+| store | `BAD_REQUEST` | `FILE_REQUIRED` |
+| sub-categories | `CONFLICT` | `ALREADY_EXISTS`, `IN_USE` |
+| tag | `CONFLICT` | `ALREADY_EXISTS` |
+| tax | `CONFLICT` | `ALREADY_EXISTS` |
+| users | `BAD_REQUEST` | `CURRENT_PASSWORD_REQUIRED`, `EMAIL_ALREADY_VERIFIED`, `INVALID_VERIFICATION_TOKEN`, `PASSWORD_REQUIRED`, `PASSWORD_UNCHANGED`, `UNKNOWN_PERMISSION`, `WRONG_PASSWORD` |
+| users | `CONFLICT` | `ALREADY_EXISTS`, `EMAIL_IN_USE`, `PHONE_IN_USE` |
+| users | `FORBIDDEN` | `LAST_OWNER`, `SUPER_ADMIN_NOT_ALLOWED`, `SYSTEM_ROLE` |
+| users | `TOO_MANY_REQUESTS` | `VERIFICATION_EMAIL_COOLDOWN` |
+| variant | `BAD_REQUEST` | `DUPLICATE_VARIANT_CODE`, `DUPLICATE_VARIANT_OPTIONS`, `INVALID_ATTRIBUTES` |
+| variant | `CONFLICT` | `ALREADY_EXISTS`, `LAST_VARIANT` |
+| wishlist | `CONFLICT` | `ALREADY_IN_WISHLIST` |
+
+
 **Control characters (P10-S.3).** Text anywhere in a GraphQL operation (variables, nested inputs, JSON values and keys, or string literals in the query) must not contain control characters other than tab, line feed and carriage return: NUL (`\u0000`), the other C0 controls and DEL are refused before anything runs, HTTP **400** `BAD_USER_INPUT` "Text input must not contain control characters such as NUL (tab, line feed and carriage return are allowed)" (it was a 500 `INTERNAL_SERVER_ERROR` wherever the text reached the database).
 
 **Breaking changes (error handling)** `[breaking-api]`: a missing or invalid variable value is HTTP **400** `BAD_USER_INPUT` (it was HTTP 500 `INTERNAL_SERVER_ERROR`, because the query cost check failed on it first). Paystack rejecting the store's key is `SERVICE_UNAVAILABLE` (REST: **503**) with `reason: "PAYMENT_PROVIDER_MISCONFIGURED"` (was 502 `INTERNAL_SERVER_ERROR`). A failed image upload is **400** when the image storage refuses the file and **503** `IMAGE_STORAGE_UNAVAILABLE` otherwise (was 500). `SMS_UNAVAILABLE` now reaches the client with its message (it was masked as `INTERNAL_SERVER_ERROR`).
