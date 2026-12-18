@@ -153,7 +153,7 @@ PostgreSQL via Prisma. Product search (P6-S.1, ADR-0010) runs on Postgres full-t
 
 **Auth.** Every operation requires `Authorization: Bearer <accessToken>` unless marked **Auth Required: No** (public). A missing, invalid or expired token, or a deactivated account, gives `UNAUTHENTICATED`. The account (and its role) is re-read from the database on every request.
 
-**Permissions.** Staff operations need a permission (e.g. `order.refund`), granted by the user's staff role (see [2.24](#224-staff-roles-and-permissions)). Customers have no staff role and no permissions. The labels in this reference still say `ADMIN` and `SUPER_ADMIN`: `ADMIN` means the **Manager** role (every legacy ADMIN account became a Manager) and `SUPER_ADMIN` the **Owner** role; the exact permission of every operation is in the table in [2.24](#224-staff-roles-and-permissions). The Owner holds every permission, so nothing locks an Owner out any more (the former `ADMIN`-only operations `getUserPayment`, `softDeletePayment`, `restorePayment`, `updateSubCategory` and `removeSubCategory` now accept the Owner too). A few self-service operations (`cancelOrder`, `verifyPayment`, `getMyPayments`, `createReview`, `updateReview`, `deleteReview`, `reportReview`, `askProductQuestion`, `reportProductQuestion`) are for customers only and refuse any staff account with `FORBIDDEN`. Permissions are re-read with the account on every request, so a role change applies on the caller's next request. A missing permission is `FORBIDDEN`.
+**Permissions.** Staff operations need a permission (e.g. `order.refund`), granted by the user's staff role (see [2.24](#224-staff-roles-and-permissions)). Customers have no staff role and no permissions. Each staff operation's heading names its permission (and step-up where needed); the permission catalogue in [2.24](#224-staff-roles-and-permissions) lists the operations per permission and which system roles hold it. The legacy `ADMIN` accounts became **Managers** and `SUPER_ADMIN` accounts **Owners**; the `Role` enum (`USER`, `ADMIN`, `SUPER_ADMIN`) survives only in `createUser`, the `users` filter and the deprecated `User.role`, and no operation checks it. The Owner holds every permission. Customer self-service operations marked **customer only** (`@CustomerOnly`: `cancelOrder`, `verifyPayment`, `getMyPayments`, `buyAgain`, `requestReturn`, `cancelReturn`, `myReturns`, `createReview`, `updateReview`, `deleteReview`, `removeReviewPhoto`, `reportReview`, `askProductQuestion`, `reportProductQuestion`, `applyReferralCode`, `closeMyAccount`, the customer support-thread operations, and the REST return/review photo uploads) refuse any staff account with `FORBIDDEN`. Permissions are re-read with the account on every request, so a role change applies on the caller's next request. A missing permission is `FORBIDDEN`.
 
 **Query limits** (checked before execution; a violation is a `GRAPHQL_VALIDATION_FAILED` error, HTTP 400):
 
@@ -464,7 +464,7 @@ Customer accounts are managed with `user.manage` (Manager, Owner). Acting on a *
 
 ---
 
-#### `createUser` (`staff.manage`: Owner)
+#### `createUser` (`staff.manage`: Owner; step-up when `role: ADMIN`)
 - **Type**: Mutation
 - **Args**: `createUserInput: CreateUserInput!`
 - **Response**: `User!`
@@ -489,11 +489,11 @@ Customer accounts are managed with `user.manage` (Manager, Owner). Acting on a *
 
 ---
 
-#### `users` (ADMIN, SUPER_ADMIN)
+#### `users` (`user.view`)
 - **Type**: Query
 - **Args**: `filter: UserPaginateArgs!`
 - **Response**: `UserConnection!`
-- **Description**: Cursor-paginated, filtered list of users. `SUPER_ADMIN` accounts are never included.
+- **Description**: Cursor-paginated, filtered list of users. Owner accounts (legacy `SUPER_ADMIN`) are never included.
 
 **Input: `UserPaginateArgs`** (`PaginationArgs` fields plus filters)
 
@@ -537,21 +537,21 @@ query {
 
 ---
 
-#### `userById` (ADMIN, SUPER_ADMIN)
+#### `userById` (`user.view`)
 - **Type**: Query
 - **Args**: `id: String!`
 - **Response**: `User!`. An unknown ID is `NOT_FOUND`.
 
 ---
 
-#### `userByEmail` (ADMIN, SUPER_ADMIN)
+#### `userByEmail` (`user.view`)
 - **Type**: Query
 - **Args**: `email: String!`
 - **Response**: `User!`. Same unknown-value behaviour as `userById`.
 
 ---
 
-#### `userByProviderId` (ADMIN, SUPER_ADMIN)
+#### `userByProviderId` (`user.view`)
 - **Type**: Query
 - **Args**: `providerId: String!` (the Google or Facebook user ID)
 - **Response**: `User!` linked to that social identity. Same unknown-value behaviour as `userById`.
@@ -565,7 +565,7 @@ query {
 
 ---
 
-#### `updateMyProfile` (USER, ADMIN, SUPER_ADMIN)
+#### `updateMyProfile` (any signed-in user)
 - **Type**: Mutation
 - **Auth Required**: Yes
 - **Description**: Update the currently authenticated user's own profile. Changing `email` requires the `currentPassword` argument and does **not** change the email immediately: the new address is stored as `pendingEmail`, a verification token is emailed to it, and a notice (with the new address masked) goes to the current address. `email` switches only when the new address is verified with `verifyEmail`, which also signs the user out everywhere. Other fields in the same call are applied right away. Submitting the current email unchanged needs no password.
@@ -596,16 +596,16 @@ query {
 
 ---
 
-#### `updateUser` (ADMIN, SUPER_ADMIN)
+#### `updateUser` (`user.manage`)
 - **Type**: Mutation
 - **Args**: `id: String!`, `updateUserInput: UpdateUserInput!`
 - **Response**: `User!`
-- **Description**: Update another user's profile (super admin accounts cannot be modified; admin accounts only by a super admin). A new `email` goes through the same verification as `updateMyProfile` (stored as `pendingEmail`, verification email to the new address, notice to the old one, switch on `verifyEmail`), without a password.
+- **Description**: Update another user's profile (a staff account also needs `staff.manage` and every permission it holds; an Owner account only by an Owner; see the rules at the top of 2.2). A new `email` goes through the same verification as `updateMyProfile` (stored as `pendingEmail`, verification email to the new address, notice to the old one, switch on `verifyEmail`), without a password.
 - **Possible Errors**: `FORBIDDEN`, `NOT_FOUND`, `CONFLICT` ("This email address is already in use", or "Phone number is already in use"), `BAD_USER_INPUT` (phone number as for `updateMyProfile`).
 
 ---
 
-#### `changeUserPassword` (USER, ADMIN, SUPER_ADMIN)
+#### `changeUserPassword` (any signed-in user)
 - **Type**: Mutation
 - **Auth Required**: Yes
 - **Args**: `input: ChangeUserPasswordInput!`
@@ -624,16 +624,16 @@ query {
 
 ---
 
-#### `removeUser` (ADMIN, SUPER_ADMIN)
+#### `removeUser` (`user.manage`)
 - **Type**: Mutation
 - **Args**: `id: String!`
 - **Response**: `User!`
 - **Description**: Permanently deletes a user (addresses, cart, wishlist, reviews, sessions go with it). A user who has orders or return requests cannot be deleted (`CONFLICT`); archive them instead.
-- **Possible Errors**: `NOT_FOUND`, `FORBIDDEN` (super admin target, or an ADMIN acting on an ADMIN), `CONFLICT`.
+- **Possible Errors**: `NOT_FOUND`, `FORBIDDEN` (a staff target without `staff.manage` and all its permissions, an Owner target by a non-Owner, or the last active Owner), `CONFLICT`.
 
 ---
 
-#### `archiveUser` (ADMIN, SUPER_ADMIN)
+#### `archiveUser` (`user.manage`)
 - **Type**: Mutation
 - **Args**: `id: String!`
 - **Response**: `User!`
@@ -642,7 +642,7 @@ query {
 
 ---
 
-#### `deArchiveUser` (ADMIN, SUPER_ADMIN)
+#### `deArchiveUser` (`user.manage`)
 - **Type**: Mutation
 - **Args**: `id: String!`
 - **Response**: `User!`
@@ -696,10 +696,10 @@ Refusals (both mutations): `CONFLICT` + `reason` `OPEN_ORDERS` (an order is `PLA
 {
   id: string;
   name: string | null;
-  email: string;           // Owner or admin only.
-  emailVerified: boolean;  // Owner or admin only. False until the current email is verified.
-  pendingEmail?: string;   // Owner or admin only. New email awaiting verification.
-  phoneNumber?: string;    // Owner or admin only. E.164, e.g. "+233244123456".
+  email: string;           // Self or `user.view` only.
+  emailVerified: boolean;  // Self or `user.view` only. False until the current email is verified.
+  pendingEmail?: string;   // Self or `user.view` only. New email awaiting verification.
+  phoneNumber?: string;    // Self or `user.view` only. E.164, e.g. "+233244123456".
   authProvider?: string;   // Not populated today (always null).
   facebookId?: string;     // Not populated today (always null).
   isActive: boolean;
@@ -708,16 +708,16 @@ Refusals (both mutations): `CONFLICT` + `reason` `OPEN_ORDERS` (an order is `PLA
   role: string;            // DEPRECATED legacy role, kept in step: "SUPER_ADMIN" for an Owner, "ADMIN" for any
                            // other staff role, "USER" for customers. Use staffRole / permissions.
   staffRole?: StaffRole;   // Owner or user.view only. The staff role, null for customers.
-  permissions: string[];   // Owner or user.view only. Effective permissions, [] for customers.
+  permissions: string[];   // Self or `user.view` only. Effective permissions, [] for customers.
   createdAt: DateTime;
   updatedAt: DateTime;
   lastLoginAt?: DateTime;
-  addresses?: Address[];   // Owner or admin only.
-  orders?: Order[];        // Owner or admin only.
+  addresses?: Address[];   // Self or `user.view` only.
+  orders?: Order[];        // Self or `user.view` only.
 }
 ```
 
-"Owner or admin only" means the user themself or staff holding `user.view`. Reading such a field of another user without it gives `FORBIDDEN` for that field.
+"Self or `user.view` only" means the user themself or staff holding `user.view`. Reading such a field of another user without it gives `FORBIDDEN` for that field.
 
 ---
 
@@ -922,24 +922,22 @@ query { searchSuggestions(prefix: "gal", first: 5) { products { id name } brands
 
 ---
 
-#### `adminProducts` (ADMIN, SUPER_ADMIN)
+#### `adminProducts` (`catalog.product.read`)
 - **Type**: Query
-- **Roles**: `ADMIN`, `SUPER_ADMIN`
 - **Args**: same as `products`: `paginationArgs: PaginationArgs`, `filterArgs: ProductFilterArgs`, `sortArgs: ProductSortArgs`
 - **Description**: Products in every status (`DRAFT`, `PUBLISHED`, `ARCHIVED`). Use `filterArgs.status` to list one, e.g. the drafts waiting to be published: the status alone says whether a product is on the shop.
 - **Response**: `ProductConnection!`
 
 ---
 
-#### `adminProduct` (ADMIN, SUPER_ADMIN)
+#### `adminProduct` (`catalog.product.read`)
 - **Type**: Query
-- **Roles**: `ADMIN`, `SUPER_ADMIN`
 - **Args**: `productId: String!`
 - **Response**: `Product | null` (any status)
 
 ---
 
-#### `createProduct` (ADMIN, SUPER_ADMIN)
+#### `createProduct` (`catalog.product.write` + `catalog.price.write`)
 - **Type**: Mutation · **Auth**: `catalog.product.write` + `catalog.price.write` (it sets prices)
 - **Args**: `createProductInput: CreateProductInput!`
 - **Response**: `Product!`
@@ -996,7 +994,7 @@ Promotions target variants, products, categories or brands from the promotion si
 
 ---
 
-#### `updateProduct` (ADMIN, SUPER_ADMIN)
+#### `updateProduct` (`catalog.product.write`; with `isTaxable` also `catalog.price.write` and step-up)
 - **Type**: Mutation
 - **Args**: `productId: String!`, `updateProductInput: UpdateProductInput!`
 - **Response**: `Product!`
@@ -1009,7 +1007,7 @@ Promotions target variants, products, categories or brands from the promotion si
 
 ---
 
-#### `permanentlyDeleteProduct` (ADMIN, SUPER_ADMIN)
+#### `permanentlyDeleteProduct` (`catalog.product.write`)
 - **Type**: Mutation
 - **Args**: `productId: String!`
 - **Response**: `Product!`
@@ -1040,7 +1038,7 @@ Promotions target variants, products, categories or brands from the promotion si
 
 ---
 
-#### `addTagToProduct` / `removeTagFromProduct` (ADMIN, SUPER_ADMIN)
+#### `addTagToProduct` / `removeTagFromProduct` (`catalog.product.write`)
 - **Type**: Mutation
 - **Args**: `productId: String!`, `tagId: String!`
 - **Response**: `Product!`
@@ -1083,7 +1081,7 @@ Promotions target variants, products, categories or brands from the promotion si
 
 ---
 
-#### `createCategory` (ADMIN, SUPER_ADMIN)
+#### `createCategory` (`catalog.taxonomy.write`)
 - **Type**: Mutation
 - **Args**: `input: CreateCategoryInput!`
 - **Response**: `Category!`
@@ -1102,7 +1100,7 @@ Promotions target variants, products, categories or brands from the promotion si
 
 ---
 
-#### `updateCategory` (ADMIN, SUPER_ADMIN)
+#### `updateCategory` (`catalog.taxonomy.write`)
 - **Type**: Mutation
 - **Args**: `id: String!`, `input: UpdateCategoryInput!` (all fields optional, same rules)
 - **Response**: `Category!`
@@ -1110,7 +1108,7 @@ Promotions target variants, products, categories or brands from the promotion si
 
 ---
 
-#### `removeCategory` (ADMIN, SUPER_ADMIN)
+#### `removeCategory` (`catalog.taxonomy.write`)
 - **Type**: Mutation
 - **Args**: `id: String!`
 - **Response**: `Category!`
@@ -1155,7 +1153,7 @@ Writes need `catalog.taxonomy.write`; reads are public (optional sign-in, P10-C.
 
 ---
 
-#### `createSubCategory` (ADMIN, SUPER_ADMIN)
+#### `createSubCategory` (`catalog.taxonomy.write`)
 - **Type**: Mutation
 - **Args**: `input: CreateSubCategoryInput!`
 - **Response**: `SubCategory!`
@@ -1175,18 +1173,16 @@ Writes need `catalog.taxonomy.write`; reads are public (optional sign-in, P10-C.
 
 ---
 
-#### `updateSubCategory` (ADMIN only)
+#### `updateSubCategory` (`catalog.taxonomy.write`)
 - **Type**: Mutation
-- **Roles**: `ADMIN` only; a `SUPER_ADMIN` gets `FORBIDDEN` (method-level role overrides the resolver default)
 - **Args**: `id: String!`, `input: UpdateSubCategoryInput!` (all `CreateSubCategoryInput` fields optional)
 - **Response**: `SubCategory!`
 - **Possible Errors**: `NOT_FOUND`, `CONFLICT` (name already used in that category).
 
 ---
 
-#### `removeSubCategory` (ADMIN only)
+#### `removeSubCategory` (`catalog.taxonomy.write`)
 - **Type**: Mutation
-- **Roles**: `ADMIN` only (as `updateSubCategory`)
 - **Args**: `id: String!`
 - **Response**: `SubCategory!`
 - **Possible Errors**: `NOT_FOUND`; `CONFLICT` ("Cannot delete SubCategory with associated products").
@@ -1226,7 +1222,7 @@ Writes need `catalog.taxonomy.write`; reads are public (optional sign-in, P10-C.
 
 ---
 
-#### `createBrand` (ADMIN, SUPER_ADMIN)
+#### `createBrand` (`catalog.taxonomy.write`)
 - **Type**: Mutation
 - **Args**: `input: CreateBrandInput!`
 - **Response**: `Brand!`
@@ -1243,7 +1239,7 @@ Writes need `catalog.taxonomy.write`; reads are public (optional sign-in, P10-C.
 
 ---
 
-#### `updateBrand` / `deleteBrand` (ADMIN, SUPER_ADMIN)
+#### `updateBrand` / `deleteBrand` (`catalog.taxonomy.write`)
 - **Type**: Mutation
 - **Args**: `updateBrand(id: String!, input: UpdateBrandInput!)` (all fields optional); `deleteBrand(id: String!)`
 - **Response**: `Brand!`
@@ -1283,7 +1279,7 @@ Writes need `catalog.taxonomy.write`; reads are public (optional sign-in, P10-C.
 
 ---
 
-#### `createTag` (ADMIN, SUPER_ADMIN)
+#### `createTag` (`catalog.taxonomy.write`)
 - **Type**: Mutation
 - **Args**: `name: String!`
 - **Response**: `Tag!`
@@ -1291,21 +1287,21 @@ Writes need `catalog.taxonomy.write`; reads are public (optional sign-in, P10-C.
 
 ---
 
-#### `updateTag` (ADMIN, SUPER_ADMIN)
+#### `updateTag` (`catalog.taxonomy.write`)
 - **Type**: Mutation
 - **Args**: `tagId: String!`, `name: String!`
 - **Response**: `Tag!`
 
 ---
 
-#### `deleteTag` (ADMIN, SUPER_ADMIN)
+#### `deleteTag` (`catalog.taxonomy.write`)
 - **Type**: Mutation
 - **Args**: `tagId: String!`
 - **Response**: `Tag!`
 
 ---
 
-#### `addProductsToTag` / `removeProductsFromTag` (ADMIN, SUPER_ADMIN)
+#### `addProductsToTag` / `removeProductsFromTag` (`catalog.taxonomy.write`)
 - **Type**: Mutation
 - **Args**: `tagId: String!`, `updateDiscountInput: AddProductsToTagDto!` / `updateDiscountInput: RemoveProductsFromTagDto!` (the second argument really is named `updateDiscountInput`)
 - **Response**: `Tag!`
@@ -1471,7 +1467,7 @@ PriceChange = {
 
 ### 2.9 Cart
 
-All cart operations require `Bearer` JWT. Any role (USER, ADMIN, SUPER_ADMIN) can access; each user has one cart.
+All cart operations require `Bearer` JWT. Any signed-in user (customer or staff) can use them; each user has one cart.
 
 A cart line is one **variant** (SKU) of a product (see [2.8](#28-variants)). Only an active variant of an active and `PUBLISHED` product, with a price, can be added, and stock is the variant's.
 
@@ -1745,9 +1741,9 @@ All order operations require `Bearer` JWT.
 
 #### `order`
 - **Type**: Query
-- **Roles**: `USER`, `ADMIN`, `SUPER_ADMIN`
+- **Auth Required**: Yes (any signed-in user)
 - **Args**: `orderId: String!`
-- **Description**: Retrieve one of the caller's own orders. Someone else's order gives `NOT_FOUND` (for admins too; they use `viewOrder`).
+- **Description**: Retrieve one of the caller's own orders. Someone else's order gives `NOT_FOUND` (for staff too; staff with `order.view` use `viewOrder`).
 - **Response**: `Order!`
 
 **`Order` Object Type**:
@@ -1757,7 +1753,7 @@ All order operations require `Bearer` JWT.
   id: string;
   orderNumber: number;                         // Store order number from 10001 up; unique, may have gaps
   userId: string;
-  user?: User;                                 // Owner or admin only (FORBIDDEN otherwise)
+  user?: User;                                 // The order's own customer or staff with `user.view` (Owner, Manager, Support); FORBIDDEN for anyone else, e.g. a Cashier or Inventory clerk, who use `contactName`/`contactPhone` instead
   status: OrderStatus;                         // PLACED | CONFIRMED | IN_FULFILMENT | COMPLETED | CANCELLED | EXPIRED | PAYMENT_REVIEW
   paymentStatus?: OrderPaymentStatus;          // PENDING | CAPTURED | PARTIALLY_REFUNDED | REFUNDED | FAILED | CANCELLED; null before any payment
   timeline: OrderStatusEvent[];                // Status history, oldest first
@@ -1831,7 +1827,7 @@ All order operations require `Bearer` JWT.
   shippingAmount: Money;      // the part that returns the delivery fee
   reason: RefundReason;
   reasonLabel: string;        // e.g. "Item arrived damaged", "Returned items"
-  status: OrderRefundStatus;  // PENDING (being processed; also while staff retry a refused send) | REFUNDED
+  status: OrderRefundStatus;  // Its own two-value enum, not RefundStatusEnum: REFUNDED = PROCESSED; PENDING = every other state (PENDING, SENDING and FAILED: a refused send shows as PENDING while staff retry it, never as FAILED)
   lines: { orderItemId: string; productName: string; quantity: number; amount: Money }[];
   createdAt: DateTime;
 }
@@ -1918,7 +1914,7 @@ PAYMENT_REVIEW  — Money arrived after the order was cancelled or expired; it i
 
 #### `userOrders`
 - **Type**: Query
-- **Roles**: `USER`, `ADMIN`, `SUPER_ADMIN`
+- **Auth Required**: Yes (any signed-in user)
 - **Args**: `first: Int = 20` (1-100), `after: ID` (id of the last order of the previous page)
 - **Description**: The current user's orders, newest first (ties by id), one page at a time. A page shorter than `first` is the last one. `first` outside 1-100 is `BAD_USER_INPUT`.
 - **Response**: `[Order!]!`
@@ -1946,7 +1942,7 @@ PAYMENT_REVIEW  — Money arrived after the order was cancelled or expired; it i
 
 ---
 
-#### `viewOrder` (ADMIN, SUPER_ADMIN only)
+#### `viewOrder` (`order.view`)
 - **Type**: Query
 - **Args**: `id: String!`
 - **Description**: Retrieve any order by ID (no ownership check).
@@ -1956,7 +1952,7 @@ PAYMENT_REVIEW  — Money arrived after the order was cancelled or expired; it i
 
 #### `checkoutQuote`
 - **Type**: Query
-- **Roles**: any signed-in user (`@Auth(Bearer)`, like `createOrder`)
+- **Auth Required**: Yes (any signed-in user, like `createOrder`)
 - **Args**: `input: CheckoutQuoteInput!`
 - **Response**: `CheckoutQuote!`
 - **Description**: Prices the caller's cart for checkout with the chosen fulfilment and coupon, exactly as `createOrder` will charge it, and returns the full breakdown plus the `quoteHash` that `createOrder` requires. Writes nothing (no reservation, no coupon use). Show its `grandTotal` as the amount to pay and send its `quoteHash` with `createOrder`. Quote again whenever the cart, fulfilment or coupon changes. A quote does not expire: `createOrder` re-prices the cart and compares.
@@ -2052,7 +2048,7 @@ query {
 
 #### `createOrder`
 - **Type**: Mutation
-- **Roles**: `USER`, `ADMIN`, `SUPER_ADMIN`
+- **Auth Required**: Yes (any signed-in user)
 - **Args**: `input: CreateOrderInput!`
 - **Response**: `Order!`
 - **Description**: Create an order from the caller's cart at the price of the `checkoutQuote` the customer confirmed, for delivery to a saved address or for pickup. Each line's stock is reserved immediately (see [9](#9-inventory-rules)); the cart is emptied.
@@ -2125,7 +2121,7 @@ mutation {
 
 #### `cancelOrder`
 - **Type**: Mutation
-- **Roles**: `USER` only (admins use `adminCancelOrder`; an ADMIN token gets `FORBIDDEN`)
+- **Auth Required**: customer only (`@CustomerOnly`: a staff account gets `FORBIDDEN`; staff use `adminCancelOrder`)
 - **Args**: `orderId: String!`, `reason?: String` (shown in the timeline)
 - **Description**: Cancel one of the caller's own orders before fulfilment starts: only `PLACED` or `CONFIRMED` orders; otherwise `CONFLICT`. Each line's stock (its reservation: `RELEASE`, or `RETURN_RESTOCK` if it was already paid) and the coupon use are given back exactly once, and an open payment is cancelled. If the order was paid online, a refund request (return request) is opened automatically for staff to process.
 - **Response**: `Order!`
@@ -2322,7 +2318,7 @@ type OrderReceipt {
 
 ---
 
-#### `deleteOrder` (ADMIN, SUPER_ADMIN)
+#### `deleteOrder` (`order.manage`)
 - **Type**: Mutation
 - **Args**: `orderId: String!`
 - **Response**: `Order!`
@@ -2332,13 +2328,13 @@ type OrderReceipt {
 
 ### 2.12 Payment
 
-> Each `Payment` returned by the API is one **payment attempt**. Each call to `POST /payment/initialize` creates a new attempt with its own reference (`transactionId`); earlier attempts are kept, never deleted, so `getMyPayments`, `getUserPayment` and `payments` return one entry per attempt. A cash-on-delivery collection also appears as a `COMPLETED` attempt.
+> Each `Payment` returned by the API is one **payment attempt**. Each call to `POST /payment/initialize` creates a new attempt with its own reference (`transactionId`); earlier attempts are kept, never deleted, so `getMyPayments`, `getUserPayment` and `payments` return one entry per attempt. A cash-on-delivery collection and a counter sale (P10-W.1) also appear as a `CAPTURED` attempt.
 
 ---
 
 #### `verifyPayment`
 - **Type**: Mutation (GraphQL)
-- **Roles**: `USER`
+- **Auth Required**: customer only (`@CustomerOnly`; a staff account gets `FORBIDDEN`)
 - **Args**: `verifyPaymentInput: VerifyPaymentInput!`
 - **Response**: `Payment!`
 - **Description**: Verify a Paystack payment by reference and update status. Only the order owner can verify (`FORBIDDEN` otherwise).
@@ -2369,7 +2365,7 @@ type OrderReceipt {
   order: Order;
   amount: Money;
   currency: string;          // "GHS"
-  paymentMethod: string;     // Method sent at initialize ("CARD" | "MOBILE_MONEY"; older attempts may hold a free label such as "card"), or "CASH_ON_DELIVERY"
+  paymentMethod: string;     // The attempt's channel, free text: "CARD" | "MOBILE_MONEY" (online, chosen at initialize), "CASH_ON_DELIVERY" (recordCodPayment), "CASH" | "MOBILE_MONEY" (counter sale, provider IN_STORE); older attempts and the demo data (`seed:demo`) hold lower-case labels: "card", "mobile_money", "cash" (a demo cash-on-delivery collection). Show it as text, never switch on it. Not the order's Order.paymentMethod (ONLINE | CASH_ON_DELIVERY | IN_STORE)
   status: PaymentStatus;     // PENDING | CAPTURED | FAILED | CANCELLED
   transactionId?: string;    // Paystack reference of this attempt
   paymentDetails?: JSON;     // Sanitised provider data: { reference, access_code } after initialize; { reference, status, amount, currency, channel, paid_at, gateway_response } after verification
@@ -2388,20 +2384,19 @@ type OrderReceipt {
 
 #### `getMyPayments`
 - **Type**: Query
-- **Roles**: `USER`
+- **Auth Required**: customer only (`@CustomerOnly`; a staff account gets `FORBIDDEN`)
 - **Response**: `[Payment!]!` (the caller's attempts)
 
 ---
 
-#### `getUserPayment` (ADMIN only)
+#### `getUserPayment` (`payment.view`)
 - **Type**: Query
-- **Roles**: `ADMIN` only (a `SUPER_ADMIN` gets `FORBIDDEN`)
 - **Args**: `userId: String!`
 - **Response**: `[Payment!]!`
 
 ---
 
-#### `payments` (ADMIN, SUPER_ADMIN)
+#### `payments` (`payment.view`)
 - **Type**: Query
 - **Response**: `[Payment!]!`, every attempt (not paginated)
 
@@ -2416,11 +2411,11 @@ type OrderReceipt {
 
 #### `payment`
 - **Type**: Query
-- **Roles**: `USER`, `ADMIN`, `SUPER_ADMIN`
+- **Auth Required**: Yes (any signed-in user)
 - **Args**: `id: String!`
 - **Response**: `Payment!`
-- **Description**: Users can only access their own payments. Admins can access any.
-- **Possible Errors**: `NOT_FOUND`; `UNAUTHENTICATED` (status 401, not 403) when a `USER` asks for someone else's payment.
+- **Description**: A customer reads only their own payments; staff with `payment.view` read any.
+- **Possible Errors**: `NOT_FOUND`; `UNAUTHENTICATED` (status 401, not 403) when someone without `payment.view` asks for another user's payment.
 
 ---
 
@@ -2617,9 +2612,8 @@ Dispute {
 
 ---
 
-#### `softDeletePayment` / `restorePayment` (ADMIN only)
+#### `softDeletePayment` / `restorePayment` (`payment.manage`)
 - **Type**: Mutation
-- **Roles**: `ADMIN` only (a `SUPER_ADMIN` gets `FORBIDDEN`)
 - **Args**: `id: String!`
 - **Response**: `Payment!`
 - **Note**: There is no `removePayment`. Payment records are financial history and cannot be deleted; `softDeletePayment` only hides one, `restorePayment` un-hides it (it is then returned by `payment`, `payments` and the other payment reads again). `NOT_FOUND` for an unknown ID; `restorePayment` also answers `NOT_FOUND` for a payment that is not soft-deleted.
@@ -3142,7 +3136,7 @@ StockTakeLine {
 
 #### Lots and expiry (P4-C.1)
 
-Opt-in per product with `Product.trackLots` (default `false`; set on `createProduct` / `updateProduct`, permission `product.manage`). An untracked product behaves exactly as before: no lots, `lotId` null.
+Opt-in per product with `Product.trackLots` (default `false`; set on `createProduct` / `updateProduct`, permission `catalog.product.write`). An untracked product behaves exactly as before: no lots, `lotId` null.
 
 - **Lots.** A `Lot` belongs to one variant: `lotNumber` (unique per variant), `expiresAt`, optional `manufacturedAt`. Its units are held per location; for a tracked variant the lots at a location always add up to that location's on-hand stock. Every on-hand change of a tracked variant records its lot (`StockMovement.lotId`), one movement per lot touched.
 - **Receiving** (`restockVariant` with `lot`, `adjustVariantStock` adding with `lot`): lot number plus expiry, in the future. `createProduct` / `createVariant` refuse opening stock (`quantity` > 0) for a tracked product (`BAD_REQUEST`): receive it with `restockVariant`.
@@ -3382,7 +3376,7 @@ interface ReturnRequest {
 
 ---
 
-#### `processPendingRefund` (ADMIN, SUPER_ADMIN)
+#### `processPendingRefund` (`order.refund`; step-up)
 - **Type**: Mutation
 - **Args**: `refundId: ID!`
 - **Response**: `RefundEntity`
@@ -3399,7 +3393,7 @@ interface ReturnRequest {
 
 ---
 
-#### `refunds` (ADMIN, SUPER_ADMIN)
+#### `refunds` (`payment.view`)
 - **Type**: Query
 - **Args**: `status: RefundStatusEnum` (optional)
 - **Response**: `[RefundEntity!]!`, newest first. Use `refunds(status: PENDING)` to find auto-refunds waiting to be sent, and `refunds(status: SENDING)` for refunds Paystack has not reported yet (those without `providerRef` lost the send's answer: settle them with `settleRefund`).
@@ -3494,7 +3488,7 @@ interface ReturnRequest {
 
 ### 2.17 Reviews
 
-> **Privacy:** `Review.user` is a `PublicProfile { displayName }` (first name + last initial, or "Customer"). A review exposes no user id, email, phone, address or order. Separately, `User.email`, `User.emailVerified`, `User.pendingEmail`, `User.phoneNumber`, `User.addresses`, `User.orders` and `Order.user` return a `FORBIDDEN` error unless the caller is that user or an ADMIN/SUPER_ADMIN.
+> **Privacy:** `Review.user` is a `PublicProfile { displayName }` (first name + last initial, or "Customer"). A review exposes no user id, email, phone, address or order. Separately, `User.email`, `User.emailVerified`, `User.pendingEmail`, `User.phoneNumber`, `User.addresses`, `User.orders` and `Order.user` return a `FORBIDDEN` error unless the caller is that user (for `Order.user`, the order's customer) or staff holding `user.view`.
 
 **Rules (P6-V.1).** Only a customer who **received** the product can review it (a *verified purchase*): one of their order lines for the product has a unit in a `DELIVERED` shipment, or the order is `COMPLETED`, and not all of that line's units were refunded. Otherwise `createReview` fails with `FORBIDDEN` + `extensions.reason: "REVIEW_NOT_VERIFIED_PURCHASE"`. One review per customer and product (enforced by the database; a second one, even sent at the same moment, is `CONFLICT` + `reason: "REVIEW_ALREADY_EXISTS"`: edit the existing one). Reviews are **published at once**. Reviews written before this check show `verifiedPurchase: false`. Staff can hide a review (it leaves every public read and the rating; its author still sees it in `userReviews` with `status: HIDDEN`) and publish it again. Only active, `PUBLISHED` products have readable reviews (`NOT_FOUND` otherwise). Writing reviews and reports is rate-limited (10 a minute).
 
@@ -3702,7 +3696,7 @@ New in P10-K.4 (additive, no breaking change). Staff are not alerted of new cust
 
 ### 2.18 Tax
 
-All tax operations: `ADMIN`, `SUPER_ADMIN` only.
+All tax operations need `tax.manage` (Owner, Manager); `createTax`, `updateTax` and `deleteTax` also need step-up (they reprice taxable variants).
 
 Taxes are named, Ghana-wide rates (e.g. VAT, NHIS levy) with no country or region. The sum of the **active** rates is built into the `price` of every variant of a taxable product (`Variant.price = basePrice × (1 + sum)`); creating, updating or deleting a tax reprices all those variants in the same transaction, recording each price that moved in the price history (source `TAX_RATE_CHANGE`, see [Price history](#price-history)), so if the reprice fails the mutation returns an error and neither the tax change, any price nor any history entry is saved. Variants without a `basePrice` (unpriced migrated variants) keep their price; it is never reverse-computed. Prices are rounded to 2 decimal places, half away from zero (basePrice 10.10 at 15% → 11.62), the same way whether the price was set by a variant edit, a product's `isTaxable` change or a tax change. No tax is added at checkout and orders do not show a tax line.
 
@@ -3836,7 +3830,7 @@ A variant is low on stock when its available stock (on hand minus reserved) is a
 
 #### `address`
 - **Type**: Query
-- **Roles**: `USER`, `ADMIN`, `SUPER_ADMIN`
+- **Auth Required**: Yes (any signed-in user)
 - **Args**: `addressId: String!`
 - **Response**: `Address!`
 - **Description**: One of the caller's own addresses. Anyone else's, or an unknown id, gives `NOT_FOUND` with the same message (`Address "<id>" not found`).
@@ -3868,7 +3862,7 @@ A variant is low on stock when its available stock (on hand minus reserved) is a
 
 #### `userAddresses`
 - **Type**: Query
-- **Roles**: `USER`, `ADMIN`, `SUPER_ADMIN`
+- **Auth Required**: Yes (any signed-in user)
 - **Description**: All addresses of the caller, the default first, then newest first.
 - **Response**: `[Address!]!`
 
@@ -3883,16 +3877,16 @@ A variant is low on stock when its available stock (on hand minus reserved) is a
 
 ---
 
-#### `addresses` (ADMIN, SUPER_ADMIN)
+#### `addresses` (`user.view`; without `userId` also `customer.data.export` and step-up)
 - **Type**: Query
-- **Args**: `userId: String` (ADMIN must supply it, otherwise `FORBIDDEN`; SUPER_ADMIN may omit it to get every address)
+- **Args**: `userId: String` (staff with `user.view` must supply it; omitting it lists every address and needs `customer.data.export` (Owner) and step-up, otherwise `FORBIDDEN`)
 - **Response**: `[Address!]!`
 
 ---
 
 #### `createAddress`
 - **Type**: Mutation
-- **Roles**: `USER`, `ADMIN`, `SUPER_ADMIN`
+- **Auth Required**: Yes (any signed-in user)
 - **Args**: `input: CreateAddressInput!`
 - **Response**: `Address!`
 - **Possible Errors**: `BAD_REQUEST` ("You have reached the maximum of 10 saved addresses"), `BAD_USER_INPUT` (a required field missing, or a value outside the formats above).
@@ -3921,7 +3915,7 @@ A variant is low on stock when its available stock (on hand minus reserved) is a
 
 #### `updateAddress`
 - **Type**: Mutation
-- **Roles**: `USER`, `ADMIN`, `SUPER_ADMIN`
+- **Auth Required**: Yes (any signed-in user)
 - **Args**: `addressId: String!`, `input: UpdateAddressInput!` (every `CreateAddressInput` field but `isDefault`, all optional; change the default with `setDefaultAddress`)
 - **Response**: `Address!`
 - **Description**: Changes only the fields sent. `null` on an optional field (`area`, `landmark`, `ghanaPostGps`, `zipCode`, or `latitude` and `longitude` together) clears it. `null` on a required field (`recipientName`, `phone`, `region`, `street`, `city`, `country`) is `BAD_USER_INPUT`.
@@ -3931,7 +3925,7 @@ A variant is low on stock when its available stock (on hand minus reserved) is a
 
 #### `deleteAddress`
 - **Type**: Mutation
-- **Roles**: `USER`, `ADMIN`, `SUPER_ADMIN`
+- **Auth Required**: Yes (any signed-in user)
 - **Args**: `addressId: String!`
 - **Response**: `Address!`. When it was the default, the newest remaining address becomes the default.
 - **Possible Errors**: `NOT_FOUND` (not the caller's address); `CONFLICT` if an order was shipped to it.
@@ -3962,7 +3956,7 @@ A variant is low on stock when its available stock (on hand minus reserved) is a
   areas: ZoneArea[]; // { id, level: REGION | TOWN | AREA, region?: GhanaRegion, town?: string, area?: string } (town/area normalised)
   rateRules: RateRule[]; // { id, zoneId, serviceLevel, baseFee: Money, freeAbove?: Money, weightBands: { fromGrams, fee: Money }[], isActive, createdAt, updatedAt }
   isActive: boolean;
-  codEnabled: boolean; // P3-B.2: cash on delivery may be chosen for deliveries here (setShippingZoneCashOnDelivery, Owner)
+  codEnabled: boolean; // P3-B.2: cash on delivery may be chosen for deliveries here (changed only with setShippingZoneCashOnDelivery: `payment.settings.manage` (Owner) + step-up, not `shipping.manage`)
   fulfilmentLocations: StockLocation[]; // inventory.view, see 2.15
   createdAt: DateTime;
   updatedAt: DateTime;
@@ -4016,6 +4010,14 @@ A variant is low on stock when its available stock (on hand minus reserved) is a
 - **Args**: `id: ID!`
 - **Response**: `ShippingZoneEntity!` (audited)
 - **Description**: Deletes the zone with its areas and rate rules. Existing orders keep their zone, rule and fee snapshot. `CONFLICT` while a free-shipping promotion is limited to the zone.
+
+---
+
+#### `setShippingZoneCashOnDelivery` (`payment.settings.manage`: Owner; step-up)
+- **Type**: Mutation
+- **Args**: `id: ID!`, `enabled: Boolean!`
+- **Response**: `ShippingZoneEntity!` (audited)
+- **Description**: Allows or refuses cash on delivery for deliveries to the zone (`codEnabled`). It is a payment-risk setting, so `shipping.manage` (the Manager) is not enough. Details with the other COD settings in [2.12](#cash-on-delivery-phone-verification-and-risk-gates-p3-b1b2).
 
 ---
 
@@ -4086,13 +4088,13 @@ UpdateRateRuleInput { baseFee?; freeAbove? (null clears it); weightBands? (repla
 
 ---
 
-#### `pickupLocations` (ADMIN, SUPER_ADMIN)
+#### `pickupLocations` (`shipping.manage`)
 - **Type**: Query
 - **Response**: `[PickupLocationEntity!]!`, all locations sorted by name
 
 ---
 
-#### `createPickupLocation` (ADMIN, SUPER_ADMIN)
+#### `createPickupLocation` (`shipping.manage`)
 - **Type**: Mutation
 - **Args**: `input: CreatePickupLocationInput!`
 - **Response**: `PickupLocationEntity!`
@@ -4117,7 +4119,7 @@ UpdateRateRuleInput { baseFee?; freeAbove? (null clears it); weightBands? (repla
 
 ---
 
-#### `updatePickupLocation` (ADMIN, SUPER_ADMIN)
+#### `updatePickupLocation` (`shipping.manage`)
 - **Type**: Mutation
 - **Args**: `id: ID!`, `input: UpdatePickupLocationInput!` (all fields optional; `openingHours` replaces the week; `null` clears `contactPhone`, `instructions`, `ghanaPostGps`, coordinates)
 - **Response**: `PickupLocationEntity!` (audited)
@@ -4125,7 +4127,7 @@ UpdateRateRuleInput { baseFee?; freeAbove? (null clears it); weightBands? (repla
 
 ---
 
-#### `deletePickupLocation` (ADMIN, SUPER_ADMIN)
+#### `deletePickupLocation` (`shipping.manage`)
 - **Type**: Mutation
 - **Args**: `id: ID!`
 - **Response**: `PickupLocationEntity!`
@@ -4168,12 +4170,12 @@ One deployment serves one store. Its settings hold the names, tax registration a
 }
 ```
 
-#### `updateStoreSettings` (SUPER_ADMIN)
+#### `updateStoreSettings` (`store.settings.manage`: Owner)
 - **Type**: Mutation
 - **Args**: `input: UpdateStoreSettingsInput!`
 - **Response**: `StoreSettings!`
 - **Side effects**: writes an audit entry (entity `Store`) with the changed fields (the address as its columns `addressStreet`, `addressArea`, `addressCity`, `addressRegion`, `addressGhanaPostGps`, and `logoUrl`).
-- **Possible Errors**: `BAD_USER_INPUT` (validation), `BAD_REQUEST` + `reason: TIN_REQUIRED` (the update would leave a VAT-registered store without a TIN: `tin: null` while registered, or `vatRegistered: true` with no TIN given or stored), `FORBIDDEN` (`ADMIN` or `USER`).
+- **Possible Errors**: `BAD_USER_INPUT` (validation), `BAD_REQUEST` + `reason: TIN_REQUIRED` (the update would leave a VAT-registered store without a TIN: `tin: null` while registered, or `vatRegistered: true` with no TIN given or stored), `FORBIDDEN` (no `store.settings.manage`).
 
 ```typescript
 {
@@ -4240,7 +4242,7 @@ The Owner can switch store-level features off. While one is off its operations b
 
 ### 2.23 Background jobs
 
-Emails and Paystack webhook processing run in a separate worker process on BullMQ queues, with retries and exponential backoff. A job that fails its last attempt stays in its queue's failed set (kept 30 days) until a super admin retries it. Job data (addresses, tokens) is never returned.
+Emails and Paystack webhook processing run in a separate worker process on BullMQ queues, with retries and exponential backoff. A job that fails its last attempt stays in its queue's failed set (kept 30 days) until staff with `jobs.manage` (Owner) retry it. Job data (addresses, tokens) is never returned.
 
 ```typescript
 enum JobQueue { NOTIFICATIONS, WEBHOOKS, MAINTENANCE }
@@ -4257,14 +4259,14 @@ enum JobQueue { NOTIFICATIONS, WEBHOOKS, MAINTENANCE }
 }
 ```
 
-#### `failedJobs` (SUPER_ADMIN)
+#### `failedJobs` (`jobs.manage`: Owner)
 - **Type**: Query
 - **Args**: `queue: JobQueue!`, `first: Int = 20` (1 to 100)
 - **Response**: `[FailedJob!]!`, newest first
 - **Side effects**: writes an audit entry (entity `FailedJob`, action `VIEW`).
-- **Possible Errors**: `BAD_USER_INPUT` (`first` out of range), `FORBIDDEN` (`ADMIN` or `USER`), `UNAUTHENTICATED`.
+- **Possible Errors**: `BAD_USER_INPUT` (`first` out of range), `FORBIDDEN` (no `jobs.manage`), `UNAUTHENTICATED`.
 
-#### `retryFailedJob` (SUPER_ADMIN)
+#### `retryFailedJob` (`jobs.manage`: Owner)
 - **Type**: Mutation
 - **Args**: `queue: JobQueue!`, `jobId: ID!`
 - **Response**: `FailedJob!`, as it was before the retry
@@ -4287,12 +4289,12 @@ Authorization is permission-based (ADR-0013). **Permissions** are fixed in code;
 
 | Role (key) | Permissions | Two-factor required |
 |---|---|---|
-| Owner (`OWNER`) | Every permission, including any added later | Yes |
-| Manager (`MANAGER`) | Everything the legacy `ADMIN` could do, plus `catalog.price.write`: every permission except `staff.manage`, `store.settings.manage`, `jobs.manage`, `customer.data.export` | Yes |
-| Inventory clerk (`INVENTORY_CLERK`) | `catalog.product.read`, `catalog.product.write`, `catalog.taxonomy.write`, `catalog.media.upload`, `inventory.view`, `inventory.adjust` | No (may opt in) |
-| Cashier (`CASHIER`) | `catalog.product.read`, `order.view`, `order.fulfil`, `payment.view`, `payment.record`, `cod.cash.manage` | No (may opt in) |
-| Support (`SUPPORT`) | `order.view`, `return.manage`, `payment.view`, `user.view`, `review.moderate`, `support.message` | No (may opt in) |
-| Rider (`RIDER`) | `delivery.ride` (P5-C.1: their own assigned deliveries only) | No (may opt in) |
+| Owner (`OWNER`) | Every permission (54 today), including any added later | Yes |
+| Manager (`MANAGER`) | 46: every permission except `staff.manage`, `store.settings.manage`, `store.features.manage`, `payment.settings.manage`, `customer.data.export`, `jobs.manage`, `audit.view` and `delivery.ride` | Yes |
+| Inventory clerk (`INVENTORY_CLERK`) | 14: `catalog.product.read`, `catalog.product.write`, `catalog.taxonomy.write`, `catalog.media.upload`, `catalog.export`, `inventory.view`, `inventory.adjust`, `inventory.import`, `inventory.transfer`, `inventory.alerts`, `purchasing.view`, `purchasing.receive`, `order.view`, `order.fulfil` (no `catalog.price.write`: it cannot set prices) | No (may opt in) |
+| Cashier (`CASHIER`) | 7: `catalog.product.read`, `order.view`, `order.fulfil`, `order.counter_sale`, `payment.view`, `payment.record`, `cod.cash.manage` | No (may opt in) |
+| Support (`SUPPORT`) | 7: `order.view`, `return.manage`, `payment.view`, `user.view`, `review.moderate`, `support.message`, `content.view` | No (may opt in) |
+| Rider (`RIDER`) | 1: `delivery.ride` (P5-C.1: their own assigned deliveries only) | No (may opt in) |
 
 A Pharmacist role comes with its vertical. The Owner can create **custom roles** from the catalogue (`createStaffRole`).
 
@@ -4310,27 +4312,28 @@ A Pharmacist role comes with its vertical. The Owner can create **custom roles**
 
 | Permission | Allows |
 |---|---|
-| `catalog.product.read` | `adminProducts`, `adminProduct`, `variant`, `variants`, `priceChanges`; the `Variant.priceHistory` field; (P10-C.3) the `Product.trackLots`, `trackSerials` and `serialFormat` fields |
-| `catalog.product.write` | `createProduct`, `updateProduct`, `setProductStatus`, `permanentlyDeleteProduct`, `addTagToProduct`, `removeTagFromProduct`, `createVariant`, `updateVariant`, `deleteVariant` |
-| `catalog.price.write` | Setting or changing a price (P10-S.3; held by Owner and Manager, not the Inventory clerk): `createProduct`, `createVariant`, `updateVariant` with `basePrice`, `updateProduct` with `isTaxable`. Price imports stay under `catalog.import` |
-| `catalog.taxonomy.write` | create/update/delete brands, categories, sub-categories, tags and product types (with their attribute definitions); `addProductsToTag`, `removeProductsFromTag` |
+| `catalog.product.read` | `adminProducts`, `adminProduct`, `variant`, `variants`, `priceChanges`; the `Variant.priceHistory` field; (P10-C.3) the `Product.trackLots`, `trackSerials` and `serialFormat` fields; `adminRelatedProducts` (P10-C.5), `searchSynonyms` (P6-S.4) |
+| `catalog.product.write` | `createProduct`, `updateProduct`, `setProductStatus`, `permanentlyDeleteProduct`, `addTagToProduct`, `removeTagFromProduct`, `setRelatedProducts` (P10-C.5), `createVariant`, `updateVariant`, `deleteVariant` |
+| `catalog.price.write` | Setting or changing a price (P10-S.3; held by Owner and Manager, not the Inventory clerk): `createProduct`, `createVariant`, `updateVariant` with `basePrice` (also step-up), `updateProduct` with `isTaxable` (also step-up). Price imports stay under `catalog.import` |
+| `catalog.taxonomy.write` | create/update/delete brands, categories, sub-categories, tags and product types (with their attribute definitions: `addAttributeDefinition`, `updateAttributeDefinition`, `removeAttributeDefinition`; `setProductTypeReturnPolicy`); `addProductsToTag`, `removeProductsFromTag`; `createSearchSynonym`, `updateSearchSynonym`, `deleteSearchSynonym` (P6-S.4) |
 | `catalog.media.upload` | `POST /upload/single-image`, `POST /upload/multiple-images` |
 | `catalog.import` | `POST /imports/products`, `POST /imports/prices` (also step-up), the products/prices templates, `GET /imports/catalog/:id/report`, `catalogImportJobs`, `catalogImportJob`, `applyProductImport`, `applyPriceImport` (also step-up), `cancelCatalogImport` (P8-I; held by Owner and Manager) |
 | `catalog.export` | `GET /exports/products`, `GET /exports/stock` (P8-I; held by Owner, Manager and Inventory clerk) |
 | `inventory.import` | `POST /imports/stock`, `GET /imports/stock/template`, `GET /imports/stock/:id/report`, `stockImportJobs`, `stockImportJob`, `applyStockImport`, `cancelStockImport` (P8-I; held by Owner, Manager and Inventory clerk) |
-| `inventory.view` | `lowStock`, `stockMovements`, `stockLocations`, `stockLocation`, `stockTransfers`, `stockTransfer`, `stockInTransit`, `stockTakes`, `stockTake`, `stockTakeLines` (without expected quantities), `expiringStock`, `variantLots`; the `Variant.onHand`, `Variant.reserved`, `Variant.stockLevels` and (P10-C.3) `Variant.lowStockThreshold` and `Product.totalStock` fields; `ShippingZone.fulfilmentLocations`, `PickupLocation.fulfilmentLocations` |
-| `inventory.adjust` | `restockVariant`, `adjustVariantStock`, `openStockTake`, `recordStockTakeCounts`, `submitStockTake` |
+| `inventory.view` | `lowStock`, `stockMovements`, `stockLocations`, `stockLocation`, `stockTransfers`, `stockTransfer`, `stockInTransit`, `stockTakes`, `stockTake`, `stockTakeLines` (without expected quantities), `expiringStock`, `variantLots`; the `Variant.onHand`, `Variant.reserved`, `Variant.stockLevels` and (P10-C.3) `Variant.lowStockThreshold` and `Product.totalStock` fields; `ShippingZone.fulfilmentLocations`, `PickupLocation.fulfilmentLocations`; `serialUnits` (P4-D.1) |
+| `inventory.adjust` | `restockVariant`, `adjustVariantStock`, `openStockTake`, `recordStockTakeCounts`, `submitStockTake`; `inspectReturn` (with `return.manage`) |
 | `inventory.alerts` | No operation: holders receive the low-stock digest email (P4-B.2; held by Owner, Manager and Inventory clerk) |
 | `inventory.location.manage` | `createStockLocation`, `updateStockLocation`, `deleteStockLocation`, `setShippingZoneFulfilmentLocations`, `setPickupLocationFulfilmentLocations` (P4-A.1; held by Owner and Manager) |
 | `inventory.stocktake.approve` | `approveStockTake`, `cancelStockTake`, `stockTakeVarianceReport`; the `StockTakeLine.expectedAtOpen`, `expectedQuantity` and `variance` fields (P4-B.1; held by Owner and Manager) |
 | `inventory.transfer` | `createStockTransfer`, `dispatchStockTransfer`, `receiveStockTransfer`, `cancelStockTransfer` (P4-A.2; held by Owner, Manager and Inventory clerk) |
-| `inventory.cost.view` | `variantCostHistory`, `setVariantCost` (with `purchasing.manage`); every cost field: `Variant.costPrice`, `StockMovement.unitCost`, purchase-order `unitCost`/`lineCost`/`cost`/`totalCost`/`receivedCost`, cost values in `expiringStock` and `stockTakeVarianceReport` (P4-E.1; held by Owner and Manager). Without it a selected cost field is `null` in `data` and adds one `FORBIDDEN` error per field (per object); the rest of the response resolves |
+| `inventory.cost.view` | `variantCostHistory`, `setVariantCost` (with `purchasing.manage`); every cost field: `Variant.costPrice`, `StockMovement.unitCost`, purchase-order `unitCost`/`lineCost`/`cost`/`totalCost`/`receivedCost`, cost values in `expiringStock` and `stockTakeVarianceReport` (P4-E.1; held by Owner and Manager). Without it a selected cost field is `null` in `data` and adds one `FORBIDDEN` error per field (per object); the rest of the response resolves. With `report.view`: `marginReport`, `inventoryValuation` |
 | `purchasing.view` | `suppliers`, `supplier`, `purchaseOrders`, `purchaseOrder` (P4-E.1; held by Owner, Manager and Inventory clerk) |
 | `purchasing.manage` | `createSupplier`, `updateSupplier`, `deleteSupplier`, `createPurchaseOrder`, `updatePurchaseOrder`, `sendPurchaseOrder`, `cancelPurchaseOrder`, `closePurchaseOrder`, `setVariantCost` (P4-E.1; held by Owner and Manager) |
 | `purchasing.receive` | `receivePurchaseOrder` (P4-E.1; held by Owner, Manager and Inventory clerk) |
-| `order.view` | `getOrders`, `viewOrder`, `flaggedOrders` (P3-E.1), `resendGuestOrderLink` (P10-K.2) |
+| `order.view` | `orders`, `viewOrder`, `orderShipments`, `deliveryBookings`, `serialUnitLookup`, `GET /exports/orders` (and with `customer.data.export` + step-up `GET /exports/orders/with-customers`), `flaggedOrders` (P3-E.1), `resendGuestOrderLink` (P10-K.2) |
 | `order.manage` | `adminCancelOrder`, `deleteOrder`, `clearOrderReviewFlags` (P3-E.1) |
-| `order.fulfil` | `createShipment`, `cancelShipment`, `updateShipmentStatus`, `updateShipping`, `assignShipmentItemSerials`, `unassignShipmentItemSerials`, `riders`, `assignShipmentRider`, `unassignShipmentRider` (P1-O.2, P5-B.1, P5-C.1; held by Owner, Manager, Inventory clerk and Cashier) |
+| `order.fulfil` | `createShipment`, `cancelShipment`, `updateShipmentStatus`, `updateShipping`, `assignShipmentItemSerials`, `unassignShipmentItemSerials`, `riders`, `assignShipmentRider`, `unassignShipmentRider`, `completeDelivery`, `POST /delivery/shipments/:shipmentId/photo` (P1-O.2, P5-B.1, P5-C.1/C.2; held by Owner, Manager, Inventory clerk and Cashier) |
+| `order.counter_sale` | `counterSaleQuote`, `recordCounterSale` (P10-W.1; held by Owner, Manager and Cashier) |
 | `delivery.ride` | `myDeliveries`, `myDelivery`, `startMyDelivery`, `failMyDelivery`, `completeMyDelivery`, `POST /delivery/my-shipments/:shipmentId/photo` (P5-C.1/C.2; held by the Rider role; the Owner holds it but is never assigned deliveries) |
 | `delivery.override` | `completeDelivery` with `overrideReason` (P5-C.2; held by Owner and Manager). `completeDelivery` itself and `POST /delivery/shipments/:shipmentId/photo` need `order.fulfil` |
 | `order.refund` | `refundReturn`, `processPendingRefund`, `refundOrder`, `settleRefund` (P10-P.2) |
@@ -4342,21 +4345,26 @@ A Pharmacist role comes with its vertical. The Owner can create **custom roles**
 | `payment.manage` | `softDeletePayment`, `restorePayment` |
 | `payment.alerts` | No operation: holders are emailed and get a feed entry when a dispute is opened or a cash remittance is short (P10-K.3; held by Owner and Manager) |
 | `payment.dispute.manage` | `recordDispute`, `updateDisputeStatus`, `addDisputeNote` (P3-E.2; held by Owner and Manager) |
+| `payment.settings.manage` | `paymentSettings`, `codRiskSettings`, `codBlacklist`, `velocityLimits`; with step-up `setPaystackConfig`, `removePaystackConfig`, `updatePaymentMethods`, `updateCodRiskSettings`, `addCodBlacklistEntry`, `removeCodBlacklistEntry`, `setShippingZoneCashOnDelivery`, `updateVelocityLimits` (P3-A.2, P3-B.2, P3-E.1; Owner only) |
 | `promotion.manage` | `promotions`, `promotion`, `createPromotion`, `updatePromotion`, `deletePromotion`, `createCouponCode`, `updateCouponCode`, `deleteCouponCode`, `redemptions` (P2-B.1) |
 | `customer.group.manage` | `customerGroups`, `customerGroup` (with `members`), `createCustomerGroup`, `updateCustomerGroup`, `deleteCustomerGroup`, `addCustomerGroupMembers`, `removeCustomerGroupMembers` (P2-B.3; held by Owner and Manager) |
+| `loyalty.manage` | with step-up `adjustLoyaltyPoints`, `updateLoyaltySettings` (P6-L.1; held by Owner and Manager) |
 | `pricelist.manage` | `priceLists`, `priceList` (with `entries`), and with step-up `createPriceList`, `updatePriceList`, `deletePriceList`, `setPriceListEntries`, `removePriceListEntries` (P2-W.1; held by Owner and Manager) |
 | `tax.manage` | `taxes`, `tax`, `createTax`, `updateTax`, `deleteTax` |
-| `shipping.manage` | admin shipping zone, rate rule (with step-up) and pickup location queries and mutations |
-| `review.moderate` | `adminDeleteReview` |
+| `shipping.manage` | admin shipping zone, rate rule (with step-up), delivery slot and closure, and pickup location queries and mutations (`shippingZones`, `shippingZone`, `pickupLocations`, ...); switching cash on delivery per zone (`setShippingZoneCashOnDelivery`) needs `payment.settings.manage` instead |
+| `content.view` | `adminBanners`, `adminCollections`, `adminCollection`, `adminContentPages`, `homepageSections`, `pathRedirects` (P8-C; held by Owner, Manager and Support) |
+| `content.manage` | create/update/delete banners, collections (`setCollectionProducts`), homepage sections, content pages and path redirects (P8-C; held by Owner and Manager) |
+| `review.moderate` | `reportedReviews`, `hideReview`, `unhideReview`, `dismissReviewReports`, `replyToReview` (P6-V.1); `unansweredProductQuestions`, `reportedProductQuestions`, `answerProductQuestion`, `hideProductQuestion`, `unhideProductQuestion`, `dismissProductQuestionReports` (P6-V.2); the `Review.hiddenReason` field (held by Owner, Manager and Support) |
 | `support.message` | `supportThreads`, `supportThread`, `replyToSupportThread`, `closeSupportThread`, `reopenSupportThread`; the `SupportThread.customerId` and `SupportMessage.staffId` fields (P10-K.4; held by Owner, Manager and Support) |
-| `user.view` | `users`, `userById`, `userByEmail`, `userByProviderId`, `addresses(userId)`, other users' protected `User` fields |
-| `user.manage` | `updateUser`, `removeUser`, `archiveUser`, `deArchiveUser` (customer accounts; staff accounts also need `staff.manage`) |
-| `customer.data.export` | `addresses` without `userId` (every customer address) |
+| `user.view` | `users`, `userById`, `userByEmail`, `userByProviderId`, `addresses(userId)`, `customerConsentHistory`, `customerLoyalty`, `customerReferrals`; other users' protected `User` fields and `Order.user` (held by Owner, Manager and Support: a Cashier sees `Order.userId`, `contactName` and `contactPhone` only) |
+| `user.manage` | `updateUser`, `removeUser`, `archiveUser`, `deArchiveUser` (customer accounts; staff accounts also need `staff.manage`), `recordCustomerConsent`, `closeCustomerAccount` (also step-up) |
+| `customer.data.export` | `addresses` without `userId` (every customer address; with `user.view` and step-up), `GET /exports/orders/with-customers` (with `order.view` and step-up) (Owner only) |
 | `staff.view` | `staffRoles`, `staffPermissions`, `staffMembers` |
 | `staff.manage` | `createUser`, `assignStaffRole`, `removeStaffRole`, `createStaffRole`, `updateStaffRole`, `deleteStaffRole` (P10-A.1), managing staff accounts |
 | `report.view` | `salesReport`, `topProducts`, `topCategories`, `conversionReport`, `cohortReport`, `promotionPerformance`, `dashboardSummary`; with `inventory.cost.view`: `marginReport`, `inventoryValuation`; with `jobs.manage`: `rebuildAnalytics` |
 | `store.settings.manage` | `updateStoreSettings`, `POST /store/logo` (P10-A.2) |
-| `jobs.manage` | `failedJobs`, `retryFailedJob`, `devOutbox` (development and test only) |
+| `store.features.manage` | `setStoreFeature` (with step-up; P8-F, Owner only) |
+| `jobs.manage` | `failedJobs`, `retryFailedJob`, `devOutbox` (development and test only); with `report.view`: `rebuildAnalytics` |
 | `audit.view` | `auditLog` (P10-A.1; Owner only, can be given to a custom role) |
 
 Every other operation is public or open to any signed-in user, as its section says.
@@ -4381,7 +4389,7 @@ Every other operation is public or open to any signed-in user, as its section sa
 - **Response**: `[StaffRole!]!` (system roles first) / `[StaffPermission!]!` / `[StaffMember!]!`
 - **Possible Errors**: `FORBIDDEN`, `UNAUTHENTICATED`.
 
-#### `assignStaffRole` (`staff.manage`)
+#### `assignStaffRole` (`staff.manage`; step-up)
 - **Type**: Mutation
 - **Args**: `userId: ID!`, `roleKey: String!`
 - **Response**: `StaffMember!`
@@ -4389,14 +4397,14 @@ Every other operation is public or open to any signed-in user, as its section sa
 - **Side effects**: audit entry (entity `StoreMembership`, entity id = the user id, action `ROLE_ASSIGN`, `details: { from, to }`).
 - **Possible Errors**: `NOT_FOUND` (unknown user or role key), `FORBIDDEN` (escalation rules, last Owner), `UNAUTHENTICATED`.
 
-#### `removeStaffRole` (`staff.manage`)
+#### `removeStaffRole` (`staff.manage`; step-up)
 - **Type**: Mutation
 - **Args**: `userId: ID!`
 - **Response**: `User!` (now a customer, `role: "USER"`)
 - **Side effects**: audit entry (entity `StoreMembership`, action `ROLE_REMOVE`, `details: { from }`).
 - **Possible Errors**: `NOT_FOUND` ("This user has no staff role"), `FORBIDDEN`, `UNAUTHENTICATED`.
 
-#### `createStaffRole` (`staff.manage`)
+#### `createStaffRole` (`staff.manage`; step-up)
 - **Type**: Mutation
 - **Args**: `input: CreateStaffRoleInput!`
 - **Response**: `StaffRole!`
@@ -4413,7 +4421,7 @@ Every other operation is public or open to any signed-in user, as its section sa
 - **Side effects**: audit entry (entity `StaffRole`, action `CREATE`).
 - **Possible Errors**: `BAD_REQUEST` ("Unknown permissions: …"), `CONFLICT` (key taken), `FORBIDDEN` (a permission you do not hold), `BAD_USER_INPUT`.
 
-#### `updateStaffRole` (`staff.manage`)
+#### `updateStaffRole` (`staff.manage`; step-up)
 - **Type**: Mutation
 - **Args**: `key: String!`, `input: UpdateStaffRoleInput!` (`name?`, `permissions?` replaces the list, `mfaRequired?`)
 - **Response**: `StaffRole!`
@@ -4814,7 +4822,7 @@ The endpoint no longer answers `503` when processing fails: the stored event is 
 
 ### `POST /upload/single-image`
 
-**Auth Required**: Yes (Bearer, `ADMIN` or `SUPER_ADMIN`; customers get 403)
+**Auth Required**: Yes (Bearer + `catalog.media.upload`: Owner, Manager, Inventory clerk; others get 403)
 **Rate Limit**: 10 uploads/minute
 **Content-Type**: `multipart/form-data`
 **Field name**: `file`
@@ -4835,7 +4843,7 @@ The endpoint no longer answers `503` when processing fails: the stored event is 
 
 ### `POST /upload/multiple-images`
 
-**Auth Required**: Yes (Bearer, `ADMIN` or `SUPER_ADMIN`)
+**Auth Required**: Yes (Bearer + `catalog.media.upload`)
 **Rate Limit**: 10 uploads/minute
 **Content-Type**: `multipart/form-data`
 **Field name**: `files` (1–3 files)
@@ -5041,15 +5049,15 @@ Password change (`changeUserPassword`), password reset (`resetPassword`), a comp
 
 ### Guards
 
-1. **`AuthenticationGuard`** (global): reads `@Auth()` metadata; default `AuthType.Bearer`, `AuthType.None` makes an operation public.
-2. **`AccessTokenGuard`**: verifies the JWT, loads the user, rejects missing/inactive users with `UNAUTHENTICATED`.
-3. **`RolesGuard`** (global): compares `@Roles()` metadata with `user.role`. A method-level `@Roles` replaces the resolver-level one.
+1. **`AuthenticationGuard`** (global): reads `@Auth()` metadata; default `AuthType.Bearer`, `AuthType.None` makes an operation public, `AuthType.Optional` public but verifying a token when one is sent. Its `AccessTokenGuard` verifies the access token, loads the user and their staff membership (`access`), and rejects missing/inactive users with `UNAUTHENTICATED`.
+2. **`AuthorizationGuard`** (global): enforces `@RequirePermission(...)` (every listed permission; `FORBIDDEN` otherwise), `@CustomerOnly()` (any staff account gets `FORBIDDEN`), `@RequireStepUp()` (`FORBIDDEN` + `reason: STEP_UP_REQUIRED`) and conditional permissions (e.g. `catalog.price.write` when a price is sent). Staff of an `mfaRequired` role get `FORBIDDEN` + `reason: MFA_ENROLLMENT_REQUIRED` on every permission-guarded operation until enrolled.
+3. **`FeatureGuard`** (global): `@RequireFeature(key)` refuses an operation whose store feature is switched off (see store features).
 4. **`GqlThrottlerGuard`** (global): rate limits (see [Platform rules](#platform-rules)).
-5. Field middleware: owner-or-admin fields (`User.email`, `User.emailVerified`, `User.pendingEmail`, `User.phoneNumber`, `User.addresses`, `User.orders`, `Order.user`) return `FORBIDDEN` for other users. Guards do not run on other nested fields.
+5. Field middleware: self-or-`user.view` fields (`User.email`, `User.emailVerified`, `User.pendingEmail`, `User.phoneNumber`, `User.addresses`, `User.orders`, `User.staffRole`, `User.permissions`, `Order.user`) return `FORBIDDEN` for other callers; staff-permission fields (costs, stock quantities, internal notes) return `FORBIDDEN` (or `null` plus an error for cost fields) without their permission. Guards do not run on other nested fields.
 
 ### Roles
 
-There is **no role hierarchy**. Each operation lists the roles it accepts, and a role not in the list gets `FORBIDDEN`. Most admin operations accept both `ADMIN` and `SUPER_ADMIN`; the exceptions are noted per operation (`createUser` is `SUPER_ADMIN` only; `getUserPayment`, `softDeletePayment`, `restorePayment`, `updateSubCategory`, `removeSubCategory` are `ADMIN` only; `cancelOrder`, `createReview`, `updateReview`, `deleteReview`, `verifyPayment`, `getMyPayments` are `USER` only).
+There is **no role hierarchy** and no operation checks the legacy `Role` (`USER`, `ADMIN`, `SUPER_ADMIN`). Each staff operation needs the permissions named in its heading, whatever role grants them; see [2.24](#224-staff-roles-and-permissions) for the system roles. Every policy is snapshotted in the backend's `src/iam/authorization/__snapshots__/auth-matrix.spec.ts.snap`.
 
 ### Sign-in attempt limits
 
@@ -5609,7 +5617,7 @@ query {
 
 ### Filtering Options per Resource
 
-**Products** (`ProductFilterArgs`): `categoryId`, `categoryName`, `subCategoryName`, `subcategoryId`, `status` (admin only), `search`, `createdAfter` (ISO date), `priceMin`, `priceMax`, `brand` (exact name), `brandId`, `productTypeId`, `inStock` (`true` = an active variant a customer can buy now, `false` = none), `tagId`, `tagName`, `attributes` (P6-S.2, AND across keys, OR within one). All filters combine; with `inStock: true` the price bounds and the stock must hold for the same active variant. See [2.3](#23-products).
+**Products** (`ProductFilterArgs`): `categoryId`, `categoryName`, `subCategoryName`, `subcategoryId`, `status` (`adminProducts` only), `search`, `createdAfter` (ISO date), `priceMin`, `priceMax`, `brand` (exact name), `brandId`, `productTypeId`, `inStock` (`true` = an active variant a customer can buy now, `false` = none), `tagId`, `tagName`, `attributes` (P6-S.2, AND across keys, OR within one). All filters combine; with `inStock: true` the price bounds and the stock must hold for the same active variant. See [2.3](#23-products).
 
 **Users** (`UserPaginateArgs`): `email` (partial), `phoneNumber` (exact), `role`, `isActive`, `name` (partial), `createdAfter`.
 
@@ -5621,7 +5629,7 @@ query {
 
 ### Upload Endpoints
 
-Both endpoints are REST (not GraphQL) and accept `ADMIN`/`SUPER_ADMIN` tokens only. Full reference in [Section 3](#post-uploadsingle-image).
+Both endpoints are REST (not GraphQL) and need `catalog.media.upload` (Owner, Manager, Inventory clerk). Full reference in [Section 3](#post-uploadsingle-image).
 
 #### Single Image
 ```http
