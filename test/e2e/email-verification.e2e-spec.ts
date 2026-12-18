@@ -87,7 +87,7 @@ describe('Email verification (e2e)', () => {
       expect(res.body.errors).toBeUndefined();
       expect(res.body.data.verifyEmail).toBe(true);
       expect(await profile(accessToken)).toMatchObject({ email, emailVerified: true });
-      expect(welcomeEmails).toHaveBeenCalledWith(expect.any(String), email, 'verify user');
+      expect(welcomeEmails).toHaveBeenCalledWith(expect.any(String), email, 'Verify User');
     });
 
     it('stores only a hash of the token', async () => {
