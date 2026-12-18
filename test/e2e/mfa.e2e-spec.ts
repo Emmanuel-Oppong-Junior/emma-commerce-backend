@@ -257,7 +257,11 @@ describe('Two-factor authentication and step-up (e2e)', () => {
 
         for (const res of [locked, lockedStepUp]) {
           expect(res.body.errors[0]).toMatchObject({
-            extensions: { code: 'FORBIDDEN', reason: 'TOO_MANY_ATTEMPTS', retryAfterSeconds: expect.any(Number) },
+            extensions: {
+              code: 'TOO_MANY_REQUESTS',
+              reason: 'TOO_MANY_ATTEMPTS',
+              retryAfterSeconds: expect.any(Number),
+            },
           });
         }
         expect(locked.body.errors[0].extensions.retryAfterSeconds).toBeGreaterThan(55 * 60);

@@ -189,7 +189,7 @@ describe('Authentication (e2e)', () => {
       }
       for (const res of [known[5], unknown[5], rightPassword]) {
         expect(res.body.errors[0].extensions).toMatchObject({
-          code: 'FORBIDDEN',
+          code: 'TOO_MANY_REQUESTS',
           reason: 'TOO_MANY_ATTEMPTS',
           retryAfterSeconds: expect.any(Number),
         });

@@ -2,6 +2,7 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  HttpException,
   ImATeapotException,
   InternalServerErrorException,
   NotFoundException,
@@ -35,6 +36,7 @@ describe('classifyError', () => {
     [new ForbiddenException('Not yours'), 403, 'FORBIDDEN', 'Not yours'],
     [new NotFoundException('Product not found'), 404, 'NOT_FOUND', 'Product not found'],
     [new ConflictException('SKU in use'), 409, 'CONFLICT', 'SKU in use'],
+    [new HttpException('Slow down', 429), 429, 'TOO_MANY_REQUESTS', 'Slow down'],
     [new ImATeapotException('teapot'), 418, 'BAD_REQUEST', 'teapot'],
   ])('maps %p to its GraphQL code', (exception, status, code, message) => {
     expect(classifyError(exception)).toEqual({ status, code, message });

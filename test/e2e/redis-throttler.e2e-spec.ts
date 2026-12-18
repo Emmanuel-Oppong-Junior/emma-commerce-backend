@@ -4,11 +4,14 @@ import { Redis } from 'ioredis';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { createTestApp } from '../helpers/app.helper';
+import * as request from 'supertest';
 import { gqlRequest } from '../helpers/graphql.helper';
 import { REDIS_CLIENT } from '../../src/redis/redis.module';
 import { RedisThrottlerStorage, THROTTLE_KEY_PREFIX } from '../../src/commons/throttler/redis-throttler.storage';
 
 const FORGOT_PASSWORD = `mutation ($input: ForgotPasswordInput!) { forgotPassword(input: $input) }`;
+const SIGN_IN = `mutation ($input: SignInInput!) { signIn(input: $input) { accessToken } }`;
+const SIGN_UP = `mutation ($input: SignUpInput!) { signUp(input: $input) { accessToken } }`;
 
 async function deleteThrottleKeys(redis: Redis): Promise<void> {
   const keys = await redis.keys(`${THROTTLE_KEY_PREFIX}:*`);
@@ -108,6 +111,45 @@ describe('Throttle limits shared across API instances (e2e)', () => {
 
     const refused = await send(second);
     expect(refused.body.data?.forgotPassword ?? null).toBeNull();
-    expect(refused.body.errors?.[0]?.message).toMatch(/too many requests/i);
+    expect(refused.body.errors?.[0]?.message).toMatch(/^Too many requests: try again in \d+ seconds$/);
+    expect(refused.body.errors?.[0]?.extensions).toMatchObject({
+      code: 'TOO_MANY_REQUESTS',
+      reason: 'RATE_LIMITED',
+      retryAfterSeconds: expect.any(Number),
+    });
+    expect(refused.body.errors[0].extensions.retryAfterSeconds).toBeGreaterThan(0);
+  });
+
+  it('counts sign-in, sign-up and forgotPassword in separate buckets per IP, 20 sign-ins a minute', async () => {
+    await deleteThrottleKeys(first.get<Redis>(REDIS_CLIENT));
+    const signIn = () =>
+      gqlRequest(first, SIGN_IN, { input: { email: `nobody-${randomUUID()}@example.com`, password: 'Wrong-pass1!' } });
+    for (let i = 0; i < 20; i++) {
+      const res = await signIn();
+      expect(res.body.errors?.[0]?.extensions?.code).toBe('UNAUTHENTICATED');
+    }
+    const refused = await signIn();
+    expect(refused.body.errors?.[0]?.extensions).toMatchObject({ code: 'TOO_MANY_REQUESTS', reason: 'RATE_LIMITED' });
+
+    const signUp = await gqlRequest(first, SIGN_UP, {
+      input: { name: 'Ama', email: `new-${randomUUID()}@example.com`, password: 'Str0ng-Passw0rd!' },
+    });
+    expect(signUp.body.errors).toBeUndefined();
+    const forgot = await gqlRequest(first, FORGOT_PASSWORD, { input: { email: `x-${randomUUID()}@example.com` } });
+    expect(forgot.body.errors).toBeUndefined();
+  });
+
+  it('answers a throttled REST call with 429, Retry-After and the reason', async () => {
+    await deleteThrottleKeys(first.get<Redis>(REDIS_CLIENT));
+    const send = () => request(first.getHttpServer()).post('/payment/guest/initialize').send({});
+    for (let i = 0; i < 5; i++) await send().expect(400);
+
+    const refused = await send().expect(429);
+    expect(Number(refused.headers['retry-after'])).toBeGreaterThan(0);
+    expect(refused.body).toMatchObject({
+      statusCode: 429,
+      reason: 'RATE_LIMITED',
+      retryAfterSeconds: Number(refused.headers['retry-after']),
+    });
   });
 });

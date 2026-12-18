@@ -1,4 +1,3 @@
-import { ForbiddenException } from '@nestjs/common';
 import {
   attemptKey,
   attemptOutcome,
@@ -30,10 +29,10 @@ describe('attempt limits', () => {
     expect(attemptKey(SECOND_FACTOR_ATTEMPTS, 'ama@example.com')).not.toBe(key);
   });
 
-  it('refuses with FORBIDDEN, TOO_MANY_ATTEMPTS and the wait', () => {
+  it('refuses with 429 TOO_MANY_REQUESTS, TOO_MANY_ATTEMPTS and the wait', () => {
     const error = tooManyAttempts(42);
 
-    expect(error).toBeInstanceOf(ForbiddenException);
+    expect(error.getStatus()).toBe(429);
     expect(error.getResponse()).toMatchObject({ extensions: { reason: 'TOO_MANY_ATTEMPTS', retryAfterSeconds: 42 } });
   });
 });

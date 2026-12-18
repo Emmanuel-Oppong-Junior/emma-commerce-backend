@@ -1,6 +1,7 @@
 import { ExecutionContext, Injectable } from '@nestjs/common';
 import { GqlExecutionContext } from '@nestjs/graphql';
-import { ThrottlerGuard } from '@nestjs/throttler';
+import { ThrottlerGuard, ThrottlerLimitDetail } from '@nestjs/throttler';
+import { Refusal, tooManyRequests } from '../refusals';
 
 // Internal metadata key prefixes from @nestjs/throttler (stable across v5/v6)
 const THROTTLER_LIMIT = 'THROTTLER:LIMIT';
@@ -20,6 +21,11 @@ export class GqlThrottlerGuard extends ThrottlerGuard {
     }
     const http = context.switchToHttp();
     return { req: http.getRequest(), res: http.getResponse() };
+  }
+
+  protected throwThrottlingException(_context: ExecutionContext, detail: ThrottlerLimitDetail): Promise<void> {
+    const seconds = Math.max(1, detail.timeToBlockExpire);
+    throw tooManyRequests(Refusal.RATE_LIMITED, `Too many requests: try again in ${seconds} seconds`, seconds);
   }
 
   /**

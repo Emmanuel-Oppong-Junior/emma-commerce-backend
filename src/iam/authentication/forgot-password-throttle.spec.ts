@@ -1,10 +1,12 @@
 import { BadRequestException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import { ThrottlerException, ThrottlerStorageService } from '@nestjs/throttler';
+import { ThrottlerStorageService } from '@nestjs/throttler';
 import { GqlThrottlerGuard } from '../../commons/guards/gql-throttler.guard';
 import { graphqlContext } from '../../../test/helpers/execution-context.helper';
 import { AuthenticationResolver } from './authentication.resolver';
 import { trackForgotPasswordByEmail } from './forgot-password-email.tracker';
+
+const RATE_LIMITED = { status: 429, response: { extensions: { reason: 'RATE_LIMITED' } } };
 
 describe('forgotPassword rate limits', () => {
   let storage: ThrottlerStorageService;
@@ -41,7 +43,7 @@ describe('forgotPassword rate limits', () => {
   it('blocks the fourth request for one email within an hour, whichever IPs it comes from', async () => {
     for (let i = 0; i < 3; i++) await expect(forEmail('ama@test.local')).resolves.toBe(true);
 
-    await expect(forEmail('ama@test.local')).rejects.toThrow(ThrottlerException);
+    await expect(forEmail('ama@test.local')).rejects.toMatchObject(RATE_LIMITED);
   });
 
   it('counts case and whitespace variants as the same email', async () => {
@@ -49,7 +51,7 @@ describe('forgotPassword rate limits', () => {
     await forEmail(' AMA@test.local');
     await forEmail('Ama@Test.Local ');
 
-    await expect(forEmail('ama@test.local')).rejects.toThrow(ThrottlerException);
+    await expect(forEmail('ama@test.local')).rejects.toMatchObject(RATE_LIMITED);
   });
 
   it('limits each email separately', async () => {
@@ -61,7 +63,7 @@ describe('forgotPassword rate limits', () => {
   it('keeps the per-IP limit', async () => {
     for (const email of ['a@test.local', 'b@test.local', 'c@test.local']) await forEmail(email, '10.1.1.1');
 
-    await expect(forEmail('d@test.local', '10.1.1.1')).rejects.toThrow(ThrottlerException);
+    await expect(forEmail('d@test.local', '10.1.1.1')).rejects.toMatchObject(RATE_LIMITED);
   });
 
   it('rejects a request whose email argument is missing', () => {

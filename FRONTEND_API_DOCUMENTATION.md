@@ -115,7 +115,7 @@ feature/
 - Refresh tokens are **rotated** on use — old token is revoked, new pair is issued atomically. Replaying a used refresh token signs the user out everywhere (see [Section 5](#5-authentication--authorization)).
 - A session can be refreshed for at most **30 days** after sign-in; then the user must sign in again.
 - Password reset tokens: 15-minute TTL signed with separate secret (`JWT_RESET_SECRET`).
-- **Sign-in attempts**: at most 5 attempts per email within 15 minutes, whether or not the email has an account; the 6th and later are refused for 15 minutes (`FORBIDDEN`, `reason: "TOO_MANY_ATTEMPTS"`), even with the right password. A successful sign-in clears the count. Counted in Redis (`User.failedLoginAttempts` / `lockedUntil` are no longer used).
+- **Sign-in attempts**: at most 5 attempts per email within 15 minutes, whether or not the email has an account; the 6th and later are refused for 15 minutes (`TOO_MANY_REQUESTS`, `reason: "TOO_MANY_ATTEMPTS"`, `retryAfterSeconds`), even with the right password. A successful sign-in clears the count. Counted in Redis (`User.failedLoginAttempts` / `lockedUntil` are no longer used).
 - **Two-factor authentication (TOTP)**: any user may enrol; Owners and Managers must. Accounts with it complete `signIn` (and social sign-in) with `completeMfaSignIn`. Sensitive staff actions need a verification in the last 10 minutes (`stepUp`). See [2.25](#225-two-factor-authentication-and-step-up).
 
 ### Payment Integration
@@ -170,7 +170,7 @@ Introspection does not count towards the limits and is disabled in production.
 | Scope | Limit |
 |---|---|
 | Every request (GraphQL and REST) | 120 / minute |
-| `signUp`, `signIn`, `signInWithGoogle`, `signInWithFacebook` | 5 / minute |
+| `signUp`, `signIn`, `signInWithGoogle`, `signInWithFacebook` | 20 / minute each (per operation, not shared) |
 | `verifyEmail` | 10 / minute |
 | `forgotPassword` | 3 / hour per IP and 3 / hour per email address |
 | `resetPassword` | 3 / hour |
@@ -180,7 +180,7 @@ Introspection does not count towards the limits and is disabled in production.
 | `POST /upload/*` | 10 / minute |
 | `refreshToken`, `signOut` | exempt from all limits |
 
-Over a limit the request fails with HTTP status 429; in GraphQL that is `extensions.code: "BAD_REQUEST"` with `extensions.status: 429` (see [Section 12](#12-error-handling-standard)).
+Each limit counts per operation: sign-up, sign-in and `forgotPassword` never share a bucket. Over a limit the request fails with `extensions.code: "TOO_MANY_REQUESTS"`, `extensions.reason: "RATE_LIMITED"` and `extensions.retryAfterSeconds` (the whole seconds to wait), message `Too many requests: try again in <n> seconds`; REST answers HTTP **429** with a `Retry-After` header and the same `reason`/`retryAfterSeconds` in the body (P10-E.1; see [Section 12](#12-error-handling-standard)).
 
 **Tokens**: access 1 hour, refresh 24 hours (rotated, session capped at 30 days), password reset 15 minutes. Details in [Section 5](#5-authentication--authorization).
 
@@ -270,7 +270,7 @@ All auth mutations are `@Auth(AuthType.None)` — **no token required** unless n
 
 **Possible Errors**:
 - `UNAUTHENTICATED` — Invalid email or password (also for an email without an account).
-- `FORBIDDEN` with `extensions.reason: "TOO_MANY_ATTEMPTS"` and `extensions.retryAfterSeconds` — the email used up its attempts; wait, or reset the password.
+- `TOO_MANY_REQUESTS` with `extensions.reason: "TOO_MANY_ATTEMPTS"` and `extensions.retryAfterSeconds` — the email used up its attempts; wait, or reset the password.
 - `UNAUTHENTICATED` with `extensions.reason: "ACCOUNT_INACTIVE"` — the password was right but the account is archived: no tokens and no MFA challenge. Only given after a correct password (a wrong one still says "Invalid email or password"). Social sign-in, `refreshToken` and `completeMfaSignIn` answer an archived account the same way.
 - `UNAUTHENTICATED` with `extensions.reason: "MFA_REQUIRED"` and `extensions.mfaChallenge` — the password was right but the account has two-factor authentication: no tokens are issued; finish with `completeMfaSignIn` (see [2.25](#225-two-factor-authentication-and-step-up)). `signInWithGoogle` / `signInWithFacebook` behave the same for such accounts. Accounts without two-factor authentication are unaffected.
 
@@ -1635,7 +1635,7 @@ The flow:
 
 1. `createGuestCart` → `{ guestCartToken, cart }`. The cart expires 30 days after its last use (each call below extends it); an unknown or expired token is `NOT_FOUND` (start a new cart).
 2. `addToGuestCart` / `updateGuestCartItem` / `removeFromGuestCart` / `guestCart` work like the customer cart (same `AddToCartInput`, `UpdateCartItemInput`, stock checks and `CartItem` type).
-3. `requestGuestPhoneVerification(guestCartToken, input: { phone })` texts a 6-digit code (Ghana numbers, stored E.164); `verifyGuestPhone(guestCartToken, input: { code })`. Same codes and limits as `requestPhoneVerification`/`verifyPhone` (10-minute code, 5 wrong entries, 60 s resend cooldown, 5 codes a day per number, 10 per cart): `BAD_REQUEST` with `reason` `OTP_RATE_LIMITED` (`limit`, `retryAfterSeconds`), `OTP_INVALID` (`attemptsRemaining`), `OTP_ATTEMPTS_EXCEEDED`, `OTP_EXPIRED`, `PHONE_REQUIRED` (`verifyGuestPhone` before any code was requested), `PHONE_ALREADY_VERIFIED`. The code is bound to this cart: another cart cannot use it. Requesting a code for a **different** number makes the cart unverified until that number is confirmed.
+3. `requestGuestPhoneVerification(guestCartToken, input: { phone })` texts a 6-digit code (Ghana numbers, stored E.164); `verifyGuestPhone(guestCartToken, input: { code })`. Same codes and limits as `requestPhoneVerification`/`verifyPhone` (10-minute code, 5 wrong entries, 60 s resend cooldown, 5 codes a day per number, 10 per cart): `TOO_MANY_REQUESTS` with `reason` `OTP_RATE_LIMITED` (`limit`, `retryAfterSeconds`); `BAD_REQUEST` with `reason` `OTP_INVALID` (`attemptsRemaining`), `OTP_ATTEMPTS_EXCEEDED`, `OTP_EXPIRED`, `PHONE_REQUIRED` (`verifyGuestPhone` before any code was requested), `PHONE_ALREADY_VERIFIED`. The code is bound to this cart: another cart cannot use it. Requesting a code for a **different** number makes the cart unverified until that number is confirmed.
 4. `guestCheckoutQuote(guestCartToken, input: GuestCheckoutQuoteInput)` prices the cart exactly as `checkoutQuote` does (same `CheckoutQuote` type and `quoteHash`), with the delivery **address itself** (`shippingAddress: CreateAddressInput`, required for `DELIVERY`) instead of `shippingAddressId`. Guests are priced as visitors: no customer-group, first-order or per-customer-limit promotions and no price lists. A coupon whose promotion is limited per customer, to a group or to a first order is `BAD_REQUEST` with `reason: "COUPON_NEEDS_ACCOUNT"`; public coupons work. `cashOnDelivery` is always `{ available: false, reason: GUEST_CHECKOUT, phoneVerified }`.
 5. `createGuestOrder(guestCartToken, input: CreateGuestOrderInput)` places the order (the cart is emptied) and returns `{ orderAccessToken, order: GuestOrder }`. Needs the phone verified (`BAD_REQUEST`, `reason: "GUEST_PHONE_NOT_VERIFIED"`); the verified phone is the order's contact phone. **Online payment only**: `paymentMethod: CASH_ON_DELIVERY` (on the quote or the order) is `BAD_REQUEST` with `reason: "COD_NOT_AVAILABLE"`, `codReason: "GUEST_CHECKOUT"`. Also `CONFLICT` `QUOTE_CHANGED`, the stock, delivery zone and slot errors of `createOrder`, and `FORBIDDEN` `VELOCITY_LIMIT` (counted per phone number and network). Takes the same optional `idempotencyKey` as `createOrder` (P10-O.3, scoped to the guest cart): a repeat returns `{ orderAccessToken, order }` of the order it placed.
 6. Pay with [`POST /payment/guest/initialize`](#post-paymentguestinitialize), then after Paystack's redirect call `verifyGuestPayment(orderAccessToken, reference)` (the `reference` the initialize call returned); a reference of another order is `FORBIDDEN`.
@@ -2523,7 +2523,7 @@ A rule fires when its count in the window, including the order or attempt being 
 **Phone verification (customer, any signed-in user).** The phone verified is the account's `phoneNumber` (set with `updateMyProfile`); verifying records the number and the time, and changing the number clears it (verify again). The SMS (sent from the worker through Hubtel) reads "`123456` is your verification code. It expires in 10 minutes. Never share it with anyone."
 
 - `myPhoneVerification: PhoneVerificationStatus!`: `{ phoneVerified: Boolean!, phoneVerifiedAt: DateTime }`.
-- `requestPhoneVerification: PhoneVerificationRequest!`: texts a new 6-digit code (replacing an earlier one), valid 10 minutes. Returns `{ phoneLast3, expiresInSeconds: 600, resendAfterSeconds: 60 }`. `BAD_REQUEST` with `reason`: `PHONE_REQUIRED` (no number on the profile), `PHONE_ALREADY_VERIFIED`, or `OTP_RATE_LIMITED` with `limit` (`COOLDOWN`: 60 s between codes; `PHONE_DAILY`: 5 codes a day per number, across accounts; `ACCOUNT_DAILY`: 10 a day per account) and `retryAfterSeconds`. In production without SMS credentials it fails with a server error (503).
+- `requestPhoneVerification: PhoneVerificationRequest!`: texts a new 6-digit code (replacing an earlier one), valid 10 minutes. Returns `{ phoneLast3, expiresInSeconds: 600, resendAfterSeconds: 60 }`. `BAD_REQUEST` with `reason`: `PHONE_REQUIRED` (no number on the profile) or `PHONE_ALREADY_VERIFIED`; `TOO_MANY_REQUESTS` with `reason` `OTP_RATE_LIMITED` with `limit` (`COOLDOWN`: 60 s between codes; `PHONE_DAILY`: 5 codes a day per number, across accounts; `ACCOUNT_DAILY`: 10 a day per account) and `retryAfterSeconds`. In production without SMS credentials it fails with a server error (503).
 - `verifyPhone(input: { code: String! }): PhoneVerificationStatus!`: `code` is the 6 digits (`BAD_USER_INPUT` otherwise). `BAD_REQUEST` with `reason`: `OTP_INVALID` (`attemptsRemaining`), `OTP_ATTEMPTS_EXCEEDED` (the 5th wrong code: that code is dead, request a new one) or `OTP_EXPIRED` (no live code, or the number changed since it was sent). Rate limited to 5 calls a minute per client.
 
 **Risk gates.** A cash-on-delivery checkout must pass, in this order: the store offers COD (`NOT_OFFERED`); the account's phone is verified (`PHONE_NOT_VERIFIED`); none of its phones (account, `contactPhone`, address phone) and not the delivery address (GhanaPost GPS code, or street + city) is on the blacklist (`BLOCKED`; the customer is not told which); the delivery zone takes COD (`SHIPPING_ZONE_EXCLUDED`; pickup has no zone gate); the verified phone has fewer open COD orders (placed, confirmed or in fulfilment, under that phone or by the account) than `maxOpenOrdersPerPhone` (`OPEN_ORDER_LIMIT`); `grandTotal` is at most `maxOrderTotal` (`ORDER_TOTAL_ABOVE_CAP`). Each refusal at `createOrder` is counted in `cod_gate_refusals_total{gate}`. A COD order stores the verified phone it was placed under.
@@ -4498,15 +4498,15 @@ User.mfaEnabled: boolean                 // The user themself or user.view
 - **Args**: `input: CompleteMfaSignInInput!` = `{ challenge: string; code: string; guestCartToken?: string }` (code 6-32 chars; `guestCartToken` as on `signIn`, merged once the sign-in completes)
 - **Response**: `AuthEntity!`
 - **Side effects**: using a recovery code writes an audit entry (action `MFA_RECOVERY_CODE_USED`).
-- **Attempt limits**: a challenge takes 3 codes; after that it is void ("Invalid or expired challenge", even for the right code). Wrong codes also count per account, across sign-in and `stepUp`: after 5 within an hour every code is refused for an hour (`FORBIDDEN`, `reason: "TOO_MANY_ATTEMPTS"`, `extensions.retryAfterSeconds`). A right code clears the account's count.
-- **Possible Errors**: `UNAUTHENTICATED` ("Invalid or expired challenge" → start again with `signIn`; "Invalid two-factor code" → ask again), `FORBIDDEN` `TOO_MANY_ATTEMPTS` (wait `retryAfterSeconds`), `BAD_USER_INPUT`.
+- **Attempt limits**: a challenge takes 3 codes; after that it is void ("Invalid or expired challenge", even for the right code). Wrong codes also count per account, across sign-in and `stepUp`: after 5 within an hour every code is refused for an hour (`TOO_MANY_REQUESTS`, `reason: "TOO_MANY_ATTEMPTS"`, `extensions.retryAfterSeconds`). A right code clears the account's count.
+- **Possible Errors**: `UNAUTHENTICATED` ("Invalid or expired challenge" → start again with `signIn`; "Invalid two-factor code" → ask again), `TOO_MANY_REQUESTS` `TOO_MANY_ATTEMPTS` (wait `retryAfterSeconds`), `BAD_USER_INPUT`.
 
 #### `stepUp`
 - **Type**: Mutation · **Auth**: any signed-in user · **Rate Limit**: 5/minute
 - **Args**: `code: String!` (6-digit code or recovery code)
 - **Response**: `StepUpResult!`
 - **Side effects**: audit entry (entity `User`, action `STEP_UP`, `details.method` `totp` or `recovery`).
-- **Possible Errors**: `BAD_REQUEST` ("Invalid two-factor code", "Enrol two-factor authentication first"), `FORBIDDEN` `TOO_MANY_ATTEMPTS` (5 wrong codes within an hour, counted with `completeMfaSignIn`; wait `retryAfterSeconds`), `UNAUTHENTICATED` (token without a session id: sign in again).
+- **Possible Errors**: `BAD_REQUEST` ("Invalid two-factor code", "Enrol two-factor authentication first"), `TOO_MANY_REQUESTS` `TOO_MANY_ATTEMPTS` (5 wrong codes within an hour, counted with `completeMfaSignIn`; wait `retryAfterSeconds`), `UNAUTHENTICATED` (token without a session id: sign in again).
 
 ### 2.26 Product types and attributes
 
@@ -5054,7 +5054,7 @@ There is **no role hierarchy**. Each operation lists the roles it accepts, and a
 ### Sign-in attempt limits
 
 - Every `signIn` counts against its email (a hash of it, in Redis), whether or not the email has an account, so the limit reveals nothing about which emails exist.
-- After 5 attempts within 15 minutes, further attempts (even with the right password) are `FORBIDDEN` with `reason: "TOO_MANY_ATTEMPTS"` and `retryAfterSeconds` until 15 minutes after the 5th.
+- After 5 attempts within 15 minutes, further attempts (even with the right password) are `TOO_MANY_REQUESTS` with `reason: "TOO_MANY_ATTEMPTS"` and `retryAfterSeconds` until 15 minutes after the 5th.
 - A successful sign-in clears the count.
 - Second-factor codes have their own limits (3 per challenge, 5 wrong per account per hour): see `completeMfaSignIn`.
 
@@ -5452,12 +5452,13 @@ GraphQL errors follow the standard Apollo format:
 | `403 ForbiddenException` | `FORBIDDEN` |
 | `404 NotFoundException` | `NOT_FOUND` |
 | `409 ConflictException` | `CONFLICT` |
+| `429` (rate limits, attempt lockouts, SMS code limits) | `TOO_MANY_REQUESTS` (REST: 429 + `Retry-After`) |
 | Validation Pipe failures | `BAD_USER_INPUT` |
 | Duplicate value (Prisma `P2002`) | `CONFLICT` |
 | Record still referenced, e.g. deleting a category that has sub-categories (Prisma `P2003`) | `CONFLICT` |
 | Record not found (Prisma `P2025`) | `NOT_FOUND` |
 | Query too deep (> 8), too many aliases (> 15) or too costly (> 3000), HTTP 400 | `GRAPHQL_VALIDATION_FAILED` |
-| Any other 4xx (e.g. 422 wishlist full, 413, 429 rate limit) | `BAD_REQUEST`, with the real status in `extensions.status` |
+| Any other 4xx (e.g. 422 wishlist full, 413) | `BAD_REQUEST`, with the real status in `extensions.status` |
 | Schema errors: unknown field or argument, wrong type, missing required value (HTTP 400) | `GRAPHQL_VALIDATION_FAILED` / `BAD_USER_INPUT` (Apollo) |
 | A variable that is missing, `null` for a non-null type or of the wrong type (`Variable "$first" of required type "Int!" was not provided.`), HTTP 400 | `BAD_USER_INPUT` (Apollo) |
 | A 503 that names a `reason` (a service the store needs is unusable right now, see below) | `SERVICE_UNAVAILABLE`, with its message and `extensions.reason` |
@@ -5471,7 +5472,8 @@ GraphQL errors follow the standard Apollo format:
 | `UNAUTHENTICATED` | `MFA_REQUIRED` | Password or social sign-in succeeded; second factor needed. `extensions.mfaChallenge` holds the challenge (5 minutes) | Ask for a code, call `completeMfaSignIn` |
 | `FORBIDDEN` | `MFA_ENROLLMENT_REQUIRED` | The staff role requires two-factor authentication and the user has not enrolled | Run the enrolment flow, then retry |
 | `FORBIDDEN` | `STEP_UP_REQUIRED` | Sensitive action without a two-factor verification in the last 10 minutes | Ask for a code, call `stepUp`, retry |
-| `FORBIDDEN` | `TOO_MANY_ATTEMPTS` | Too many sign-in attempts for the email (`signIn`) or wrong two-factor codes for the account (`completeMfaSignIn`, `stepUp`). `extensions.retryAfterSeconds` says how long to wait | Show the wait; do not retry before it ends |
+| `TOO_MANY_REQUESTS` | `RATE_LIMITED` | An operation's rate limit (per IP, see [Platform rules](#platform-rules)). `extensions.retryAfterSeconds` says how long to wait | Show "try again in n s"; retry after the wait |
+| `TOO_MANY_REQUESTS` | `TOO_MANY_ATTEMPTS` | Too many sign-in attempts for the email (`signIn`) or wrong two-factor codes for the account (`completeMfaSignIn`, `stepUp`). `extensions.retryAfterSeconds` says how long to wait | Show the wait; do not retry before it ends |
 | `SERVICE_UNAVAILABLE` | `PAYMENT_PROVIDER_MISCONFIGURED` | Paystack rejected the store's secret key (`POST /payment/initialize`, payment verification, refunds). Nothing was charged or refunded | Tell the customer online payment is unavailable; staff fix the Paystack keys in the payment settings. A refund it hit is `FAILED` and can be sent again |
 | `SERVICE_UNAVAILABLE` | `IMAGE_STORAGE_UNAVAILABLE` | An image upload could not reach the image storage (credentials, rate limit or outage) | Retry later |
 | `SERVICE_UNAVAILABLE` | `SMS_UNAVAILABLE` | Phone verification while SMS is not configured | Offer another payment method |
@@ -5482,15 +5484,17 @@ REST endpoints return the same `reason` field in their JSON error body.
 
 **Breaking changes (error handling)** `[breaking-api]`: a missing or invalid variable value is HTTP **400** `BAD_USER_INPUT` (it was HTTP 500 `INTERNAL_SERVER_ERROR`, because the query cost check failed on it first). Paystack rejecting the store's key is `SERVICE_UNAVAILABLE` (REST: **503**) with `reason: "PAYMENT_PROVIDER_MISCONFIGURED"` (was 502 `INTERNAL_SERVER_ERROR`). A failed image upload is **400** when the image storage refuses the file and **503** `IMAGE_STORAGE_UNAVAILABLE` otherwise (was 500). `SMS_UNAVAILABLE` now reaches the client with its message (it was masked as `INTERNAL_SERVER_ERROR`).
 
+**Breaking changes (P10-E.1, rate limits)** `[breaking-api]`: a rate-limit refusal is `TOO_MANY_REQUESTS` + `reason: "RATE_LIMITED"` + `retryAfterSeconds` (was `BAD_REQUEST` "ThrottlerException: Too Many Requests" with only `extensions.status: 429`); REST adds `Retry-After`. The sign-in/second-factor lockout `TOO_MANY_ATTEMPTS` is `TOO_MANY_REQUESTS` (was `FORBIDDEN`), and the SMS code limit `OTP_RATE_LIMITED` is `TOO_MANY_REQUESTS` (was `BAD_REQUEST`); their `reason`, `retryAfterSeconds` and `limit` are unchanged. `signUp`, `signIn` and the social sign-ins allow 20 a minute per IP each (was 5).
+
 **Query cost:** each field costs 1; a list costs its page size (`first`, or 10 when not given) times the cost of its fields. A page of 50 products with variants and reviews costs about 2,800.
 
 ### Production vs. Development
 
-In **production**: only errors with codes `BAD_USER_INPUT`, `UNAUTHENTICATED`, `FORBIDDEN`, `NOT_FOUND`, `CONFLICT`, `BAD_REQUEST`, `GRAPHQL_VALIDATION_FAILED`, `GRAPHQL_PARSE_FAILED`, `SERVICE_UNAVAILABLE` expose their real message. All other errors return `{ "message": "Internal server error", "extensions": { "code": "INTERNAL_SERVER_ERROR" } }`.
+In **production**: only errors with codes `BAD_USER_INPUT`, `UNAUTHENTICATED`, `FORBIDDEN`, `NOT_FOUND`, `CONFLICT`, `BAD_REQUEST`, `TOO_MANY_REQUESTS`, `GRAPHQL_VALIDATION_FAILED`, `GRAPHQL_PARSE_FAILED`, `SERVICE_UNAVAILABLE` expose their real message. All other errors return `{ "message": "Internal server error", "extensions": { "code": "INTERNAL_SERVER_ERROR" } }`.
 
 Outside production every message is returned unmasked, and Apollo's default may add `extensions.stacktrace` in development; never rely on it.
 
-Switch on `extensions.code`; use `extensions.status` to tell apart the 4xx cases that share `BAD_REQUEST` (e.g. 429 = slow down). Refresh the access token only on `UNAUTHENTICATED`.
+Switch on `extensions.code` and `extensions.reason`. Refresh the access token only on `UNAUTHENTICATED`.
 
 ### Validation Error Format
 
@@ -5532,12 +5536,12 @@ When `class-validator` fails, the error has code `BAD_USER_INPUT`:
 }
 ```
 
-**Locked account**:
+**Rate limited**:
 ```json
 {
   "errors": [{
-    "message": "Account is temporarily locked due to too many failed attempts. Try again in 843 seconds.",
-    "extensions": { "code": "UNAUTHENTICATED", "status": 401 }
+    "message": "Too many requests: try again in 42 seconds",
+    "extensions": { "code": "TOO_MANY_REQUESTS", "reason": "RATE_LIMITED", "retryAfterSeconds": 42, "status": 429 }
   }]
 }
 ```

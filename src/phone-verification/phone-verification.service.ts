@@ -2,6 +2,7 @@ import { BadRequestException, Injectable, NotFoundException, ServiceUnavailableE
 import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../prisma/prisma.service';
 import { LoggerService } from '../commons/logger.service';
+import { tooManyRequests } from '../commons/refusals';
 import { NotificationsService } from '../notifications/notifications.service';
 import { SmsSender } from '../notifications/sms/sms-sender';
 import { parseMfaKey } from '../iam/mfa/mfa-crypto';
@@ -127,10 +128,11 @@ export class PhoneVerificationService {
     const code = generateOtpCode();
     const outcome = await this.store.issue(subject, phone, hashOtp(this.hashKey, subject, phone, code));
     if (!outcome.issued) {
-      throw refusal(
+      throw tooManyRequests(
         Reason.OTP_RATE_LIMITED,
         `Too many verification codes requested; try again in ${outcome.retryAfterSeconds} seconds`,
-        { limit: outcome.limit, retryAfterSeconds: outcome.retryAfterSeconds },
+        outcome.retryAfterSeconds,
+        { limit: outcome.limit },
       );
     }
     await queue(code);

@@ -39,6 +39,9 @@ export class AllExceptionsFilter implements ExceptionFilter {
       'ExceptionFilter',
     );
 
+    if (status === HttpStatus.TOO_MANY_REQUESTS && typeof extensions?.retryAfterSeconds === 'number') {
+      response.setHeader('Retry-After', String(extensions.retryAfterSeconds));
+    }
     response.status(status).json({
       statusCode: status,
       timestamp: new Date().toISOString(),

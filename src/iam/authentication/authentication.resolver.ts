@@ -21,6 +21,10 @@ import { ActiveSession } from './decorators/active-session.decorator';
 import { CompleteMfaSignInInput } from '../mfa/mfa.entities';
 import { MFA_THROTTLE } from '../mfa/mfa.resolver';
 
+// Per IP and operation. Shared networks (offices, campuses, carrier NAT) put many people behind one address, so this
+// stays loose; per-email lockouts (SIGN_IN_ATTEMPTS) are what stop password guessing.
+const ACCOUNT_ENTRY_THROTTLE = { auth: { ttl: 60000, limit: 20 } };
+
 @Auth(AuthType.None)
 @Resolver(() => AuthEntity)
 export class AuthenticationResolver {
@@ -31,7 +35,7 @@ export class AuthenticationResolver {
     private readonly emailVerificationService: EmailVerificationService,
   ) {}
 
-  @Throttle({ auth: { ttl: 60000, limit: 5 } })
+  @Throttle(ACCOUNT_ENTRY_THROTTLE)
   @Mutation(() => AuthEntity, {
     description: 'Register a new user with email and password',
   })
@@ -39,7 +43,7 @@ export class AuthenticationResolver {
     return this.authService.signUp(input);
   }
 
-  @Throttle({ auth: { ttl: 60000, limit: 5 } })
+  @Throttle(ACCOUNT_ENTRY_THROTTLE)
   @Mutation(() => AuthEntity, {
     description: 'Sign in an existing user with email and password',
   })
@@ -77,13 +81,13 @@ export class AuthenticationResolver {
     return this.authService.signOut(input.refreshToken, sessionId);
   }
 
-  @Throttle({ auth: { ttl: 60000, limit: 5 } })
+  @Throttle(ACCOUNT_ENTRY_THROTTLE)
   @Mutation(() => AuthEntity, { description: 'Sign in or register with a Google ID token' })
   signInWithGoogle(@Args('input', { type: () => SocialLoginInput }) input: SocialLoginInput) {
     return this.googleAuthService.authenticate(input.token);
   }
 
-  @Throttle({ auth: { ttl: 60000, limit: 5 } })
+  @Throttle(ACCOUNT_ENTRY_THROTTLE)
   @Mutation(() => AuthEntity, { description: 'Sign in or register with a Facebook access token' })
   signInWithFacebook(@Args('input', { type: () => SocialLoginInput }) input: SocialLoginInput) {
     return this.facebookAuthService.authenticate(input.token);

@@ -12,7 +12,7 @@ import { Role } from '../../users/enums/role.enum';
 import { SignUpInput } from './dto/sign-up.input';
 import { SignInInput } from './dto/sign-in.input';
 import { User } from '../../generated/prisma/client';
-import { ForbiddenException, UnauthorizedException } from '@nestjs/common';
+import { HttpException, UnauthorizedException } from '@nestjs/common';
 import { createHash } from 'crypto';
 import { NotificationsService } from '../../notifications/notifications.service';
 import { LoggerService } from '../../commons/logger.service';
@@ -298,7 +298,8 @@ describe('AuthenticationService', () => {
       const error = await service.signIn({ email: 'x@x.com', password: 'p' }).catch((e: unknown) => e);
 
       expect(mockAttempts.attempt).toHaveBeenCalledWith(SIGN_IN_ATTEMPTS, 'x@x.com');
-      expect((error as ForbiddenException).getResponse()).toMatchObject({
+      expect((error as HttpException).getStatus()).toBe(429);
+      expect((error as HttpException).getResponse()).toMatchObject({
         extensions: { reason: 'TOO_MANY_ATTEMPTS', retryAfterSeconds: 600 },
       });
       expect(usersService.findUserByEmail).not.toHaveBeenCalled();
