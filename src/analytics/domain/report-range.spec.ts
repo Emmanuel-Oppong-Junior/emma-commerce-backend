@@ -1,4 +1,13 @@
-import { bucketStart, dayKey, daysOf, groupByBucket, parseDay, ReportBucket, reportRange } from './report-range';
+import {
+  bucketStart,
+  dayKey,
+  daysOf,
+  groupByBucket,
+  parseDay,
+  RangeRefusal,
+  ReportBucket,
+  reportRange,
+} from './report-range';
 
 const day = (text: string) => parseDay(text)!;
 
@@ -25,11 +34,18 @@ describe('report ranges (P8-A)', () => {
 
   it('refuses a last day before the first, an impossible day and more than 731 days', () => {
     expect(reportRange('2026-02-01', '2026-01-31')).toEqual({
+      reason: RangeRefusal.INVALID_DATE_RANGE,
       problem: 'The last day 2026-01-31 is before the first day 2026-02-01',
     });
-    expect(reportRange('2026-02-30', '2026-03-01')).toEqual({ problem: '"2026-02-30" is not a day (YYYY-MM-DD)' });
+    expect(reportRange('2026-02-30', '2026-03-01')).toEqual({
+      reason: RangeRefusal.INVALID_DAY,
+      problem: '"2026-02-30" is not a day (YYYY-MM-DD)',
+    });
     expect(reportRange('2024-01-01', '2025-12-31')).toEqual({ range: expect.anything() });
-    expect(reportRange('2024-01-01', '2026-01-01')).toEqual({ problem: 'A report covers at most 731 days' });
+    expect(reportRange('2024-01-01', '2026-01-01')).toEqual({
+      reason: RangeRefusal.DATE_RANGE_TOO_LONG,
+      problem: 'A report covers at most 731 days',
+    });
   });
 
   it('starts weeks on Monday and months on the first', () => {

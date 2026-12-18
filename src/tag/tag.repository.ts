@@ -1,6 +1,7 @@
-import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma, Tag } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { conflict, Refusal } from '../commons/refusals';
 
 @Injectable()
 export class TagRepository {
@@ -11,7 +12,7 @@ export class TagRepository {
       return await this.prisma.tag.create({ data: { name } });
     } catch (e) {
       if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') {
-        throw new ConflictException(`Tag name "${name}" is already in use`);
+        throw conflict(Refusal.ALREADY_EXISTS, `Tag name "${name}" is already in use`, { fields: ['name'] });
       }
       throw e;
     }

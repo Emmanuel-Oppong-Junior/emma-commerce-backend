@@ -24,6 +24,7 @@ const isSafeToExpose = (extensions: GraphQLFormattedError['extensions']): boolea
     'NOT_FOUND',
     'CONFLICT',
     'BAD_REQUEST',
+    'TOO_MANY_REQUESTS',
     'GRAPHQL_VALIDATION_FAILED',
     'GRAPHQL_PARSE_FAILED',
     'SERVICE_UNAVAILABLE',

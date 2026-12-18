@@ -1,4 +1,5 @@
-import { BadRequestException, Controller, Post, UploadedFile, UploadedFiles, UseInterceptors } from '@nestjs/common';
+import { badRequest } from './refusals';
+import { Controller, Post, UploadedFile, UploadedFiles, UseInterceptors } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { FileInterceptor, FilesInterceptor } from '@nestjs/platform-express';
 import { CloudinaryService } from './cloudinary.service';
@@ -23,7 +24,7 @@ export class UploadController {
   @UseInterceptors(FilesInterceptor('files', 3, multerOptions))
   async uploadProductImages(@UploadedFiles() images: Express.Multer.File[]) {
     if (!images || images.length === 0) {
-      throw new BadRequestException('No files were uploaded');
+      throw badRequest('FILE_REQUIRED', 'No files were uploaded');
     }
     images.forEach((file) => assertAllowedImage(file.buffer, file.originalname));
     const uploadedFiles = await Promise.all(
@@ -43,7 +44,7 @@ export class UploadController {
   @UseInterceptors(FileInterceptor('file', multerOptions))
   async uploadCategoryImage(@UploadedFile() image: Express.Multer.File) {
     if (!image) {
-      throw new BadRequestException('No file was uploaded');
+      throw badRequest('FILE_REQUIRED', 'No file was uploaded');
     }
     assertAllowedImage(image.buffer, image.originalname);
     const result = await this.cloudinaryService.uploadImage(image, 'ecommerce');

@@ -1,4 +1,5 @@
-import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
+import { conflict, Refusal } from '../../commons/refusals';
 import { PaymentMethod, Prisma, ProofOfDeliveryMethod } from '../../generated/prisma/client';
 import { AuditService } from '../../commons/audit.service';
 import { CloudinaryService } from '../../commons/cloudinary.service';
@@ -86,7 +87,11 @@ export class ProofOfDeliveryService {
       const { order, shipment } = await this.shipments.lockShipment(tx, shipmentId);
       if (actor.asRider && shipment.riderId !== actor.id) throw notFound();
       if (shipment.status !== found.status || shipment.dispatchedAt?.getTime() !== dispatchedAt.getTime()) {
-        throw new ConflictException(`Shipment "${shipmentId}" changed while its delivery was confirmed; reload it`);
+        throw conflict(
+          Refusal.INVALID_STATUS_TRANSITION,
+          `Shipment "${shipmentId}" changed while its delivery was confirmed; reload it`,
+          { status: shipment.status },
+        );
       }
       const riderId = shipment.riderId!;
       const deliveredAt = new Date();

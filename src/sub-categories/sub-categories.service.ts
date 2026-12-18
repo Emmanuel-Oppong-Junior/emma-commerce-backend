@@ -1,9 +1,10 @@
-import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { CreateSubCategoryInput } from './dto/create-sub-category.input';
 import { UpdateSubCategoryInput } from './dto/update-sub-category.input';
 import { SubCategory } from '../generated/prisma/client';
 import { SubCategoriesRepository } from './sub-categories.repository';
 import { SlugsService } from '../seo/slugs.service';
+import { conflict, Refusal } from '../commons/refusals';
 
 @Injectable()
 export class SubCategoriesService {
@@ -23,8 +24,10 @@ export class SubCategoriesService {
 
     const existing = await this.findSubCategoryByNameAndCategory(name, categoryId);
     if (existing) {
-      throw new ConflictException(
+      throw conflict(
+        Refusal.ALREADY_EXISTS,
         `A SubCategory with the name "${name}" already exists in category ID "${categoryId}"`,
+        { fields: ['name', 'categoryId'] },
       );
     }
     await this.slugs.assertAvailable('SUB_CATEGORY', createSubCategoryInput.slug);
@@ -71,8 +74,10 @@ export class SubCategoriesService {
       const categoryId = updateSubCategoryInput.categoryId || current!.categoryId;
       const existing = await this.findSubCategoryByNameAndCategory(updateSubCategoryInput.name, categoryId);
       if (existing && existing.id !== id) {
-        throw new ConflictException(
+        throw conflict(
+          Refusal.ALREADY_EXISTS,
           `A SubCategory with the name "${updateSubCategoryInput.name}" already exists in category ID "${categoryId}"`,
+          { fields: ['name', 'categoryId'] },
         );
       }
     }
@@ -92,7 +97,7 @@ export class SubCategoriesService {
 
     const productCount = await this.subCategoriesRepository.countProducts(id);
     if (productCount > 0) {
-      throw new ConflictException('Cannot delete SubCategory with associated products');
+      throw conflict(Refusal.IN_USE, 'Cannot delete SubCategory with associated products');
     }
 
     return this.subCategoriesRepository.delete(id);

@@ -1,4 +1,5 @@
 import {
+  attributeRefusalDetails,
   AttributeRule,
   checkAttributeRule,
   checkOptionValues,
@@ -47,7 +48,7 @@ describe('checkProductAttributes', () => {
   it('rejects a missing required attribute, including one sent as null', () => {
     expect(checkProductAttributes(phone, {})).toEqual({
       ok: false,
-      problems: [{ key: 'warranty_months', message: 'is required' }],
+      problems: [{ key: 'warranty_months', reason: 'ATTRIBUTE_REQUIRED', message: 'is required' }],
     });
     expect(checkProductAttributes(phone, { warranty_months: null })).toMatchObject({ ok: false });
   });
@@ -58,8 +59,8 @@ describe('checkProductAttributes', () => {
     expect(result).toEqual({
       ok: false,
       problems: [
-        { key: 'colour', message: 'is a variant option; set it on each variant' },
-        { key: 'weight', message: 'is not an attribute of this product type' },
+        { key: 'colour', reason: 'UNKNOWN_ATTRIBUTE', message: 'is a variant option; set it on each variant' },
+        { key: 'weight', reason: 'UNKNOWN_ATTRIBUTE', message: 'is not an attribute of this product type' },
       ],
     });
   });
@@ -71,7 +72,7 @@ describe('checkProductAttributes', () => {
   ])('rejects %s instead of an object', (_label, input) => {
     expect(checkProductAttributes(phone, input)).toEqual({
       ok: false,
-      problems: [{ key: '', message: 'must be an object of key: value' }],
+      problems: [{ key: '', reason: 'INVALID_ATTRIBUTES', message: 'must be an object of key: value' }],
     });
   });
 
@@ -79,14 +80,14 @@ describe('checkProductAttributes', () => {
     const rules = [rule({ key: 'material' }), rule({ key: 'condition', allowedValues: ['New', 'Used'] })];
 
     it.each([
-      [42, 'must be text'],
-      [true, 'must be text'],
-      ['   ', 'must not be blank'],
-      ['x'.repeat(MAX_TEXT_LENGTH + 1), `must be at most ${MAX_TEXT_LENGTH} characters`],
-    ])('rejects %p (%s)', (value, message) => {
+      [42, 'ATTRIBUTE_WRONG_TYPE', 'must be text'],
+      [true, 'ATTRIBUTE_WRONG_TYPE', 'must be text'],
+      ['   ', 'ATTRIBUTE_INVALID_VALUE', 'must not be blank'],
+      ['x'.repeat(MAX_TEXT_LENGTH + 1), 'ATTRIBUTE_INVALID_VALUE', `must be at most ${MAX_TEXT_LENGTH} characters`],
+    ])('rejects %p (%s)', (value, reason, message) => {
       expect(checkProductAttributes(rules, { material: value })).toEqual({
         ok: false,
-        problems: [{ key: 'material', message }],
+        problems: [{ key: 'material', reason, message }],
       });
     });
 
@@ -98,7 +99,7 @@ describe('checkProductAttributes', () => {
       expect(checkProductAttributes(rules, { condition: 'USED' })).toEqual({ ok: true, value: { condition: 'Used' } });
       expect(checkProductAttributes(rules, { condition: 'Broken' })).toEqual({
         ok: false,
-        problems: [{ key: 'condition', message: 'must be one of New, Used' }],
+        problems: [{ key: 'condition', reason: 'ATTRIBUTE_VALUE_NOT_ALLOWED', message: 'must be one of New, Used' }],
       });
     });
 
@@ -135,9 +136,18 @@ describe('checkProductAttributes', () => {
       [{ weight: { value: 2 } }, 'weight', 'must be in g'],
       [{ weight: { value: 2, unit: 'g', note: 'x' } }, 'weight', 'takes only "value" and "unit", not note'],
       [{ pieces: { value: 2, unit: 'g' } }, 'pieces', 'has no unit; send a plain number'],
-      [{ pack: 7 }, 'pack', 'must be one of 6, 12.5'],
     ])('rejects %p', (input, key, message) => {
-      expect(checkProductAttributes(rules, input)).toEqual({ ok: false, problems: [{ key, message }] });
+      expect(checkProductAttributes(rules, input)).toEqual({
+        ok: false,
+        problems: [{ key, reason: 'ATTRIBUTE_WRONG_TYPE', message }],
+      });
+    });
+
+    it('refuses a number outside the allowed values', () => {
+      expect(checkProductAttributes(rules, { pack: 7 })).toEqual({
+        ok: false,
+        problems: [{ key: 'pack', reason: 'ATTRIBUTE_VALUE_NOT_ALLOWED', message: 'must be one of 6, 12.5' }],
+      });
     });
 
     it('compares allowed values numerically', () => {
@@ -160,7 +170,7 @@ describe('checkProductAttributes', () => {
     it.each(['yes', 1, 0, 'TRUE'])('rejects %p', (input) => {
       expect(checkProductAttributes(rules, { organic: input })).toEqual({
         ok: false,
-        problems: [{ key: 'organic', message: 'must be true or false' }],
+        problems: [{ key: 'organic', reason: 'ATTRIBUTE_WRONG_TYPE', message: 'must be true or false' }],
       });
     });
   });
@@ -195,8 +205,12 @@ describe('checkOptionValues', () => {
     expect(checkOptionValues(phone, { colour: 'Red', warranty_months: 12, size: 'M' })).toEqual({
       ok: false,
       problems: [
-        { key: 'warranty_months', message: 'is a product attribute, not a variant option' },
-        { key: 'size', message: 'is not an attribute of this product type' },
+        {
+          key: 'warranty_months',
+          reason: 'UNKNOWN_ATTRIBUTE',
+          message: 'is a product attribute, not a variant option',
+        },
+        { key: 'size', reason: 'UNKNOWN_ATTRIBUTE', message: 'is not an attribute of this product type' },
       ],
     });
   });
@@ -205,8 +219,8 @@ describe('checkOptionValues', () => {
     expect(checkOptionValues(phone, { storage: 512 })).toEqual({
       ok: false,
       problems: [
-        { key: 'storage', message: 'must be one of 64, 128, 256 GB' },
-        { key: 'colour', message: 'is required' },
+        { key: 'storage', reason: 'ATTRIBUTE_VALUE_NOT_ALLOWED', message: 'must be one of 64, 128, 256 GB' },
+        { key: 'colour', reason: 'ATTRIBUTE_REQUIRED', message: 'is required' },
       ],
     });
   });
@@ -214,7 +228,7 @@ describe('checkOptionValues', () => {
   it('refuses "|" in an option value, which the canonical key uses as a separator', () => {
     expect(checkOptionValues(phone, { colour: 'black|white' })).toEqual({
       ok: false,
-      problems: [{ key: 'colour', message: 'must not contain "|"' }],
+      problems: [{ key: 'colour', reason: 'ATTRIBUTE_INVALID_VALUE', message: 'must not contain "|"' }],
     });
   });
 
@@ -275,17 +289,30 @@ describe('checkAttributeRule', () => {
       'variant option values must not contain "|"',
     ],
   ])('reports %o', (definition, message) => {
-    expect(checkAttributeRule(definition)).toEqual([{ key: definition.key, message }]);
+    expect(checkAttributeRule(definition)).toEqual([
+      { key: definition.key, reason: 'INVALID_ATTRIBUTE_DEFINITION', message },
+    ]);
   });
 });
 
+const sizeAndShape = [
+  { key: 'size', reason: 'ATTRIBUTE_VALUE_NOT_ALLOWED', message: 'must be one of S, M' },
+  { key: '', reason: 'INVALID_ATTRIBUTES', message: 'must be an object of key: value' },
+] as const;
+
 describe('describeProblems', () => {
   it('joins problems into one line, keyless ones as they are', () => {
-    expect(
-      describeProblems([
-        { key: 'size', message: 'must be one of S, M' },
-        { key: '', message: 'must be an object of key: value' },
-      ]),
-    ).toBe('size must be one of S, M; must be an object of key: value');
+    expect(describeProblems(sizeAndShape)).toBe('size must be one of S, M; must be an object of key: value');
+  });
+});
+
+describe('attributeRefusalDetails', () => {
+  it('lists each problem with its attribute key, reason and message', () => {
+    expect(attributeRefusalDetails(sizeAndShape)).toEqual({
+      problems: [
+        { attribute: 'size', reason: 'ATTRIBUTE_VALUE_NOT_ALLOWED', message: 'must be one of S, M' },
+        { attribute: '', reason: 'INVALID_ATTRIBUTES', message: 'must be an object of key: value' },
+      ],
+    });
   });
 });

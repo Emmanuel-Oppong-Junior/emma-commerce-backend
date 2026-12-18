@@ -1,4 +1,4 @@
-import { BadRequestException } from '@nestjs/common';
+import { badRequest } from '../../commons/refusals';
 import { Prisma } from '../../generated/prisma/client';
 
 /** One rider's figures for the range, as the report query aggregates them. */
@@ -35,7 +35,7 @@ export interface RiderCashReport {
 
 export function assertReportRange(from: Date, to: Date): void {
   if (from.getTime() >= to.getTime()) {
-    throw new BadRequestException(`from (${from.toISOString()}) must be before to (${to.toISOString()})`);
+    throw badRequest('INVALID_DATE_RANGE', `from (${from.toISOString()}) must be before to (${to.toISOString()})`);
   }
 }
 

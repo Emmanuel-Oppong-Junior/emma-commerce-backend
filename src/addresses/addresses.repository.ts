@@ -1,4 +1,5 @@
-import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
+import { conflict, Refusal } from '../commons/refusals';
 import { Address, Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 
@@ -20,7 +21,7 @@ export class AddressesRepository {
       });
     } catch (e) {
       if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') {
-        throw new ConflictException('Address already exists');
+        throw conflict(Refusal.ALREADY_EXISTS, 'Address already exists');
       }
       throw e;
     }

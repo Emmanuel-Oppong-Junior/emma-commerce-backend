@@ -7,7 +7,6 @@ import {
   ConflictException,
   ForbiddenException,
   NotFoundException,
-  UnauthorizedException,
 } from '@nestjs/common';
 import { CreatePaymentDto } from './dto/create-payment.dto';
 import { PaymentStatus, Prisma } from '../generated/prisma/client';
@@ -216,12 +215,10 @@ describe('PaymentService', () => {
       expect(paymentRepository.openAttempt).not.toHaveBeenCalled();
     });
 
-    it('throws ForbiddenException if the order does not belong to the user', async () => {
+    it('answers NOT_FOUND if the order does not belong to the user', async () => {
       mockPaymentRepository.findOrderWithUser.mockResolvedValue({ ...order, userId: 'otherUser' });
 
-      await expect(service.initiatePayment(userId, createPaymentDto)).rejects.toThrow(
-        new ForbiddenException('Order does not belong to you'),
-      );
+      await expect(service.initiatePayment(userId, createPaymentDto)).rejects.toThrow(NotFoundException);
       expect(paymentRepository.openAttempt).not.toHaveBeenCalled();
     });
 
@@ -499,10 +496,15 @@ describe('PaymentService', () => {
       );
     });
 
-    it('refuses a reference that belongs to another user', async () => {
+    it('answers a reference that belongs to another user like an unknown one', async () => {
       mockPaymentRepository.findOrderById.mockResolvedValue({ id: 'order1', userId: 'someone-else' });
 
-      await expect(service.verifyPaymentAsUser(reference, 'user1')).rejects.toThrow(ForbiddenException);
+      await expect(service.verifyPaymentAsUser(reference, 'user1')).rejects.toThrow(
+        new NotFoundException(`Payment with reference "${reference}" not found`),
+      );
+      await expect(service.verifyPaymentAsUser(reference, 'user1')).rejects.toMatchObject({
+        response: { extensions: { reason: 'PAYMENT_NOT_FOUND' } },
+      });
       expect(mockPaystack.verifyTransaction).not.toHaveBeenCalled();
     });
   });
@@ -536,11 +538,16 @@ describe('PaymentService', () => {
       expect(paymentRepository.findOrderById).not.toHaveBeenCalled();
     });
 
-    it("should throw UnauthorizedException if user tries to access another user's payment", async () => {
+    it("answers another user's payment like a missing one (NOT_FOUND, same message)", async () => {
       mockPaymentRepository.findById.mockResolvedValue(payment);
       mockPaymentRepository.findOrderById.mockResolvedValue({ id: 'order1', userId: 'other-user' });
 
-      await expect(service.getPayment(paymentId, 'user1', false)).rejects.toThrow(UnauthorizedException);
+      await expect(service.getPayment(paymentId, 'user1', false)).rejects.toThrow(
+        new NotFoundException(`Payment "${paymentId}" not found`),
+      );
+      await expect(service.getPayment(paymentId, 'user1', false)).rejects.toMatchObject({
+        response: { extensions: { reason: 'PAYMENT_NOT_FOUND' } },
+      });
     });
 
     it('should throw NotFoundException if payment not found', async () => {

@@ -1,7 +1,8 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma, StockAdjustmentReason, StockTake, StockTakeStatus } from '../../generated/prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../../commons/audit.service';
+import { badRequest, conflict, Refusal } from '../../commons/refusals';
 import { StockLedgerRepository } from '../stock-ledger.repository';
 import { StockLedgerService } from '../stock-ledger.service';
 import { LotsService } from '../lots/lots.service';
@@ -58,7 +59,7 @@ export class StockTakeService {
    */
   async open(input: OpenStockTakeInput, actorId: string): Promise<StockTake> {
     if (input.categoryId && input.variantIds) {
-      throw new BadRequestException('Count either a category or a list of variants, not both');
+      throw badRequest('INVALID_STOCK_TAKE_SCOPE', 'Count either a category or a list of variants, not both');
     }
     const variantIds = input.variantIds && [...new Set(input.variantIds)];
     return this.prisma.$transaction(async (tx) => {
@@ -79,7 +80,7 @@ export class StockTakeService {
         if (missing.length > 0) throw new NotFoundException(`Variants not found: ${missing.join(', ')}`);
       }
       const lines = await this.repository.expectedStock(tx, locationId, { categoryId: input.categoryId, variantIds });
-      if (lines.length === 0) throw new BadRequestException('There are no variants to count in this scope');
+      if (lines.length === 0) throw badRequest('NOTHING_TO_COUNT', 'There are no variants to count in this scope');
       const stockTake = await this.repository.create(
         tx,
         { locationId, categoryId: input.categoryId, note: input.note?.trim() || undefined, openedById: actorId },
@@ -113,17 +114,25 @@ export class StockTakeService {
   async recordCounts(input: RecordStockTakeCountsInput, actorId: string): Promise<StockTakeLineView[]> {
     const variantIds = input.counts.map((count) => count.variantId);
     const duplicate = variantIds.find((id, index) => variantIds.indexOf(id) !== index);
-    if (duplicate) throw new BadRequestException(`Variant "${duplicate}" is counted twice`);
+    if (duplicate) {
+      throw badRequest('DUPLICATE_VARIANT', `Variant "${duplicate}" is counted twice`, { variantId: duplicate });
+    }
     await this.prisma.$transaction(async (tx) => {
       const session = await this.repository.lockSession(tx, input.stockTakeId, 'share');
       if (!session) throw this.notFound(input.stockTakeId);
       if (session.status !== StockTakeStatus.OPEN) {
-        throw new ConflictException(`Stock-take "${input.stockTakeId}" is ${session.status}: counts are closed`);
+        throw conflict(
+          Refusal.INVALID_STATUS_TRANSITION,
+          `Stock-take "${input.stockTakeId}" is ${session.status}: counts are closed`,
+          { status: session.status },
+        );
       }
       const inSession = new Set(await this.repository.findLineVariantIds(tx, input.stockTakeId, variantIds));
       const outside = variantIds.filter((id) => !inSession.has(id));
       if (outside.length > 0) {
-        throw new BadRequestException(`Not in this stock-take: ${outside.join(', ')}`);
+        throw badRequest('VARIANT_NOT_IN_STOCK_TAKE', `Not in this stock-take: ${outside.join(', ')}`, {
+          variantIds: outside,
+        });
       }
       const expected = new Map(
         (await this.repository.expectedStock(tx, session.locationId, { variantIds })).map((row) => [
@@ -171,7 +180,7 @@ export class StockTakeService {
       if (!session) throw this.notFound(id);
       assertStockTakeTransition(id, session.status, StockTakeStatus.SUBMITTED);
       const counted = await this.repository.countedLines(tx, id);
-      if (counted.length === 0) throw new BadRequestException('Count at least one variant before submitting');
+      if (counted.length === 0) throw badRequest('NOTHING_COUNTED', 'Count at least one variant before submitting');
       await this.move(tx, id, StockTakeStatus.SUBMITTED, { submittedById: actorId, submittedAt: new Date() });
       await this.auditStatus(tx, id, actorId, session.status, StockTakeStatus.SUBMITTED, {
         countedLines: counted.length,
@@ -274,7 +283,7 @@ export class StockTakeService {
       assertStockTakeTransition(id, session.status, StockTakeStatus.CANCELLED);
       const why = reason?.trim() || null;
       if (why && why.length > MAX_REASON_LENGTH) {
-        throw new BadRequestException(`The reason is limited to ${MAX_REASON_LENGTH} characters`);
+        throw badRequest('REASON_TOO_LONG', `The reason is limited to ${MAX_REASON_LENGTH} characters`);
       }
       await this.move(tx, id, StockTakeStatus.CANCELLED, {
         cancelledById: actorId,

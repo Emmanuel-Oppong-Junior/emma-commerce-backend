@@ -117,7 +117,7 @@ describe('Two-factor authentication and step-up (e2e)', () => {
 
       expect(own.body.data.userProfile).toEqual({ email: 'user@example.com', mfaEnabled: false });
       expect(staffOnly.body.errors[0].extensions).toMatchObject({ code: 'FORBIDDEN' });
-      expect(staffOnly.body.errors[0].extensions.reason).toBeUndefined();
+      expect(staffOnly.body.errors[0].extensions.reason).toBe('MISSING_PERMISSION');
     });
   });
 
@@ -199,7 +199,7 @@ describe('Two-factor authentication and step-up (e2e)', () => {
 
       expect(wrong.body.errors[0]).toMatchObject({
         message: 'Invalid two-factor code',
-        extensions: { code: 'UNAUTHENTICATED' },
+        extensions: { code: 'BAD_REQUEST', reason: 'INVALID_MFA_CODE' },
       });
       expect(first.body.errors).toBeUndefined();
       expect(replay.body.errors[0].message).toBe('Invalid two-factor code');
@@ -257,7 +257,11 @@ describe('Two-factor authentication and step-up (e2e)', () => {
 
         for (const res of [locked, lockedStepUp]) {
           expect(res.body.errors[0]).toMatchObject({
-            extensions: { code: 'FORBIDDEN', reason: 'TOO_MANY_ATTEMPTS', retryAfterSeconds: expect.any(Number) },
+            extensions: {
+              code: 'TOO_MANY_REQUESTS',
+              reason: 'TOO_MANY_ATTEMPTS',
+              retryAfterSeconds: expect.any(Number),
+            },
           });
         }
         expect(locked.body.errors[0].extensions.retryAfterSeconds).toBeGreaterThan(55 * 60);

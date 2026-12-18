@@ -1,4 +1,4 @@
-import { ConflictException } from '@nestjs/common';
+import { conflict, Refusal } from '../../commons/refusals';
 import { DisputeStatus } from '../../generated/prisma/client';
 
 /*
@@ -30,6 +30,6 @@ export function isDisputeResolved(status: DisputeStatus): boolean {
 
 export function assertDisputeTransition(from: DisputeStatus, to: DisputeStatus): void {
   if (!canDisputeTransition(from, to)) {
-    throw new ConflictException(`A dispute cannot move from ${from} to ${to}`);
+    throw conflict(Refusal.INVALID_STATUS_TRANSITION, `A dispute cannot move from ${from} to ${to}`, { status: from });
   }
 }

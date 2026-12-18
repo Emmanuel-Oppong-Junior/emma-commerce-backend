@@ -84,18 +84,29 @@ describe('AuthorizationGuard', () => {
       await expect(guard.canActivate(context)).resolves.toBe(true);
     });
 
-    it('denies a user missing one of the required permissions', async () => {
+    it('denies a user missing one of the required permissions, naming the missing ones', async () => {
       const request = { user: enrolled, access: cashier };
       const context = buildContext(request, AdminController.prototype.adminOnly, AdminController);
 
-      await expect(guard.canActivate(context)).resolves.toBe(false);
+      const error = await guard.canActivate(context).catch((e: unknown) => e);
+
+      expect(forbiddenReason(error)).toBe('MISSING_PERMISSION');
+      expect((error as ForbiddenException).getResponse()).toMatchObject({
+        message: 'This needs the order.manage permission',
+        extensions: { permissions: ['order.manage'] },
+      });
     });
 
     it('denies a customer', async () => {
       const request = { user: notEnrolled, access: CUSTOMER_ACCESS };
       const context = buildContext(request, AdminController.prototype.adminOnly, AdminController);
 
-      await expect(guard.canActivate(context)).resolves.toBe(false);
+      const error = await guard.canActivate(context).catch((e: unknown) => e);
+
+      expect(forbiddenReason(error)).toBe('MISSING_PERMISSION');
+      expect((error as ForbiddenException).getResponse()).toMatchObject({
+        extensions: { permissions: ['order.view', 'order.manage'] },
+      });
     });
 
     it('denies an anonymous request to a permission-guarded handler', async () => {
@@ -117,7 +128,7 @@ describe('AuthorizationGuard', () => {
       );
 
       await expect(guard.canActivate(allowed)).resolves.toBe(true);
-      await expect(guard.canActivate(denied)).resolves.toBe(false);
+      await expect(guard.canActivate(denied)).rejects.toThrow(ForbiddenException);
     });
 
     it('lets a customer use a customer-only handler and refuses staff', async () => {
@@ -133,7 +144,7 @@ describe('AuthorizationGuard', () => {
       );
 
       await expect(guard.canActivate(customer)).resolves.toBe(true);
-      await expect(guard.canActivate(staff)).rejects.toThrow(ForbiddenException);
+      expect(forbiddenReason(await guard.canActivate(staff).catch((e: unknown) => e))).toBe('STAFF_ACCOUNT');
     });
 
     it('refuses staff whose role requires MFA until they enrol, with reason MFA_ENROLLMENT_REQUIRED', async () => {
@@ -194,7 +205,10 @@ describe('AuthorizationGuard', () => {
           AdminController,
         );
 
-        await expect(guard.canActivate(context)).resolves.toBe(false);
+        const error = await guard.canActivate(context).catch((e: unknown) => e);
+
+        expect(forbiddenReason(error)).toBe('MISSING_PERMISSION');
+        expect(stepUpStore.lastVerifiedAt).not.toHaveBeenCalled();
       });
     });
   });
@@ -231,8 +245,11 @@ describe('AuthorizationGuard', () => {
     it('needs the extra permission only when the condition matches, and names it', async () => {
       const error = await guard.canActivate(context(clerk, { price: '1.00' })).catch((e: unknown) => e);
 
-      expect(error).toBeInstanceOf(ForbiddenException);
-      expect((error as ForbiddenException).message).toMatch(/catalog\.price\.write/);
+      expect(forbiddenReason(error)).toBe('MISSING_PERMISSION');
+      expect((error as ForbiddenException).getResponse()).toMatchObject({
+        message: 'This needs the catalog.price.write permission (price is set)',
+        extensions: { permissions: ['catalog.price.write'] },
+      });
       await expect(guard.canActivate(context(clerk, { name: 'Renamed' }))).resolves.toBe(true);
       await expect(guard.canActivate(context(pricer, { price: '1.00' }))).resolves.toBe(true);
     });

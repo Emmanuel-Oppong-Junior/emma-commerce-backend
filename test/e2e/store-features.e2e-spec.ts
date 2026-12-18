@@ -228,6 +228,6 @@ describe('Store features (P8-F, e2e)', () => {
     await redis.set(FEATURES_CACHE_KEY, JSON.stringify({ WISHLIST: false }), 'PX', 60_000);
     expect(errorOf(await gql(add))?.reason).toBe('FEATURE_DISABLED');
     await switchFeature('WISHLIST', true);
-    expect(errorOf(await gql(add))?.reason).toBeUndefined();
+    expect(errorOf(await gql(add))?.reason).toBe('ALREADY_IN_WISHLIST');
   });
 });

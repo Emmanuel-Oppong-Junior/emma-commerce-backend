@@ -1,4 +1,5 @@
-import { BadRequestException, Controller, Post, UploadedFile, UseInterceptors } from '@nestjs/common';
+import { Controller, Post, UploadedFile, UseInterceptors } from '@nestjs/common';
+import { badRequest } from '../commons/refusals';
 import { Throttle } from '@nestjs/throttler';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { memoryStorage } from 'multer';
@@ -31,7 +32,7 @@ export class StoreLogoController {
     @ActiveUser('id') actorId: string,
     @UploadedFile() file: Express.Multer.File | undefined,
   ): Promise<{ logoUrl: string }> {
-    if (!file) throw new BadRequestException('No file was uploaded (field "file")');
+    if (!file) throw badRequest('FILE_REQUIRED', 'No file was uploaded (field "file")');
     assertAllowedImage(file.buffer, file.originalname);
     const result = (await this.cloudinary.uploadImage(file, STORE_LOGO_FOLDER)) as Record<string, unknown>;
     const logoUrl = String(result['secure_url']);

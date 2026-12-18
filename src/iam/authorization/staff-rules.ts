@@ -1,7 +1,10 @@
-import { ForbiddenException } from '@nestjs/common';
+import { forbidden, Refusal } from '../../commons/refusals';
 import { Role } from '../../generated/prisma/client';
 import { OWNER_ROLE_KEY } from './permissions';
 import { effectivePermissions, StaffAccess, StaffRoleGrant } from './staff-access';
+
+/** Only an Owner may act on an Owner account or grant the Owner role. */
+export const OWNER_ONLY = 'OWNER_ONLY';
 
 type RoleShape = Pick<StaffRoleGrant, 'key' | 'permissions'>;
 
@@ -16,15 +19,21 @@ function missingPermissions(actor: StaffAccess, permissions: readonly string[]):
 export function assertMayManageStaff(actor: StaffAccess, target: RoleShape | null | undefined, action: string): void {
   if (!target) return;
   if (!actor.permissions.has('staff.manage')) {
-    throw new ForbiddenException(`Staff accounts can only be ${action} by someone with the staff.manage permission`);
+    throw forbidden(
+      Refusal.MISSING_PERMISSION,
+      `Staff accounts can only be ${action} by someone with the staff.manage permission`,
+      { permissions: ['staff.manage'] },
+    );
   }
   if (target.key === OWNER_ROLE_KEY && actor.roleKey !== OWNER_ROLE_KEY) {
-    throw new ForbiddenException(`Owner accounts can only be ${action} by an Owner`);
+    throw forbidden(OWNER_ONLY, `Owner accounts can only be ${action} by an Owner`);
   }
   const missing = missingPermissions(actor, effectivePermissions(target));
   if (missing.length > 0) {
-    throw new ForbiddenException(
+    throw forbidden(
+      Refusal.MISSING_PERMISSION,
       `Staff with permissions you do not hold cannot be ${action} by you: ${missing.join(', ')}`,
+      { permissions: missing },
     );
   }
 }
@@ -32,10 +41,12 @@ export function assertMayManageStaff(actor: StaffAccess, target: RoleShape | nul
 /** No privilege escalation: the actor may only grant a role whose permissions they all hold, and only an Owner grants Owner. */
 export function assertMayGrantRole(actor: StaffAccess, role: RoleShape): void {
   if (!actor.permissions.has('staff.manage')) {
-    throw new ForbiddenException('Assigning staff roles needs the staff.manage permission');
+    throw forbidden(Refusal.MISSING_PERMISSION, 'Assigning staff roles needs the staff.manage permission', {
+      permissions: ['staff.manage'],
+    });
   }
   if (role.key === OWNER_ROLE_KEY && actor.roleKey !== OWNER_ROLE_KEY) {
-    throw new ForbiddenException('Only an Owner can assign the Owner role');
+    throw forbidden(OWNER_ONLY, 'Only an Owner can assign the Owner role');
   }
   assertHoldsPermissions(actor, effectivePermissions(role), `assign the ${role.key} role`);
 }
@@ -44,7 +55,9 @@ export function assertMayGrantRole(actor: StaffAccess, role: RoleShape): void {
 export function assertHoldsPermissions(actor: StaffAccess, permissions: readonly string[], action: string): void {
   const missing = missingPermissions(actor, permissions);
   if (missing.length > 0) {
-    throw new ForbiddenException(`You cannot ${action}: you do not hold ${missing.join(', ')}`);
+    throw forbidden(Refusal.MISSING_PERMISSION, `You cannot ${action}: you do not hold ${missing.join(', ')}`, {
+      permissions: missing,
+    });
   }
 }
 

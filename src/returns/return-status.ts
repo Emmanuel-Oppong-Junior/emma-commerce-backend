@@ -1,4 +1,4 @@
-import { ConflictException } from '@nestjs/common';
+import { conflict, Refusal } from '../commons/refusals';
 import { ReturnStatus } from '../generated/prisma/client';
 
 const R = ReturnStatus;
@@ -42,6 +42,10 @@ export function isReturnFinal(status: ReturnStatus): boolean {
 /** CONFLICT when the return is not in a status that may move to `to`. */
 export function assertReturnTransition(returnRequestId: string, from: ReturnStatus, to: ReturnStatus): void {
   if (!canReturnTransition(from, to)) {
-    throw new ConflictException(`Return request "${returnRequestId}" is ${from} and cannot move to ${to}`);
+    throw conflict(
+      Refusal.INVALID_STATUS_TRANSITION,
+      `Return request "${returnRequestId}" is ${from} and cannot move to ${to}`,
+      { status: from },
+    );
   }
 }

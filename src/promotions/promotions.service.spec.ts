@@ -297,6 +297,58 @@ describe('PromotionsService', () => {
         new BadRequestException('You have already used this coupon'),
       );
     });
+
+    it('trims a code pasted with spaces before looking it up', async () => {
+      await service.validateCouponCode('  console50 ', 'user1');
+
+      expect(repository.findCouponCode).toHaveBeenCalledWith('CONSOLE50', undefined);
+    });
+
+    it('names the refusal in extensions.reason', async () => {
+      const refusal = (promise: Promise<unknown>) =>
+        promise.then(
+          () => null,
+          (error: { getStatus(): number; getResponse(): unknown }) => ({
+            status: error.getStatus(),
+            body: error.getResponse(),
+          }),
+        );
+      const past = new Date('2020-01-01T00:00:00.000Z');
+
+      repository.findCouponCode.mockResolvedValueOnce(null);
+      expect(await refusal(service.validateCouponCode(' nope ', 'user1'))).toEqual({
+        status: 404,
+        body: { message: 'Coupon code "nope" not found', extensions: { reason: 'COUPON_NOT_FOUND' } },
+      });
+
+      repository.findById.mockResolvedValueOnce(stored({ endsAt: past }));
+      expect(await refusal(service.validateCouponCode('save10', 'user1'))).toEqual({
+        status: 400,
+        body: { message: 'This coupon has expired', extensions: { reason: 'COUPON_EXPIRED' } },
+      });
+
+      repository.findById.mockResolvedValueOnce(stored({ startsAt: new Date(Date.now() + 86_400_000) }));
+      expect(await refusal(service.validateCouponCode('save10', 'user1'))).toEqual({
+        status: 400,
+        body: { message: 'This coupon is not active yet', extensions: { reason: 'COUPON_NOT_STARTED' } },
+      });
+
+      repository.findById.mockResolvedValueOnce(stored({ usageLimit: 5, usedCount: 5 }));
+      expect(await refusal(service.validateCouponCode('save10', 'user1'))).toEqual({
+        status: 400,
+        body: {
+          message: 'This coupon has reached its usage limit',
+          extensions: { reason: 'COUPON_USAGE_LIMIT_REACHED' },
+        },
+      });
+
+      repository.findById.mockResolvedValueOnce(stored({ firstOrderOnly: true }));
+      repository.hasPriorOrder.mockResolvedValueOnce(true);
+      expect(await refusal(service.validateCouponCode('save10', 'user1'))).toEqual({
+        status: 400,
+        body: { message: 'This coupon is only for a first order', extensions: { reason: 'COUPON_NOT_ELIGIBLE' } },
+      });
+    });
   });
 
   describe('findForPricing', () => {

@@ -50,13 +50,28 @@ export function toSearchFilters(filter: ProductFilterArgs, visibility: SearchVis
 }
 
 /** Why the filters cannot be searched, or null. */
-export function searchFiltersProblem(filters: ProductSearchFilters): string | null {
+export interface SearchFiltersProblem {
+  reason: 'INVALID_PRICE_RANGE' | 'DUPLICATE_ATTRIBUTE_FILTER';
+  message: string;
+  attribute?: string;
+}
+
+export function searchFiltersProblem(filters: ProductSearchFilters): SearchFiltersProblem | null {
   if (filters.priceMin && filters.priceMax && filters.priceMin.greaterThan(filters.priceMax)) {
-    return `priceMin ${filters.priceMin.toFixed(2)} is above priceMax ${filters.priceMax.toFixed(2)}`;
+    return {
+      reason: 'INVALID_PRICE_RANGE',
+      message: `priceMin ${filters.priceMin.toFixed(2)} is above priceMax ${filters.priceMax.toFixed(2)}`,
+    };
   }
   const keys = (filters.attributes ?? []).map((filter) => filter.key);
   const repeated = keys.find((key, index) => keys.indexOf(key) !== index);
-  if (repeated) return `Attribute "${repeated}" is filtered twice; put all its values in one filter`;
+  if (repeated) {
+    return {
+      reason: 'DUPLICATE_ATTRIBUTE_FILTER',
+      message: `Attribute "${repeated}" is filtered twice; put all its values in one filter`,
+      attribute: repeated,
+    };
+  }
   return null;
 }
 

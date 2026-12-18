@@ -1,4 +1,4 @@
-import { BadRequestException } from '@nestjs/common';
+import {} from '@nestjs/common';
 import { Args, Info, Int, Mutation, Parent, Query, ResolveField, Resolver } from '@nestjs/graphql';
 import { ProductsService } from './products.service';
 import { Product } from './entities/product.entity';
@@ -31,6 +31,7 @@ import { ProductType } from '../product-types/entities/product-type.entity';
 import { ProductTypesLoader } from '../product-types/product-types.loader';
 import { ProductStatusEnum } from './enums/product.enum';
 import { staffWith } from '../iam/authorization/staff-permission.field-middleware';
+import { badRequest } from '../commons/refusals';
 
 // Turning tax on or off reprices every variant of the product.
 const CHANGES_PRICES: StepUpCondition = {
@@ -263,7 +264,7 @@ export class ProductsResolver {
     @Args('first', { type: () => Int, defaultValue: 5, description: '1-20' }) first: number,
   ) {
     if (!Number.isInteger(first) || first < 1 || first > 20) {
-      throw new BadRequestException(`reviews(first: ${first}) must be between 1 and 20`);
+      throw badRequest('INVALID_PAGE_SIZE', `reviews(first: ${first}) must be between 1 and 20`);
     }
     return this.reviewsLoader.loader.load({ productId: product.id, first });
   }

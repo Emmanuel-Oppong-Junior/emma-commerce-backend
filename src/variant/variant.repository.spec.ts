@@ -27,13 +27,15 @@ describe('VariantRepository', () => {
   });
 
   it.each([
-    [['sku'], 'Another variant already uses this SKU'],
-    [['barcode'], 'Another variant already uses this barcode'],
-    [['productId', 'optionsKey'], 'The product already has an active variant with these options'],
-  ])('turns a unique violation on %o into CONFLICT', async (target, message) => {
+    [['sku'], 'Another variant already uses this SKU', ['sku']],
+    [['barcode'], 'Another variant already uses this barcode', ['barcode']],
+    [['productId', 'optionsKey'], 'The product already has an active variant with these options', ['optionValues']],
+  ])('turns a unique violation on %o into CONFLICT + ALREADY_EXISTS', async (target, message, fields) => {
     prisma.variant.create.mockRejectedValue(knownError('P2002', target));
 
-    await expect(repository.create({ productId: 'p', price: '1.00' })).rejects.toThrow(new ConflictException(message));
+    const refused = repository.create({ productId: 'p', price: '1.00' });
+    await expect(refused).rejects.toThrow(new ConflictException(message));
+    await expect(refused).rejects.toMatchObject({ response: { extensions: { reason: 'ALREADY_EXISTS', fields } } });
   });
 
   it('turns a missing row into NOT_FOUND on update and delete', async () => {

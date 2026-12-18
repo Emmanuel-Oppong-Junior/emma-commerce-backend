@@ -1,4 +1,4 @@
-import { BadRequestException } from '@nestjs/common';
+import { badRequest } from './refusals';
 
 export const MAX_IMAGE_FILE_SIZE_BYTES = 5 * 1024 * 1024;
 export const MAX_IMAGE_PIXELS = 40_000_000;
@@ -18,21 +18,23 @@ const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0
  */
 export function assertAllowedImage(buffer: Buffer, fileName: string): AllowedImageFormat {
   if (buffer.length > MAX_IMAGE_FILE_SIZE_BYTES) {
-    throw new BadRequestException(
+    throw badRequest(
+      'IMAGE_TOO_LARGE',
       `File "${fileName}" is ${buffer.length} bytes; the limit is ${MAX_IMAGE_FILE_SIZE_BYTES} bytes`,
     );
   }
   const format = detectImageFormat(buffer);
   if (!format) {
-    throw new BadRequestException(`File "${fileName}" is not a JPEG, PNG or WebP image`);
+    throw badRequest('IMAGE_FORMAT_NOT_ALLOWED', `File "${fileName}" is not a JPEG, PNG or WebP image`);
   }
   const dimensions = readDimensions(buffer, format);
   if (!dimensions || dimensions.width <= 0 || dimensions.height <= 0) {
-    throw new BadRequestException(`File "${fileName}" has an unreadable ${format} header`);
+    throw badRequest('IMAGE_UNREADABLE', `File "${fileName}" has an unreadable ${format} header`);
   }
   const pixels = dimensions.width * dimensions.height;
   if (pixels > MAX_IMAGE_PIXELS) {
-    throw new BadRequestException(
+    throw badRequest(
+      'IMAGE_TOO_MANY_PIXELS',
       `File "${fileName}" is ${dimensions.width}x${dimensions.height} (${pixels} pixels); the limit is ${MAX_IMAGE_PIXELS} pixels`,
     );
   }

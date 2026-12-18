@@ -1,13 +1,18 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { badRequest } from '../commons/refusals';
+import { RangeRefusal } from '../analytics/domain/report-range';
 import { AuditLogArgs, AuditLogPage } from './audit-log.entities';
 
 /** The filters as a Prisma condition; `from` inclusive, `to` exclusive. */
 export function auditLogWhere(args: Omit<AuditLogArgs, 'first' | 'after'>): Prisma.AuditLogWhereInput {
   const { entity, entityId, action, actorId, from, to } = args;
   if (from && to && from >= to) {
-    throw new BadRequestException(`from (${from.toISOString()}) must be before to (${to.toISOString()})`);
+    throw badRequest(
+      RangeRefusal.INVALID_DATE_RANGE,
+      `from (${from.toISOString()}) must be before to (${to.toISOString()})`,
+    );
   }
   return {
     ...(entity && { entity }),
@@ -28,7 +33,7 @@ export class AuditLogService {
     const cursor = after
       ? await this.prisma.auditLog.findUnique({ where: { id: after }, select: { id: true, createdAt: true } })
       : null;
-    if (after && !cursor) throw new BadRequestException(`Unknown cursor "${after}"`);
+    if (after && !cursor) throw badRequest('INVALID_CURSOR', `Unknown cursor "${after}"`);
     const [rows, totalCount] = await Promise.all([
       this.prisma.auditLog.findMany({
         where: cursor

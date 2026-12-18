@@ -1,4 +1,4 @@
-import { BadRequestException } from '@nestjs/common';
+import { badRequest } from '../commons/refusals';
 import { Decimal } from '@prisma/client/runtime/client';
 import { PaymentIntentStatus, PaymentMethod, Prisma, ShipmentStatus } from '../generated/prisma/client';
 import { PAID_INTENT_STATUSES } from '../payment/payment-intent-status';
@@ -42,7 +42,7 @@ export const OPEN_DELIVERY_STATUSES: ShipmentStatus[] = [
 export function dayRange(date: string): { from: Date; to: Date } {
   const from = new Date(`${date}T00:00:00.000Z`);
   if (Number.isNaN(from.getTime()) || from.toISOString().slice(0, 10) !== date) {
-    throw new BadRequestException(`date "${date}" is not a calendar day`);
+    throw badRequest('INVALID_DATE', `date "${date}" is not a calendar day`);
   }
   return { from, to: new Date(from.getTime() + 24 * 60 * 60 * 1000) };
 }

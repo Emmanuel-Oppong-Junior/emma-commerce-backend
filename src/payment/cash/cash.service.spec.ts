@@ -138,6 +138,9 @@ describe('CashService.recordRemittance', () => {
     repository.linkCollections.mockResolvedValue(1);
 
     await expect(service.recordRemittance(params, 'cashier1')).rejects.toThrow(ConflictException);
+    await expect(service.recordRemittance(params, 'cashier1')).rejects.toMatchObject({
+      response: { extensions: { reason: 'COLLECTION_ALREADY_REMITTED' } },
+    });
     expect(auditService.log).not.toHaveBeenCalled();
     expect(metrics.recordCodRemittanceDiscrepancy).not.toHaveBeenCalled();
   });

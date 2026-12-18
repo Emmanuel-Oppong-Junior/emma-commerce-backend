@@ -1,4 +1,4 @@
-import { CanActivate, ExecutionContext, ForbiddenException, Injectable } from '@nestjs/common';
+import { CanActivate, ExecutionContext, Injectable } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { GqlContextType, GqlExecutionContext } from '@nestjs/graphql';
 import { getRequest } from '../../commons/request-context';
@@ -11,7 +11,8 @@ import {
   STEP_UP_KEY,
   StepUpCondition,
 } from './policy.decorators';
-import { mfaEnrollmentRequired, stepUpRequired } from './policy-errors';
+import { mfaEnrollmentRequired, missingPermissions, stepUpRequired, STAFF_ACCOUNT } from './policy-errors';
+import { forbidden } from '../../commons/refusals';
 import { isStepUpFresh, StepUpStore } from '../mfa/step-up.store';
 
 /**
@@ -40,17 +41,14 @@ export class AuthorizationGuard implements CanActivate {
     const { user, access, sessionId } = getRequest(context);
     if (!user || !access) return false;
     if (customerOnly && access.roleKey) {
-      throw new ForbiddenException('Staff accounts cannot use customer self-service operations');
+      throw forbidden(STAFF_ACCOUNT, 'Staff accounts cannot use customer self-service operations');
     }
-    if (!(permissions ?? []).every((permission) => access.permissions.has(permission))) return false;
+    const missing = (permissions ?? []).filter((permission) => !access.permissions.has(permission));
+    if (missing.length > 0) throw missingPermissions(missing);
     if (permissions?.length && access.mfaRequired && !user.mfaEnabledAt) throw mfaEnrollmentRequired();
     if (conditional && this.conditionApplies(conditional.condition, context)) {
-      const missing = conditional.permissions.filter((permission) => !access.permissions.has(permission));
-      if (missing.length > 0) {
-        throw new ForbiddenException(
-          `This change needs the ${missing.join(' and ')} permission (${conditional.condition.label})`,
-        );
-      }
+      const missingWhen = conditional.permissions.filter((permission) => !access.permissions.has(permission));
+      if (missingWhen.length > 0) throw missingPermissions(missingWhen, conditional.condition.label);
     }
     if (stepUp && (stepUp === true || this.conditionApplies(stepUp, context))) {
       const verifiedAt = sessionId ? await this.stepUpStore.lastVerifiedAt(user.id, sessionId) : null;

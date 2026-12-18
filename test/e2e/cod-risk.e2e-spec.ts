@@ -199,7 +199,7 @@ describe('SMS phone verification and cash-on-delivery risk gates (P3-B.1, P3-B.2
 
     it('refuses another code within the 60-second cooldown', async () => {
       const res = await requestCode();
-      expect(errorOf(res)).toMatchObject({ code: 'BAD_REQUEST', reason: 'OTP_RATE_LIMITED', limit: 'COOLDOWN' });
+      expect(errorOf(res)).toMatchObject({ code: 'TOO_MANY_REQUESTS', reason: 'OTP_RATE_LIMITED', limit: 'COOLDOWN' });
       expect(errorOf(res)!.retryAfterSeconds).toBeGreaterThan(0);
     });
 

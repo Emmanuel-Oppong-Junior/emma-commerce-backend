@@ -95,7 +95,7 @@ export class GuestCheckoutResolver {
   @Mutation(() => PhoneVerificationRequest, {
     description:
       'Text a 6-digit code to the phone the guest orders with (valid 10 minutes; same limits as requestPhoneVerification: ' +
-      'BAD_REQUEST with reason OTP_RATE_LIMITED, PHONE_ALREADY_VERIFIED). A new number replaces a verified one',
+      'BAD_REQUEST with reason PHONE_ALREADY_VERIFIED, TOO_MANY_REQUESTS with reason OTP_RATE_LIMITED). A new number replaces a verified one',
   })
   requestGuestPhoneVerification(
     @Args(TOKEN_ARG.name, { description: TOKEN_ARG.description }) token: string,

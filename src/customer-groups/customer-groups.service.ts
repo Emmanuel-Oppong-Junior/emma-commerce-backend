@@ -1,9 +1,10 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '../generated/prisma/client';
 import { AuditService, fieldChanges, fieldValues } from '../commons/audit.service';
 import { CustomerGroupsRepository, CustomerGroupWithCount } from './customer-groups.repository';
 import { CreateCustomerGroupInput, UpdateCustomerGroupInput } from './dto/customer-group.input';
 import { CustomerGroup, CustomerGroupMemberPage } from './entities/customer-group.entity';
+import { badRequest, conflict, Refusal } from '../commons/refusals';
 
 const AUDITED_FIELDS = ['name', 'description'] as const satisfies readonly (keyof CustomerGroupWithCount)[];
 
@@ -58,7 +59,7 @@ export class CustomerGroupsService {
 
   async update(id: string, input: UpdateCustomerGroupInput, actorId: string): Promise<CustomerGroup> {
     const existing = await this.findOrThrow(id);
-    if (input.name === null) throw new BadRequestException('name cannot be null');
+    if (input.name === null) throw badRequest('FIELD_NOT_NULLABLE', 'name cannot be null', { fields: ['name'] });
     const updated = await this.nameMustBeFree(input.name ?? existing.name, () =>
       this.auditService.record(
         (tx) => this.repository.update(id, { name: input.name, description: input.description }, tx),
@@ -81,7 +82,7 @@ export class CustomerGroupsService {
   async delete(id: string, actorId: string): Promise<CustomerGroup> {
     await this.findOrThrow(id);
     if ((await this.repository.countPromotions(id)) > 0) {
-      throw new ConflictException(`Customer group "${id}" limits promotions; take it off them before deleting it`);
+      throw conflict(Refusal.IN_USE, `Customer group "${id}" limits promotions; take it off them before deleting it`);
     }
     const deleted = await this.auditService.record(
       (tx) => this.repository.delete(id, tx),
@@ -101,7 +102,9 @@ export class CustomerGroupsService {
     await this.findOrThrow(groupId);
     const unique = [...new Set(userIds)];
     const missing = await this.repository.missingUsers(unique);
-    if (missing.length > 0) throw new BadRequestException(`Unknown user ids: ${missing.join(', ')}`);
+    if (missing.length > 0) {
+      throw badRequest('UNKNOWN_USERS', `Unknown user ids: ${missing.join(', ')}`, { userIds: missing });
+    }
     await this.auditService.record(
       (tx) => this.repository.addMembers(groupId, unique, tx),
       (added) => ({
@@ -141,7 +144,9 @@ export class CustomerGroupsService {
     try {
       return await write();
     } catch (error) {
-      if (isUniqueViolation(error)) throw new ConflictException(`A customer group named "${name}" already exists`);
+      if (isUniqueViolation(error)) {
+        throw conflict(Refusal.ALREADY_EXISTS, `A customer group named "${name}" already exists`, { fields: ['name'] });
+      }
       throw error;
     }
   }

@@ -1,9 +1,10 @@
-import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { Brand, Category, Prisma, Product, ProductStatus, SubCategory, Tag } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { PriceChangeOrigin } from '../price-history/price-change';
 import { insertRepricedChanges } from '../price-history/price-history.repository';
 import { countVariantHistory, VariantHistory } from '../variant/variant-history';
+import { conflict, Refusal } from '../commons/refusals';
 
 export interface VariantOptions {
   id: string;
@@ -24,7 +25,9 @@ export class ProductsRepository {
       return await db.product.create({ data, include });
     } catch (e) {
       if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') {
-        throw new ConflictException('The product conflicts with an existing one');
+        throw conflict(Refusal.ALREADY_EXISTS, 'The product conflicts with an existing one', {
+          fields: [e.meta?.target].flat().filter((field): field is string => typeof field === 'string'),
+        });
       }
       throw e;
     }

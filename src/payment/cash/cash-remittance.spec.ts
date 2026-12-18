@@ -90,6 +90,11 @@ describe('cash remittance rules', () => {
     it('refuses an unknown collection (NOT_FOUND), another rider’s (BAD_REQUEST) and a remitted one (CONFLICT)', () => {
       expect(() => assertCollectionsRemittable(['c1', 'c9'], [own], 'r1')).toThrow(NotFoundException);
       expect(() => assertCollectionsRemittable(['c1'], [{ ...own, riderId: 'r2' }], 'r1')).toThrow(BadRequestException);
+      expect(() => assertCollectionsRemittable(['c1'], [{ ...own, riderId: 'r2' }], 'r1')).toThrow(
+        expect.objectContaining({
+          response: expect.objectContaining({ extensions: { reason: 'COLLECTION_NOT_RIDERS' } }),
+        }),
+      );
       expect(() => assertCollectionsRemittable(['c1'], [{ ...own, riderId: null }], 'r1')).toThrow(BadRequestException);
       expect(() => assertCollectionsRemittable(['c1'], [{ ...own, remittanceId: 'rem0' }], 'r1')).toThrow(
         ConflictException,

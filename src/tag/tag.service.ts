@@ -1,8 +1,9 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { AddProductsToTagDto } from './dto/add-products-to-tag.dto';
 import { RemoveProductsFromTagDto } from './dto/remove-products-from-tag.dto';
 import { Tag } from '../generated/prisma/client';
 import { TagRepository } from './tag.repository';
+import { conflict, Refusal } from '../commons/refusals';
 
 @Injectable()
 export class TagService {
@@ -82,7 +83,7 @@ export class TagService {
   private async ensureTagNameUnique(name: string, excludeTagId?: string): Promise<void> {
     const existingTag = await this.tagRepository.findByName(name);
     if (existingTag && existingTag.id !== excludeTagId) {
-      throw new BadRequestException(`Tag name "${name}" is already in use`);
+      throw conflict(Refusal.ALREADY_EXISTS, `Tag name "${name}" is already in use`, { fields: ['name'] });
     }
   }
 

@@ -1,5 +1,6 @@
-import { ForbiddenException } from '@nestjs/common';
+import { HttpException } from '@nestjs/common';
 import { createHash } from 'node:crypto';
+import { tooManyRequests } from '../../commons/refusals';
 
 /** Counts attempts at a secret per subject; after `maxAttempts` within the cooldown the subject waits it out. */
 export interface AttemptLimit {
@@ -40,9 +41,10 @@ export function attemptOutcome(limit: AttemptLimit, count: number, ttlMs: number
   return { allowed: false, retryAfterSeconds: Math.max(1, Math.ceil(ttlMs / 1000)) };
 }
 
-export function tooManyAttempts(retryAfterSeconds: number): ForbiddenException {
-  return new ForbiddenException({
-    message: `Too many failed attempts: try again in ${retryAfterSeconds} seconds`,
-    extensions: { reason: TOO_MANY_ATTEMPTS, retryAfterSeconds },
-  });
+export function tooManyAttempts(retryAfterSeconds: number): HttpException {
+  return tooManyRequests(
+    TOO_MANY_ATTEMPTS,
+    `Too many failed attempts: try again in ${retryAfterSeconds} seconds`,
+    retryAfterSeconds,
+  );
 }

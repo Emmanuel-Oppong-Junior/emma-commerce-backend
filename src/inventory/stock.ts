@@ -3,6 +3,8 @@ import { StockMovementReason, StockReservationStatus } from '../generated/prisma
 /** Used when a variant has no lowStockThreshold of its own. */
 export const DEFAULT_LOW_STOCK_THRESHOLD = 5;
 
+export const INSUFFICIENT_STOCK = 'INSUFFICIENT_STOCK';
+
 export interface StockCounts {
   onHand: number;
   reserved: number;

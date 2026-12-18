@@ -6,6 +6,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { WRONG_PASSWORD } from '../users/user-refusals';
 import { User } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../commons/audit.service';
@@ -72,7 +73,7 @@ export class AccountClosureService {
       });
     }
     if (!(await this.hashing.compare(password!, user.password!))) {
-      throw new ForbiddenException({ message: 'Password is incorrect', extensions: { reason: 'WRONG_PASSWORD' } });
+      throw new BadRequestException({ message: 'Password is incorrect', extensions: { reason: WRONG_PASSWORD } });
     }
     if (reauth === 'STEP_UP_REQUIRED') throw stepUpRequired();
     await this.close(userId, { kind: 'CUSTOMER' });

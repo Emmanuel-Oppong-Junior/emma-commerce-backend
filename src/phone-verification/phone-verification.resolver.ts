@@ -25,7 +25,7 @@ export class PhoneVerificationResolver {
   @Mutation(() => PhoneVerificationRequest, {
     description:
       "Text a 6-digit code to the current user's phone number (valid 10 minutes, replacing an earlier one). BAD_REQUEST " +
-      'with reason PHONE_REQUIRED (no number on the profile), PHONE_ALREADY_VERIFIED, or OTP_RATE_LIMITED (limit: ' +
+      'with reason PHONE_REQUIRED (no number on the profile) or PHONE_ALREADY_VERIFIED; TOO_MANY_REQUESTS with reason OTP_RATE_LIMITED (limit: ' +
       'COOLDOWN 60 s between codes, PHONE_DAILY 5 per number or ACCOUNT_DAILY 10 per account a day; retryAfterSeconds)',
   })
   requestPhoneVerification(@ActiveUser('id') userId: string) {

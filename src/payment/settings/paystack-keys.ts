@@ -1,4 +1,4 @@
-import { BadRequestException } from '@nestjs/common';
+import { badRequest } from '../../commons/refusals';
 import { PaymentProviderMode } from '../../generated/prisma/client';
 
 const SECRET_KEY = /^sk_(test|live)_[A-Za-z0-9]+$/;
@@ -15,7 +15,10 @@ function modeOf(key: string, pattern: RegExp): PaymentProviderMode | null {
 export function paystackModeOf(secretKey: string): PaymentProviderMode {
   const mode = modeOf(secretKey, SECRET_KEY);
   if (!mode)
-    throw new BadRequestException('secretKey must be a Paystack secret key starting with sk_test_ or sk_live_');
+    throw badRequest(
+      'INVALID_PAYSTACK_KEY',
+      'secretKey must be a Paystack secret key starting with sk_test_ or sk_live_',
+    );
   return mode;
 }
 
@@ -28,9 +31,13 @@ export function envPaystackModeOf(secretKey: string): PaymentProviderMode | null
 export function assertPublicKeyMatches(publicKey: string, mode: PaymentProviderMode): void {
   const publicMode = modeOf(publicKey, PUBLIC_KEY);
   if (!publicMode)
-    throw new BadRequestException('publicKey must be a Paystack public key starting with pk_test_ or pk_live_');
+    throw badRequest(
+      'INVALID_PAYSTACK_KEY',
+      'publicKey must be a Paystack public key starting with pk_test_ or pk_live_',
+    );
   if (publicMode !== mode) {
-    throw new BadRequestException(
+    throw badRequest(
+      'PAYSTACK_KEY_MODE_MISMATCH',
       `publicKey is a ${publicMode} key but secretKey is a ${mode} key; use the keys of one Paystack mode`,
     );
   }

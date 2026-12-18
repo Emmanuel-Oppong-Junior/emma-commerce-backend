@@ -130,19 +130,29 @@ describe('checkReturnLines', () => {
   });
 
   it.each([
-    [[], /at least one order line/],
-    [[base, base], /listed more than once/],
-    [[{ ...base, quantity: 0 }], /at least 1/],
-    [[{ ...base, reason: ReturnReason.OTHER, note: ' ' }], /note is required/],
-    [[{ ...base, photoPublicIds: ['returns/o1/a', 'returns/o1/b', 'returns/o1/c', 'returns/o1/d'] }], /At most 3/],
-    [[{ ...base, photoPublicIds: ['returns/o2/a'] }], /not uploaded for order "o1"/],
-    [[{ ...base, exchangeVariantId: 'v2' }], /names no exchange variant/],
-  ])('refuses %j', (lines, message) => {
-    expect(checkReturnLines('o1', ReturnResolution.REFUND, lines)).toMatch(message);
+    [[], /at least one order line/, 'INVALID_RETURN_LINES'],
+    [[base, base], /listed more than once/, 'INVALID_RETURN_LINES'],
+    [[{ ...base, quantity: 0 }], /at least 1/, 'INVALID_RETURN_LINES'],
+    [[{ ...base, reason: ReturnReason.OTHER, note: ' ' }], /note is required/, 'RETURN_NOTE_REQUIRED'],
+    [
+      [{ ...base, photoPublicIds: ['returns/o1/a', 'returns/o1/b', 'returns/o1/c', 'returns/o1/d'] }],
+      /At most 3/,
+      'INVALID_RETURN_PHOTOS',
+    ],
+    [[{ ...base, photoPublicIds: ['returns/o2/a'] }], /not uploaded for order "o1"/, 'INVALID_RETURN_PHOTOS'],
+    [[{ ...base, exchangeVariantId: 'v2' }], /names no exchange variant/, 'EXCHANGE_VARIANT_NOT_ALLOWED'],
+  ])('refuses %j', (lines, message, reason) => {
+    expect(checkReturnLines('o1', ReturnResolution.REFUND, lines)).toEqual({
+      reason,
+      message: expect.stringMatching(message),
+    });
   });
 
   it('requires the wanted variant on every line of an exchange', () => {
-    expect(checkReturnLines('o1', ReturnResolution.EXCHANGE, [base])).toMatch(/names the variant wanted/);
+    expect(checkReturnLines('o1', ReturnResolution.EXCHANGE, [base])).toEqual({
+      reason: 'EXCHANGE_VARIANT_REQUIRED',
+      message: expect.stringMatching(/names the variant wanted/),
+    });
     expect(checkReturnLines('o1', ReturnResolution.EXCHANGE, [{ ...base, exchangeVariantId: 'v2' }])).toEqual([
       expect.objectContaining({ exchangeVariantId: 'v2' }),
     ]);
@@ -183,18 +193,19 @@ describe('receipt and inspection', () => {
   });
 
   it.each([
-    [[{ returnLineId: 'l1', receivedQuantity: 3 }], /returns 2 units; 3 received/],
-    [[{ returnLineId: 'l1', receivedQuantity: 1 }], /return line "l2" arrived/],
-    [[{ returnLineId: 'x', receivedQuantity: 1 }], /not part of this return/],
+    [[{ returnLineId: 'l1', receivedQuantity: 3 }], /returns 2 units; 3 received/, 'RETURN_RECEIPT_EXCEEDS_REQUEST'],
+    [[{ returnLineId: 'l1', receivedQuantity: 1 }], /return line "l2" arrived/, 'INVALID_RETURN_RECEIPT'],
+    [[{ returnLineId: 'x', receivedQuantity: 1 }], /not part of this return/, 'INVALID_RETURN_RECEIPT'],
     [
       [
         { returnLineId: 'l1', receivedQuantity: 0 },
         { returnLineId: 'l2', receivedQuantity: 0 },
       ],
       /Nothing arrived/,
+      'NOTHING_RECEIVED',
     ],
-  ])('refuses the receipt %j', (received, message) => {
-    expect(receiptProblem(lines, received)).toMatch(message);
+  ])('refuses the receipt %j', (received, message, reason) => {
+    expect(receiptProblem(lines, received)).toEqual({ reason, message: expect.stringMatching(message) });
   });
 
   it('requires restock and write-off to add up to what each line received', () => {
@@ -203,10 +214,14 @@ describe('receipt and inspection', () => {
       { id: 'l2', receivedQuantity: 0 },
     ];
     expect(inspectionProblem(received, [{ returnLineId: 'l1', restockQuantity: 1, writeOffQuantity: 1 }])).toBeNull();
-    expect(inspectionProblem(received, [{ returnLineId: 'l1', restockQuantity: 2, writeOffQuantity: 1 }])).toMatch(
-      /add up to that, got 2 \+ 1/,
-    );
-    expect(inspectionProblem(received, [])).toMatch(/return line "l1"/);
+    expect(inspectionProblem(received, [{ returnLineId: 'l1', restockQuantity: 2, writeOffQuantity: 1 }])).toEqual({
+      reason: 'INSPECTION_QUANTITIES_MISMATCH',
+      message: expect.stringMatching(/add up to that, got 2 \+ 1/),
+    });
+    expect(inspectionProblem(received, [])).toEqual({
+      reason: 'INVALID_RETURN_INSPECTION',
+      message: expect.stringMatching(/return line "l1"/),
+    });
   });
 });
 

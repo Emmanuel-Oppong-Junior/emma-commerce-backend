@@ -1,4 +1,5 @@
-import { ConflictException, Injectable } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
+import { conflict } from '../../commons/refusals';
 import { Prisma } from '../../generated/prisma/client';
 import { AuditService } from '../../commons/audit.service';
 import { LoggerService } from '../../commons/logger.service';
@@ -11,6 +12,7 @@ import {
   assertRemittanceNotEmpty,
   assertRemittingRider,
   assertSeparateReceiver,
+  COLLECTION_ALREADY_REMITTED,
   discrepancyKind,
   remittanceNote,
   remittanceTotals,
@@ -96,7 +98,10 @@ export class CashService {
       });
       const linked = await this.repository.linkCollections(tx, created.id, riderId, collectionIds);
       if (linked !== collectionIds.length) {
-        throw new ConflictException('A collection was remitted by another request; reload and try again');
+        throw conflict(
+          COLLECTION_ALREADY_REMITTED,
+          'A collection was remitted by another request; reload and try again',
+        );
       }
       await this.auditService.log(
         {

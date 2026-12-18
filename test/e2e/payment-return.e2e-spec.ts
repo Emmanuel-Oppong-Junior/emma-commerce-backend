@@ -278,6 +278,7 @@ describe('Payments & Returns (e2e)', () => {
 
       // Assert
       expect(res.body.errors).toBeDefined();
+      expect(res.body.errors[0].extensions).toMatchObject({ code: 'NOT_FOUND', reason: 'PAYMENT_NOT_FOUND' });
     });
   });
 

@@ -1,4 +1,4 @@
-import { BadRequestException } from '@nestjs/common';
+import { badRequest } from '../commons/refusals';
 import { PaymentProvider, PaymentStatus, Prisma, Refund, RefundStatus } from '../generated/prisma/client';
 import { autoRefundKey } from '../payment/payment-verification';
 
@@ -35,7 +35,8 @@ export function capturedAmount(ledger: RefundLedger): Prisma.Decimal {
 export function assertRefundable(ledger: RefundLedger, refund: { id?: string; amount: Prisma.Decimal }): void {
   const { attempt } = ledger;
   if (attempt.provider !== PaymentProvider.PAYSTACK || !attempt.reference) {
-    throw new BadRequestException(
+    throw badRequest(
+      'PROVIDER_REFUND_UNAVAILABLE',
       `Payment "${attempt.id}" is a ${attempt.provider} payment without a Paystack reference and cannot be refunded through Paystack`,
     );
   }
@@ -54,11 +55,12 @@ export function refundableAmount(ledger: RefundLedger, excludeRefundId?: string)
 export function assertWithinCaptured(ledger: RefundLedger, refund: { id?: string; amount: Prisma.Decimal }): void {
   const { attempt } = ledger;
   if (refund.amount.lte(0)) {
-    throw new BadRequestException(`Refund amount must be greater than 0, got ${refund.amount.toFixed(2)}`);
+    throw badRequest('INVALID_REFUND_AMOUNT', `Refund amount must be greater than 0, got ${refund.amount.toFixed(2)}`);
   }
   const remaining = refundableAmount(ledger, refund.id);
   if (refund.amount.gt(remaining)) {
-    throw new BadRequestException(
+    throw badRequest(
+      'REFUND_AMOUNT_EXCEEDED',
       `Refund of ${refund.amount.toFixed(2)} ${attempt.currency} exceeds the ${remaining.toFixed(2)} ${attempt.currency} still refundable on payment "${attempt.id}"`,
     );
   }

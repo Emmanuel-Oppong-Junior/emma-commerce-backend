@@ -1,6 +1,7 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../commons/audit.service';
+import { badRequest } from '../commons/refusals';
 import { SpreadsheetFormat, toSpreadsheet } from '../imports/spreadsheet/table-writer';
 import { ExportTable, orderExportTable, productExportTable, stockExportTable } from './export-rows';
 import { reportRange } from '../analytics/domain/report-range';
@@ -98,7 +99,7 @@ export class ExportsService {
     actorId: string,
   ): Promise<Buffer> {
     const checked = reportRange(firstDay, lastDay, MAX_ORDER_EXPORT_DAYS);
-    if ('problem' in checked) throw new BadRequestException(checked.problem);
+    if ('problem' in checked) throw badRequest(checked.reason, checked.problem);
     const { range } = checked;
     const where = { deleted: false, createdAt: { gte: range.from, lt: range.to } };
     this.assertWithinLimit(await this.prisma.order.count({ where }), 'orders');
@@ -143,7 +144,9 @@ export class ExportsService {
 
   private assertWithinLimit(count: number, what: string): void {
     if (count > MAX_EXPORT_ROWS) {
-      throw new BadRequestException(`There are ${count} ${what}; an export holds at most ${MAX_EXPORT_ROWS}`);
+      throw badRequest('EXPORT_TOO_LARGE', `There are ${count} ${what}; an export holds at most ${MAX_EXPORT_ROWS}`, {
+        limit: MAX_EXPORT_ROWS,
+      });
     }
   }
 

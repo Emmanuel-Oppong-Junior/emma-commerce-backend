@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, Scope } from '@nestjs/common';
+import { Injectable, Scope } from '@nestjs/common';
 import { Args, Int, Mutation, Parent, Query, ResolveField, Resolver } from '@nestjs/graphql';
 import * as DataLoader from 'dataloader';
 import { ProductRelationKind } from '../../generated/prisma/client';
@@ -8,6 +8,7 @@ import { Product } from '../entities/product.entity';
 import { DEFAULT_RELATED_SHOWN, MAX_RELATED_PRODUCTS } from './related-products';
 import { AdminRelatedProductsArgs, SetRelatedProductsArgs } from './related-products.args';
 import { RelatedKey, relatedKeyOf, RelatedProductsService } from './related-products.service';
+import { badRequest } from '../../commons/refusals';
 
 @Injectable({ scope: Scope.REQUEST })
 export class RelatedProductsLoader {
@@ -46,7 +47,7 @@ export class RelatedProductsResolver {
     first: number,
   ): Promise<Product[]> {
     if (!Number.isInteger(first) || first < 1 || first > MAX_RELATED_PRODUCTS) {
-      throw new BadRequestException(`first must be an integer from 1 to ${MAX_RELATED_PRODUCTS}, got ${first}`);
+      throw badRequest('INVALID_PAGE_SIZE', `first must be an integer from 1 to ${MAX_RELATED_PRODUCTS}, got ${first}`);
     }
     return (await this.loader.published.load({ productId: product.id, kind })).slice(0, first);
   }

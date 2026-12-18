@@ -1,9 +1,10 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { SearchSynonym } from '../../../generated/prisma/client';
 import { AuditService } from '../../../commons/audit.service';
 import { SearchSynonymsRepository } from './search-synonyms.repository';
 import { SearchSynonymInput } from './search-synonym.entity';
 import { MAX_SYNONYM_GROUPS, normaliseTerm, SynonymGroup, synonymGroupProblem } from './synonym-rules';
+import { badRequest } from '../../../commons/refusals';
 
 const auditImage = ({ kind, term, synonyms }: SearchSynonym) => ({ kind, term, synonyms });
 
@@ -26,7 +27,7 @@ export class SearchSynonymsService {
     const group = this.checked(input);
     const existing = await this.repository.count();
     if (existing >= MAX_SYNONYM_GROUPS) {
-      throw new BadRequestException(`At most ${MAX_SYNONYM_GROUPS} synonym groups; remove one first`);
+      throw badRequest('SYNONYM_GROUP_LIMIT', `At most ${MAX_SYNONYM_GROUPS} synonym groups; remove one first`);
     }
     return this.audit.record(
       (tx) => this.repository.create(tx, { kind: group.kind, term: group.term, synonyms: [...group.synonyms] }),
@@ -76,7 +77,7 @@ export class SearchSynonymsService {
       synonyms: input.synonyms.map(normaliseTerm),
     };
     const problem = synonymGroupProblem(group);
-    if (problem) throw new BadRequestException(problem);
+    if (problem) throw badRequest('INVALID_SYNONYM_GROUP', problem);
     return group;
   }
 

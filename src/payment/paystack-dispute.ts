@@ -1,4 +1,4 @@
-import { BadRequestException } from '@nestjs/common';
+import { badRequest } from '../commons/refusals';
 import { DisputeStatus } from '../generated/prisma/client';
 import { DisputeNotice, DisputeStage } from './disputes/dispute-notice';
 import { fromSubunits } from './payment-verification';
@@ -84,7 +84,7 @@ function text(value: unknown): string | undefined {
 }
 
 function refuse(event: string, field: string): never {
-  throw new BadRequestException(`Paystack ${event} webhook has no valid ${field}`);
+  throw badRequest('INVALID_WEBHOOK', `Paystack ${event} webhook has no valid ${field}`);
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

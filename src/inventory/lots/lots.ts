@@ -4,6 +4,13 @@ export const MAX_LOT_NUMBER_LENGTH = 100;
 export const DEFAULT_EXPIRING_WITHIN_DAYS = 30;
 export const MAX_EXPIRING_WITHIN_DAYS = 365;
 
+export const LOT_NOT_TRACKED = 'LOT_NOT_TRACKED';
+export const LOT_REQUIRED = 'LOT_REQUIRED';
+export const LOT_NOT_FOUND = 'LOT_NOT_FOUND';
+export const INVALID_LOT = 'INVALID_LOT';
+export const LOT_TRACKING_HAS_STOCK = 'LOT_TRACKING_HAS_STOCK';
+export const INVALID_EXPIRY_WINDOW = 'INVALID_EXPIRY_WINDOW';
+
 /** Units taken from or added to one lot. */
 export interface LotQuantity {
   lotId: string;

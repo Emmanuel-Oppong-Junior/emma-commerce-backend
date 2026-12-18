@@ -1,4 +1,4 @@
-import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { CACHE_MANAGER } from '@nestjs/cache-manager';
 import { Cache } from 'cache-manager';
 import { Inject } from '@nestjs/common';
@@ -7,6 +7,7 @@ import { UpdateCategoryInput } from './dto/update-category.input';
 import { Category, Prisma } from '../generated/prisma/client';
 import { CategoriesRepository } from './categories.repository';
 import { SlugsService } from '../seo/slugs.service';
+import { conflict, Refusal } from '../commons/refusals';
 
 const CATEGORY_TREE_KEY = 'category:tree';
 const CATEGORY_TTL = 300000; // 5 minutes
@@ -28,7 +29,9 @@ export class CategoriesService {
   async create(createCategoryInput: CreateCategoryInput): Promise<Category> {
     const { name } = createCategoryInput;
     const existing = await this.findCategoryByName(name);
-    if (existing) throw new ConflictException(`A category with the name "${name}" already exists`);
+    if (existing) {
+      throw conflict(Refusal.ALREADY_EXISTS, `A category with the name "${name}" already exists`, { fields: ['name'] });
+    }
     await this.slugs.assertAvailable('CATEGORY', createCategoryInput.slug);
     const created = await this.categoriesRepository.create(createCategoryInput);
     await this.cacheManager.del(CATEGORY_TREE_KEY);
@@ -85,7 +88,9 @@ export class CategoriesService {
     if (name) {
       const existing = await this.findCategoryByName(name);
       if (existing && existing.id !== id) {
-        throw new ConflictException(`A category with the name "${name}" already exists`);
+        throw conflict(Refusal.ALREADY_EXISTS, `A category with the name "${name}" already exists`, {
+          fields: ['name'],
+        });
       }
     }
     const updated = await this.categoriesRepository.update(id, updateCategoryInput);
@@ -103,7 +108,7 @@ export class CategoriesService {
   async remove(id: string): Promise<Category> {
     await this.checkCategory(id);
     const productCount = await this.categoriesRepository.countProducts(id);
-    if (productCount > 0) throw new ConflictException('Cannot delete category with associated products');
+    if (productCount > 0) throw conflict(Refusal.IN_USE, 'Cannot delete category with associated products');
     const deleted = await this.categoriesRepository.delete(id);
     await this.cacheManager.del(CATEGORY_TREE_KEY);
     return deleted;

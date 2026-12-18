@@ -200,6 +200,16 @@ describe('VariantService', () => {
           'Invalid option values for product type "apparel": flavour is not an attribute of this product type',
         ),
       );
+      await expect(
+        service.createVariant(input({ optionValues: { flavour: 'Mint' } }), 'admin-1'),
+      ).rejects.toMatchObject({
+        response: {
+          extensions: {
+            reason: 'INVALID_ATTRIBUTES',
+            problems: [{ attribute: 'flavour', reason: 'UNKNOWN_ATTRIBUTE' }],
+          },
+        },
+      });
       expect(repository.create).not.toHaveBeenCalled();
     });
 
@@ -218,6 +228,9 @@ describe('VariantService', () => {
       await expect(service.createVariant(input({ sku: 'shirt-l' }), 'admin-1')).rejects.toThrow(
         new ConflictException('SKU "shirt-l" is already used by variant "var-other"'),
       );
+      await expect(service.createVariant(input({ sku: 'shirt-l' }), 'admin-1')).rejects.toMatchObject({
+        response: { extensions: { reason: 'ALREADY_EXISTS', fields: ['sku'], variantId: 'var-other' } },
+      });
     });
 
     it('rejects an unknown product with NOT_FOUND', async () => {
@@ -230,7 +243,10 @@ describe('VariantService', () => {
     it('refuses two new variants with the same combination', async () => {
       await expect(
         service.prepare(shirt, [input({ optionValues: { size: 'S' } }), input({ optionValues: { size: 's' } })]),
-      ).rejects.toThrow(new BadRequestException('Two variants have the same options (size=s)'));
+      ).rejects.toMatchObject({
+        message: 'Two variants have the same options (size=s)',
+        response: { extensions: { reason: 'DUPLICATE_VARIANT_OPTIONS', optionsKey: 'size=s' } },
+      });
     });
 
     it('refuses a SKU repeated within the batch', async () => {

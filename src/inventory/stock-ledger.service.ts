@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import {
   Prisma,
   StockAdjustmentReason,
@@ -7,6 +7,7 @@ import {
   StockReservationStatus,
 } from '../generated/prisma/client';
 import { LoggerService } from '../commons/logger.service';
+import { badRequest } from '../commons/refusals';
 import { OutboxService } from '../outbox/outbox.service';
 import { StockLedgerRepository } from './stock-ledger.repository';
 import {
@@ -26,6 +27,9 @@ import {
   expiredUnits,
   expiryWriteOff,
   fefoDraw,
+  INVALID_LOT,
+  LOT_NOT_TRACKED,
+  LOT_REQUIRED,
   LotQuantity,
 } from './lots/lots';
 
@@ -389,7 +393,7 @@ export class StockLedgerService {
   ): Promise<StockMovement[] | null> {
     const tracked = effect.onHandDelta !== 0 && (await this.lots.isTracked(tx, variantId));
     if (!tracked && lotPlan.lots?.length) {
-      throw new BadRequestException(`Variant "${variantId}" does not track lots; leave the lot out`);
+      throw badRequest(LOT_NOT_TRACKED, `Variant "${variantId}" does not track lots; leave the lot out`);
     }
     const parts = tracked ? await this.lotParts(tx, variantId, locationId, effect, lotPlan, source) : null;
     if (parts === REFUSED) return null;
@@ -464,7 +468,8 @@ export class StockLedgerService {
             `Order "${plan.restockOrderId}" drew fewer than ${quantity} units of "${variantId}" from lots`,
           );
         }
-        throw new BadRequestException(
+        throw badRequest(
+          LOT_REQUIRED,
           `Variant "${variantId}" tracks lots: give the lot number and expiry of the units added`,
         );
       }
@@ -498,7 +503,7 @@ export class StockLedgerService {
     }
     const total = parts.reduce((sum, part) => sum + part.quantity, 0);
     if (total !== quantity || parts.some((part) => part.quantity <= 0)) {
-      throw new BadRequestException(`The lot quantities add up to ${total}, not the ${quantity} units moved`);
+      throw badRequest(INVALID_LOT, `The lot quantities add up to ${total}, not the ${quantity} units moved`);
     }
     return parts;
   }

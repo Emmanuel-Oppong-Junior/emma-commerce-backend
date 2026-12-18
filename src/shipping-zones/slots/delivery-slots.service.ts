@@ -1,4 +1,5 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { badRequest, conflict, Refusal } from '../../commons/refusals';
 import { DeliveryClosure, DeliverySlot, Prisma } from '../../generated/prisma/client';
 import { AuditService, fieldChanges, fieldValues } from '../../commons/audit.service';
 import {
@@ -78,7 +79,9 @@ const toClosureEntity = (closure: DeliveryClosure): DeliveryClosureEntity => ({
 
 function minutesOf(value: string, field: string): number {
   const minutes = parseTime(value);
-  if (minutes === null) throw new BadRequestException(`${field} must be a time of day as HH:MM (00:00-24:00)`);
+  if (minutes === null) {
+    throw badRequest('INVALID_TIME', `${field} must be a time of day as HH:MM (00:00-24:00)`, { fields: [field] });
+  }
   return minutes;
 }
 
@@ -181,7 +184,7 @@ export class DeliverySlotsService {
   async deleteSlot(id: string, actorId: string): Promise<DeliverySlotEntity> {
     await this.findSlot(id);
     if ((await this.repository.countBookings(id)) > 0) {
-      throw new ConflictException(`Delivery slot "${id}" has bookings; deactivate it instead`);
+      throw conflict(Refusal.IN_USE, `Delivery slot "${id}" has bookings; deactivate it instead`);
     }
     const slot = await this.auditService.record(
       (tx) => this.repository.deleteSlot(id, tx),
@@ -203,7 +206,7 @@ export class DeliverySlotsService {
     now = new Date(),
   ): Promise<DeliveryClosureEntity> {
     const problem = closureDateProblem(input.date, now);
-    if (problem) throw new BadRequestException(problem);
+    if (problem) throw badRequest('INVALID_CLOSURE_DATE', problem);
     const closure = await this.auditService.record(
       (tx) => this.repository.createClosure(zoneId, { date: input.date, reason: input.reason ?? null }, tx),
       (created) => ({
@@ -234,7 +237,7 @@ export class DeliverySlotsService {
 
   /** The slots booked on a date, with the orders holding their places (staff, for dispatch planning). */
   async bookingsOn(date: string, zoneId?: string): Promise<DeliveryBooking[]> {
-    if (!weekdayOf(date)) throw new BadRequestException(`"${date}" is not a date`);
+    if (!weekdayOf(date)) throw badRequest('INVALID_DATE', `"${date}" is not a date`);
     const bookings = await this.repository.bookingsOn(date, zoneId);
     const orders = await this.repository.ordersInSlots(
       date,
@@ -265,6 +268,6 @@ export class DeliverySlotsService {
 
   private assertValid(slot: Pick<SlotData, 'startMinute' | 'endMinute' | 'capacity' | 'cutoffHours'>): void {
     const problem = slotTemplateProblem(slot);
-    if (problem) throw new BadRequestException(problem);
+    if (problem) throw badRequest('INVALID_SLOT', problem);
   }
 }

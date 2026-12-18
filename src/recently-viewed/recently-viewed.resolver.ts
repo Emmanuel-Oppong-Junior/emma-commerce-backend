@@ -1,4 +1,4 @@
-import { BadRequestException } from '@nestjs/common';
+import {} from '@nestjs/common';
 import { Args, ID, Int, Mutation, Query, Resolver } from '@nestjs/graphql';
 import { Throttle } from '@nestjs/throttler';
 import { ActiveUser } from '../iam/authentication/decorators/active-user.decorator';
@@ -7,6 +7,7 @@ import { AuthType } from '../iam/authentication/enums/auth-type.enum';
 import { Product } from '../products/entities/product.entity';
 import { RECENTLY_VIEWED_LIMIT, RecentlyViewedService } from './recently-viewed.service';
 import { RequireFeature } from '../store-features/require-feature';
+import { badRequest } from '../commons/refusals';
 
 /** Recently viewed products of signed-in users (P6-G.3); guests keep theirs on the device. */
 @Auth(AuthType.Bearer)
@@ -34,7 +35,10 @@ export class RecentlyViewedResolver {
     limit: number,
   ) {
     if (!Number.isInteger(limit) || limit < 1 || limit > RECENTLY_VIEWED_LIMIT) {
-      throw new BadRequestException(`recentlyViewed(limit: ${limit}) must be between 1 and ${RECENTLY_VIEWED_LIMIT}`);
+      throw badRequest(
+        'INVALID_PAGE_SIZE',
+        `recentlyViewed(limit: ${limit}) must be between 1 and ${RECENTLY_VIEWED_LIMIT}`,
+      );
     }
     return this.service.list(userId, limit);
   }

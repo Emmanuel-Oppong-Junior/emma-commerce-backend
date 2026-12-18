@@ -1,7 +1,8 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma, StockLocation, StockLocationType } from '../../generated/prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService, fieldChanges } from '../../commons/audit.service';
+import { badRequest, conflict, Refusal } from '../../commons/refusals';
 import { StockLedgerRepository } from '../stock-ledger.repository';
 import { chooseFulfilmentLocation, firstUnfillableVariant, fulfilmentCandidates } from '../fulfilment-location';
 import { FulfilmentTarget, StockLocationsRepository } from './stock-locations.repository';
@@ -9,6 +10,7 @@ import { FulfilmentTarget, StockLocationsRepository } from './stock-locations.re
 type Db = Prisma.TransactionClient;
 
 export const MAX_FULFILMENT_LOCATIONS = 20;
+export const DEFAULT_LOCATION = 'DEFAULT_LOCATION';
 
 export interface CreateStockLocation {
   name: string;
@@ -83,11 +85,12 @@ export class StockLocationsService {
       if (input.name !== undefined) await this.assertNameFree(tx, input.name, id);
       const isActive = input.isActive ?? before.isActive;
       if (input.isDefault === false && before.isDefault) {
-        throw new BadRequestException('Make another location the default instead of unsetting this one');
+        throw badRequest(DEFAULT_LOCATION, 'Make another location the default instead of unsetting this one');
       }
       const becomesDefault = input.isDefault === true && !before.isDefault;
       if ((before.isDefault || becomesDefault) && !isActive) {
-        throw new BadRequestException(
+        throw badRequest(
+          DEFAULT_LOCATION,
           `The default location "${before.name}" must stay active; make another location the default first`,
         );
       }
@@ -122,10 +125,11 @@ export class StockLocationsService {
       const location = await this.repository.findById(id, tx);
       if (!location) throw new NotFoundException(`Stock location "${id}" not found`);
       if (location.isDefault) {
-        throw new ConflictException(`"${location.name}" is the default location; make another the default first`);
+        throw conflict(DEFAULT_LOCATION, `"${location.name}" is the default location; make another the default first`);
       }
       if (await this.repository.hasHistory(tx, id)) {
-        throw new ConflictException(
+        throw conflict(
+          Refusal.IN_USE,
           `"${location.name}" has stock history and cannot be deleted; deactivate it instead`,
         );
       }
@@ -142,9 +146,8 @@ export class StockLocationsService {
     await this.repository.lockNames(tx);
     const taken = await this.repository.findNamed(tx, name, exceptId);
     if (taken) {
-      throw new ConflictException({
-        message: `A stock location named "${taken.name}" already exists`,
-        extensions: { reason: 'LOCATION_NAME_TAKEN' },
+      throw conflict(Refusal.ALREADY_EXISTS, `A stock location named "${taken.name}" already exists`, {
+        fields: ['name'],
       });
     }
   }
@@ -164,10 +167,10 @@ export class StockLocationsService {
     actorId: string,
   ): Promise<StockLocation[]> {
     if (new Set(locationIds).size !== locationIds.length) {
-      throw new BadRequestException('A location can appear only once in a fulfilment list');
+      throw badRequest('DUPLICATE_LOCATION', 'A location can appear only once in a fulfilment list');
     }
     if (locationIds.length > MAX_FULFILMENT_LOCATIONS) {
-      throw new BadRequestException(`A fulfilment list holds at most ${MAX_FULFILMENT_LOCATIONS} locations`);
+      throw badRequest('TOO_MANY_LOCATIONS', `A fulfilment list holds at most ${MAX_FULFILMENT_LOCATIONS} locations`);
     }
     await this.prisma.$transaction(async (tx) => {
       if (!(await this.repository.targetExists(tx, target))) {

@@ -34,7 +34,10 @@ export interface GuestPaymentRequest {
 }
 
 function notFound(): NotFoundException {
-  return new NotFoundException('Guest cart not found or expired: start a new one with createGuestCart');
+  return new NotFoundException({
+    message: 'Guest cart not found or expired: start a new one with createGuestCart',
+    extensions: { reason: 'GUEST_CART_EXPIRED' },
+  });
 }
 
 function orderNotFound(): NotFoundException {

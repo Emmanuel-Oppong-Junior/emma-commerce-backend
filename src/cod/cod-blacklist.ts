@@ -1,6 +1,8 @@
-import { BadRequestException } from '@nestjs/common';
+import { badRequest } from '../commons/refusals';
 import { CodBlacklistKind } from '../generated/prisma/client';
 import { normalisePhoneSubject } from '../fraud/velocity-rules';
+
+const INVALID_BLACKLIST_ENTRY = 'INVALID_BLACKLIST_ENTRY';
 
 // Stored blacklist keys use this form (trim, single spaces, lower case); changing it would orphan existing entries.
 function normaliseCity(city: string): string {
@@ -55,20 +57,20 @@ export function blacklistKeyOf(target: CodBlacklistTarget): CodBlacklistKey {
     (value) => value !== undefined && value !== null,
   );
   if (forms.length !== 1) {
-    throw new BadRequestException('Give exactly one of phone, ghanaPostGps, or street with city');
+    throw badRequest(INVALID_BLACKLIST_ENTRY, 'Give exactly one of phone, ghanaPostGps, or street with city');
   }
   if (target.phone != null) {
     const value = normalisePhoneSubject(target.phone);
-    if (!value) throw new BadRequestException('phone must contain digits');
+    if (!value) throw badRequest(INVALID_BLACKLIST_ENTRY, 'phone must contain digits');
     return { kind: CodBlacklistKind.PHONE, value };
   }
   if (target.ghanaPostGps != null) {
     const value = normaliseGhanaPostGps(target.ghanaPostGps);
-    if (!value) throw new BadRequestException('ghanaPostGps must contain letters or digits');
+    if (!value) throw badRequest(INVALID_BLACKLIST_ENTRY, 'ghanaPostGps must contain letters or digits');
     return { kind: CodBlacklistKind.GHANA_POST_GPS, value };
   }
   if (!target.street?.trim() || !target.city?.trim() || !normaliseStreet(target.street)) {
-    throw new BadRequestException('street and city are both required to blacklist an address');
+    throw badRequest(INVALID_BLACKLIST_ENTRY, 'street and city are both required to blacklist an address');
   }
   return { kind: CodBlacklistKind.STREET_ADDRESS, value: streetKey(target.street, target.city) };
 }

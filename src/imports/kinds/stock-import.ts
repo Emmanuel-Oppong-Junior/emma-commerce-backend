@@ -128,7 +128,7 @@ export function planStockRow(
     return { ...none(), plan };
   }
   const refusal = manualAdjustmentError({ delta, reason: plan.reason, note: plan.note });
-  if (refusal) errors.push(hasCount ? `${refusal} (the count changes stock by ${delta})` : refusal);
+  if (refusal) errors.push(hasCount ? `${refusal.message} (the count changes stock by ${delta})` : refusal.message);
   if (onHand + delta < reserved) {
     errors.push(
       reserved > 0

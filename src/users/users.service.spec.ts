@@ -364,9 +364,12 @@ describe('UsersService', () => {
       mockUsersRepository.findById.mockResolvedValue(mockUser);
       mockHashingService.compare.mockResolvedValue(false);
 
-      await expect(service.update('1', { email: 'new@example.com', name: 'Renamed' }, 'Wrong@123')).rejects.toThrow(
-        new ForbiddenException('Current password is incorrect'),
-      );
+      await expect(
+        service.update('1', { email: 'new@example.com', name: 'Renamed' }, 'Wrong@123'),
+      ).rejects.toMatchObject({
+        status: 400,
+        response: { extensions: { reason: 'WRONG_PASSWORD' } },
+      });
       expect(mockEmailVerificationService.requestEmailChange).not.toHaveBeenCalled();
       expect(usersRepository.update).not.toHaveBeenCalled();
     });

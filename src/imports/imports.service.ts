@@ -1,5 +1,5 @@
 import { InjectQueue } from '@nestjs/bullmq';
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { Queue } from 'bullmq';
 import {
   ImportFileFormat,
@@ -11,6 +11,7 @@ import {
 } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../commons/audit.service';
+import { badRequest, conflict, Refusal } from '../commons/refusals';
 import { LoggerService } from '../commons/logger.service';
 import { JobQueue } from '../jobs/job-queues';
 import { withJobMeta } from '../jobs/job-context';
@@ -77,19 +78,19 @@ export class ImportsService {
     options: { sheet?: string; apply: boolean },
     actorId: string,
   ): Promise<ImportJobRecord> {
-    if (!file) throw new BadRequestException('No file was uploaded: send it in the "file" field');
+    if (!file) throw badRequest('FILE_REQUIRED', 'No file was uploaded: send it in the "file" field');
     let format: ImportFileFormat;
     try {
       format = detectImportFormat(file.buffer);
     } catch (error) {
-      if (error instanceof ImportFileError) throw new BadRequestException(error.message);
+      if (error instanceof ImportFileError) throw badRequest(error.reason, error.message);
       throw error;
     }
     const sheet = options.sheet?.trim() || null;
     if (sheet && format === ImportFileFormat.CSV)
-      throw new BadRequestException('A CSV file has no sheets: leave sheet out');
+      throw badRequest('CSV_HAS_NO_SHEETS', 'A CSV file has no sheets: leave sheet out');
     if (sheet && sheet.length > MAX_SHEET_NAME_LENGTH) {
-      throw new BadRequestException(`sheet must be at most ${MAX_SHEET_NAME_LENGTH} characters`);
+      throw badRequest('INVALID_SHEET_NAME', `sheet must be at most ${MAX_SHEET_NAME_LENGTH} characters`);
     }
     const job = await this.auditService.record(
       (tx) =>
@@ -178,8 +179,10 @@ export class ImportsService {
           data: { status: ImportJobStatus.APPLYING, applyRuns: { increment: 1 }, appliedById: actorId, error: null },
         });
         if (moved.count === 0) {
-          throw new ConflictException(
+          throw conflict(
+            Refusal.INVALID_STATUS_TRANSITION,
             `Import job "${id}" is ${current.status}; only a validated, applying or failed job can be applied`,
+            { status: current.status },
           );
         }
         return tx.importJob.findUniqueOrThrow({ where: { id }, select: IMPORT_JOB_FIELDS });
@@ -210,8 +213,10 @@ export class ImportsService {
           data: { status: ImportJobStatus.CANCELLED, cancelledAt: new Date(), file: null },
         });
         if (moved.count === 0) {
-          throw new ConflictException(
+          throw conflict(
+            Refusal.INVALID_STATUS_TRANSITION,
             `Import job "${id}" is ${current.status}; only a job not yet completed, failed or cancelled can be cancelled`,
+            { status: current.status },
           );
         }
         return tx.importJob.findUniqueOrThrow({ where: { id }, select: IMPORT_JOB_FIELDS });

@@ -1,8 +1,17 @@
 import { Decimal } from '@prisma/client/runtime/client';
 import { PurchaseOrderStatus } from '../../generated/prisma/client';
+import { Refusal } from '../../commons/refusals';
 import { isReceivable } from './purchase-order-status';
 
 export const MAX_PURCHASE_ORDER_LINES = 100;
+
+export enum ReceiptRefusal {
+  EMPTY_RECEIPT = 'EMPTY_RECEIPT',
+  DUPLICATE_VARIANT = 'DUPLICATE_VARIANT',
+  VARIANT_NOT_ON_ORDER = 'VARIANT_NOT_ON_ORDER',
+  INVALID_RECEIVED_QUANTITY = 'INVALID_RECEIVED_QUANTITY',
+  RECEIPT_EXCEEDS_OUTSTANDING = 'RECEIPT_EXCEEDS_OUTSTANDING',
+}
 
 export interface PurchaseOrderLineDraft {
   variantId: string;
@@ -46,7 +55,9 @@ export interface ReceiptLinePlan {
 
 /** A receipt the order's status refuses (a CONFLICT), or one that is itself wrong (a BAD_REQUEST). */
 export type ReceiptPlan =
-  { refusal: 'STATUS' | 'INVALID'; problem: string } | { refusal: null; lines: ReceiptLinePlan[] };
+  | { refusal: 'STATUS'; reason: typeof Refusal.INVALID_STATUS_TRANSITION; problem: string }
+  | { refusal: 'INVALID'; reason: ReceiptRefusal; problem: string }
+  | { refusal: null; lines: ReceiptLinePlan[] };
 
 /**
  * What a delivery against a purchase order receives: each line named once, at least one unit, never more than is
@@ -58,24 +69,45 @@ export function receiptPlan(
   arriving: ArrivingLine[],
 ): ReceiptPlan {
   if (!isReceivable(status)) {
-    return { refusal: 'STATUS', problem: `A ${status} purchase order cannot receive goods` };
+    return {
+      refusal: 'STATUS',
+      reason: Refusal.INVALID_STATUS_TRANSITION,
+      problem: `A ${status} purchase order cannot receive goods`,
+    };
   }
-  if (arriving.length === 0) return { refusal: 'INVALID', problem: 'A receipt needs at least one line' };
+  if (arriving.length === 0) {
+    return { refusal: 'INVALID', reason: ReceiptRefusal.EMPTY_RECEIPT, problem: 'A receipt needs at least one line' };
+  }
   if (new Set(arriving.map((line) => line.variantId)).size !== arriving.length) {
-    return { refusal: 'INVALID', problem: 'A variant can appear only once in a receipt' };
+    return {
+      refusal: 'INVALID',
+      reason: ReceiptRefusal.DUPLICATE_VARIANT,
+      problem: 'A variant can appear only once in a receipt',
+    };
   }
   const byVariant = new Map(ordered.map((line) => [line.variantId, line]));
   const lines: ReceiptLinePlan[] = [];
   for (const arrival of arriving) {
     const line = byVariant.get(arrival.variantId);
-    if (!line) return { refusal: 'INVALID', problem: `Variant "${arrival.variantId}" is not on this purchase order` };
+    if (!line) {
+      return {
+        refusal: 'INVALID',
+        reason: ReceiptRefusal.VARIANT_NOT_ON_ORDER,
+        problem: `Variant "${arrival.variantId}" is not on this purchase order`,
+      };
+    }
     const outstanding = line.quantityOrdered - line.quantityReceived;
     if (!Number.isInteger(arrival.quantity) || arrival.quantity < 1) {
-      return { refusal: 'INVALID', problem: `Quantity of variant "${arrival.variantId}" must be at least 1` };
+      return {
+        refusal: 'INVALID',
+        reason: ReceiptRefusal.INVALID_RECEIVED_QUANTITY,
+        problem: `Quantity of variant "${arrival.variantId}" must be at least 1`,
+      };
     }
     if (arrival.quantity > outstanding) {
       return {
         refusal: 'INVALID',
+        reason: ReceiptRefusal.RECEIPT_EXCEEDS_OUTSTANDING,
         problem: `Cannot receive ${arrival.quantity} of variant "${arrival.variantId}": only ${outstanding} outstanding`,
       };
     }

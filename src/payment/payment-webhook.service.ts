@@ -1,4 +1,5 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
+import { badRequest } from '../commons/refusals';
 import { InjectQueue } from '@nestjs/bullmq';
 import { Queue } from 'bullmq';
 import { PaymentProvider, WebhookEvent } from '../generated/prisma/client';
@@ -45,7 +46,7 @@ export class PaymentWebhookService {
    * worker with retries and backoff; if queueing fails, the stored event is still picked up by the payment sweep.
    */
   async handlePaystackWebhook(rawBody: Buffer | undefined, headers: WebhookHeaders): Promise<void> {
-    if (!rawBody?.length) throw new BadRequestException('Webhook body is empty');
+    if (!rawBody?.length) throw badRequest('INVALID_WEBHOOK', 'Webhook body is empty');
     const provider = this.providers.get(PaymentProvider.PAYSTACK);
     let parsed: VerifiedEvent;
     try {

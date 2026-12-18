@@ -1,4 +1,5 @@
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { conflict, Refusal } from '../commons/refusals';
 import { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { matchKey, ZoneAreaValue } from './zone-matching';
@@ -51,7 +52,11 @@ export class ShippingZonesRepository {
       });
     } catch (e) {
       if (isUniqueViolation(e)) {
-        throw new ConflictException(`Shipping zone "${data.name}" already exists, or one of its areas was just taken`);
+        throw conflict(
+          Refusal.ALREADY_EXISTS,
+          `Shipping zone "${data.name}" already exists, or one of its areas was just taken`,
+          { fields: ['name', 'areas'] },
+        );
       }
       throw e;
     }
@@ -118,7 +123,11 @@ export class ShippingZonesRepository {
         throw new NotFoundException(`Shipping zone "${id}" not found`);
       }
       if (isUniqueViolation(e)) {
-        throw new ConflictException(`Shipping zone name "${data.name}" is taken, or one of its areas was just taken`);
+        throw conflict(
+          Refusal.ALREADY_EXISTS,
+          `Shipping zone name "${data.name}" is taken, or one of its areas was just taken`,
+          { fields: ['name', 'areas'] },
+        );
       }
       throw e;
     }
@@ -182,5 +191,8 @@ export class ShippingZonesRepository {
 }
 
 function activeRuleTaken(): ConflictException {
-  return new ConflictException('The zone already has an active rate rule for this service level; deactivate it first');
+  return conflict(
+    'ACTIVE_RATE_RULE_EXISTS',
+    'The zone already has an active rate rule for this service level; deactivate it first',
+  );
 }

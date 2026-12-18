@@ -1,4 +1,5 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { badRequest, conflict, Refusal } from '../commons/refusals';
 import { Prisma } from '../generated/prisma/client';
 import { RateRuleData, RateRuleWithBands, ShippingZonesRepository, ZoneWithRates } from './shipping-zones.repository';
 import { CreateShippingZoneInput } from './dto/create-shipping-zone.input';
@@ -89,7 +90,7 @@ export class ShippingZonesService {
    */
   async delete(id: string, actorId: string): Promise<ZoneWithRates> {
     if ((await this.repository.countPromotions(id)) > 0) {
-      throw new ConflictException(`Shipping zone "${id}" limits promotions; take it off them before deleting it`);
+      throw conflict(Refusal.IN_USE, `Shipping zone "${id}" limits promotions; take it off them before deleting it`);
     }
     return this.auditService.record(
       (tx) => this.repository.delete(id, tx),
@@ -214,7 +215,7 @@ export class ShippingZonesService {
 
   private assertValidRule(rule: Pick<DeliveryRate, 'baseFee' | 'weightBands'>): void {
     const problem = rateRuleProblem(rule);
-    if (problem) throw new BadRequestException(problem);
+    if (problem) throw badRequest('INVALID_RATE_RULE', problem);
   }
 
   private async assertNoOtherActiveRule(
@@ -223,8 +224,10 @@ export class ShippingZonesService {
     excludeId?: string,
   ): Promise<void> {
     if (await this.repository.findActiveRule(zoneId, serviceLevel, excludeId)) {
-      throw new ConflictException(
+      throw conflict(
+        'ACTIVE_RATE_RULE_EXISTS',
         `The zone already has an active ${serviceLevel} rate rule; deactivate it before activating another`,
+        { serviceLevel },
       );
     }
   }
@@ -234,13 +237,15 @@ export class ShippingZonesService {
     const byKey = new Map<string, ZoneAreaValue>();
     for (const input of inputs) {
       const area = toZoneArea(input);
-      if (typeof area === 'string') throw new BadRequestException(area);
+      if (typeof area === 'string') throw badRequest('INVALID_ZONE_AREA', area);
       byKey.set(matchKey(area), area);
     }
     const taken = await this.repository.findAreasByKey([...byKey.keys()], zoneId);
     if (taken.length > 0) {
-      throw new ConflictException(
+      throw conflict(
+        'ZONE_AREA_TAKEN',
         `Areas already covered by another shipping zone: ${taken.map((area) => `${area.matchKey} (zone "${area.zone.name}")`).join(', ')}`,
+        { areas: taken.map((area) => area.matchKey) },
       );
     }
     return [...byKey.values()];

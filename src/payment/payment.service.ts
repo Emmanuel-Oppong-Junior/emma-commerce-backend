@@ -1,10 +1,5 @@
-import {
-  BadRequestException,
-  ForbiddenException,
-  Injectable,
-  NotFoundException,
-  UnauthorizedException,
-} from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
+import { badRequest, notFound } from '../commons/refusals';
 import { CreatePaymentDto } from './dto/create-payment.dto';
 import { OrderStatus, PaymentProvider, Prisma } from '../generated/prisma/client';
 import { OnlinePaymentMethod } from './settings/payment-methods';
@@ -27,6 +22,15 @@ import { StoreService } from '../store/store.service';
 import { PaymentProviderRegistry } from './providers/payment-provider.registry';
 import { VelocityService } from '../fraud/velocity.service';
 import { VelocityCheckpoint, VelocityEvent, velocitySubjects } from '../fraud/velocity-rules';
+
+/** Another customer's payment answers like a missing one, so ids and references reveal nothing. */
+function paymentNotFound(paymentId: string): NotFoundException {
+  return notFound('PAYMENT_NOT_FOUND', `Payment "${paymentId}" not found`);
+}
+
+function paymentReferenceNotFound(reference: string): NotFoundException {
+  return notFound('PAYMENT_NOT_FOUND', `Payment with reference "${reference}" not found`);
+}
 
 export interface RecordCodPaymentParams {
   orderId: string;
@@ -81,7 +85,7 @@ export class PaymentService {
   /** A guest's verify (P6-G.1): the reference must be one of the order its access token named. */
   async verifyGuestPayment(reference: string, orderId: string): Promise<PaymentRecord> {
     const payment = await this.fetchPaymentByReference(reference);
-    if (payment.orderId !== orderId) throw new ForbiddenException('You do not have access to this payment');
+    if (payment.orderId !== orderId) throw paymentReferenceNotFound(reference);
     return this.settleWithProvider(payment, reference);
   }
 
@@ -140,9 +144,7 @@ export class PaymentService {
   async verifyPaymentAsUser(reference: string, userId: string): Promise<PaymentRecord> {
     const payment = await this.fetchPaymentByReference(reference);
     const order = await this.paymentRepository.findOrderById(payment.orderId);
-    if (order?.userId !== userId) {
-      throw new ForbiddenException('You do not have access to this payment');
-    }
+    if (order?.userId !== userId) throw paymentReferenceNotFound(reference);
     return this.settleWithProvider(payment, reference);
   }
 
@@ -156,12 +158,10 @@ export class PaymentService {
    */
   async getPayment(paymentId: string, requestingUserId: string, canViewAnyPayment: boolean): Promise<PaymentRecord> {
     const payment = await this.paymentRepository.findById(paymentId);
-    if (!payment) throw new NotFoundException(`Payment "${paymentId}" not found`);
+    if (!payment) throw paymentNotFound(paymentId);
     if (!canViewAnyPayment) {
       const order = await this.paymentRepository.findOrderById(payment.orderId);
-      if (order?.userId !== requestingUserId) {
-        throw new UnauthorizedException('You do not have access to this payment');
-      }
+      if (order?.userId !== requestingUserId) throw paymentNotFound(paymentId);
     }
     return payment;
   }
@@ -283,7 +283,9 @@ export class PaymentService {
     if (requested === undefined) return;
     const currency = await this.storeService.getCurrency();
     if (requested !== currency) {
-      throw new BadRequestException(`currency must be ${currency}; payments are charged in ${currency} only`);
+      throw badRequest('CURRENCY_MISMATCH', `currency must be ${currency}; payments are charged in ${currency} only`, {
+        currency,
+      });
     }
   }
 
@@ -347,7 +349,7 @@ export class PaymentService {
 
   private async fetchPaymentByReference(reference: string): Promise<PaymentRecord> {
     const payment = await this.paymentRepository.findByReference(reference);
-    if (!payment) throw new NotFoundException(`Payment with reference "${reference}" not found`);
+    if (!payment) throw paymentReferenceNotFound(reference);
     return payment;
   }
 

@@ -1,4 +1,4 @@
-import { ConflictException } from '@nestjs/common';
+import { conflict, Refusal } from '../commons/refusals';
 import { OrderStatus } from '../generated/prisma/client';
 
 const O = OrderStatus;
@@ -44,6 +44,8 @@ export function allowedFrom(to: OrderStatus): OrderStatus[] {
 
 export function assertTransition(orderId: string, from: OrderStatus, to: OrderStatus): void {
   if (!canTransition(from, to)) {
-    throw new ConflictException(`Order "${orderId}" cannot move from ${from} to ${to}`);
+    throw conflict(Refusal.INVALID_STATUS_TRANSITION, `Order "${orderId}" cannot move from ${from} to ${to}`, {
+      status: from,
+    });
   }
 }

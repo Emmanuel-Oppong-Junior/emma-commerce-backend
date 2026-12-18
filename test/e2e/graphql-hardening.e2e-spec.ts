@@ -37,6 +37,7 @@ describe('GraphQL hardening (e2e)', () => {
       ).expect(200);
 
       expect(codeOf(res)).toBe('CONFLICT');
+      expect(res.body.errors[0].extensions.reason).toBe('IN_USE');
       expect(res.body.errors[0].message).toBe(
         'This record is referenced by other records and cannot be changed or removed',
       );

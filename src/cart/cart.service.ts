@@ -1,4 +1,5 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
+import { badRequest, notFound } from '../commons/refusals';
 import { AddToCartInput } from './dto/add-to-cart.input';
 import { Cart, CartItem, Prisma } from '../generated/prisma/client';
 import { UpdateCartItemInput } from './dto/update-cart.input';
@@ -99,7 +100,7 @@ export class CartService {
   /** A guest cart by id (its token already checked), with its lines. */
   async getGuestCartOrThrow(cartId: string, db?: Prisma.TransactionClient): Promise<CartWithItems> {
     const cart = await this.cartRepository.findGuestById(cartId, db);
-    if (!cart) throw new NotFoundException('Guest cart not found or expired');
+    if (!cart) throw notFound('GUEST_CART_EXPIRED', 'Guest cart not found or expired');
     return cart;
   }
 
@@ -120,8 +121,9 @@ export class CartService {
 
   private async addVariant(cartId: string, variant: VariantForSale, quantity: number): Promise<void> {
     const existingItem = await this.cartRepository.findCartItem(cartId, variant.id);
-    const newQuantity = (existingItem?.quantity ?? 0) + quantity;
-    await this.ensureInStock(variant, newQuantity);
+    const inCart = existingItem?.quantity ?? 0;
+    const newQuantity = inCart + quantity;
+    await this.ensureInStock(variant, quantity, inCart, newQuantity);
     await this.cartRepository.upsertCartItem(existingItem?.id, cartId, variant, variant.price!, newQuantity);
   }
 
@@ -132,7 +134,7 @@ export class CartService {
     if (quantity <= 0) {
       await this.cartRepository.deleteCartItem(item.id);
     } else {
-      await this.ensureInStock(await this.findSellableVariant(item.variantId), quantity);
+      await this.ensureInStock(await this.findSellableVariant(item.variantId), quantity, item.quantity, quantity);
       await this.cartRepository.updateCartItem(item.id, { quantity });
     }
   }
@@ -147,17 +149,28 @@ export class CartService {
     const variant = await this.cartRepository.findVariant(variantId);
     if (!variant) throw new NotFoundException(`Variant "${variantId}" not found`);
     const reason = notSellableReason(variant);
-    if (reason) throw new BadRequestException(reason);
+    if (reason) throw badRequest('VARIANT_NOT_SELLABLE', reason);
     return variant;
   }
 
-  private async ensureInStock(variant: VariantForSale, quantity: number): Promise<void> {
+  /**
+   * Refuses a cart line of `total` units when the variant's best serving location sells fewer: BAD_REQUEST
+   * INSUFFICIENT_STOCK with `requested` (the units asked for), `inCart` (already in the cart) and `available`.
+   */
+  private async ensureInStock(
+    variant: VariantForSale,
+    requested: number,
+    inCart: number,
+    total: number,
+  ): Promise<void> {
     const available = await this.availableQuantity(variant);
-    if (quantity > available) {
-      throw new BadRequestException(
-        `Cannot add ${quantity} of "${variant.product.name}" (${variant.sku}) to cart; only ${available} in stock`,
-      );
-    }
+    if (total <= available) return;
+    const name = `"${variant.product.name}" (${variant.sku})`;
+    const message =
+      total > requested && inCart > 0
+        ? `Cannot add ${requested} of ${name}: ${inCart} already in your cart and only ${available} in stock`
+        : `Cannot add ${requested} of ${name} to cart; only ${available} in stock`;
+    throw badRequest('INSUFFICIENT_STOCK', message, { variantId: variant.id, requested, inCart, available });
   }
 
   private async availableQuantity(variant: VariantForSale): Promise<number> {

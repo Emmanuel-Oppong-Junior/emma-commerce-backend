@@ -898,6 +898,23 @@ describe('ProductsService', () => {
           'Invalid attributes for product type "phone": colour is a variant option; set it on each variant; warranty is required',
         ),
       );
+      await expect(
+        service.create({ ...base, productTypeId: 'type-phone', attributes: { colour: 'Red' } }, 'admin1'),
+      ).rejects.toMatchObject({
+        response: {
+          extensions: {
+            reason: 'INVALID_ATTRIBUTES',
+            problems: [
+              {
+                attribute: 'colour',
+                reason: 'UNKNOWN_ATTRIBUTE',
+                message: 'is a variant option; set it on each variant',
+              },
+              { attribute: 'warranty', reason: 'ATTRIBUTE_REQUIRED', message: 'is required' },
+            ],
+          },
+        },
+      });
       expect(productsRepository.create).not.toHaveBeenCalled();
     });
 

@@ -324,7 +324,7 @@ describe('Guest checkout with phone verification (P6-G.1, e2e)', () => {
         `mutation ($a: String!, $r: String!) { verifyGuestPayment(orderAccessToken: $a, reference: $r) { status } }`,
         { a: other.orderAccessToken, r: reference },
       );
-      expect(errorOf(res)).toMatchObject({ code: 'FORBIDDEN' });
+      expect(errorOf(res)).toMatchObject({ code: 'NOT_FOUND', reason: 'PAYMENT_NOT_FOUND' });
     });
   });
 

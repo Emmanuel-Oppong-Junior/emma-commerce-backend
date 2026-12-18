@@ -1,4 +1,5 @@
-import { BadRequestException, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
+import { Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
+import { conflict } from '../commons/refusals';
 import { WishList } from '../generated/prisma/client';
 import { WishlistRepository } from './wishlist.repository';
 
@@ -70,7 +71,7 @@ export class WishlistService {
     productId: string,
   ): Promise<void> {
     if (this.isProductInWishlist(wishList, productId)) {
-      throw new BadRequestException(`Product "${productId}" is already in your wishlist`);
+      throw conflict('ALREADY_IN_WISHLIST', `Product "${productId}" is already in your wishlist`);
     }
   }
 

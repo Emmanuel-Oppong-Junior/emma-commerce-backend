@@ -291,6 +291,9 @@ describe('ReviewService', () => {
 
     it('refuses reporting your own review and OTHER without a note', async () => {
       await expect(service.reportReview('user1', { id: 'rev1', reason: 'SPAM' })).rejects.toThrow(BadRequestException);
+      await expect(service.reportReview('user1', { id: 'rev1', reason: 'SPAM' })).rejects.toMatchObject({
+        response: { extensions: { reason: 'CANNOT_REPORT_OWN' } },
+      });
       await expect(service.reportReview('user2', { id: 'rev1', reason: 'OTHER', note: ' ' })).rejects.toThrow(
         /note is required/,
       );

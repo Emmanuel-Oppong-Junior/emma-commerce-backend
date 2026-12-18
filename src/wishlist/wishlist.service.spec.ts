@@ -1,7 +1,7 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { WishlistService } from './wishlist.service';
 import { WishlistRepository } from './wishlist.repository';
-import { BadRequestException, NotFoundException } from '@nestjs/common';
+import { ConflictException, NotFoundException } from '@nestjs/common';
 import { WishList as Wishlist } from '../generated/prisma/client';
 
 const mockWishlistRepository = {
@@ -89,13 +89,18 @@ describe('WishlistService', () => {
       expect(wishlistRepository.findByUser).not.toHaveBeenCalled();
     });
 
-    it('should throw BadRequestException if product is already in wishlist', async () => {
+    it('refuses a product already in the wishlist with CONFLICT ALREADY_IN_WISHLIST', async () => {
       mockWishlistRepository.findProductById.mockResolvedValue(mockProduct);
       mockWishlistRepository.findByUser.mockResolvedValue(mockWishlistWithProduct);
 
-      await expect(service.addToWishlist(mockUserId, mockProductId)).rejects.toThrow(
-        new BadRequestException(`Product "${mockProductId}" is already in your wishlist`),
-      );
+      const refusal = service.addToWishlist(mockUserId, mockProductId);
+      await expect(refusal).rejects.toBeInstanceOf(ConflictException);
+      await expect(refusal).rejects.toMatchObject({
+        response: {
+          message: `Product "${mockProductId}" is already in your wishlist`,
+          extensions: { reason: 'ALREADY_IN_WISHLIST' },
+        },
+      });
       expect(wishlistRepository.connectProduct).not.toHaveBeenCalled();
     });
   });

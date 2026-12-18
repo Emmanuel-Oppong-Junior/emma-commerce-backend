@@ -37,6 +37,12 @@ export function addDays(day: Date, days: number): Date {
   return new Date(day.getTime() + days * DAY_MS);
 }
 
+export enum RangeRefusal {
+  INVALID_DAY = 'INVALID_DAY',
+  INVALID_DATE_RANGE = 'INVALID_DATE_RANGE',
+  DATE_RANGE_TOO_LONG = 'DATE_RANGE_TOO_LONG',
+}
+
 /**
  * The half-open range of the inclusive days `firstDay`..`lastDay` (YYYY-MM-DD), or why it is refused: a day that
  * does not exist, a last day before the first, or more than `maxDays` days.
@@ -45,14 +51,21 @@ export function reportRange(
   firstDay: string,
   lastDay: string,
   maxDays = MAX_REPORT_DAYS,
-): { range: DayRange } | { problem: string } {
+): { range: DayRange } | { reason: RangeRefusal; problem: string } {
   const from = parseDay(firstDay);
-  if (!from) return { problem: `"${firstDay}" is not a day (YYYY-MM-DD)` };
+  if (!from) return { reason: RangeRefusal.INVALID_DAY, problem: `"${firstDay}" is not a day (YYYY-MM-DD)` };
   const last = parseDay(lastDay);
-  if (!last) return { problem: `"${lastDay}" is not a day (YYYY-MM-DD)` };
-  if (last < from) return { problem: `The last day ${lastDay} is before the first day ${firstDay}` };
+  if (!last) return { reason: RangeRefusal.INVALID_DAY, problem: `"${lastDay}" is not a day (YYYY-MM-DD)` };
+  if (last < from) {
+    return {
+      reason: RangeRefusal.INVALID_DATE_RANGE,
+      problem: `The last day ${lastDay} is before the first day ${firstDay}`,
+    };
+  }
   const range = { from, to: addDays(last, 1) };
-  if (daysIn(range) > maxDays) return { problem: `A report covers at most ${maxDays} days` };
+  if (daysIn(range) > maxDays) {
+    return { reason: RangeRefusal.DATE_RANGE_TOO_LONG, problem: `A report covers at most ${maxDays} days` };
+  }
   return { range };
 }
 

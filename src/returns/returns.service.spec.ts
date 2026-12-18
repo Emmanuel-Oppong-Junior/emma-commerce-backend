@@ -464,6 +464,16 @@ describe('ReturnsService', () => {
       expect(refunds.refundReturnLines).not.toHaveBeenCalled();
     });
 
+    it('refuses a second refund of a refunded return with RETURN_ALREADY_REFUNDED', async () => {
+      repository.findById.mockResolvedValue(returnRequest({ status: ReturnStatus.REFUNDED }));
+
+      await expect(service.refundReturn('rr1', { refundShipping: false }, 'staff1')).rejects.toMatchObject({
+        status: 409,
+        response: { extensions: { reason: 'RETURN_ALREADY_REFUNDED', status: ReturnStatus.REFUNDED } },
+      });
+      expect(refunds.refundReturnLines).not.toHaveBeenCalled();
+    });
+
     it('opens and sends the approved amount of a legacy request on its paying attempt', async () => {
       const legacy = returnRequest({ lines: [], status: ReturnStatus.APPROVED, refundAmount: new Prisma.Decimal(50) });
       repository.findById.mockResolvedValue(legacy);

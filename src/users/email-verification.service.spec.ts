@@ -134,7 +134,10 @@ describe('EmailVerificationService', () => {
       const sentTenSecondsAgo = new Date(Date.now() - 10_000 + DAY_MS);
       repository.findById.mockResolvedValue({ ...user, emailVerificationTokenExp: sentTenSecondsAgo });
 
-      await expect(service.resend(user.id)).rejects.toThrow(BadRequestException);
+      await expect(service.resend(user.id)).rejects.toMatchObject({
+        status: 429,
+        response: { extensions: { reason: 'VERIFICATION_EMAIL_COOLDOWN', retryAfterSeconds: expect.any(Number) } },
+      });
       expect(repository.saveEmailVerificationToken).not.toHaveBeenCalled();
       expect(notifications.sendEmailVerification).not.toHaveBeenCalled();
     });

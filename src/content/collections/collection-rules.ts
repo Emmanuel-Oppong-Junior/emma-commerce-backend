@@ -74,7 +74,7 @@ export function ruleFilters(rules: CollectionRules): ProductSearchFilters {
 /** Why the rules cannot make a collection, or null: at least one rule, and what the product list refuses. */
 export function rulesProblem(rules: CollectionRules): string | null {
   if (Object.keys(rules).length === 0) return 'A rule-based collection needs at least one rule';
-  return searchFiltersProblem(ruleFilters(rules));
+  return searchFiltersProblem(ruleFilters(rules))?.message ?? null;
 }
 
 export interface SearchableCollection {

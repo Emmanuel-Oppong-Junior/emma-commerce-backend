@@ -1,4 +1,5 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
+import { badRequest } from '../commons/refusals';
 import { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService, fieldChanges } from '../commons/audit.service';
@@ -73,7 +74,10 @@ export class LoyaltyService {
   async adjust(input: AdjustLoyaltyPointsInput, actorId: string): Promise<LoyaltySummary> {
     const user = await this.findUser(input.userId);
     if (user.storeMemberships.length > 0) {
-      throw new BadRequestException(`User "${input.userId}" is a staff account; staff do not collect loyalty points`);
+      throw badRequest(
+        'STAFF_ACCOUNT',
+        `User "${input.userId}" is a staff account; staff do not collect loyalty points`,
+      );
     }
     await this.audit.record(
       (tx) => this.ledger.adjust(tx, input.userId, input.points, input.reason, actorId, new Date()),
@@ -126,7 +130,7 @@ export class LoyaltyService {
         where: { id: after, userId },
         select: { id: true, createdAt: true },
       }));
-    if (after && !cursor) throw new BadRequestException(`Unknown cursor "${after}"`);
+    if (after && !cursor) throw badRequest('INVALID_CURSOR', `Unknown cursor "${after}"`);
     const where: Prisma.LoyaltyTransactionWhereInput = { userId };
     const [rows, totalCount] = await Promise.all([
       this.prisma.loyaltyTransaction.findMany({

@@ -63,6 +63,7 @@ import { SerialUnitsService } from '../inventory/serials/serial-units.service';
 import { LOYALTY_BALANCE_CHANGED, LoyaltyLedger } from '../loyalty/loyalty-ledger.service';
 import { PointsNotRedeemableError, PointsRefusal, PricingLoyalty } from '../pricing/points-redemption';
 import { featureDisabled } from '../store-features/require-feature';
+import { badRequest, conflict, Refusal } from '../commons/refusals';
 import { OrderSearch, orderSearchProblem, orderSearchWhere } from './order-search';
 import { withPromotionNames } from './promotion-names';
 
@@ -270,7 +271,8 @@ function unpriceableReason(variant: VariantForSale | null, currency: Currency): 
 }
 
 function notAllAtOneLocation(): BadRequestException {
-  return new BadRequestException(
+  return badRequest(
+    'NO_SINGLE_FULFILMENT_LOCATION',
     'The items in your cart are not all in stock at one location that serves this delivery — please review your cart',
   );
 }
@@ -514,7 +516,9 @@ export class OrdersService {
   ): Promise<PricedCheckout> {
     const cart = await this.ensureValidCart(buyer, tx);
     const customer = 'userId' in buyer ? await this.ensureUserCanOrder(buyer.userId, tx) : null;
-    if (cart.items.length > 50) throw new BadRequestException('Order exceeds maximum item limit of 50');
+    if (cart.items.length > 50) {
+      throw badRequest('TOO_MANY_ITEMS', 'Order exceeds maximum item limit of 50', { maximum: 50 });
+    }
     const fulfilment =
       params.fulfillmentType === FulfillmentType.DELIVERY
         ? await this.deliveryTo(buyer, params, tx)
@@ -537,7 +541,11 @@ export class OrdersService {
   ): Promise<Fulfilment> {
     if ('guestCartId' in buyer) {
       const entered = params.shippingAddress;
-      if (!entered) throw new BadRequestException('shippingAddress is required for DELIVERY orders');
+      if (!entered) {
+        throw badRequest('SHIPPING_ADDRESS_REQUIRED', 'shippingAddress is required for DELIVERY orders', {
+          fields: ['shippingAddress'],
+        });
+      }
       const zone = await this.shippingZonesService.deliveryZoneFor(
         { country: entered.country, region: entered.region, city: entered.city, area: entered.area ?? null },
         tx,
@@ -551,7 +559,11 @@ export class OrdersService {
       };
     }
     const { shippingAddressId } = params;
-    if (!shippingAddressId) throw new BadRequestException('shippingAddressId is required for DELIVERY orders');
+    if (!shippingAddressId) {
+      throw badRequest('SHIPPING_ADDRESS_REQUIRED', 'shippingAddressId is required for DELIVERY orders', {
+        fields: ['shippingAddressId'],
+      });
+    }
     const address = await this.ensureValidShippingAddress(buyer.userId, shippingAddressId, tx);
     assertDeliverableAddress(address);
     const zone = await this.shippingZonesService.deliveryZoneFor(address, tx);
@@ -566,7 +578,11 @@ export class OrdersService {
   }
 
   private async pickupAt(pickupLocationId: string | undefined, tx?: Prisma.TransactionClient): Promise<Fulfilment> {
-    if (!pickupLocationId) throw new BadRequestException('pickupLocationId is required for PICKUP orders');
+    if (!pickupLocationId) {
+      throw badRequest('PICKUP_LOCATION_REQUIRED', 'pickupLocationId is required for PICKUP orders', {
+        fields: ['pickupLocationId'],
+      });
+    }
     const location = await this.pickupLocationsService.findActiveById(pickupLocationId, tx);
     return {
       zone: null,
@@ -621,7 +637,7 @@ export class OrdersService {
   /** Staff order search (P10-O.2): BAD_REQUEST for a search orderSearchProblem refuses. */
   async getOrders(search: OrderSearch, first: number, after?: string): Promise<Order[]> {
     const problem = orderSearchProblem(search);
-    if (problem) throw new BadRequestException(problem);
+    if (problem) throw badRequest('INVALID_ORDER_SEARCH', problem);
     return this.ordersRepository.findPage(orderSearchWhere(search), { take: first, after });
   }
 
@@ -698,7 +714,10 @@ export class OrdersService {
   async markOrderAsPaid(userId: string, orderId: string): Promise<Order & { items: OrderItem[] }> {
     const order = await this.retrieveUserOrder(userId, orderId);
     if ((order as Order & { paymentMethod: PaymentMethod }).paymentMethod === PaymentMethod.CASH_ON_DELIVERY) {
-      throw new BadRequestException(`Order "${orderId}" uses cash on delivery and cannot be marked as paid online`);
+      throw badRequest(
+        'CASH_ON_DELIVERY_ORDER',
+        `Order "${orderId}" uses cash on delivery and cannot be marked as paid online`,
+      );
     }
     assertTransition(orderId, order.status, OrderStatus.CONFIRMED);
     return this.ordersRepository.runTransaction(async (tx) => {
@@ -717,11 +736,13 @@ export class OrdersService {
   async deleteOrder(orderId: string, adminUserId?: string): Promise<Order & { items: OrderItem[] }> {
     const order = await this.retrieveOrder(orderId);
     if (!DELETABLE_STATUSES.includes(order.status)) {
-      throw new ConflictException(
+      throw conflict(
+        Refusal.INVALID_STATUS_TRANSITION,
         `Order "${orderId}" is ${order.status}; only ${DELETABLE_STATUSES.join(', ')} orders can be deleted (cancel it first)`,
+        { status: order.status },
       );
     }
-    if (order.deleted) throw new ConflictException(`Order "${orderId}" is already deleted`);
+    if (order.deleted) throw conflict('ALREADY_DELETED', `Order "${orderId}" is already deleted`);
     return this.ordersRepository.runTransaction(async (tx) => {
       const deleted = await this.ordersRepository.softDelete(tx, orderId, DELETABLE_STATUSES);
       if (!deleted) throw this.changedMeanwhile(orderId);
@@ -751,7 +772,9 @@ export class OrdersService {
 
   private async ensureUserCanOrder(userId: string, tx?: Prisma.TransactionClient): Promise<User> {
     const user = await this.ordersRepository.findUserById(userId, tx);
-    if (!user || !user.isActive) throw new BadRequestException(`User "${userId}" is not eligible to place an order`);
+    if (!user || !user.isActive) {
+      throw badRequest('ACCOUNT_INACTIVE', `User "${userId}" is not eligible to place an order`);
+    }
     return user;
   }
 
@@ -982,7 +1005,7 @@ export class OrdersService {
     try {
       return pricing();
     } catch (error) {
-      if (error instanceof CouponNotApplicableError) throw new BadRequestException(error.message);
+      if (error instanceof CouponNotApplicableError) throw badRequest(error.reason, error.message, error.details);
       if (error instanceof PointsNotRedeemableError) {
         if (error.reason === PointsRefusal.LOYALTY_DISABLED) throw featureDisabled('LOYALTY');
         if (placing && error.reason === PointsRefusal.INSUFFICIENT_POINTS) {
@@ -1004,10 +1027,11 @@ export class OrdersService {
     const variant = await this.ordersRepository.findVariant(item.variantId, tx);
     if (!variant) throw new NotFoundException(`Variant "${item.variantId}" not found`);
     const reason = notSellableReason(variant);
-    if (reason) throw new BadRequestException(`${reason}; remove it from the cart`);
+    if (reason) throw badRequest('VARIANT_NOT_SELLABLE', `${reason}; remove it from the cart`);
     // Prices are summed and charged in the store currency; a product priced in another one would be mis-charged.
     if (variant.product.currency !== currency) {
-      throw new BadRequestException(
+      throw badRequest(
+        'CURRENCY_MISMATCH',
         `"${variant.product.name}" is priced in ${variant.product.currency ?? 'no currency'}; only ${currency} products can be checked out`,
       );
     }
@@ -1021,8 +1045,10 @@ export class OrdersService {
       ),
     );
     if (available < item.quantity) {
-      throw new BadRequestException(
+      throw badRequest(
+        'INSUFFICIENT_STOCK',
         `Insufficient stock for "${variant.product.name}" (${variant.sku}): ${available} available, ${item.quantity} requested`,
+        { variantId: variant.id, available, requested: item.quantity },
       );
     }
     return { variant, expired };
@@ -1223,7 +1249,10 @@ export class OrdersService {
   }
 
   private changedMeanwhile(orderId: string): ConflictException {
-    return new ConflictException(`Order "${orderId}" was changed by another request; reload it and try again`);
+    return conflict(
+      Refusal.INVALID_STATUS_TRANSITION,
+      `Order "${orderId}" was changed by another request; reload it and try again`,
+    );
   }
 
   /**
@@ -1312,8 +1341,10 @@ export class OrdersService {
 
   private assertCancellable(order: Order, allowed: readonly OrderStatus[]): void {
     if (!allowed.includes(order.status)) {
-      throw new ConflictException(
+      throw conflict(
+        Refusal.INVALID_STATUS_TRANSITION,
         `Order "${order.id}" is ${order.status}; it can be cancelled only while ${allowed.join(', ')}`,
+        { status: order.status },
       );
     }
   }

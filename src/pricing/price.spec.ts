@@ -1227,6 +1227,13 @@ describe('price', () => {
       expect(pickup.shippingAdjustments).toEqual([]);
       expect(elsewhere).toThrow(CouponNotApplicableError);
       expect(elsewhere).toThrow('does not cover delivery to your area');
+      expect(() => {
+        try {
+          elsewhere();
+        } catch (error) {
+          throw new Error((error as CouponNotApplicableError).reason);
+        }
+      }).toThrow('COUPON_AREA_NOT_COVERED');
     });
 
     it('puts the delivery zone in the quote hash', () => {
@@ -1417,6 +1424,34 @@ describe('price', () => {
 
       expect(run).toThrow(CouponNotApplicableError);
       expect(run).toThrow(message);
+    });
+
+    it.each([
+      ['inactive', coupon({ isActive: false }), 'COUPON_INACTIVE', {}],
+      ['not started yet', coupon({ startsAt: TOMORROW }), 'COUPON_NOT_STARTED', {}],
+      ['expired', coupon({ endsAt: new Date(NOW.getTime() - 1) }), 'COUPON_EXPIRED', {}],
+      ['used up', coupon({ usageLimit: 3, usedCount: 3 }), 'COUPON_USAGE_LIMIT_REACHED', {}],
+      ['already used by the customer', coupon({ perCustomerLimit: 1 }), 'COUPON_CUSTOMER_LIMIT_REACHED', {}],
+      ['for a first order only', coupon({ firstOrderOnly: true }), 'COUPON_NOT_ELIGIBLE', {}],
+      ['below its minimum spend', coupon({ minimumSpend: d(100) }), 'COUPON_MINIMUM_NOT_MET', { minimum: '100' }],
+      ['below its minimum quantity', coupon({ minimumQuantity: 2 }), 'COUPON_MINIMUM_NOT_MET', { minimumQuantity: 2 }],
+      ['for nothing in the cart', coupon({ scope: 'PRODUCT', targetIds: ['other'] }), 'COUPON_NOT_APPLICABLE', {}],
+    ])('names the reason of a coupon that is %s', (_case, refused, reason, details) => {
+      let error: unknown;
+      try {
+        price(
+          cart([line({ unitListPrice: d(110) })], { coupon: refused }),
+          context({
+            promotions: [pct('d10', 10)],
+            customer: { redemptions: { cpn1: 1 }, groupIds: [], hasPriorOrder: true },
+          }),
+        );
+      } catch (thrown) {
+        error = thrown;
+      }
+
+      expect(error).toBeInstanceOf(CouponNotApplicableError);
+      expect(error).toMatchObject({ reason, details });
     });
 
     it('accepts a coupon expiring exactly now and one with uses left', () => {

@@ -48,7 +48,7 @@ describe('AppMetrics', () => {
       [503, 'INTERNAL_SERVER_ERROR'],
       [401, 'UNAUTHENTICATED'],
       [404, 'NOT_FOUND'],
-      [429, 'BAD_REQUEST'],
+      [429, 'TOO_MANY_REQUESTS'],
     ])('counts a REST %i as error code %s', (status, code) => {
       const { metrics, samples } = build();
 
