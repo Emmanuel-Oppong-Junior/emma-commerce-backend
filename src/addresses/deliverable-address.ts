@@ -1,4 +1,4 @@
-import { BadRequestException } from '@nestjs/common';
+import { badRequest } from '../commons/refusals';
 import { Address } from '../generated/prisma/client';
 
 export const INCOMPLETE_ADDRESS_MESSAGE =
@@ -7,6 +7,6 @@ export const INCOMPLETE_ADDRESS_MESSAGE =
 // Addresses saved before region, recipient and phone existed keep nulls there until the customer edits them.
 export function assertDeliverableAddress(address: Pick<Address, 'region' | 'recipientName' | 'phone'>): void {
   if (!address.region || !address.recipientName || !address.phone) {
-    throw new BadRequestException(INCOMPLETE_ADDRESS_MESSAGE);
+    throw badRequest('ADDRESS_INCOMPLETE', INCOMPLETE_ADDRESS_MESSAGE);
   }
 }

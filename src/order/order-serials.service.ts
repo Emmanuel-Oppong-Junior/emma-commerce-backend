@@ -1,4 +1,5 @@
-import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
+import { conflict, Refusal } from '../commons/refusals';
 import { Order, OrderItem, Prisma, ShipmentStatus } from '../generated/prisma/client';
 import { AuditService } from '../commons/audit.service';
 import { SerialUnitsService } from '../inventory/serials/serial-units.service';
@@ -84,15 +85,19 @@ export class OrderSerialsService {
     const order = await this.ordersRepository.lockForFulfilment(tx, orderId);
     if (!order || order.deleted) throw new NotFoundException(`Order "${orderId}" not found`);
     if (!FULFILLABLE_STATUSES.includes(order.status)) {
-      throw new ConflictException(
+      throw conflict(
+        Refusal.INVALID_STATUS_TRANSITION,
         `Order "${orderId}" is ${order.status}; serials are assigned only to ${FULFILLABLE_STATUSES.join(' or ')} orders`,
+        { status: order.status },
       );
     }
     const shipment = await this.shipmentsRepository.findShipment(tx, shipmentId);
     if (!SERIAL_ASSIGNMENT_STATUSES.includes(shipment.status)) {
-      throw new ConflictException(
+      throw conflict(
+        Refusal.INVALID_STATUS_TRANSITION,
         `Serials are assigned while the shipment is ${SERIAL_ASSIGNMENT_STATUSES.join(' or ')}; shipment ` +
           `"${shipmentId}" is ${shipment.status}`,
+        { status: shipment.status },
       );
     }
   }

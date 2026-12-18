@@ -174,8 +174,31 @@ describe('CartService', () => {
       mockCartRepository.findOrCreate.mockResolvedValue({ id: 'cart1', userId: mockUserId });
       mockCartRepository.findCartItem.mockResolvedValue({ id: 'item1', quantity: 2 });
 
-      await expect(service.addToCart(mockUserId, addInput)).rejects.toThrow(BadRequestException);
+      const refusal = service.addToCart(mockUserId, addInput);
+      await expect(refusal).rejects.toBeInstanceOf(BadRequestException);
+      await expect(refusal).rejects.toMatchObject({
+        response: {
+          message: 'Cannot add 2 of "T-Shirt" (TSHIRT-M): 2 already in your cart and only 3 in stock',
+          extensions: { reason: 'INSUFFICIENT_STOCK', variantId: 'var1', requested: 2, inCart: 2, available: 3 },
+        },
+      });
       expect(cartRepository.upsertCartItem).not.toHaveBeenCalled();
+    });
+
+    it('names the units asked for, none in the cart, when the cart has none of the variant', async () => {
+      mockCartRepository.findVariant.mockResolvedValue({
+        ...mockVariant,
+        stockLevels: [{ onHand: 8, reserved: 0, locationId: 'loc_main' }],
+      });
+      mockCartRepository.findOrCreate.mockResolvedValue({ id: 'cart1', userId: mockUserId });
+      mockCartRepository.findCartItem.mockResolvedValue(null);
+
+      await expect(service.addToCart(mockUserId, { variantId: 'var1', quantity: 13 })).rejects.toMatchObject({
+        response: {
+          message: 'Cannot add 13 of "T-Shirt" (TSHIRT-M) to cart; only 8 in stock',
+          extensions: { reason: 'INSUFFICIENT_STOCK', requested: 13, inCart: 0, available: 8 },
+        },
+      });
     });
 
     it('should throw BadRequestException if product is archived', async () => {

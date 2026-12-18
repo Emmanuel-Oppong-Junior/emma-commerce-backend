@@ -276,8 +276,48 @@ export interface Quote {
   quoteHash: string;
 }
 
+/** `extensions.reason` of a coupon code refusal (checkoutQuote, createOrder, validateCouponCode, guest checkout). */
+export const CouponRefusal = {
+  COUPON_NOT_FOUND: 'COUPON_NOT_FOUND',
+  COUPON_INACTIVE: 'COUPON_INACTIVE',
+  COUPON_NOT_STARTED: 'COUPON_NOT_STARTED',
+  COUPON_EXPIRED: 'COUPON_EXPIRED',
+  COUPON_USAGE_LIMIT_REACHED: 'COUPON_USAGE_LIMIT_REACHED',
+  COUPON_SOLD_OUT: 'COUPON_SOLD_OUT',
+  COUPON_CUSTOMER_LIMIT_REACHED: 'COUPON_CUSTOMER_LIMIT_REACHED',
+  /** First-order only for a returning customer, or limited to customer groups the customer is not in. */
+  COUPON_NOT_ELIGIBLE: 'COUPON_NOT_ELIGIBLE',
+  /** Minimum spend (`minimum`) or minimum quantity (`minimumQuantity`) not reached. */
+  COUPON_MINIMUM_NOT_MET: 'COUPON_MINIMUM_NOT_MET',
+  COUPON_NOT_APPLICABLE: 'COUPON_NOT_APPLICABLE',
+  COUPON_AREA_NOT_COVERED: 'COUPON_AREA_NOT_COVERED',
+} as const;
+
+export type CouponRefusalReason = (typeof CouponRefusal)[keyof typeof CouponRefusal];
+
+/** Why a coupon code cannot be used: a reason a client branches on and a message safe to show the customer. */
+export interface CouponRejection {
+  reason: CouponRefusalReason;
+  message: string;
+  details?: Record<string, unknown>;
+}
+
 /** The coupon code cannot be used on this cart; the message says why and is safe to show the customer. */
-export class CouponNotApplicableError extends Error {}
+export class CouponNotApplicableError extends Error {
+  readonly reason: CouponRefusalReason;
+  readonly details: Record<string, unknown>;
+
+  constructor(rejection: CouponRejection) {
+    super(rejection.message);
+    this.reason = rejection.reason;
+    this.details = rejection.details ?? {};
+  }
+}
+
+const NOT_APPLICABLE: CouponRejection = {
+  reason: CouponRefusal.COUPON_NOT_APPLICABLE,
+  message: 'This coupon does not apply to any item in your cart',
+};
 
 /**
  * Prices a cart (ADR-0005 §3). Pure: the same cart and context always give the same quote and hash, whatever order
@@ -400,7 +440,7 @@ function priceWithoutHash(cart: PricingCart, context: PricingContext): UnhashedQ
   const merchandise = remaining.reduce((sum, amount) => sum.add(amount), zero);
   if (couponPromotion && isCartLevel(couponPromotion)) {
     if (lines.length > 0 && offerLines.length === 0) {
-      throw new CouponNotApplicableError('This coupon does not apply to any item in your cart');
+      throw new CouponNotApplicableError(NOT_APPLICABLE);
     }
     const rejection = minimumsRejection(couponPromotion, merchandise.amount, cartQuantity);
     if (rejection) throw new CouponNotApplicableError(rejection);
@@ -431,7 +471,10 @@ function priceWithoutHash(cart: PricingCart, context: PricingContext): UnhashedQ
     if (rejection) throw new CouponNotApplicableError(rejection);
     // A pickup order has no zone and no fee: the code does nothing there, which is not an error.
     if (cart.shippingZoneId !== null && !coversZone(couponPromotion)) {
-      throw new CouponNotApplicableError('This coupon does not cover delivery to your area');
+      throw new CouponNotApplicableError({
+        reason: CouponRefusal.COUPON_AREA_NOT_COVERED,
+        message: 'This coupon does not cover delivery to your area',
+      });
     }
   }
   const shippingCandidates = candidates.filter(
@@ -591,13 +634,14 @@ function customerHasUsesLeft(promotion: PricingPromotion, customer: PricingCusto
 }
 
 /** Why the promotion is not open to the customer (first order only, customer groups), or null when it is. */
-function audienceRejection(promotion: PricingPromotion, customer: PricingCustomer): string | null {
-  if (promotion.firstOrderOnly && customer.hasPriorOrder) return 'This coupon is only for a first order';
+function audienceRejection(promotion: PricingPromotion, customer: PricingCustomer): CouponRejection | null {
+  const notEligible = (message: string) => ({ reason: CouponRefusal.COUPON_NOT_ELIGIBLE, message });
+  if (promotion.firstOrderOnly && customer.hasPriorOrder) return notEligible('This coupon is only for a first order');
   if (
     promotion.customerGroupIds.length > 0 &&
     !promotion.customerGroupIds.some((groupId) => customer.groupIds.includes(groupId))
   ) {
-    return 'This coupon is not available for your account';
+    return notEligible('This coupon is not available for your account');
   }
   return null;
 }
@@ -648,12 +692,20 @@ function reachesMinimums(promotion: PricingPromotion, spend: Decimal, quantity: 
   return minimumsRejection(promotion, spend, quantity) === null;
 }
 
-function minimumsRejection(promotion: PricingPromotion, spend: Decimal, quantity: number): string | null {
+function minimumsRejection(promotion: PricingPromotion, spend: Decimal, quantity: number): CouponRejection | null {
   if (promotion.minimumSpend !== null && spend.lt(promotion.minimumSpend)) {
-    return `Order total must be at least ${promotion.minimumSpend.toString()} to use this coupon`;
+    return {
+      reason: CouponRefusal.COUPON_MINIMUM_NOT_MET,
+      message: `Order total must be at least ${promotion.minimumSpend.toString()} to use this coupon`,
+      details: { minimum: promotion.minimumSpend.toString() },
+    };
   }
   if (promotion.minimumQuantity !== null && quantity < promotion.minimumQuantity) {
-    return `Add at least ${promotion.minimumQuantity} eligible items to use this coupon`;
+    return {
+      reason: CouponRefusal.COUPON_MINIMUM_NOT_MET,
+      message: `Add at least ${promotion.minimumQuantity} eligible items to use this coupon`,
+      details: { minimumQuantity: promotion.minimumQuantity },
+    };
   }
   return null;
 }
@@ -668,15 +720,22 @@ export function couponCodeRejection(
   promotion: PricingPromotion,
   customer: PricingCustomer,
   now: Date,
-): string | null {
-  if (!couponCode.isActive || !promotion.isActive) return 'This coupon is no longer active';
-  if (promotion.startsAt > now) return 'This coupon is not active yet';
-  if (promotion.endsAt !== null && promotion.endsAt < now) return 'This coupon has expired';
-  if (!hasUsesLeft(promotion) || (couponCode.usageLimit !== null && couponCode.usedCount >= couponCode.usageLimit)) {
-    return 'This coupon has reached its usage limit';
+): CouponRejection | null {
+  const rejection = (reason: CouponRefusalReason, message: string) => ({ reason, message });
+  if (!couponCode.isActive || !promotion.isActive) {
+    return rejection(CouponRefusal.COUPON_INACTIVE, 'This coupon is no longer active');
   }
-  if (unitsLeft(promotion) === 0) return 'This offer has sold out';
-  if (!customerHasUsesLeft(promotion, customer)) return 'You have already used this coupon';
+  if (promotion.startsAt > now) return rejection(CouponRefusal.COUPON_NOT_STARTED, 'This coupon is not active yet');
+  if (promotion.endsAt !== null && promotion.endsAt < now) {
+    return rejection(CouponRefusal.COUPON_EXPIRED, 'This coupon has expired');
+  }
+  if (!hasUsesLeft(promotion) || (couponCode.usageLimit !== null && couponCode.usedCount >= couponCode.usageLimit)) {
+    return rejection(CouponRefusal.COUPON_USAGE_LIMIT_REACHED, 'This coupon has reached its usage limit');
+  }
+  if (unitsLeft(promotion) === 0) return rejection(CouponRefusal.COUPON_SOLD_OUT, 'This offer has sold out');
+  if (!customerHasUsesLeft(promotion, customer)) {
+    return rejection(CouponRefusal.COUPON_CUSTOMER_LIMIT_REACHED, 'You have already used this coupon');
+  }
   return audienceRejection(promotion, customer);
 }
 
@@ -690,7 +749,7 @@ function couponPromotionOf(couponCode: PricingCouponCode, context: PricingContex
 
 function assertItemCouponApplies(promotion: PricingPromotion, lines: readonly PricingLine[], spend: Decimal): void {
   const quantity = targetedQuantity(promotion, lines);
-  if (quantity === 0) throw new CouponNotApplicableError('This coupon does not apply to any item in your cart');
+  if (quantity === 0) throw new CouponNotApplicableError(NOT_APPLICABLE);
   const rejection = minimumsRejection(promotion, spend, quantity);
   if (rejection) throw new CouponNotApplicableError(rejection);
 }

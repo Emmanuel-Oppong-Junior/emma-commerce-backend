@@ -1,6 +1,7 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { Notification, NotificationChannel, Prisma } from '../../generated/prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
+import { badRequest } from '../../commons/refusals';
 
 export const FEED_PAGE_MAX = 50;
 /** How many ids one markNotificationsRead call may name. */
@@ -28,7 +29,7 @@ export class InAppFeedService {
     };
     const take = Math.min(first, FEED_PAGE_MAX);
     const cursor = after ? await this.cursorOf(userId, after) : null;
-    if (after && !cursor) throw new BadRequestException(`Unknown cursor "${after}"`);
+    if (after && !cursor) throw badRequest('INVALID_CURSOR', `Unknown cursor "${after}"`);
     const [rows, totalCount] = await Promise.all([
       this.prisma.notification.findMany({
         where: cursor
@@ -52,7 +53,7 @@ export class InAppFeedService {
   /** Marks the caller's listed unread notifications read; ids of others or already read are ignored. */
   async markRead(userId: string, ids: string[]): Promise<number> {
     if (ids.length > MARK_READ_MAX) {
-      throw new BadRequestException(`At most ${MARK_READ_MAX} notifications can be marked read at once`);
+      throw badRequest('TOO_MANY_IDS', `At most ${MARK_READ_MAX} notifications can be marked read at once`);
     }
     const { count } = await this.prisma.notification.updateMany({
       where: { id: { in: ids }, userId, channel: NotificationChannel.IN_APP, readAt: null },

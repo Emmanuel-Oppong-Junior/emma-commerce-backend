@@ -1,9 +1,11 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { ConflictException, Injectable } from '@nestjs/common';
+import { badRequest, conflict, notFound, Refusal } from '../commons/refusals';
 import { CouponCode, Prisma, Promotion, PromotionScope } from '../generated/prisma/client';
 import { AuditService, fieldChanges, fieldValues } from '../commons/audit.service';
 import {
   ANONYMOUS_CUSTOMER,
   couponCodeRejection,
+  CouponRefusal,
   PricingCouponCode,
   PricingCustomer,
   PricingPromotion,
@@ -260,10 +262,12 @@ export class PromotionsService {
   async update(id: string, input: UpdatePromotionInput, actorId: string): Promise<PromotionEntity> {
     const existing = await this.findOrThrow(id);
     if (Object.values(input).every((value) => value === undefined)) {
-      throw new BadRequestException('At least one field must be provided for update');
+      throw badRequest('NO_CHANGES', 'At least one field must be provided for update');
     }
     const cleared = REQUIRED_PROMOTION_FIELDS.filter((field) => input[field] === null);
-    if (cleared.length > 0) throw new BadRequestException(`${cleared.join(', ')} cannot be null`);
+    if (cleared.length > 0) {
+      throw badRequest('FIELD_NOT_NULLABLE', `${cleared.join(', ')} cannot be null`, { fields: cleared });
+    }
 
     const {
       targetIds: requestedTargets,
@@ -280,11 +284,17 @@ export class PromotionsService {
     const existingTargets = targetIdsOf(existing);
     const existingRewards = rewardTargetIdsOf(existing);
     if (scopeChanged && requestedTargets === undefined && existingTargets.length > 0) {
-      throw new BadRequestException('Give targetIds when changing the scope (the current targets are of another kind)');
+      throw badRequest(
+        'TARGET_IDS_REQUIRED',
+        'Give targetIds when changing the scope (the current targets are of another kind)',
+        { fields: ['targetIds'] },
+      );
     }
     if (scopeChanged && requestedRewards === undefined && existingRewards.length > 0) {
-      throw new BadRequestException(
+      throw badRequest(
+        'TARGET_IDS_REQUIRED',
         'Give rewardTargetIds when changing the scope (the current ones are of another kind)',
+        { fields: ['rewardTargetIds'] },
       );
     }
     const replaceTargets = requestedTargets !== undefined || scopeChanged;
@@ -351,7 +361,7 @@ export class PromotionsService {
   async delete(id: string, actorId: string): Promise<PromotionEntity> {
     await this.findOrThrow(id);
     if ((await this.repository.countRedemptions({ promotionId: id })) > 0) {
-      throw new ConflictException(`Promotion "${id}" has been used by orders; deactivate it instead of deleting it`);
+      throw conflict(Refusal.IN_USE, `Promotion "${id}" has been used by orders; deactivate it instead of deleting it`);
     }
     const deleted = await this.auditService.record(
       (tx) => this.repository.delete(id, tx),
@@ -389,7 +399,9 @@ export class PromotionsService {
 
   async updateCouponCode(id: string, input: UpdateCouponCodeInput, actorId: string): Promise<CouponCode> {
     const existing = await this.findCouponCodeOrThrow(id);
-    if (input.isActive === null) throw new BadRequestException('isActive cannot be null');
+    if (input.isActive === null) {
+      throw badRequest('FIELD_NOT_NULLABLE', 'isActive cannot be null', { fields: ['isActive'] });
+    }
     const code = input.code?.toUpperCase();
     return this.writeCouponCode(code ?? existing.code, () =>
       this.auditService.record(
@@ -410,7 +422,10 @@ export class PromotionsService {
   async deleteCouponCode(id: string, actorId: string): Promise<CouponCode> {
     await this.findCouponCodeOrThrow(id);
     if ((await this.repository.countRedemptions({ couponCodeId: id })) > 0) {
-      throw new ConflictException(`Coupon code "${id}" has been used by orders; deactivate it instead of deleting it`);
+      throw conflict(
+        Refusal.IN_USE,
+        `Coupon code "${id}" has been used by orders; deactivate it instead of deleting it`,
+      );
     }
     return this.auditService.record(
       (tx) => this.repository.deleteCouponCode(id, tx),
@@ -443,7 +458,7 @@ export class PromotionsService {
       customer,
       new Date(),
     );
-    if (rejection) throw new BadRequestException(rejection);
+    if (rejection) throw badRequest(rejection.reason, rejection.message, rejection.details);
     return {
       code: couponCode.code,
       promotion: {
@@ -555,39 +570,50 @@ export class PromotionsService {
 
   private assertDefinition(definition: Parameters<typeof promotionDefinitionError>[0]): void {
     const error = promotionDefinitionError(definition);
-    if (error) throw new BadRequestException(error);
+    if (error) throw badRequest('INVALID_PROMOTION', error);
   }
 
   private async assertTargetsExist(scope: PromotionScope, targetIds: string[]): Promise<void> {
     const missing = await this.repository.missingTargets(scope, targetIds);
-    if (missing.length > 0) throw new BadRequestException(`Unknown ${scope} target ids: ${missing.join(', ')}`);
+    if (missing.length > 0) {
+      throw badRequest('TARGET_NOT_FOUND', `Unknown ${scope} target ids: ${missing.join(', ')}`, { ids: missing });
+    }
   }
 
   private async assertCustomerGroupsExist(ids: string[]): Promise<void> {
     const missing = await this.repository.missingCustomerGroups(ids);
-    if (missing.length > 0) throw new BadRequestException(`Unknown customer group ids: ${missing.join(', ')}`);
+    if (missing.length > 0) {
+      throw badRequest('CUSTOMER_GROUP_NOT_FOUND', `Unknown customer group ids: ${missing.join(', ')}`, {
+        ids: missing,
+      });
+    }
   }
 
   private async assertShippingZonesExist(ids: string[]): Promise<void> {
     const missing = await this.repository.missingShippingZones(ids);
-    if (missing.length > 0) throw new BadRequestException(`Unknown shipping zone ids: ${missing.join(', ')}`);
+    if (missing.length > 0) {
+      throw badRequest('SHIPPING_ZONE_NOT_FOUND', `Unknown shipping zone ids: ${missing.join(', ')}`, {
+        ids: missing,
+      });
+    }
   }
 
   private async findOrThrow(id: string): Promise<PromotionWithRelations> {
     const promotion = await this.repository.findById(id);
-    if (!promotion) throw new NotFoundException(`Promotion "${id}" not found`);
+    if (!promotion) throw notFound('PROMOTION_NOT_FOUND', `Promotion "${id}" not found`);
     return promotion;
   }
 
   private async findCouponCodeOrThrow(id: string): Promise<CouponCode> {
     const couponCode = await this.repository.findCouponCodeById(id);
-    if (!couponCode) throw new NotFoundException(`Coupon code "${id}" not found`);
+    if (!couponCode) throw notFound(CouponRefusal.COUPON_NOT_FOUND, `Coupon code "${id}" not found`);
     return couponCode;
   }
 
   private async findCouponCodeByCode(code: string, db?: Prisma.TransactionClient): Promise<CouponCode> {
-    const couponCode = await this.repository.findCouponCode(code.toUpperCase(), db);
-    if (!couponCode) throw new NotFoundException(`Coupon code "${code}" not found`);
+    const normalised = code.trim().toUpperCase();
+    const couponCode = await this.repository.findCouponCode(normalised, db);
+    if (!couponCode) throw notFound(CouponRefusal.COUPON_NOT_FOUND, `Coupon code "${code.trim()}" not found`);
     return couponCode;
   }
 
@@ -595,7 +621,9 @@ export class PromotionsService {
     try {
       return await write();
     } catch (error) {
-      if (isUniqueViolation(error)) throw new ConflictException(`Coupon code "${code}" already exists`);
+      if (isUniqueViolation(error)) {
+        throw conflict(Refusal.ALREADY_EXISTS, `Coupon code "${code}" already exists`, { fields: ['code'] });
+      }
       throw error;
     }
   }

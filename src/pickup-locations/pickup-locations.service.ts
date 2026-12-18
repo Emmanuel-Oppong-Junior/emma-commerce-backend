@@ -1,4 +1,5 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
+import { badRequest } from '../commons/refusals';
 import { Prisma } from '../generated/prisma/client';
 import { PickupLocationData, PickupLocationsRepository, PickupLocationWithHours } from './pickup-locations.repository';
 import { CreatePickupLocationInput, OpeningHoursInput } from './dto/create-pickup-location.input';
@@ -49,12 +50,12 @@ function toOpeningHours(inputs: OpeningHoursInput[]): OpeningHours[] {
     const opensMinute = parseTime(input.opens);
     const closesMinute = parseTime(input.closes);
     if (opensMinute === null || closesMinute === null) {
-      throw new BadRequestException('Opening hours are times of day as HH:MM (00:00-24:00)');
+      throw badRequest('INVALID_OPENING_HOURS', 'Opening hours are times of day as HH:MM (00:00-24:00)');
     }
     return { weekday: input.weekday, opensMinute, closesMinute };
   });
   const problem = openingHoursProblem(hours);
-  if (problem) throw new BadRequestException(problem);
+  if (problem) throw badRequest('INVALID_OPENING_HOURS', problem);
   return hours;
 }
 
@@ -135,7 +136,7 @@ export class PickupLocationsService {
   async findActiveById(id: string, db?: Prisma.TransactionClient): Promise<PickupLocationWithHours> {
     const location = await this.repository.findById(id, db);
     if (!location || !location.isActive) {
-      throw new BadRequestException(`Pickup location "${id}" does not exist or is not active`);
+      throw badRequest('PICKUP_LOCATION_UNAVAILABLE', `Pickup location "${id}" does not exist or is not active`);
     }
     return location;
   }

@@ -1,4 +1,5 @@
 import { BadRequestException } from '@nestjs/common';
+import { badRequest } from '../../commons/refusals';
 import { Prisma } from '../../generated/prisma/client';
 
 /** How the customer at the counter pays (P10-W.1): cash into the till, or mobile money to the shop's merchant number. */
@@ -72,7 +73,9 @@ export function counterPayment(
 ): CounterPayment {
   if (input.method === CounterPaymentMethod.CASH) {
     if (input.mobileMoneyReference !== undefined) {
-      throw new BadRequestException('mobileMoneyReference is only for MOBILE_MONEY sales');
+      throw badRequest('PAYMENT_FIELD_NOT_ALLOWED', 'mobileMoneyReference is only for MOBILE_MONEY sales', {
+        fields: ['mobileMoneyReference'],
+      });
     }
     const amountTendered = input.amountTendered ?? grandTotal;
     if (amountTendered.lt(grandTotal)) {
@@ -84,7 +87,9 @@ export function counterPayment(
     return { method: input.method, amountTendered, change: amountTendered.sub(grandTotal) };
   }
   if (input.amountTendered !== undefined) {
-    throw new BadRequestException('amountTendered is only for CASH sales');
+    throw badRequest('PAYMENT_FIELD_NOT_ALLOWED', 'amountTendered is only for CASH sales', {
+      fields: ['amountTendered'],
+    });
   }
   const reference = input.mobileMoneyReference?.trim() ?? '';
   if (reference === '') {

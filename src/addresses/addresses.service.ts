@@ -1,4 +1,5 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
+import { badRequest } from '../commons/refusals';
 import { Address } from '../generated/prisma/client';
 import { CreateAddressInput, STORE_COUNTRY } from './dto/create-address.input';
 import { UpdateAddressInput } from './dto/update-address.input';
@@ -106,7 +107,7 @@ export class AddressesService {
   private async enforceAddressLimit(userId: string): Promise<void> {
     const count = await this.addressesRepository.countByUser(userId);
     if (count >= 10) {
-      throw new BadRequestException('You have reached the maximum of 10 saved addresses');
+      throw badRequest('ADDRESS_LIMIT_REACHED', 'You have reached the maximum of 10 saved addresses', { maximum: 10 });
     }
   }
 

@@ -4,7 +4,7 @@ import { Address } from './entities/address.entity';
 import { ActiveUser } from '../iam/authentication/decorators/active-user.decorator';
 import { CreateAddressInput } from './dto/create-address.input';
 import { UpdateAddressInput } from './dto/update-address.input';
-import { ForbiddenException } from '@nestjs/common';
+import { forbidden, Refusal } from '../commons/refusals';
 import { Auth } from '../iam/authentication/decorators/auth.decorator';
 import { AuthType } from '../iam/authentication/enums/auth-type.enum';
 import {
@@ -60,7 +60,11 @@ export class AddressesResolver {
   ) {
     if (userId) return this.addressService.getAllAddresses(userId);
     if (!hasPermission(access, 'customer.data.export')) {
-      throw new ForbiddenException('Supply a userId: listing every address needs the customer.data.export permission');
+      throw forbidden(
+        Refusal.MISSING_PERMISSION,
+        'Supply a userId: listing every address needs the customer.data.export permission',
+        { permissions: ['customer.data.export'] },
+      );
     }
     return this.addressService.exportAllAddresses(actorId);
   }

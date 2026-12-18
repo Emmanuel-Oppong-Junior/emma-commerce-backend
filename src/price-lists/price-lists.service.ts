@@ -1,4 +1,5 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
+import { badRequest, conflict, Refusal } from '../commons/refusals';
 import { Prisma } from '../generated/prisma/client';
 import { AuditService, fieldChanges, fieldValues } from '../commons/audit.service';
 import { PricingPriceList } from '../pricing/price';
@@ -151,10 +152,12 @@ export class PriceListsService {
   async update(id: string, input: UpdatePriceListInput, actorId: string): Promise<PriceList> {
     const existing = await this.findOrThrow(id);
     if (Object.values(input).every((value) => value === undefined)) {
-      throw new BadRequestException('At least one field must be provided for update');
+      throw badRequest('NO_CHANGES', 'At least one field must be provided for update');
     }
     const cleared = REQUIRED_FIELDS.filter((field) => input[field] === null);
-    if (cleared.length > 0) throw new BadRequestException(`${cleared.join(', ')} cannot be null`);
+    if (cleared.length > 0) {
+      throw badRequest('FIELD_NOT_NULLABLE', `${cleared.join(', ')} cannot be null`, { fields: cleared });
+    }
     const { customerGroupIds: requestedGroups, ...fields } = input;
     const customerGroupIds = requestedGroups && [...new Set(requestedGroups)];
     const kept = <T>(given: T | undefined, stored: T) => (given === undefined ? stored : given);
@@ -213,10 +216,12 @@ export class PriceListsService {
     await this.findOrThrow(input.priceListId);
     const entries = input.entries.map(toDefinition);
     const error = priceListEntriesError(entries);
-    if (error) throw new BadRequestException(error);
+    if (error) throw badRequest('INVALID_PRICE_LIST_ENTRIES', error);
     const variantIds = entries.map((entry) => entry.variantId);
     const missing = await this.repository.missingVariants(variantIds);
-    if (missing.length > 0) throw new BadRequestException(`Unknown variant ids: ${missing.join(', ')}`);
+    if (missing.length > 0) {
+      throw badRequest('VARIANT_NOT_FOUND', `Unknown variant ids: ${missing.join(', ')}`, { ids: missing });
+    }
     await this.auditService.record(
       async (tx) => {
         const before = await this.repository.findEntries(tx, input.priceListId, variantIds);
@@ -280,12 +285,18 @@ export class PriceListsService {
   }
 
   private assertSchedule(startsAt: Date | null, endsAt: Date | null): void {
-    if (startsAt && endsAt && endsAt <= startsAt) throw new BadRequestException('endsAt must be after startsAt');
+    if (startsAt && endsAt && endsAt <= startsAt) {
+      throw badRequest('INVALID_DATE_RANGE', 'endsAt must be after startsAt', { fields: ['startsAt', 'endsAt'] });
+    }
   }
 
   private async assertCustomerGroupsExist(ids: string[]): Promise<void> {
     const missing = await this.repository.missingCustomerGroups(ids);
-    if (missing.length > 0) throw new BadRequestException(`Unknown customer group ids: ${missing.join(', ')}`);
+    if (missing.length > 0) {
+      throw badRequest('CUSTOMER_GROUP_NOT_FOUND', `Unknown customer group ids: ${missing.join(', ')}`, {
+        ids: missing,
+      });
+    }
   }
 
   private async findOrThrow(id: string): Promise<PriceListWithGroups> {
@@ -298,7 +309,9 @@ export class PriceListsService {
     try {
       return await write();
     } catch (error) {
-      if (isUniqueViolation(error)) throw new ConflictException(`A price list named "${name}" already exists`);
+      if (isUniqueViolation(error)) {
+        throw conflict(Refusal.ALREADY_EXISTS, `A price list named "${name}" already exists`, { fields: ['name'] });
+      }
       throw error;
     }
   }

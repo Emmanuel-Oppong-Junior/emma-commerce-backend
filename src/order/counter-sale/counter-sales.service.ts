@@ -1,4 +1,5 @@
-import { BadRequestException, ConflictException, Injectable } from '@nestjs/common';
+import { ConflictException, Injectable } from '@nestjs/common';
+import { badRequest, conflict, Refusal } from '../../commons/refusals';
 import { Order, OrderItem, OrderStatus, Prisma, ShipmentStatus } from '../../generated/prisma/client';
 import { AuditService } from '../../commons/audit.service';
 import { StockLedgerService } from '../../inventory/stock-ledger.service';
@@ -77,7 +78,7 @@ export class CounterSalesService {
   async record(params: RecordCounterSaleParams, cashierId: string): Promise<OrderWithItems> {
     this.assertLines(params.lines);
     const buyerProblem = counterSaleBuyerProblem(params);
-    if (buyerProblem) throw new BadRequestException(buyerProblem);
+    if (buyerProblem) throw badRequest('INVALID_COUNTER_SALE', buyerProblem);
     const orderId = await this.repository.runTransaction(async (tx) => {
       const sale = await this.orders.priceSale(this.pricingOf(params), tx);
       if (sale.snapshot.quoteHash !== params.quoteHash) throw quoteChanged();
@@ -127,7 +128,7 @@ export class CounterSalesService {
 
   private assertLines(lines: CounterSaleLine[]): void {
     const problem = counterSaleLinesProblem(lines);
-    if (problem) throw new BadRequestException(problem);
+    if (problem) throw badRequest('INVALID_COUNTER_SALE', problem);
   }
 
   private pricingOf(params: CounterSaleQuoteParams) {
@@ -233,6 +234,9 @@ export class CounterSalesService {
   }
 
   private changedMeanwhile(orderId: string): ConflictException {
-    return new ConflictException(`Order "${orderId}" was changed by another request; reload it and try again`);
+    return conflict(
+      Refusal.INVALID_STATUS_TRANSITION,
+      `Order "${orderId}" was changed by another request; reload it and try again`,
+    );
   }
 }

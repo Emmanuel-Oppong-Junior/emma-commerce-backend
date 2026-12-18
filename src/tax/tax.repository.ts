@@ -1,4 +1,5 @@
-import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
+import { conflict, Refusal } from '../commons/refusals';
 import { Prisma, Tax } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { PriceChangeOrigin } from '../price-history/price-change';
@@ -13,7 +14,7 @@ export class TaxRepository {
       return await db.tax.create({ data });
     } catch (e) {
       if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') {
-        throw new ConflictException(`Tax "${data.name}" already exists`);
+        throw conflict(Refusal.ALREADY_EXISTS, `Tax "${data.name}" already exists`, { fields: ['name'] });
       }
       throw e;
     }

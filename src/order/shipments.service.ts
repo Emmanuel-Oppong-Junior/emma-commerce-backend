@@ -1,4 +1,5 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { badRequest, conflict, Refusal } from '../commons/refusals';
 import { Order, OrderItem, OrderStatus, PaymentMethod, Prisma, ShipmentStatus } from '../generated/prisma/client';
 import { AuditService } from '../commons/audit.service';
 import { StockLedgerService } from '../inventory/stock-ledger.service';
@@ -78,8 +79,10 @@ export class ShipmentsService {
     return this.shipmentsRepository.runTransaction(async (tx) => {
       const { order, shipment } = await this.lockShipment(tx, shipmentId);
       if (!canShipmentTransition(shipment.status, ShipmentStatus.CANCELLED, order.fulfillmentType)) {
-        throw new ConflictException(
+        throw conflict(
+          Refusal.INVALID_STATUS_TRANSITION,
           `Shipment "${shipmentId}" is ${shipment.status}; only a shipment not yet dispatched can be cancelled`,
+          { status: shipment.status },
         );
       }
       const cancelled = await this.ordersRepository.transitionShipment(
@@ -128,7 +131,10 @@ export class ShipmentsService {
     reason?: string,
   ): Promise<OrderWithItems> {
     if (to === ShipmentStatus.CANCELLED) {
-      throw new BadRequestException('Cancel a shipment with cancelShipment, which gives its units back to the order');
+      throw badRequest(
+        'USE_CANCEL_SHIPMENT',
+        'Cancel a shipment with cancelShipment, which gives its units back to the order',
+      );
     }
     return this.shipmentsRepository.runTransaction(async (tx) => {
       const { order, shipment } = await this.lockShipment(tx, shipmentId);
@@ -157,7 +163,13 @@ export class ShipmentsService {
       const { order, shipment } = await this.lockShipment(tx, shipmentId);
       if (shipment.riderId !== riderId) throw notYours();
       if (!riderMayMove(shipment.status, to)) {
-        throw new ConflictException(`Shipment "${shipmentId}" is ${shipment.status}; a rider cannot move it to ${to}`);
+        throw conflict(
+          Refusal.INVALID_STATUS_TRANSITION,
+          `Shipment "${shipmentId}" is ${shipment.status}; a rider cannot move it to ${to}`,
+          {
+            status: shipment.status,
+          },
+        );
       }
       await this.moveLocked(tx, order, shipment, to, riderId, reason);
     });
@@ -174,14 +186,17 @@ export class ShipmentsService {
   ): Promise<void> {
     const shipmentId = shipment.id;
     if (to === ShipmentStatus.DELIVERED && order.paymentMethod === PaymentMethod.CASH_ON_DELIVERY) {
-      throw new BadRequestException(
+      throw badRequest(
+        'COD_PAYMENT_REQUIRED',
         `Order "${order.id}" is paid on delivery; record the cash collected (recordCodPayment) to deliver it`,
       );
     }
     if (!canShipmentTransition(shipment.status, to, order.fulfillmentType)) {
-      throw new ConflictException(
+      throw conflict(
+        Refusal.INVALID_STATUS_TRANSITION,
         `Shipment "${shipmentId}" of order "${order.id}" cannot move from ${shipment.status} to ${to} ` +
           `(${order.fulfillmentType})`,
+        { status: shipment.status },
       );
     }
     const moved = await this.ordersRepository.transitionShipment(tx, shipmentId, shipment.status, to, {
@@ -232,7 +247,9 @@ export class ShipmentsService {
     return this.shipmentsRepository.runTransaction(async (tx) => {
       const { order, shipment } = await this.lockShipment(tx, shipmentId);
       if (shipment.status === ShipmentStatus.CANCELLED) {
-        throw new ConflictException(`Shipment "${shipmentId}" is cancelled`);
+        throw conflict(Refusal.INVALID_STATUS_TRANSITION, `Shipment "${shipmentId}" is cancelled`, {
+          status: shipment.status,
+        });
       }
       await this.ordersRepository.updateShipmentTracking(tx, shipmentId, { trackingNumber, carrier });
       await this.auditService.log(
@@ -265,8 +282,10 @@ export class ShipmentsService {
     const order = await this.ordersRepository.lockForFulfilment(tx, orderId);
     if (!order || order.deleted) throw new NotFoundException(`Order "${orderId}" not found`);
     if (!FULFILLABLE_STATUSES.includes(order.status)) {
-      throw new ConflictException(
+      throw conflict(
+        Refusal.INVALID_STATUS_TRANSITION,
         `Order "${orderId}" is ${order.status}; only ${FULFILLABLE_STATUSES.join(' or ')} orders can be fulfilled`,
+        { status: order.status },
       );
     }
     return order;
@@ -303,6 +322,9 @@ export class ShipmentsService {
   }
 
   private changedMeanwhile(orderId: string): ConflictException {
-    return new ConflictException(`Order "${orderId}" was changed by another request; reload it and try again`);
+    return conflict(
+      Refusal.INVALID_STATUS_TRANSITION,
+      `Order "${orderId}" was changed by another request; reload it and try again`,
+    );
   }
 }
