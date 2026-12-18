@@ -32,8 +32,8 @@ Legend: `- [x]` done (commit in brackets) · `- [ ] 🔄` in progress · `- [ ]`
 | 7 — Vertical packs | 0 / 8 | ⏭ not in the base (built per client on top of it) |
 | 8 — Admin, analytics & content | 4 / 4 | ✅ complete |
 | 9 — Scale & hardening | 3 / 5 | ✅ done except T, M (parked on their triggers) |
-| 10 — UAT fixes | 32 / 33 | 🔄 waves 1-5 merged; only P10-S.1 open (UAT-029: close as not reproducible?) |
-| **All** | **161 / 187** | |
+| 10 — UAT fixes | 33 / 33 | ✅ complete (2026-12-18) |
+| **All** | **162 / 187** | |
 
 ---
 
@@ -552,9 +552,9 @@ A first real client can go live when **Phase 0 + Phase 1 + the 🟥 parts of Pha
 - [x] **P10-C.4** (61851a6) Wave 2 · M · One public rule for storefront taxonomy reads; sort products by price, rating and popularity (UAT-002, UAT-012)
 - [x] **P10-C.5** Wave 4 · M · Related products on a product; BXGY and tier offers on the product page (UAT-016, UAT-053) [9f95f1f]
 
-### P10-S — Security hardening
+### P10-S — Security hardening ✅ complete
 > Lane: `src/iam/`, `src/payment/cash/` (S.3), throttler config · 🟥
-- [ ] 🔄 **P10-S.1** Wave 1 · M · (UAT-070 41c6d17, UAT-026 + UAT-064 3a80e15 done; UAT-029 not reproducible, open for Emmanuel) Second-factor attempts limited per account and challenge; sign-in answers alike for unknown emails (dummy hash) with per-account lockout; fast sign-in after a password change; an archived account cannot sign in (UAT-070, UAT-026, UAT-029, UAT-064)
+- [x] **P10-S.1** (41c6d17, 3a80e15) Wave 1 · M · (UAT-029 closed as not reproducible, Emmanuel 2026-12-18) Second-factor attempts limited per account and challenge; sign-in answers alike for unknown emails (dummy hash) with per-account lockout; fast sign-in after a password change; an archived account cannot sign in (UAT-070, UAT-026, UAT-029, UAT-064)
 - [x] **P10-S.2** Wave 4 · S · A reused refresh token revokes the session; sign-out ends the access token (`sid` check); `trust proxy` from config (UAT-072, UAT-028, UAT-071) [fca1e58]
 - [x] **P10-S.3** (6748dfb) Wave 1 · S · A collector cannot receive their own remittance; repricing needs a pricing permission the clerk lacks; staff-written reasons hidden from customers; NUL characters refused as `BAD_USER_INPUT` (UAT-045, UAT-052, UAT-073, UAT-074)
 

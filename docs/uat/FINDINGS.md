@@ -135,7 +135,7 @@ Next free ID: **UAT-086**. Add a row to the index and a section below, in the sa
 | [UAT-026](#uat-026-sign-in-reveals-which-emails-have-accounts) | Sign-in reveals which emails have accounts | Security | S3 | Customer | C-03, C-04 | Fixed in 3a80e15 (repro e2e; journey not re-run) |
 | [UAT-027](#uat-027-rate-limit-refusals-are-badrequest-throttlerexception-with-no-reason-or-wait-time) | Rate-limit refusals are BAD_REQUEST "ThrottlerException" with no reason or wait time | API | S3 | Customer, Guest | C-01, C-04, C-07 | Fixed in 8c3a13d (repro e2e; journey not re-run) |
 | [UAT-028](#uat-028-an-access-token-keeps-working-after-sign-out) | An access token keeps working after sign-out | Security | S4 | Customer | C-03 | Fixed in fca1e58 (repro e2e; journey not re-run) |
-| [UAT-029](#uat-029-sign-in-takes-2-3-s-for-an-account-whose-password-was-changed) | Sign-in takes 2-3 s for an account whose password was changed | Performance | S3 | Customer | C-03, C-06 | Open |
+| [UAT-029](#uat-029-sign-in-takes-2-3-s-for-an-account-whose-password-was-changed) | Sign-in takes 2-3 s for an account whose password was changed | Performance | S3 | Customer | C-03, C-06 | Closed: not reproducible (Emmanuel, 2026-12-18; sign-in after a password change was fast in the repro) |
 | [UAT-030](#uat-030-duplicate-sign-up-says-user-already-exist-with-no-reason) | Duplicate sign-up says "User already exist!" with no reason | API | S4 | Customer | C-01 | Fixed in 21dc78e (repro e2e; journey not re-run) |
 | [UAT-031](#uat-031-the-verification-email-cannot-be-sent-again) | The verification email cannot be sent again | Gap | S3 | Customer | C-02 | Not a defect: `resendVerificationEmail` exists since d52eb01 (2026-11-17, rate-limited); the console had not surfaced it |
 | [UAT-032](#uat-032-a-customer-cannot-close-their-account-or-get-a-copy-of-their-data) | A customer cannot close their account or get a copy of their data | Gap | S2 | Customer | C-09 | Fixed in 574393f (repro e2e; journey not re-run) |
@@ -399,7 +399,7 @@ Next free ID: **UAT-086**. Add a row to the index and a section below, in the sa
 - **Also (C11-U.8):** changing the password revokes the other sessions' refresh tokens (`a5ac5492-a400-4870-998f-361fd39d77e4`) but their access tokens keep working (`68427f49-cc49-4ce8-a525-097c2e09a1e5`), so a stolen session survives the password change for up to an hour.
 
 ### UAT-029 Sign-in takes 2-3 s for an account whose password was changed
-- **Journey:** C-03, C-06 · **Persona:** Customer · **Type:** Performance · **Severity:** S3 · **Status:** Open
+- **Journey:** C-03, C-06 · **Persona:** Customer · **Type:** Performance · **Severity:** S3 · **Status:** Closed: not reproducible (Emmanuel, 2026-12-18; sign-in after a password change was fast in the repro)
 - **Steps:** Sign up, sign in (0.47 s), `changeUserPassword` (1.8 s), sign in again several times.
 - **Expected:** About the same as any sign-in (a demo customer: 0.14-0.6 s).
 - **Actual:** Every sign-in of that account takes 1.5-3.1 s on the server (`SLOW REQUEST` warnings), against 0.47 s before the change. Both hashes use bcrypt cost 12 (`BcryptService`), so the cause is not obvious; worth profiling the sign-in path for this account.
