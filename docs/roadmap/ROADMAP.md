@@ -32,8 +32,8 @@ Legend: `- [x]` done (commit in brackets) · `- [ ] 🔄` in progress · `- [ ]`
 | 7 — Vertical packs | 0 / 8 | ⏭ not in the base (built per client on top of it) |
 | 8 — Admin, analytics & content | 4 / 4 | ✅ complete |
 | 9 — Scale & hardening | 3 / 5 | ✅ done except T, M (parked on their triggers) |
-| 10 — UAT fixes | 29 / 33 | 🔄 in progress (waves 1-4 merged; wave 1 except UAT-029; wave 5 to do) |
-| **All** | **158 / 187** | |
+| 10 — UAT fixes | 32 / 33 | 🔄 waves 1-5 merged; only P10-S.1 open (UAT-029: close as not reproducible?) |
+| **All** | **161 / 187** | |
 
 ---
 
@@ -583,13 +583,13 @@ A first real client can go live when **Phase 0 + Phase 1 + the 🟥 parts of Pha
 > M · 🟥 (unblocks the 8 ⛔ journeys)
 - [x] **P10-T.1** (62e085c) Wave 1 · M · Dev-only SMS/email outbox readable by a script or staff, and an image-upload stub; production unchanged (UAT-011)
 
-### P10-E — Error contract
+### P10-E — Error contract ✅ complete
 > Last: touches every module · 🟧
-- [ ] **P10-E.1** Wave 5 · S · Rate-limit refusals: `TOO_MANY_REQUESTS` + `reason: RATE_LIMITED` + seconds to wait; HTTP 429 on REST (UAT-027)
-- [ ] **P10-E.2** Wave 5 · L · A `reason` on every refusal a client branches on, same failure same code (UAT-082 and UAT-015, UAT-056, UAT-005, UAT-007, UAT-030, UAT-042, UAT-048, UAT-063, UAT-075)
+- [x] **P10-E.1** (8c3a13d) Wave 5 · S · Rate-limit refusals: `TOO_MANY_REQUESTS` + `reason: RATE_LIMITED` + seconds to wait; HTTP 429 on REST (UAT-027)
+- [x] **P10-E.2** (21dc78e..8e9ae43) Wave 5 · L · A `reason` on every refusal a client branches on, same failure same code (UAT-082 and UAT-015, UAT-056, UAT-005, UAT-007, UAT-030, UAT-042, UAT-048, UAT-063, UAT-075)
 
-### P10-D — Docs
-- [ ] **P10-D.1** Wave 5 · S · `FRONTEND_API_DOCUMENTATION.md` drift (UAT-006)
+### P10-D — Docs ✅ complete
+- [x] **P10-D.1** (f372491) Wave 5 · S · `FRONTEND_API_DOCUMENTATION.md` drift (UAT-006)
 
 ---
 

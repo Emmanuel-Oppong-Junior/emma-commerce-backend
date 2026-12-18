@@ -111,9 +111,9 @@ Next free ID: **UAT-086**. Add a row to the index and a section below, in the sa
 | [UAT-002](#uat-002-storefront-taxonomy-reads-are-public-in-some-forms-and-not-others) | Storefront taxonomy reads are public in some forms and not others | Bug | S3 | Guest | G-02 | Fixed in 400a1d7 (repro e2e; journey not re-run) |
 | [UAT-003](#uat-003-activeshippingzones-with-weight-bands-exceeds-the-query-cost-limit) | `activeShippingZones` with weight bands exceeds the query cost limit | Performance | S3 | Guest | G-07 | Fixed in 66cb14d (repro e2e; journey not re-run) |
 | [UAT-004](#uat-004-no-payments-by-order-read) | No payments-by-order read | Gap | S2 | Manager | M-21 | Fixed in 5efe5a0 (repro e2e; journey not re-run) |
-| [UAT-005](#uat-005-updateshipmentstatusdelivered-on-a-cod-order-has-no-reason) | `updateShipmentStatus(DELIVERED)` on a COD order has no reason | API | S4 | Cashier | CA-04 | Open |
-| [UAT-006](#uat-006-documentation-drift) | Documentation drift in `FRONTEND_API_DOCUMENTATION.md` | Docs | S4 | All staff | — | Open |
-| [UAT-007](#uat-007-racing-cash-remittances-lose-without-a-reason) | Racing cash remittances lose without a reason | API | S4 | Cashier | CA-06 | Open |
+| [UAT-005](#uat-005-updateshipmentstatusdelivered-on-a-cod-order-has-no-reason) | `updateShipmentStatus(DELIVERED)` on a COD order has no reason | API | S4 | Cashier | CA-04 | Fixed in f43d158 (repro e2e; journey not re-run) |
+| [UAT-006](#uat-006-documentation-drift) | Documentation drift in `FRONTEND_API_DOCUMENTATION.md` | Docs | S4 | All staff | — | Fixed in f372491 (docs review; journey not re-run) |
+| [UAT-007](#uat-007-racing-cash-remittances-lose-without-a-reason) | Racing cash remittances lose without a reason | API | S4 | Cashier | CA-06 | Fixed in f43d158 (repro e2e; journey not re-run) |
 | [UAT-008](#uat-008-a-customer-cannot-see-the-refund-on-their-return) | A customer cannot see the refund on their return | Gap | S3 | Customer | C-25 | Fixed in 5efe5a0 (repro e2e; journey not re-run) |
 | [UAT-009](#uat-009-userorders-has-no-paging) | `userOrders` has no paging | Performance | S3 | Customer | C-21 | Fixed in 8f24005 (repro e2e; journey not re-run) |
 | [UAT-010](#uat-010-no-query-reads-the-audit-log) | No query reads the audit log | Gap | S2 | Owner | O-11 | Fixed in 8ac2c24 (repro e2e; journey not re-run) |
@@ -121,7 +121,7 @@ Next free ID: **UAT-086**. Add a row to the index and a section below, in the sa
 | [UAT-012](#uat-012-products-cannot-be-sorted-by-price-rating-or-popularity) | Products cannot be sorted by price, rating or popularity | Gap | S2 | Guest | G-04 | Fixed in 61851a6 (repro e2e; journey not re-run) |
 | [UAT-013](#uat-013-a-guest-order-cannot-be-found-without-its-link) | A guest order cannot be found without its link | Dead end | S2 | Guest | G-10 | Fixed in 35c6bf7 (repro e2e; journey not re-run) |
 | [UAT-014](#uat-014-carts-carry-no-totals) | Carts carry no totals | Gap | S3 | Guest, Customer | G-08 | Fixed in bc09145 (repro e2e; journey not re-run) |
-| [UAT-015](#uat-015-stock-and-coupon-refusals-have-no-reason-code) | Stock and coupon refusals have no reason code | API | S3 | Guest, Customer | G-08, G-11 | Open |
+| [UAT-015](#uat-015-stock-and-coupon-refusals-have-no-reason-code) | Stock and coupon refusals have no reason code | API | S3 | Guest, Customer | G-08, G-11 | Fixed in afb5b43 (repro e2e; journey not re-run) |
 | [UAT-016](#uat-016-no-related-products-on-a-product) | No related products on a product | Gap | S3 | Guest | G-05 | Fixed in 9f95f1f (repro e2e; journey not re-run) |
 | [UAT-017](#uat-017-no-content-pages-for-terms-privacy-returns-or-faq) | No content pages for terms, privacy, returns or FAQ | Gap | S3 | Guest, Owner | G-13 | Fixed in df7b786 (repro e2e; journey not re-run) |
 | [UAT-018](#uat-018-internal-stock-settings-are-readable-anonymously) | Internal stock settings are readable anonymously | Security | S4 | Guest | G-05 | Fixed in 9fa68c7 (repro e2e; journey not re-run) |
@@ -133,10 +133,10 @@ Next free ID: **UAT-086**. Add a row to the index and a section below, in the sa
 | [UAT-024](#uat-024-paystack-refunds-are-recorded-processed-while-paystack-still-has-them-pending) | Paystack refunds are recorded PROCESSED while Paystack still has them pending | Gap | S2 | Customer, Manager | C-18 | Fixed in a2e9ad2 (repro e2e; journey not re-run) |
 | [UAT-025](#uat-025-names-are-saved-in-lower-case) | Names are saved in lower case | Bug | S3 | Customer | C-01, C-06 | Fixed in c584303 (repro e2e; journey not re-run) |
 | [UAT-026](#uat-026-sign-in-reveals-which-emails-have-accounts) | Sign-in reveals which emails have accounts | Security | S3 | Customer | C-03, C-04 | Fixed in 3a80e15 (repro e2e; journey not re-run) |
-| [UAT-027](#uat-027-rate-limit-refusals-are-badrequest-throttlerexception-with-no-reason-or-wait-time) | Rate-limit refusals are BAD_REQUEST "ThrottlerException" with no reason or wait time | API | S3 | Customer, Guest | C-01, C-04, C-07 | Open |
+| [UAT-027](#uat-027-rate-limit-refusals-are-badrequest-throttlerexception-with-no-reason-or-wait-time) | Rate-limit refusals are BAD_REQUEST "ThrottlerException" with no reason or wait time | API | S3 | Customer, Guest | C-01, C-04, C-07 | Fixed in 8c3a13d (repro e2e; journey not re-run) |
 | [UAT-028](#uat-028-an-access-token-keeps-working-after-sign-out) | An access token keeps working after sign-out | Security | S4 | Customer | C-03 | Fixed in fca1e58 (repro e2e; journey not re-run) |
 | [UAT-029](#uat-029-sign-in-takes-2-3-s-for-an-account-whose-password-was-changed) | Sign-in takes 2-3 s for an account whose password was changed | Performance | S3 | Customer | C-03, C-06 | Open |
-| [UAT-030](#uat-030-duplicate-sign-up-says-user-already-exist-with-no-reason) | Duplicate sign-up says "User already exist!" with no reason | API | S4 | Customer | C-01 | Open |
+| [UAT-030](#uat-030-duplicate-sign-up-says-user-already-exist-with-no-reason) | Duplicate sign-up says "User already exist!" with no reason | API | S4 | Customer | C-01 | Fixed in 21dc78e (repro e2e; journey not re-run) |
 | [UAT-031](#uat-031-the-verification-email-cannot-be-sent-again) | The verification email cannot be sent again | Gap | S3 | Customer | C-02 | Not a defect: `resendVerificationEmail` exists since d52eb01 (2026-11-17, rate-limited); the console had not surfaced it |
 | [UAT-032](#uat-032-a-customer-cannot-close-their-account-or-get-a-copy-of-their-data) | A customer cannot close their account or get a copy of their data | Gap | S2 | Customer | C-09 | Fixed in 574393f (repro e2e; journey not re-run) |
 | [UAT-033](#uat-033-no-default-address) | No default address | Gap | S3 | Customer | C-08 | Fixed in c584303 (repro e2e; journey not re-run) |
@@ -148,13 +148,13 @@ Next free ID: **UAT-086**. Add a row to the index and a section below, in the sa
 | [UAT-039](#uat-039-no-buy-again-from-a-past-order) | No "buy again" from a past order | Gap | S3 | Customer | C-21 | Fixed in 7f68c58 (repro e2e; journey not re-run) |
 | [UAT-040](#uat-040-a-customer-cannot-contact-the-store-about-an-order) | A customer cannot contact the store about an order | Gap | S2 | Customer, Support | C-32 | Fixed in 1fed49d (repro e2e; journey not re-run) |
 | [UAT-041](#uat-041-a-referral-is-disqualified-silently-for-an-unverified-phone) | A referral is disqualified silently for an unverified phone | Gap | S3 | Customer | C-29, C-30 | Fixed in 35c6bf7 (repro e2e; journey not re-run) |
-| [UAT-042](#uat-042-return-and-report-refusals-have-no-reason-code) | Return and report refusals have no reason code | API | S4 | Customer, Manager | C-25, C-26 | Open |
+| [UAT-042](#uat-042-return-and-report-refusals-have-no-reason-code) | Return and report refusals have no reason code | API | S4 | Customer, Manager | C-25, C-26 | Fixed in f43d158 (repro e2e; journey not re-run) |
 | [UAT-043](#uat-043-staff-cannot-find-an-order-by-number-phone-name-or-date) | Staff cannot find an order by number, phone, name or date | Gap | S2 | Cashier, Support, Manager | CA-02 | Fixed in 8f24005 (repro e2e; journey not re-run) |
 | [UAT-044](#uat-044-the-cashier-cannot-see-whose-order-it-is) | The cashier cannot see whose order it is | Gap | S3 | Cashier | CA-03, CA-05 | Fixed in 8f24005 (repro e2e; journey not re-run) |
 | [UAT-045](#uat-045-a-collector-can-record-receiving-their-own-cash) | A collector can record receiving their own cash | Security | S2 | Cashier | CA-06 | Fixed in 07c8e8c (repro e2e; journey not re-run) |
 | [UAT-046](#uat-046-no-walk-in-sale-at-the-shop) | No walk-in sale at the shop | Gap | S2 | Cashier | CA-08 | Fixed in 9d3d060 (repro e2e; journey not re-run) |
 | [UAT-047](#uat-047-the-customer-is-not-told-about-a-failed-delivery-attempt) | The customer is not told about a failed delivery attempt | Gap | S3 | Customer, Rider | R-03 | Fixed in 35c6bf7 (repro e2e; journey not re-run) |
-| [UAT-048](#uat-048-cashier-refusals-do-not-say-what-is-missing) | Cashier refusals do not say what is missing | API | S4 | Cashier | CA-03, CA-04, CA-06, CA-09 | Open |
+| [UAT-048](#uat-048-cashier-refusals-do-not-say-what-is-missing) | Cashier refusals do not say what is missing | API | S4 | Cashier | CA-03, CA-04, CA-06, CA-09 | Fixed in 21dc78e (repro e2e; journey not re-run) |
 | [UAT-049](#uat-049-deleting-a-product-wipes-its-stock-ledger-purchase-lines-and-serials) | Deleting a product wipes its stock ledger, purchase lines and serials | Bug | S1 | Manager, Inventory clerk | M-02 | Fixed in 784b834 (repro e2e; journey not re-run) |
 | [UAT-050](#uat-050-deleting-a-brand-silently-unbrands-its-products) | Deleting a brand silently unbrands its products | Bug | S3 | Manager | M-01 | Fixed in 0215a31 (repro e2e; journey not re-run) |
 | [UAT-051](#uat-051-two-switches-decide-whether-a-product-is-on-sale) | Two switches decide whether a product is on sale | API | S3 | Manager | M-02, M-05 | Fixed in 36f5b15 (repro e2e; journey not re-run) |
@@ -162,14 +162,14 @@ Next free ID: **UAT-086**. Add a row to the index and a section below, in the sa
 | [UAT-053](#uat-053-buy-x-get-y-offers-are-not-shown-on-the-product-page) | Buy-X-get-Y offers are not shown on the product page | Gap | S3 | Customer, Manager | M-08 | Fixed in 9f95f1f (repro e2e; journey not re-run) |
 | [UAT-054](#uat-054-stock-take-cost-of-variances-shows-000-when-the-cost-is-unknown) | Stock-take cost of variances shows 0.00 when the cost is unknown | Bug | S3 | Manager | M-14 | Fixed in 9fa68c7 (repro e2e; journey not re-run) |
 | [UAT-055](#uat-055-two-stock-locations-can-have-the-same-name) | Two stock locations can have the same name | Bug | S4 | Manager | M-12 | Fixed in 9fa68c7 (repro e2e; journey not re-run) |
-| [UAT-056](#uat-056-coupon-and-catalogue-refusals-have-no-reason-code) | Coupon and catalogue refusals have no reason code | API | S3 | Customer, Manager | M-02, M-08 | Open |
+| [UAT-056](#uat-056-coupon-and-catalogue-refusals-have-no-reason-code) | Coupon and catalogue refusals have no reason code | API | S3 | Customer, Manager | M-02, M-08 | Fixed in afb5b43 (repro e2e; journey not re-run) |
 | [UAT-057](#uat-057-staff-cannot-see-what-is-low-on-stock-between-digests) | Staff cannot see what is low on stock between digests | Gap | S3 | Manager, Inventory clerk | M-15 | Fixed in 9fa68c7 (repro e2e; journey not re-run) |
 | [UAT-058](#uat-058-a-refunded-unit-is-shipped-again) | A refunded unit is shipped again | Bug | S2 | Manager | M-20, M-24 | Fixed in 6e82134 (repro e2e; journey not re-run) |
 | [UAT-059](#uat-059-users-refuses-every-filter) | `users` refuses every filter | Bug | S2 | Support, Manager | M-32, S-03 | Fixed in 8ac2c24 (repro e2e; journey not re-run) |
 | [UAT-060](#uat-060-product-reports-count-a-cancelled-paid-order-as-sold) | Product reports count a cancelled paid order as sold | Bug | S3 | Manager | M-33 | Fixed in 66cb14d (repro e2e; journey not re-run) |
 | [UAT-061](#uat-061-a-town-in-a-delivery-zone-matches-that-name-in-every-region) | A town in a delivery zone matches that name in every region | Gap | S3 | Manager, Customer | M-29 | Fixed in 041d3d7 (repro e2e; journey not re-run) |
 | [UAT-062](#uat-062-a-delivery-closure-can-be-added-for-a-past-date) | A delivery closure can be added for a past date | Bug | S4 | Manager | M-29 | Fixed in 041d3d7 (repro e2e; journey not re-run) |
-| [UAT-063](#uat-063-refund-quantity-refusals-have-no-reason-code) | Refund quantity refusals have no reason code | API | S4 | Manager | M-24 | Open |
+| [UAT-063](#uat-063-refund-quantity-refusals-have-no-reason-code) | Refund quantity refusals have no reason code | API | S4 | Manager | M-24 | Fixed in f43d158 (repro e2e; journey not re-run) |
 | [UAT-064](#uat-064-an-archived-account-still-signs-in) | An archived account still signs in | Security | S3 | Owner, Customer | O-04 | Fixed in 3a80e15 (repro e2e; journey not re-run) |
 | [UAT-065](#uat-065-maintenance-jobs-are-lost-on-a-database-pool-timeout) | Maintenance jobs are lost on a database pool timeout | Performance | S3 | Owner | O-12 | Fixed in ea3958b (repro e2e; journey not re-run) |
 | [UAT-066](#uat-066-the-store-has-no-business-address) | The store has no business address | Gap | S3 | Owner | O-01, O-02 | Fixed in 8ac2c24 (repro e2e; journey not re-run) |
@@ -181,14 +181,14 @@ Next free ID: **UAT-086**. Add a row to the index and a section below, in the sa
 | [UAT-072](#uat-072-a-reused-refresh-token-does-not-end-the-session) | A reused refresh token does not end the session | Security | S3 | Customer, staff | X-03 | Fixed in fca1e58 (repro e2e; journey not re-run) |
 | [UAT-073](#uat-073-customers-read-the-reasons-staff-write-on-status-changes) | Customers read the reasons staff write on status changes | Security | S3 | Customer | X-01 | Fixed in b81b73d (repro e2e; journey not re-run) |
 | [UAT-074](#uat-074-a-nul-character-in-text-input-is-a-500) | A NUL character in text input is a 500 | Bug | S3 | All | X-04 | Fixed in e13e66e (repro e2e; journey not re-run) |
-| [UAT-075](#uat-075-another-customers-payment-id-answers-unauthenticated) | Another customer’s payment id answers UNAUTHENTICATED | API | S4 | Customer | X-02 | Open |
+| [UAT-075](#uat-075-another-customers-payment-id-answers-unauthenticated) | Another customer’s payment id answers UNAUTHENTICATED | API | S4 | Customer | X-02 | Fixed in f43d158 (repro e2e; journey not re-run) |
 | [UAT-076](#uat-076-a-double-submitted-order-answers-cart-is-empty) | A double-submitted order answers "Cart is empty" | API | S4 | Customer | X-06 | Fixed in 7a8b45b (repro e2e; journey not re-run) |
 | [UAT-077](#uat-077-a-refund-with-an-unknown-outcome-stays-sending-forever) | A refund with an unknown outcome stays SENDING forever | Dead end | S2 | Manager, Owner, Customer | X-07 | Fixed in a2e9ad2 (repro e2e; journey not re-run) |
 | [UAT-078](#uat-078-a-returned-shipment-or-a-refund-of-undelivered-units-leaves-the-order-in-fulfilment-forever) | A returned shipment, or a refund of undelivered units, leaves the order in fulfilment forever | Dead end | S2 | Manager, Customer | X-07 | Fixed in 6e82134 (repro e2e; journey not re-run) |
 | [UAT-079](#uat-079-nobody-is-told-to-send-the-refund-of-a-late-payment) | Nobody is told to send the refund of a late payment | Gap | S3 | Manager, Customer | X-07 | Fixed in 5efe5a0 (repro e2e; journey not re-run) |
 | [UAT-080](#uat-080-an-import-can-stay-applying-with-no-way-out) | An import can stay APPLYING with no way out | Dead end | S3 | Owner, Manager, Inventory clerk | X-07 | Fixed in ea3958b (repro e2e; journey not re-run) |
 | [UAT-081](#uat-081-customers-and-staff-are-not-told-about-several-events) | Customers and staff are not told about several events | Gap | S2 | Customer, Manager, Owner | X-10 | Fixed in 35c6bf7 (repro e2e; journey not re-run) |
-| [UAT-082](#uat-082-ninety-kinds-of-refusal-have-no-reason-code) | Ninety kinds of refusal have no reason code | API | S3 | All | X-09 | Open |
+| [UAT-082](#uat-082-ninety-kinds-of-refusal-have-no-reason-code) | Ninety kinds of refusal have no reason code | API | S3 | All | X-09 | Fixed in 21dc78e (repro e2e; journey not re-run) |
 | [UAT-083](#uat-083-the-margin-report-is-over-the-cost-limit-above-13-rows) | The margin report is over the cost limit above 13 rows | API | S3 | Owner, Manager | X-08 | Fixed in 66cb14d (repro e2e; journey not re-run) |
 | [UAT-084](#uat-084-low-stock-alerts-are-used-up-when-nobody-can-receive-them) | Low-stock alerts are used up when nobody can receive them | Bug | S4 | Owner, Inventory clerk | X-07 | Fixed in 9fa68c7 (repro e2e; journey not re-run) |
 | [UAT-085](#uat-085-a-transfer-can-dispatch-to-or-from-a-deactivated-location) | A transfer can dispatch to or from a deactivated location | Bug | S4 | Inventory clerk | X-07 | Fixed in 9fa68c7 (repro e2e; journey not re-run) |
@@ -224,14 +224,14 @@ Next free ID: **UAT-086**. Add a row to the index and a section below, in the sa
 - **Evidence:** schema.
 
 ### UAT-005 `updateShipmentStatus(DELIVERED)` on a COD order has no reason
-- **Journey:** CA-04 · **Persona:** Cashier · **Type:** API · **Severity:** S4 · **Status:** Open
+- **Journey:** CA-04 · **Persona:** Cashier · **Type:** API · **Severity:** S4 · **Status:** Fixed in f43d158 (repro e2e; journey not re-run)
 - **Steps:** move a COD order's shipment to DELIVERED.
 - **Expected:** `BAD_REQUEST` with `extensions.reason` (e.g. `COD_PAYMENT_REQUIRED`) like the other fulfilment refusals.
 - **Actual:** `BAD_REQUEST` with a message only.
 - **Evidence:** `src/order/shipments.service.ts` near line 173.
 
 ### UAT-006 Documentation drift
-- **Type:** Docs · **Severity:** S4 · **Status:** Open
+- **Type:** Docs · **Severity:** S4 · **Status:** Fixed in f372491 (docs review; journey not re-run)
 - `viewOrder` and `deleteOrder` headers still say "ADMIN, SUPER_ADMIN only"; the policies are `order.view` and `order.manage`.
 - The role table in 2.24 is out of date: the Inventory clerk holds 14 permissions, not 6 (also `catalog.export`, `inventory.import`, `inventory.transfer`, `inventory.alerts`, `purchasing.view`, `purchasing.receive`, `order.fulfil`, `order.view`; `order.view` for the clerk comes from migration `20261124000000_order_state_machines` and is documented nowhere); Support holds 6 (also `content.view`); the Manager holds 42, also lacking `payment.settings.manage`, `store.features.manage` and probably `delivery.ride`.
 - `setShippingZoneCashOnDelivery` needs `payment.settings.manage` and step-up (Owner); the delivery-zone section does not say so.
@@ -239,7 +239,7 @@ Next free ID: **UAT-086**. Add a row to the index and a section below, in the sa
 - 2.12 still calls `getUserPayment`, `payments`, `softDeletePayment`, `restorePayment` "ADMIN only"; the policies are `payment.view` / `payment.manage`. `Payment.paymentMethod` holds the channel (`card`, `mobile_money`, `cash`, `CASH_ON_DELIVERY`), undocumented. `Order.refunds` uses its own status enum (PENDING/REFUNDED), so FAILED refunds do not show there.
 
 ### UAT-007 Racing cash remittances lose without a reason
-- **Journey:** CA-06 · **Persona:** Cashier · **Type:** API · **Severity:** S4 · **Status:** Open
+- **Journey:** CA-06 · **Persona:** Cashier · **Type:** API · **Severity:** S4 · **Status:** Fixed in f43d158 (repro e2e; journey not re-run)
 - **Expected:** the loser of two remittances for the same collections gets `CONFLICT` + `COLLECTION_ALREADY_REMITTED`, as on the normal path.
 - **Actual:** `CONFLICT` without `reason` (read in `src/payment/cash/cash.service.ts` near line 97, not exercised).
 
@@ -299,7 +299,7 @@ Next free ID: **UAT-086**. Add a row to the index and a section below, in the sa
 - **Suggested direction:** a `Cart.summary` (the engine without delivery: lines, adjustments, subtotal, discount, tax).
 
 ### UAT-015 Stock and coupon refusals have no reason code
-- **Journey:** G-08, G-11, C-15 · **Persona:** Guest, Customer · **Type:** API · **Severity:** S3 · **Status:** Open
+- **Journey:** G-08, G-11, C-15 · **Persona:** Guest, Customer · **Type:** API · **Severity:** S3 · **Status:** Fixed in afb5b43 (repro e2e; journey not re-run)
 - **Steps:** add more units than available; quote with an unknown coupon.
 - **Expected:** a `reason` a client can branch on (e.g. `INSUFFICIENT_STOCK` with the available quantity; `COUPON_NOT_FOUND`), like the delivery and COD refusals.
 - **Actual:** `BAD_REQUEST` "Cannot add 15 of "Samsung Galaxy S24" (EE-GALAXY-S24-1) to cart; only 8 in stock" without reason (the 15 counts the 2 already in the cart, which the user did not type); unknown coupon is `NOT_FOUND` "Coupon code "NOPE123" not found" without reason, so a client cannot tell it from a missing cart.
@@ -384,7 +384,7 @@ Next free ID: **UAT-086**. Add a row to the index and a section below, in the sa
 - **Correction (C11-U.8, 2026-12-15):** there is a per-account lockout: the 6th wrong password is refused with "Account is temporarily locked … Try again in 900 seconds", and so is the right one then (`2f3cbe5e-5772-4658-9008-68bcaa221012`, `5c081c5b-6d93-4d2a-bd51-86b904acbfb8`). That message appears only for existing accounts (another way to enumerate them), and anyone can lock a customer out for 15 minutes with 5 wrong passwords. The per-IP limit can be sidestepped (UAT-071).
 
 ### UAT-027 Rate-limit refusals are BAD_REQUEST "ThrottlerException" with no reason or wait time
-- **Journey:** C-01, C-04, C-07 · **Persona:** Customer, Guest · **Type:** API · **Severity:** S3 · **Status:** Open
+- **Journey:** C-01, C-04, C-07 · **Persona:** Customer, Guest · **Type:** API · **Severity:** S3 · **Status:** Fixed in 8c3a13d (repro e2e; journey not re-run)
 - **Steps:** Six auth calls within a minute from one IP (e.g. five sign-up attempts with a weak password, then the real one; or two sign-in typos then forgot-password); six wrong phone codes.
 - **Expected:** A distinct code/reason (e.g. `TOO_MANY_REQUESTS` / `RATE_LIMITED`) and the seconds to wait, so the page can say "try again in 40 s"; HTTP 429 for REST.
 - **Actual:** `BAD_REQUEST` with the message "ThrottlerException: Too Many Requests" (a class name), no reason, no retry time. A customer who mistypes the password a few times and then asks for a reset link is refused with that text. Sign-up, sign-in and forgot-password share one 5-per-minute bucket per IP, which shared networks (offices, campuses, mobile carrier NAT) hit easily.
@@ -406,7 +406,7 @@ Next free ID: **UAT-086**. Add a row to the index and a section below, in the sa
 - **Evidence:** sign-ins `a5c20697-95cc-44aa-ba8a-6c2670205faa` (1.5 s), `6339dfa1-617e-4dc0-8be9-02fe4dd233f4` (2.1 s), `9abed310-6e63-4ca4-a314-b22c00ac34b8` (2.9 s); changeUserPassword `f8bd6d0f-609c-49b6-9f13-f43b84d77efa`.
 
 ### UAT-030 Duplicate sign-up says "User already exist!" with no reason
-- **Journey:** C-01 · **Persona:** Customer · **Type:** API · **Severity:** S4 · **Status:** Open
+- **Journey:** C-01 · **Persona:** Customer · **Type:** API · **Severity:** S4 · **Status:** Fixed in 21dc78e (repro e2e; journey not re-run)
 - **Steps:** `signUp` with an email that has an account (any case).
 - **Expected:** `CONFLICT` with a reason (`EMAIL_IN_USE`) and a sentence the page can show ("An account with this email already exists: sign in or reset your password").
 - **Actual:** `CONFLICT` "User already exist!", no reason.
@@ -486,7 +486,7 @@ Next free ID: **UAT-086**. Add a row to the index and a section below, in the sa
 - **Evidence:** requests `643224f9-39e1-4a2f-b462-1d7eb49226f7` (referee), `9eb5e922-c416-40cb-af8e-b4e80513446e` (referrer), `6941c54f-db61-4663-b076-46013777fb92` (staff).
 
 ### UAT-042 Return and report refusals have no reason code
-- **Journeys:** C-25, C-26 · **Persona:** Customer, Manager · **Type:** API · **Severity:** S4 · **Status:** Open
+- **Journeys:** C-25, C-26 · **Persona:** Customer, Manager · **Type:** API · **Severity:** S4 · **Status:** Fixed in f43d158 (repro e2e; journey not re-run)
 - **Expected:** a `reason` a client can branch on, as `RETURN_QUANTITY_EXCEEDED`, `REVIEW_ALREADY_EXISTS` and `ALREADY_REPORTED` already have.
 - **Actual:** `BAD_REQUEST` with a message only for: a return line with reason OTHER and no note (`c1754978-9870-4f1e-92c1-50629c70b716`), an exchange without the wanted variant (`a1d10988-ea20-4d54-a633-f66a89af478f`), receiving more units than returned (`ec7c7fd5-67e2-4ffa-9017-8d58c80463ab`), restock + write-off not adding up (`65ddf15f-5707-4b7f-937c-bec7eb20b1d3`), reporting your own review (`9dbba9c9-a520-4447-8a8e-239cfa8b3e97`); a second refund of a refunded return is `CONFLICT` without reason (`1fc5bebf-0da6-4b72-9efd-b7fd692c54c3`).
 
@@ -524,7 +524,7 @@ Next free ID: **UAT-086**. Add a row to the index and a section below, in the sa
 - **Evidence:** `bdac616a-d5b1-45d2-8609-3ae44f945eee` (tracking), `a8c3de62-f8a7-4473-8724-0daa4a455a3b` (feed), `a6f700c6-609a-4b8f-be6c-8ceb8f9421c1` (failMyDelivery).
 
 ### UAT-048 Cashier refusals do not say what is missing
-- **Journeys:** CA-03, CA-04, CA-06, CA-09 · **Persona:** Cashier · **Type:** API · **Severity:** S4 · **Status:** Open
+- **Journeys:** CA-03, CA-04, CA-06, CA-09 · **Persona:** Cashier · **Type:** API · **Severity:** S4 · **Status:** Fixed in 21dc78e (repro e2e; journey not re-run)
 - **Expected:** a `reason` on every refusal, and a FORBIDDEN that names the permission missing, as `OVERRIDE_NOT_ALLOWED` does.
 - **Actual:** "Forbidden resource" with no reason for `refundOrder`, `adminCancelOrder`, `setStoreFeature`, `staffMembers`, `adjustVariantStock`, `serialUnits` (`9e5f2640-5d5a-40ab-9a24-51d653421972` and others); `CONFLICT` without reason for cash recorded too early ("cash can only be recorded for a IN_FULFILMENT order", `6eca75ba-3c74-4dce-a7b1-d63c50191a1a`) and twice (`4ac2e7d0-838f-44c3-9c5b-f290609ee245`); `BAD_REQUEST` without reason for too many serials (`8f4c97a2-5b15-4fe8-8aba-fbc5c829862c`), another rider's collection (`716618d8-72f1-45b8-9d41-6aef0b02c646`) and a report period ending before it starts (`cc14db92-59ec-4946-b29b-f56c749344a7`).
 
@@ -569,7 +569,7 @@ Next free ID: **UAT-086**. Add a row to the index and a section below, in the sa
 - **Actual:** a second "UAT Warehouse 583686" was accepted (`1df66dff-d433-49fd-a00c-846428f8ba31`; deleted afterwards). Suppliers, taxes, price lists and categories refuse duplicates; stock reports and transfer screens show locations by name.
 
 ### UAT-056 Coupon and catalogue refusals have no reason code
-- **Journeys:** M-02, M-08 · **Persona:** Customer, Manager · **Type:** API · **Severity:** S3 · **Status:** Open
+- **Journeys:** M-02, M-08 · **Persona:** Customer, Manager · **Type:** API · **Severity:** S3 · **Status:** Fixed in afb5b43 (repro e2e; journey not re-run)
 - **Expected:** a `reason` a storefront can turn into its own message, as `PROMOTION_LIMIT_REACHED` does at `createOrder`.
 - **Actual:** at `checkoutQuote` an unknown coupon is `NOT_FOUND` (`540c0c04-5abd-477f-afc7-15779fb58272`), a used-up coupon `BAD_REQUEST` "This coupon has reached its usage limit" (`d34d87e4-e99d-479a-b638-4eae8adddc12`) and spend below the minimum `BAD_REQUEST` "Order total must be at least 300 to use this coupon" (`09e91a53-0457-44fd-bb45-7b1f647e00dd`), all without a reason. Product attribute refusals (missing required attribute, value not allowed, wrong type, duplicate variant options) are `BAD_REQUEST` without a reason or the attribute key as a field; REST refusals (imports, exports) are "Forbidden resource" only.
 
@@ -610,7 +610,7 @@ Next free ID: **UAT-086**. Add a row to the index and a section below, in the sa
 - **Actual:** accepted (`4e1dedb6-2994-48e8-9c65-a99e01bac371`); the zone's closure list collects dead dates.
 
 ### UAT-063 Refund quantity refusals have no reason code
-- **Journey:** M-24 · **Persona:** Manager · **Type:** API · **Severity:** S4 · **Status:** Open
+- **Journey:** M-24 · **Persona:** Manager · **Type:** API · **Severity:** S4 · **Status:** Fixed in f43d158 (repro e2e; journey not re-run)
 - **Expected:** a `reason` such as `REFUND_QUANTITY_EXCEEDED`, as returns have `RETURN_QUANTITY_EXCEEDED`.
 - **Actual:** refunding 2 units of a 1-unit line, or a line already refunded, is `CONFLICT` "Order line … has 1 of 1 units left to refund; 2 requested" with no reason (`c2798764-ca0d-4bbf-a96f-233931d55984`, `c7436b21-bfb8-471b-9d10-3741deeef528`); an amount above what is left is the same.
 
@@ -680,7 +680,7 @@ Next free ID: **UAT-086**. Add a row to the index and a section below, in the sa
 - **Actual:** `INTERNAL_SERVER_ERROR` every time (`071c4093-2ac2-47e5-b662-e04fbe0aa7af`, `ce966ec3-aa7f-4b28-af5b-e5ee19466df5`, `1d5c3d7f-5886-4539-81eb-150e61a73684`, `26aaca55-73c0-4d61-b14d-cfea2f13914f`, `eeb14f16-3f44-4d53-9be7-1d4bc945453a`, `cf918d9a-c4b7-472b-8420-3a95947a7eac`): PostgreSQL refuses NUL in text. Each one is reported to Sentry as a server error, so anonymous visitors can fill the error tracker (and trip error-rate alerts) with one-line requests. Product search with a NUL answers normally.
 
 ### UAT-075 Another customer’s payment id answers UNAUTHENTICATED
-- **Journey:** X-02 · **Persona:** Customer · **Type:** API · **Severity:** S4 · **Status:** Open
+- **Journey:** X-02 · **Persona:** Customer · **Type:** API · **Severity:** S4 · **Status:** Fixed in f43d158 (repro e2e; journey not re-run)
 - **Steps:** customer A calls `payment(id)` with customer B's payment id; `verifyPayment` with B's reference.
 - **Expected:** `NOT_FOUND` (as orders, returns, addresses and cart lines answer) or `FORBIDDEN`.
 - **Actual:** `payment(id)` answers `UNAUTHENTICATED` "You do not have access to this payment" (`42ed1f7b-9923-49ee-90b7-b6ef73360234`), which a client treats as "signed out" and may drop the session; `verifyPayment` answers `FORBIDDEN` with the same message (`6dae5132-578e-4609-917b-5610dee82653`). No data leaks; the other cross-account reads all answer `NOT_FOUND`.
@@ -742,7 +742,7 @@ Next free ID: **UAT-086**. Add a row to the index and a section below, in the sa
 - **Related:** failed delivery is UAT-047. Locally, email and SMS rows are SKIPPED because no provider is configured, which is expected.
 
 ### UAT-082 Ninety kinds of refusal have no reason code
-- **Journey:** X-09 · **Persona:** All · **Type:** API · **Severity:** S3 · **Status:** Open
+- **Journey:** X-09 · **Persona:** All · **Type:** API · **Severity:** S3 · **Status:** Fixed in 21dc78e (repro e2e; journey not re-run)
 - **Steps:** classify every refusal from the C11 runs (227 distinct code/message pairs from 38 logs).
 - **Expected:** every refusal a client must react to carries `extensions.reason`, and the same failure has the same code everywhere.
 - **Actual:**
