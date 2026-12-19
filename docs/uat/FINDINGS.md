@@ -96,7 +96,7 @@ Tracked as **Phase 10** of the roadmap (`docs/roadmap/ROADMAP.md`, tasks `P10-<e
 
 ## How to record a finding
 
-Next free ID: **UAT-117**. Add a row to the index and a section below, in the same turn as the finding. Never renumber.
+Next free ID: **UAT-127**. Add a row to the index and a section below, in the same turn as the finding. Never renumber.
 
 - **Type:** `Bug` (does the wrong thing) · `Gap` (a real shop would offer it; no operation does) · `Dead end` (a journey or a record gets stuck: no persona can move it on) · `Performance` · `Security` · `API` (errors, contract, ergonomics a client trips over) · `Docs` · `Testability` (blocks testing, not users).
 - **Severity:** `S1` blocks a core journey, loses money or data, or exposes data · `S2` a journey needs a workaround or staff intervention, or an important capability is missing · `S3` friction, a minor gap or a slow path · `S4` polish, wording, docs.
@@ -223,6 +223,16 @@ Next free ID: **UAT-117**. Add a row to the index and a section below, in the sa
 | [UAT-114](#uat-114-a-guest-without-an-email-cannot-pay-online) | A guest without an email cannot pay online | Bug | S2 | Guest | G-09 | Open |
 | [UAT-115](#uat-115-the-verification-email-has-no-link-only-a-raw-token) | The verification email has no link, only a raw token | Gap | S3 | Customer | C-02 | Open |
 | [UAT-116](#uat-116-per-ip-limits-on-guest-checkout-and-account-emails-are-too-tight-for-a-shared-network) | Per-IP limits on guest checkout and account emails are too tight for a shared network | Gap | S3 | Guest, Customer | G-16, C-02, C-04 | Open |
+| [UAT-117](#uat-117-a-manager-can-multiply-the-cash-value-of-every-customers-points) | A Manager can multiply the cash value of every customer's points | Security | S3 | Manager, Owner | O-09 | Open |
+| [UAT-118](#uat-118-nobody-can-reset-a-staff-members-two-factor-after-a-lost-phone) | Nobody can reset a staff member's two-factor after a lost phone | Dead end | S3 | Owner, Manager | O-05 | Open |
+| [UAT-119](#uat-119-paystack-keys-are-saved-without-checking-them-and-the-callback-may-be-any-http-url) | Paystack keys are saved without checking them, and the callback may be any http URL | Gap | S3 | Owner | O-07 | Open |
+| [UAT-120](#uat-120-the-audit-trail-has-no-sign-ins-and-is-hard-to-search) | The audit trail has no sign-ins and is hard to search | Gap | S4 | Owner | O-13 | Open |
+| [UAT-121](#uat-121-saves-that-change-nothing-are-recorded-in-the-audit-trail) | Saves that change nothing are recorded in the audit trail | Bug | S4 | Owner | O-13 | Open |
+| [UAT-122](#uat-122-two-staff-roles-can-have-the-same-name) | Two staff roles can have the same name | Bug | S4 | Owner | O-03 | Open |
+| [UAT-123](#uat-123-owner-only-permissions-can-go-in-a-custom-role-without-two-factor) | "Owner only" permissions can go in a custom role without two-factor | Security | S4 | Owner | O-03 | Open |
+| [UAT-124](#uat-124-old-failed-jobs-cannot-be-cleared-and-the-owner-is-not-told-about-new-ones) | Old failed jobs cannot be cleared, and the Owner is not told about new ones | Gap | S4 | Owner | O-12 | Open |
+| [UAT-125](#uat-125-the-stores-support-phone-refuses-the-local-ghana-form) | The store's support phone refuses the local Ghana form | API | S4 | Owner | O-02 | Open |
+| [UAT-126](#uat-126-starting-a-real-store-is-not-documented-end-to-end) | Starting a real store is not documented end to end | Docs | S4 | Owner | O-01 | Open |
 
 ## Findings
 
@@ -990,3 +1000,63 @@ Next free ID: **UAT-117**. Add a row to the index and a section below, in the sa
 - **Expected:** limits that carrier-grade NAT (usual on Ghana mobile data) or an office Wi-Fi can live with, keyed per cart or account where one exists, and listed in the documentation's rate-limit table.
 - **Actual:** the guest checkout resolver's throttle allows 5 a minute per IP for `createGuestCart`, `requestGuestPhoneVerification`, `verifyGuestPhone`, `createGuestOrder`, `requestGuestOrderLink` and `verifyGuestPayment`, so the sixth shopper behind one address gets `TOO_MANY_REQUESTS` `RATE_LIMITED` before adding anything to a cart. `resendVerificationEmail` allows 5 an hour per IP; `forgotPassword` and `resetPassword` 3 an hour per IP besides the per-email limit ("try again in 3274 seconds"). None of these are in `FRONTEND_API_DOCUMENTATION.md`'s rate-limit table.
 - **Evidence:** `788547b8-0335-43df-987d-980a4f76668b`, `13b5da20-31fa-4f6d-ad03-bf3e255ca998`.
+
+### UAT-117 A Manager can multiply the cash value of every customer's points
+- **Journey:** O-09 · **Persona:** Manager, Owner · **Type:** Security · **Severity:** S3 · **Status:** Open (round 2, C12)
+- **Steps:** as Manager with step-up, `updateLoyaltySettings` (`b554dd8d-45aa-401b-9076-950325c87823`: allowed; a no-op value was sent).
+- **Expected:** the rates that turn points into money (earn rate, redeem value, maximum share of an order) are an Owner decision, like payment settings and store features, or capped near the current values.
+- **Actual:** `loyalty.manage` (Owner and Manager) allows earn 0-100 points per cedi and redeem 1-10,000 points per cedi with up to 100 % of the goods. Setting redeem to 1 makes every outstanding point worth GHS 1 instead of GHS 0.01 for all customers at once (a demo customer's 22,663 points go from GHS 226.63 to GHS 22,663). Audited and stepped up, but nothing stops it. `adjustLoyaltyPoints` has the same holders.
+- **Evidence:** bounds in `src/loyalty/loyalty.entities.ts`; `staffRoles`.
+
+### UAT-118 Nobody can reset a staff member's two-factor after a lost phone
+- **Journey:** O-05 · **Persona:** Owner, Manager · **Type:** Dead end · **Severity:** S3 · **Status:** Open (round 2, C12)
+- **Steps:** look for an operation to reset another user's authenticator or issue new recovery codes.
+- **Expected:** the Owner (step-up, audited) resets a staff member's two-factor so they enrol again at next sign-in; a user regenerates their own recovery codes.
+- **Actual:** only `startMfaEnrollment`, `confirmMfaEnrollment`, `completeMfaSignIn` and `stepUp` exist. A Manager who loses phone and recovery codes can never use a staff operation again; the Owner's only way out is a new account. An Owner in the same position needs the database.
+
+### UAT-119 Paystack keys are saved without checking them, and the callback may be any http URL
+- **Journey:** O-07 · **Persona:** Owner · **Type:** Gap · **Severity:** S3 · **Status:** Open (round 2, C12)
+- **Steps:** Owner, step-up, `setPaystackConfig({ secretKey: "sk_test_UAT5fake…" })`, then with `callbackUrl: "http://evil.example.com/cb"`.
+- **Expected:** the key is tried against Paystack (a cheap authenticated call) and refused with a reason when rejected, so a typo does not break checkout; the callback is https (http only outside production), ideally on the storefront's host.
+- **Actual:** both accepted (`283cb803-0a5e-475c-83ec-623e1af525b6`, `707df8bf-c259-4e1e-8d11-e9034cfa4480`). With a wrong key every online payment fails with 503 `PAYMENT_PROVIDER_MISCONFIGURED` until someone notices; no "test connection". `@IsUrl({ protocols: ['https','http'] })` in `payment-settings.entities.ts`. Restored at once with `removePaystackConfig`.
+
+### UAT-120 The audit trail has no sign-ins and is hard to search
+- **Journey:** O-13 · **Persona:** Owner · **Type:** Gap · **Severity:** S4 · **Status:** Open (round 2, C12)
+- **Steps:** `auditLog` filtered as an Owner looks for things.
+- **Expected:** staff sign-ins, failed sign-ins and lockouts, sign-outs (time, IP or device); filters that find "store", "update" or an actor by email; a list of entity and action names; an export.
+- **Actual:** no authentication events (only `STEP_UP`, `MFA_ENABLE`, `MFA_RECOVERY_CODE_USED`); `entity: "store"` and `action: "update"` return nothing (exact, case-sensitive; `9a88472b-82ea-42eb-bba4-b483b29df9e7`, `3ec8c0c6-32c6-4b1c-96c0-baca0a94260d`); `actorId` needs the user id; no catalogue of the ~45 names; no export. `User` CREATE details hold only `{role, isActive}`, so the created account's email is lost once it is closed and anonymised.
+
+### UAT-121 Saves that change nothing are recorded in the audit trail
+- **Journey:** O-13 · **Persona:** Owner · **Type:** Bug · **Severity:** S4 · **Status:** Open (round 2, C12)
+- **Steps:** save a form unchanged (`updateLoyaltySettings` with the current value; an `updateStoreSettings` restore).
+- **Expected:** no entry, or one marked as no change.
+- **Actual:** 12 of 1,690 entries are `{"changes":{}}` (Variant, Promotion, ShippingZone, Store UPDATE).
+
+### UAT-122 Two staff roles can have the same name
+- **Journey:** O-03 · **Persona:** Owner · **Type:** Bug · **Severity:** S4 · **Status:** Open (round 2, C12)
+- **Steps:** `createStaffRole` with a new key and the name of an existing role.
+- **Expected:** `ALREADY_EXISTS`, as for locations and suppliers (names compared ignoring case).
+- **Actual:** accepted (`0186fa72-c956-43dd-92e9-e9fe4fd09f4d`); two roles of the same name in the role picker.
+
+### UAT-123 "Owner only" permissions can go in a custom role without two-factor
+- **Journey:** O-03 · **Persona:** Owner · **Type:** Security · **Severity:** S4 · **Status:** Open (round 2, C12)
+- **Steps:** Owner creates a role with `audit.view` and `mfaRequired: false`, assigns it to a new account that never enrolled two-factor.
+- **Expected:** the catalogue's "(Owner only)" permissions (`audit.view`, `store.features.manage`, `payment.settings.manage`, `store.settings.manage`, `staff.manage`, `jobs.manage`, `customer.data.export`) either cannot be granted, or a role holding one must require two-factor.
+- **Actual:** accepted; the account read the whole audit log with a password only (`42005c71-623b-4645-bd9f-06ce4253ffa1`). Step-up operations still need enrolment, but `auditLog`, `updateStoreSettings`, `failedJobs` and `devOutbox` do not. The descriptions say "Owner only", the docs say "can be put in a custom role".
+
+### UAT-124 Old failed jobs cannot be cleared, and the Owner is not told about new ones
+- **Journey:** O-12 · **Persona:** Owner · **Type:** Gap · **Severity:** S4 · **Status:** Open (round 2, C12)
+- **Steps:** `failedJobs(queue: MAINTENANCE, first: 100)`.
+- **Expected:** dismiss a failed job that no longer matters; an in-app or email alert to `jobs.manage` holders when jobs fail, for a store without Prometheus.
+- **Actual:** 38 stale failures (2026-11-27 to 2026-12-17) stay for 30 days (`7195449b-4dcb-4ea6-9be4-a670301731f8`); only retry or wait. Failures reach only the `FailedJobsGrowing` Prometheus rule.
+
+### UAT-125 The store's support phone refuses the local Ghana form
+- **Journey:** O-02 · **Persona:** Owner · **Type:** API · **Severity:** S4 · **Status:** Open (round 2, C12)
+- **Steps:** `updateStoreSettings({ supportPhone: "0244123456" })`.
+- **Expected:** stored as `+233244123456`, as customer phone fields do (`IsGhanaPhone`).
+- **Actual:** `BAD_USER_INPUT` "supportPhone must be a valid phone number in international format" (`0166d28e-2182-459e-bd46-45b4c7f10432`).
+
+### UAT-126 Starting a real store is not documented end to end
+- **Journey:** O-01 · **Persona:** Owner · **Type:** Docs · **Severity:** S4 · **Status:** Open (round 2, C12)
+- **Expected:** `.env.example` lists `OWNER_EMAIL`, `OWNER_PASSWORD`, `OWNER_NAME`; a go-live runbook (migrate, bootstrap the Owner, enrol two-factor, store details, address and TIN, Paystack keys, zones and rates, pickup points, taxes, first products, staff); the bootstrapped Owner's email counts as verified.
+- **Actual:** the variables appear only in `CLAUDE.md` and the script's comment; `docs/runbooks/` covers backup, Redis loss, migrations and drills only; the Owner is created with `emailVerifiedAt` null. Minor: `rebuildAnalytics` accepts future days and writes empty rows for them (`0c729fef-9241-4325-b666-c041a938ccdf`).
