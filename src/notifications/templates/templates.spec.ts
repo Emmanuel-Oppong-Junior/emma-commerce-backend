@@ -414,6 +414,20 @@ describe('customer messages and staff alerts (P10-K)', () => {
     expect(closed.text).not.toContain('reset your password');
   });
 
+  it('tells the holder a password or second-factor lockout started and what still works (UAT-131)', () => {
+    const password = renderEmail('account.security_changed', { change: 'SIGN_IN_LOCKED', maskedNewEmail: null });
+    const secondFactor = renderEmail('account.security_changed', {
+      change: 'SECOND_FACTOR_LOCKED',
+      maskedNewEmail: null,
+    });
+
+    expect(password.subject).toBe('Emma Commerce: wrong passwords were tried on your account');
+    expect(password.text).toContain('You can still sign in from where you usually do.');
+    expect(secondFactor.subject).toBe('Emma Commerce: wrong two-factor codes were tried on your account');
+    expect(secondFactor.text).toContain('Whoever entered them had your password.');
+    expect(secondFactor.text).toContain('reset your password now');
+  });
+
   it('dates a points-expiry reminder and keeps it transactional', () => {
     expect(renderEmail('loyalty.points_expiring', { points: 300, expiresOn: '2026-12-30T00:00:00.000Z' }).subject).toBe(
       '300 loyalty points expire on 30 Dec 2026',

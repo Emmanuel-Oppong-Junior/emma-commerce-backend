@@ -22,14 +22,19 @@ import { EMAIL_IN_USE } from '../../users/user-refusals';
 import { GuestOrderClaims } from '../../guest-checkout/guest-order-claims.service';
 import { ReferralsService } from '../../referrals/referrals.service';
 import { AttemptCounter } from '../attempts/attempt-counter';
-import { MFA_CHALLENGE_ATTEMPTS, SIGN_IN_ATTEMPTS, tooManyAttempts } from '../attempts/attempt-limits';
+import { MFA_CHALLENGE_ATTEMPTS } from '../attempts/attempt-limits';
+import { SignInLockout } from '../attempts/sign-in-lockout.service';
 import { SessionRevocations } from './session-revocations';
+import { refreshRefused, refreshUnavailable } from './refresh-refusals';
+import { isTransientDatabaseError } from '../../jobs/transient-retry';
 import { CartService } from '../../cart/cart.service';
 
 const MFA_CHALLENGE_TTL_SECONDS = 300;
 const MFA_CHALLENGE_PURPOSE = 'mfa-challenge';
 // Compared against when the email has no password, so the answer takes as long as for a real account.
 const DUMMY_PASSWORD = 'no-such-account-password';
+// Only when Express gave no address (never behind a configured proxy): such attempts share one counter.
+const UNKNOWN_CLIENT_IP = 'unknown';
 
 @Injectable()
 export class AuthenticationService {
@@ -48,6 +53,7 @@ export class AuthenticationService {
     private readonly guestOrderClaims: GuestOrderClaims,
     private readonly referrals: ReferralsService,
     private readonly attempts: AttemptCounter,
+    private readonly signInLockout: SignInLockout,
     private readonly sessionRevocations: SessionRevocations,
     private readonly carts: CartService,
     @Inject(jwtConfig.KEY)
@@ -81,22 +87,26 @@ export class AuthenticationService {
 
   /**
    * Authenticates a user with email and password. Unknown emails get the same answer in about the same time (a dummy
-   * hash is compared). Attempts are counted per email, known or not (SIGN_IN_ATTEMPTS); once used up, every attempt is
-   * TOO_MANY_REQUESTS TOO_MANY_ATTEMPTS until the cooldown ends.
+   * hash is compared) and are counted alike. Wrong passwords are counted per email and client address
+   * (SIGN_IN_ATTEMPTS: that pair waits out the cooldown with TOO_MANY_REQUESTS TOO_MANY_ATTEMPTS) and across addresses
+   * (past 20 an hour a network the account has not signed in from waits a growing delay, `SignInLockout`); the account
+   * holder is emailed when a lockout starts (UAT-130, UAT-131).
    *
    * @throws UnauthorizedException - If the credentials are invalid, or (only with the right password) the account is
    * inactive.
    */
-  async signIn(signInDto: SignInInput) {
+  async signIn(signInDto: SignInInput, clientIp = UNKNOWN_CLIENT_IP) {
     const { email, password, guestCartToken } = signInDto;
-    const attempt = await this.attempts.attempt(SIGN_IN_ATTEMPTS, email);
-    if (!attempt.allowed) throw tooManyAttempts(attempt.retryAfterSeconds);
+    const ticket = await this.signInLockout.admit(email, clientIp);
 
     const user = await this.userService.findUserByEmail(email);
     const matches = await this.passwordService.compare(password, user?.password ?? (await this.dummyPasswordHash()));
-    if (!user?.password || !matches) throw new UnauthorizedException('Invalid email or password');
+    if (!user?.password || !matches) {
+      await this.signInLockout.failed(ticket, user);
+      throw new UnauthorizedException('Invalid email or password');
+    }
 
-    await this.attempts.clear(SIGN_IN_ATTEMPTS, email);
+    await this.signInLockout.succeeded(ticket);
     return this.withGuestCart(user.id, await this.generateTokens(user), guestCartToken);
   }
 
@@ -118,18 +128,41 @@ export class AuthenticationService {
   /**
    * Issues new tokens using a valid refresh token (rotation).
    * The supplied refresh token is revoked and replaced; presenting it again (even seconds later, so clients refresh one
-   * at a time) is taken as theft: every refresh token of the user is revoked and their access tokens stop working.
-   * A session cannot be refreshed past `sessionMaxTtl` from its original sign-in.
+   * at a time) is taken as theft: every refresh token of the user is revoked and their access tokens stop working
+   * (REFRESH_TOKEN_REUSED). A token revoked by sign-out or by ending every session is only refused
+   * (REFRESH_TOKEN_REVOKED). A session cannot be refreshed past `sessionMaxTtl` from its original sign-in. A database
+   * too busy to rotate the token is SERVICE_UNAVAILABLE REFRESH_UNAVAILABLE with nothing changed, so the client retries.
    *
-   * @throws UnauthorizedException - If the token is invalid, already used, the session is too old, or the user is inactive.
+   * @throws UnauthorizedException - If the token is invalid, revoked, already used, the session is too old, or the user is inactive.
    */
   async refreshToken(refreshTokenInput: RefreshTokenInput) {
     const { sub: userId, sessionStart, sessionId } = await this.verifyRefreshToken(refreshTokenInput.refreshToken);
     const sessionSecondsLeft = sessionStart + this.jwtConfiguration.sessionMaxTtl - Math.floor(Date.now() / 1000);
-    if (sessionSecondsLeft <= 0) throw new UnauthorizedException('Session has expired, please sign in again');
+    if (sessionSecondsLeft <= 0) throw refreshRefused('SESSION_EXPIRED');
 
+    try {
+      return await this.rotateSession(
+        refreshTokenInput.refreshToken,
+        userId,
+        sessionStart,
+        sessionId,
+        sessionSecondsLeft,
+      );
+    } catch (error) {
+      if (isTransientDatabaseError(error)) throw refreshUnavailable();
+      throw error;
+    }
+  }
+
+  private async rotateSession(
+    presentedToken: string,
+    userId: string,
+    sessionStart: number,
+    sessionId: string,
+    sessionSecondsLeft: number,
+  ) {
     const user = await this.userService.findOne(userId);
-    if (!user) throw new UnauthorizedException('User not found');
+    if (!user) throw refreshRefused('INVALID_REFRESH_TOKEN');
     if (!user.isActive) throw accountInactive();
 
     const refreshTtl = Math.min(this.jwtConfiguration.refreshTokenTtl, sessionSecondsLeft);
@@ -143,25 +176,29 @@ export class AuthenticationService {
     ]);
 
     const outcome = await this.usersRepository.rotateRefreshToken(
-      this.hashToken(refreshTokenInput.refreshToken),
+      this.hashToken(presentedToken),
       user.id,
       this.hashToken(newRefreshToken),
       new Date(Date.now() + refreshTtl * 1000),
     );
-    if (outcome === 'reused') {
-      await Promise.all([
-        this.sessionRevocations.revokeSession(sessionId),
-        this.sessionRevocations.revokeAllSessions(user.id),
-      ]);
-      this.logger.warn(
-        `Refresh token reuse detected; revoked all sessions of user ${user.id}`,
-        AuthenticationService.name,
-      );
+    switch (outcome) {
+      case 'rotated':
+        return { accessToken, refreshToken: newRefreshToken };
+      case 'reused':
+        await Promise.all([
+          this.sessionRevocations.revokeSession(sessionId),
+          this.sessionRevocations.revokeAllSessions(user.id),
+        ]);
+        this.logger.warn(
+          `Refresh token reuse detected; revoked all sessions of user ${user.id}`,
+          AuthenticationService.name,
+        );
+        throw refreshRefused('REFRESH_TOKEN_REUSED');
+      case 'revoked':
+        throw refreshRefused('REFRESH_TOKEN_REVOKED');
+      case 'invalid':
+        throw refreshRefused('INVALID_REFRESH_TOKEN');
     }
-    if (outcome !== 'rotated') throw new UnauthorizedException('Invalid or expired refresh token');
-
-    await this.userService.updateLastLogin(user.id);
-    return { accessToken, refreshToken: newRefreshToken };
   }
 
   private async verifyRefreshToken(token: string): Promise<{ sub: string; sessionStart: number; sessionId: string }> {
@@ -183,7 +220,7 @@ export class AuthenticationService {
         sessionId: payload.sid ?? randomUUID(),
       };
     } catch {
-      throw new UnauthorizedException('Invalid or expired refresh token');
+      throw refreshRefused('INVALID_REFRESH_TOKEN');
     }
   }
 

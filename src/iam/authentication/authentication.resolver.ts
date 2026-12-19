@@ -1,4 +1,5 @@
-import { Args, Mutation, Resolver } from '@nestjs/graphql';
+import { Args, Context, Mutation, Resolver } from '@nestjs/graphql';
+import { Request } from 'express';
 import { AuthEntity } from './entities/auth.entity';
 import { SignUpInput } from './dto/sign-up.input';
 import { AuthenticationService } from './authentication.service';
@@ -22,7 +23,7 @@ import { CompleteMfaSignInInput } from '../mfa/mfa.entities';
 import { MFA_THROTTLE } from '../mfa/mfa.resolver';
 
 // Per IP and operation. Shared networks (offices, campuses, carrier NAT) put many people behind one address, so this
-// stays loose; per-email lockouts (SIGN_IN_ATTEMPTS) are what stop password guessing.
+// stays loose; the per email and address lockout and the across-address wait (SignInLockout) stop password guessing.
 const ACCOUNT_ENTRY_THROTTLE = { auth: { ttl: 60000, limit: 20 } };
 
 @Auth(AuthType.None)
@@ -47,8 +48,8 @@ export class AuthenticationResolver {
   @Mutation(() => AuthEntity, {
     description: 'Sign in an existing user with email and password',
   })
-  signIn(@Args('input', { type: () => SignInInput }) input: SignInInput) {
-    return this.authService.signIn(input);
+  signIn(@Args('input', { type: () => SignInInput }) input: SignInInput, @Context('req') req: Request) {
+    return this.authService.signIn(input, req.ip);
   }
 
   @Throttle(MFA_THROTTLE)

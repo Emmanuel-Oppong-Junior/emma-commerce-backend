@@ -5,7 +5,8 @@ import { Prisma, RefreshToken, User } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { uniqueViolationFields } from '../commons/filters/error-classification';
 
-export type RefreshRotationOutcome = 'rotated' | 'reused' | 'invalid';
+/** `revoked`: signed out or ended with the other sessions; `reused`: already rotated, so taken as stolen. */
+export type RefreshRotationOutcome = 'rotated' | 'reused' | 'revoked' | 'invalid';
 
 export type EmailVerificationOutcome =
   | { status: 'invalid' }
@@ -144,10 +145,11 @@ export class UsersRepository {
   }
 
   /**
-   * Revokes the presented token and stores its replacement in one transaction, but only if the presented
-   * token is still live. A token that was already rotated or revoked is treated as stolen, however soon it comes
+   * Revokes the presented token as rotated, stores its replacement and the sign-in time in one transaction, but only
+   * if the presented token is still live. A token that was already rotated is treated as stolen, however soon it comes
    * back (a grace window would let a thief who refreshed first keep the session): every refresh token the user holds
-   * is revoked.
+   * is revoked. A token revoked otherwise (sign-out, sessions ended) is only refused (UAT-127). Everything the refresh
+   * writes is in here, so a failure after the commit cannot leave the client holding a rotated token.
    */
   async rotateRefreshToken(
     oldTokenHash: string,
@@ -160,16 +162,18 @@ export class UsersRepository {
       // Concurrent rotations of one token queue on the row lock and re-check revoked=false, so only one matches.
       const { count } = await tx.refreshToken.updateMany({
         where: { tokenHash: oldTokenHash, userId, revoked: false, expiresAt: { gt: now } },
-        data: { revoked: true },
+        data: { revoked: true, rotatedAt: now },
       });
       if (count === 0) {
         const presented = await tx.refreshToken.findUnique({ where: { tokenHash: oldTokenHash } });
         if (!presented?.revoked || presented.userId !== userId) return 'invalid';
+        if (!presented.rotatedAt) return 'revoked';
         await tx.refreshToken.updateMany({ where: { userId, revoked: false }, data: { revoked: true } });
         return 'reused';
       }
       await tx.refreshToken.deleteMany({ where: { userId, expiresAt: { lt: now } } });
       await tx.refreshToken.create({ data: { userId, tokenHash: newTokenHash, expiresAt } });
+      await tx.user.update({ where: { id: userId }, data: { lastLoginAt: now } });
       return 'rotated';
     });
   }

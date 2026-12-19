@@ -350,6 +350,41 @@ describe('Authentication (e2e)', () => {
       expect((await profileWith(firstAccess)).body.errors[0].extensions.code).toBe('UNAUTHENTICATED');
     });
 
+    it('refuses a signed-out token without ending the other sessions of the account (UAT-127)', async () => {
+      const { email, accessToken: firstAccess, refreshToken: first } = await newAccount();
+      const second = await signInWithPassword(app, email, 'Password@1');
+      const signOut = await gqlRequest(
+        app,
+        'mutation SignOut($input: SignOutInput!) { signOut(input: $input) }',
+        { input: { refreshToken: first } },
+        firstAccess,
+      ).expect(200);
+      expect(signOut.body.errors).toBeUndefined();
+
+      const replay = await refresh(first);
+
+      expect(replay.body.errors[0].extensions).toMatchObject({
+        code: 'UNAUTHENTICATED',
+        reason: 'REFRESH_TOKEN_REVOKED',
+      });
+      expect((await profileWith(second.accessToken)).body.errors).toBeUndefined();
+      const secondRefresh = await refresh(second.refreshToken);
+      expect(secondRefresh.body.errors).toBeUndefined();
+      expect((await profileWith(secondRefresh.body.data.refreshToken.accessToken)).body.errors).toBeUndefined();
+    });
+
+    it('names a replayed rotated token REFRESH_TOKEN_REUSED', async () => {
+      const { refreshToken: original } = await newAccount();
+      expect((await refresh(original)).body.errors).toBeUndefined();
+
+      const replay = await refresh(original);
+
+      expect(replay.body.errors[0].extensions).toMatchObject({
+        code: 'UNAUTHENTICATED',
+        reason: 'REFRESH_TOKEN_REUSED',
+      });
+    });
+
     it('refuses to refresh a session older than the absolute lifetime', async () => {
       const { userId } = await newAccount();
       const jwtService = app.get(JwtService);

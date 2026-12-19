@@ -115,7 +115,7 @@ feature/
 - Refresh tokens are **rotated** on use — old token is revoked, new pair is issued atomically. Replaying a used refresh token signs the user out everywhere (see [Section 5](#5-authentication--authorization)).
 - A session can be refreshed for at most **30 days** after sign-in; then the user must sign in again.
 - Password reset tokens: 15-minute TTL signed with separate secret (`JWT_RESET_SECRET`).
-- **Sign-in attempts**: at most 5 attempts per email within 15 minutes, whether or not the email has an account; the 6th and later are refused for 15 minutes (`TOO_MANY_REQUESTS`, `reason: "TOO_MANY_ATTEMPTS"`, `retryAfterSeconds`), even with the right password. A successful sign-in clears the count. Counted in Redis (`User.failedLoginAttempts` / `lockedUntil` are no longer used).
+- **Sign-in attempts** (P11-S.1, D1): at most 5 attempts per email **from one network address** within 15 minutes, whether or not the email has an account; the 6th and later from that address are refused for 15 minutes (`TOO_MANY_REQUESTS`, `reason: "TOO_MANY_ATTEMPTS"`, `retryAfterSeconds`), even with the right password, while other addresses are unaffected. Past 20 wrong passwords for an email within an hour (all addresses together), addresses the account has not signed in from in the last 30 days get one attempt per growing wait between them (1 s, doubling per further failure, at most 15 minutes; same refusal); an address the holder signed in from is not held up by this wait. The account holder is emailed once an hour when either starts. See [Sign-in attempt limits](#sign-in-attempt-limits).
 - **Two-factor authentication (TOTP)**: any user may enrol; Owners and Managers must. Accounts with it complete `signIn` (and social sign-in) with `completeMfaSignIn`. Sensitive staff actions need a verification in the last 10 minutes (`stepUp`). See [2.25](#225-two-factor-authentication-and-step-up).
 
 ### Payment Integration
@@ -249,7 +249,7 @@ All auth mutations are `@Auth(AuthType.None)` — **no token required** unless n
 - **Args**: `input: SignInInput!`
 - **Auth Required**: No
 - **Rate Limit**: 5 requests/minute
-- **Description**: Authenticate with email and password. An unknown email gets the same answer, in about the same time, as a wrong password. At most 5 attempts per email within 15 minutes (known or unknown email alike), then 15 minutes of `TOO_MANY_ATTEMPTS`.
+- **Description**: Authenticate with email and password. An unknown email gets the same answer, in about the same time, as a wrong password. At most 5 attempts per email and network address within 15 minutes (known or unknown email alike), then 15 minutes of `TOO_MANY_ATTEMPTS` for that address only; past 20 failures an hour, unknown addresses wait between attempts (see [Sign-in attempt limits](#sign-in-attempt-limits)).
 
 **Input: `SignInInput`**
 
@@ -270,7 +270,7 @@ All auth mutations are `@Auth(AuthType.None)` — **no token required** unless n
 
 **Possible Errors**:
 - `UNAUTHENTICATED` — Invalid email or password (also for an email without an account).
-- `TOO_MANY_REQUESTS` with `extensions.reason: "TOO_MANY_ATTEMPTS"` and `extensions.retryAfterSeconds` — the email used up its attempts; wait, or reset the password.
+- `TOO_MANY_REQUESTS` with `extensions.reason: "TOO_MANY_ATTEMPTS"` and `extensions.retryAfterSeconds` — this address used up its attempts for the email, or the email is under attack and this address must wait; wait, sign in from the usual network, or reset the password.
 - `UNAUTHENTICATED` with `extensions.reason: "ACCOUNT_INACTIVE"` — the password was right but the account is archived: no tokens and no MFA challenge. Only given after a correct password (a wrong one still says "Invalid email or password"). Social sign-in, `refreshToken` and `completeMfaSignIn` answer an archived account the same way.
 - `UNAUTHENTICATED` with `extensions.reason: "MFA_REQUIRED"` and `extensions.mfaChallenge` — the password was right but the account has two-factor authentication: no tokens are issued; finish with `completeMfaSignIn` (see [2.25](#225-two-factor-authentication-and-step-up)). `signInWithGoogle` / `signInWithFacebook` behave the same for such accounts. Accounts without two-factor authentication are unaffected.
 
@@ -285,7 +285,15 @@ All auth mutations are `@Auth(AuthType.None)` — **no token required** unless n
 - **Rules**:
   - Send each refresh token once. Serialise refresh calls per client (one in flight, shared across tabs) and store the new pair before using it.
   - Presenting an already-rotated token is treated as theft, however soon it comes back: **every session of the user is ended** (refresh tokens revoked, access tokens refused at once). Two tabs refreshing with the same token therefore sign the user out: keep one refresh in flight per device (P10-S.2, UAT-072; the 10-second grace window is gone).
+  - A token revoked any other way (`signOut`, or ended with every session by a password change or `archiveUser`) is only refused: `UNAUTHENTICATED` + `reason: "REFRESH_TOKEN_REVOKED"`; the account's other sessions carry on (P11-S.2, UAT-127).
   - The new refresh token never outlives the session: 30 days after the original sign-in, refresh fails with "Session has expired, please sign in again".
+- **Possible Errors** (every refusal names `extensions.reason`, P11-S.2):
+  - `UNAUTHENTICATED` `INVALID_REFRESH_TOKEN` — not a refresh token of ours, expired, or the account is gone: sign in again.
+  - `UNAUTHENTICATED` `REFRESH_TOKEN_REVOKED` — this session was signed out: sign in again.
+  - `UNAUTHENTICATED` `REFRESH_TOKEN_REUSED` — the token was already exchanged; taken as stolen, every session of the account was ended: sign in again.
+  - `UNAUTHENTICATED` `SESSION_EXPIRED` — past the 30-day session lifetime: sign in again.
+  - `UNAUTHENTICATED` `ACCOUNT_INACTIVE` — the account is archived.
+  - `SERVICE_UNAVAILABLE` `REFRESH_UNAVAILABLE` — the database was too busy; nothing changed: retry with **the same** refresh token after a second or two (UAT-132). Do not treat it as a sign-out.
 
 **Breaking changes (P10-S.2)** `[breaking-api]` (behaviour only, no schema change): a refresh token presented twice ends every session of the user even within seconds (the 10-second grace for racing tabs is gone); `signOut`, a password change or reset, a completed email change and `archiveUser` make existing access tokens fail with `UNAUTHENTICATED` at once instead of at expiry.
 
@@ -4506,7 +4514,7 @@ User.mfaEnabled: boolean                 // The user themself or user.view
 - **Args**: `input: CompleteMfaSignInInput!` = `{ challenge: string; code: string; guestCartToken?: string }` (code 6-32 chars; `guestCartToken` as on `signIn`, merged once the sign-in completes)
 - **Response**: `AuthEntity!`
 - **Side effects**: using a recovery code writes an audit entry (action `MFA_RECOVERY_CODE_USED`).
-- **Attempt limits**: a challenge takes 3 codes; after that it is void ("Invalid or expired challenge", even for the right code). Wrong codes also count per account, across sign-in and `stepUp`: after 5 within an hour every code is refused for an hour (`TOO_MANY_REQUESTS`, `reason: "TOO_MANY_ATTEMPTS"`, `extensions.retryAfterSeconds`). A right code clears the account's count.
+- **Attempt limits**: a challenge takes 3 codes; after that it is void ("Invalid or expired challenge", even for the right code). Wrong codes also count per account, across sign-in and `stepUp`: after 5 within an hour every code is refused for an hour (`TOO_MANY_REQUESTS`, `reason: "TOO_MANY_ATTEMPTS"`, `extensions.retryAfterSeconds`). A right code clears the account's count. When the limit is reached the account holder is emailed (at most once an hour; P11-S.1, UAT-131).
 - **Possible Errors**: `UNAUTHENTICATED` ("Invalid or expired challenge" → start again with `signIn`; "Invalid two-factor code" → ask again), `TOO_MANY_REQUESTS` `TOO_MANY_ATTEMPTS` (wait `retryAfterSeconds`), `BAD_USER_INPUT`.
 
 #### `stepUp`
@@ -5061,10 +5069,17 @@ There is **no role hierarchy** and no operation checks the legacy `Role` (`USER`
 
 ### Sign-in attempt limits
 
-- Every `signIn` counts against its email (a hash of it, in Redis), whether or not the email has an account, so the limit reveals nothing about which emails exist.
-- After 5 attempts within 15 minutes, further attempts (even with the right password) are `TOO_MANY_REQUESTS` with `reason: "TOO_MANY_ATTEMPTS"` and `retryAfterSeconds` until 15 minutes after the 5th.
-- A successful sign-in clears the count.
-- Second-factor codes have their own limits (3 per challenge, 5 wrong per account per hour): see `completeMfaSignIn`.
+Since P11-S.1 (D1, UAT-130) a stranger can no longer lock an account out: limits hold the attacker's network, not the account. All counters are in Redis under hashes of the email and address, and work the same whether or not the email has an account, so they reveal nothing about which emails exist.
+
+| Limit | Counted per | Threshold | Then |
+|---|---|---|---|
+| Password pair | email + client address | 5 attempts in 15 minutes | that address is refused for 15 minutes after the 5th (`TOO_MANY_REQUESTS`, `TOO_MANY_ATTEMPTS`, `retryAfterSeconds`), even with the right password; other addresses carry on. A successful sign-in clears it |
+| Across addresses | email | 20 wrong passwords within an hour | addresses that have not signed in to the account in the last 30 days share one attempt per wait: 1 s, doubling with each further failure, at most 15 minutes (same refusal, `retryAfterSeconds` = the wait left). Never a hard lock; the hour restarts from the 20th failure |
+| Second factor | account | 5 wrong codes in an hour (3 per challenge) | codes refused for an hour, see `completeMfaSignIn` |
+| Per operation | client address | `signIn` 20 a minute | `RATE_LIMITED` (throttler) |
+
+- The client address is the one Express derives under `TRUST_PROXY`.
+- **Notice to the holder (UAT-131)**: when a password pair lock or the across-address wait starts, or the second-factor limit is reached, the account's email gets an `account.security_changed` notice (kinds `SIGN_IN_LOCKED`, `SECOND_FACTOR_LOCKED`), at most one of each kind an hour. Nothing is sent for an email without an account.
 
 ### Social Login Flow
 
@@ -5481,9 +5496,10 @@ GraphQL errors follow the standard Apollo format:
 | `FORBIDDEN` | `MFA_ENROLLMENT_REQUIRED` | The staff role requires two-factor authentication and the user has not enrolled | Run the enrolment flow, then retry |
 | `FORBIDDEN` | `STEP_UP_REQUIRED` | Sensitive action without a two-factor verification in the last 10 minutes | Ask for a code, call `stepUp`, retry |
 | `TOO_MANY_REQUESTS` | `RATE_LIMITED` | An operation's rate limit (per IP, see [Platform rules](#platform-rules)). `extensions.retryAfterSeconds` says how long to wait | Show "try again in n s"; retry after the wait |
-| `TOO_MANY_REQUESTS` | `TOO_MANY_ATTEMPTS` | Too many sign-in attempts for the email (`signIn`) or wrong two-factor codes for the account (`completeMfaSignIn`, `stepUp`). `extensions.retryAfterSeconds` says how long to wait | Show the wait; do not retry before it ends |
+| `TOO_MANY_REQUESTS` | `TOO_MANY_ATTEMPTS` | Too many sign-in attempts for the email from this address, or the email is under attack and this unfamiliar address must wait (`signIn`); or wrong two-factor codes for the account (`completeMfaSignIn`, `stepUp`). `extensions.retryAfterSeconds` says how long to wait | Show the wait; do not retry before it ends |
 | `SERVICE_UNAVAILABLE` | `PAYMENT_PROVIDER_MISCONFIGURED` | Paystack rejected the store's secret key (`POST /payment/initialize`, payment verification, refunds). Nothing was charged or refunded | Tell the customer online payment is unavailable; staff fix the Paystack keys in the payment settings. A refund it hit is `FAILED` and can be sent again |
 | `SERVICE_UNAVAILABLE` | `IMAGE_STORAGE_UNAVAILABLE` | An image upload could not reach the image storage (credentials, rate limit or outage) | Retry later |
+| `SERVICE_UNAVAILABLE` | `REFRESH_UNAVAILABLE` | `refreshToken` could not rotate the token because the database was busy; nothing changed | Retry with the same refresh token shortly; do not sign the user out |
 | `SERVICE_UNAVAILABLE` | `SMS_UNAVAILABLE` | Phone verification while SMS is not configured | Offer another payment method |
 
 REST endpoints return the same `reason` field in their JSON error body.
