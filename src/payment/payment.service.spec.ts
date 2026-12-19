@@ -6,8 +6,10 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  HttpException,
   NotFoundException,
 } from '@nestjs/common';
+import { PaystackRequestRejected } from './paystack.client';
 import { CreatePaymentDto } from './dto/create-payment.dto';
 import { PaymentStatus, Prisma } from '../generated/prisma/client';
 import { LoggerService } from '../commons/logger.service';
@@ -284,6 +286,21 @@ describe('PaymentService', () => {
       await expect(service.initiatePayment(userId, createPaymentDto)).rejects.toBe(paystackError);
       expect(paymentRepository.markInitializationFailed).toHaveBeenCalledWith('pay1');
       expect(paymentRepository.recordCheckout).not.toHaveBeenCalled();
+    });
+
+    it('answers a provider refusal with a reason and without the provider message (UAT-114)', async () => {
+      mockPaystack.initializeTransaction.mockRejectedValue(
+        new PaystackRequestRejected('Paystack initialize failed with HTTP 400: Invalid Email Address Passed'),
+      );
+
+      const refused = await service.initiatePayment(userId, createPaymentDto).catch((error: unknown) => error);
+
+      expect(refused).toBeInstanceOf(HttpException);
+      const response = (refused as HttpException).getResponse() as { message: string; extensions: unknown };
+      expect((refused as HttpException).getStatus()).toBe(502);
+      expect(response.extensions).toEqual({ reason: 'PAYMENT_PROVIDER_REJECTED' });
+      expect(response.message).not.toMatch(/Invalid Email/);
+      expect(paymentRepository.markInitializationFailed).toHaveBeenCalledWith('pay1');
     });
 
     describe('velocity checks', () => {

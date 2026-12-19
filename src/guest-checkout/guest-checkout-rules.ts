@@ -48,12 +48,21 @@ export function assertGuestPhoneVerified(
   }
 }
 
+// IANA-reserved (RFC 2606): a well-formed address providers accept, whose mail is never delivered to anyone.
+const RESERVED_PAYER_DOMAIN = 'example.com';
+const LOCAL_ONLY_TLDS = new Set(['localhost', 'local', 'test', 'invalid', 'internal', 'lan', 'home', 'example']);
+
 /**
- * The email a guest order without one opens its provider checkout with (Paystack requires an email): an address at
- * the storefront's own domain, so a provider receipt never goes to a third party.
+ * The email a guest order without one opens its provider checkout with (Paystack requires an email and refuses one at
+ * a host such as `localhost`, UAT-114): an address at the storefront's own domain when it is a public domain name, so a
+ * provider receipt never goes to a third party, else at the reserved example.com (local and test setups).
  */
 export function guestPayerEmail(orderId: string, frontendUrl: string): string {
-  return `guest-order-${orderId}@${new URL(frontendUrl).hostname}`;
+  const host = new URL(frontendUrl).hostname;
+  const labels = host.split('.');
+  const tld = labels[labels.length - 1];
+  const publicDomain = labels.length >= 2 && /^[a-z]{2,63}$/.test(tld) && !LOCAL_ONLY_TLDS.has(tld);
+  return `guest-order-${orderId}@${publicDomain ? host : RESERVED_PAYER_DOMAIN}`;
 }
 
 /** Guests pay online: cash on delivery stays with accounts whose phone is verified. */

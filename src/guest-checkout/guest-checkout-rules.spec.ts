@@ -120,6 +120,18 @@ describe('assertGuestPhoneVerified', () => {
 describe('guestPayerEmail', () => {
   it("is an address at the storefront's own domain", () => {
     expect(guestPayerEmail('order1', 'https://shop.example.com/app')).toBe('guest-order-order1@shop.example.com');
+    expect(guestPayerEmail('order1', 'https://www.emma.com.gh')).toBe('guest-order-order1@www.emma.com.gh');
+  });
+
+  it.each([
+    ['localhost', 'http://localhost:3001'],
+    ['an IPv4 address', 'http://192.168.1.20:3001'],
+    ['an IPv6 address', 'http://[::1]:3001'],
+    ['a single-label host', 'http://storefront:3001'],
+    ['a local-only name', 'http://shop.localhost:3001'],
+    ['a .test name', 'https://shop.test'],
+  ])('uses the reserved example.com domain when the storefront host is %s (UAT-114)', (_, frontendUrl) => {
+    expect(guestPayerEmail('order1', frontendUrl)).toBe('guest-order-order1@example.com');
   });
 });
 

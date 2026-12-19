@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { BadGatewayException, Injectable, NotFoundException } from '@nestjs/common';
 import { badRequest, notFound } from '../commons/refusals';
 import { CreatePaymentDto } from './dto/create-payment.dto';
 import { OrderStatus, PaymentProvider, Prisma } from '../generated/prisma/client';
@@ -20,10 +20,19 @@ import { proofRequired } from '../delivery/proof/proof-of-delivery';
 import { AuditService } from '../commons/audit.service';
 import { StoreService } from '../store/store.service';
 import { PaymentProviderRegistry } from './providers/payment-provider.registry';
+import { PAYMENT_PROVIDER_REJECTED, ProviderRequestRejected } from './providers/payment-provider.port';
 import { VelocityService } from '../fraud/velocity.service';
 import { VelocityCheckpoint, VelocityEvent, velocitySubjects } from '../fraud/velocity-rules';
 
 /** Another customer's payment answers like a missing one, so ids and references reveal nothing. */
+// The provider's own answer stays in the log: it can name what the customer sent.
+function checkoutRejected(providerLabel: string): BadGatewayException {
+  return new BadGatewayException({
+    message: `${providerLabel} refused to open the checkout, so nothing was charged. Try again later or contact the store.`,
+    extensions: { reason: PAYMENT_PROVIDER_REJECTED },
+  });
+}
+
 function paymentNotFound(paymentId: string): NotFoundException {
   return notFound('PAYMENT_NOT_FOUND', `Payment "${paymentId}" not found`);
 }
@@ -319,6 +328,7 @@ export class PaymentService {
         'PaymentService',
       );
       await this.paymentRepository.markInitializationFailed(attempt.id);
+      if (error instanceof ProviderRequestRejected) throw checkoutRejected(provider.label);
       throw error;
     }
   }
