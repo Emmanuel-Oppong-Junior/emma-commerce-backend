@@ -96,7 +96,7 @@ Tracked as **Phase 10** of the roadmap (`docs/roadmap/ROADMAP.md`, tasks `P10-<e
 
 ## How to record a finding
 
-Next free ID: **UAT-135**. Add a row to the index and a section below, in the same turn as the finding. Never renumber.
+Next free ID: **UAT-136**. Add a row to the index and a section below, in the same turn as the finding. Never renumber.
 
 - **Type:** `Bug` (does the wrong thing) · `Gap` (a real shop would offer it; no operation does) · `Dead end` (a journey or a record gets stuck: no persona can move it on) · `Performance` · `Security` · `API` (errors, contract, ergonomics a client trips over) · `Docs` · `Testability` (blocks testing, not users).
 - **Severity:** `S1` blocks a core journey, loses money or data, or exposes data · `S2` a journey needs a workaround or staff intervention, or an important capability is missing · `S3` friction, a minor gap or a slow path · `S4` polish, wording, docs.
@@ -241,6 +241,7 @@ Next free ID: **UAT-135**. Add a row to the index and a section below, in the sa
 | [UAT-132](#uat-132-refreshtoken-timed-out-and-answered-500-under-light-load) | `refreshToken` timed out and answered 500 under light load | Performance | S4 | All | X-08 | Open |
 | [UAT-133](#uat-133-password-operations-take-1-3-seconds) | Password operations take 1-3 seconds | Performance | S4 | All | X-08 | Open |
 | [UAT-134](#uat-134-every-expected-refusal-is-logged-twice-at-error-level) | Every expected refusal is logged twice at error level | Gap | S4 | Operations | X-09 | Open |
+| [UAT-135](#uat-135-a-customer-whose-payment-arrives-after-cancellation-is-not-told-it-will-be-refunded) | A customer whose payment arrives after cancellation is not told it will be refunded | Gap | S3 | Customer | C-18, X-07 | Open |
 
 ## Findings
 
@@ -1110,3 +1111,10 @@ Next free ID: **UAT-135**. Add a row to the index and a section below, in the sa
 ### UAT-134 Every expected refusal is logged twice at error level
 - **Journey:** X-09 · **Persona:** Operations · **Type:** Gap · **Severity:** S4 · **Status:** Open (round 2, C12)
 - **Actual:** `formatError` and `AllExceptionsFilter` both log `UNAUTHENTICATED`, `FORBIDDEN`, `NOT_FOUND` and `BAD_REQUEST` refusals at level error; the day's error log is 17 MB (738 "Unauthorized" lines). Real errors drown and a log-based error alert would fire on normal traffic. No emails or phones found in the logs.
+
+### UAT-135 A customer whose payment arrives after cancellation is not told it will be refunded
+- **Journey:** C-18, X-07 · **Persona:** Customer · **Type:** Gap · **Severity:** S3 · **Status:** Open (round 2, C12)
+- **Steps:** place an online order (#10172), open the Paystack checkout, cancel the order, then complete the payment (Paystack test card) and `verifyPayment`.
+- **Expected:** the customer is told the payment arrived after the cancellation and will be refunded (and again when it is sent); the order shows the payment as taken, awaiting refund.
+- **Actual:** the money is captured (12,824.14), a PENDING refund `PAYMENT_NOT_ACCEPTED` is created and staff get `staff.refund_awaiting` (UAT-079 fixed), but the customer gets no message (the dev outbox has only `order.placed` and `order.cancelled` for them), and their `order` reads `status: PAYMENT_REVIEW`, `paymentStatus: CANCELLED` with one PENDING refund, even after staff sent it (`processPendingRefund` → SENDING). "Payment cancelled" while the card was charged invites a support call.
+- **Evidence:** `9e1be218-2f42-4c9d-a73e-20237a29db90` (verify), `88ca80d5-2a80-4fcb-b85d-0607063f636d`, `8c3fef60-e7c2-47ce-afe7-8d5e2986c912` (customer view), `1aa2946e-9bd4-4c31-a5d8-729498c0f57c` (sent).
