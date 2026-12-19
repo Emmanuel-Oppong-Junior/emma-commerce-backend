@@ -95,6 +95,17 @@ describe('counterPayment', () => {
     ).toEqual({ status: 400, reason: MOBILE_MONEY_REFERENCE_REQUIRED });
   });
 
+  it('normalises the mobile money reference: no spaces, upper case (UAT-091)', () => {
+    const typed = (mobileMoneyReference: string) =>
+      counterPayment({ method: CounterPaymentMethod.MOBILE_MONEY, mobileMoneyReference }, total);
+
+    expect(typed(' uat3momo mxtpaf99 ')).toEqual({
+      method: CounterPaymentMethod.MOBILE_MONEY,
+      reference: 'UAT3MOMOMXTPAF99',
+    });
+    expect(typed('UAT3MOMOMXTPAF99')).toEqual(typed('\tuat3MOMOmxtpaf99\n'));
+  });
+
   it("refuses the other method's fields", () => {
     expect(() => counterPayment({ method: CounterPaymentMethod.CASH, mobileMoneyReference: 'x' }, total)).toThrow(
       /only for MOBILE_MONEY/,

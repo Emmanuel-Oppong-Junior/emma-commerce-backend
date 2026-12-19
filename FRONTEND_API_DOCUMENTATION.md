@@ -2276,14 +2276,18 @@ input RecordCounterSaleInput {
   quoteHash: String!                    # from counterSaleQuote
   paymentMethod: CounterPaymentMethod!  # CASH | MOBILE_MONEY
   amountTendered: Decimal               # CASH only: what the customer handed over (default: exactly grandTotal)
-  mobileMoneyReference: String          # MOBILE_MONEY only, required: the payer's MoMo transaction id (max 64), unique
+  mobileMoneyReference: String          # MOBILE_MONEY only, required: the payer's MoMo transaction id (max 64), unique;
+                                        # P11-P.1: stored without whitespace, upper case (" ab 12 " = "AB12")
   walkInName: String                    # walk-in only (max 100): the order's contact name
   walkInPhone: String                   # walk-in only, a Ghana phone; not verified
+  idempotencyKey: String                # P11-P.1, optional: 8-100 letters, digits, "-" or "_", chosen once per sale
 }
 ```
 Re-prices in the transaction (`CONFLICT` `QUOTE_CHANGED` on another hash), reserves and consumes the stock at the shop's location at once (lots FEFO; serial-tracked lines need `serials` naming the units on the shelf there; they are sold to the order and their warranty starts), records the payment, hands the goods over (one pickup shipment, DELIVERED) and returns the order `COMPLETED` with `paymentMethod: IN_STORE`. Cash is a cash collection taken by the cashier: it shows in `codCashReport` under the cashier and is handed in with `recordCashRemittance`. Mobile money is a captured payment with provider `IN_STORE` (no Paystack call). A customer's sale earns loyalty points like any completed order (points cannot be redeemed at the counter). No order-placed or pickup messages are sent. Refusals: `BAD_REQUEST` with `reason` `CASH_TENDERED_TOO_LOW`, `MOBILE_MONEY_REFERENCE_REQUIRED` or `SERIALS_NOT_ASSIGNED`; `CONFLICT` with `MOBILE_MONEY_REFERENCE_USED`, `SERIAL_NOT_AVAILABLE`, `QUOTE_CHANGED` or a promotion limit reason; out of stock `BAD_REQUEST`.
 
 **Refunds** of counter sales go through `refundOrder` as usual. Cash and mobile money sales alike are refunded with `method: CASH` (`PROCESSED` at once): staff hand the cash back, or send the money from the shop's MoMo wallet themselves. Counter sales cannot be disputed.
+
+**Idempotency (P11-P.1):** send an `idempotencyKey` generated once per sale (e.g. a UUID when the cashier opens the payment step). The key is scoped to the cashier: sending it again (a double click, or a retry after a lost answer), also concurrently, returns the sale already recorded (same order, nothing written again: no second payment, invoice number, cash collection or stock movement), whatever the rest of the input. Without a key every call records a new sale. The mobile money reference is compared normalised (whitespace removed, upper case), so the same wallet transaction typed in another case or with spaces is `MOBILE_MONEY_REFERENCE_USED`; the receipt shows the normalised form.
 
 ##### `Order.receipt` → `OrderReceipt` (nullable)
 On any order the viewer may read (customers their own, staff with `order.view`), once it is paid (null before). Built from the order snapshot, never re-priced:

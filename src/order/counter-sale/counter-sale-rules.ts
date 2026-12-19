@@ -91,7 +91,7 @@ export function counterPayment(
       fields: ['amountTendered'],
     });
   }
-  const reference = input.mobileMoneyReference?.trim() ?? '';
+  const reference = normaliseMobileMoneyReference(input.mobileMoneyReference ?? '');
   if (reference === '') {
     throw new BadRequestException({
       message: "A MOBILE_MONEY sale needs the payer's transaction reference (mobileMoneyReference)",
@@ -99,6 +99,11 @@ export function counterPayment(
     });
   }
   return { method: input.method, reference };
+}
+
+/** Whitespace removed, upper case: one wallet transaction has one form however it is typed (UAT-091). */
+export function normaliseMobileMoneyReference(reference: string): string {
+  return reference.replace(/\s+/g, '').toUpperCase();
 }
 
 /** How a counter sale's mobile money reference is stored on its payment attempt (attempt references are unique). */

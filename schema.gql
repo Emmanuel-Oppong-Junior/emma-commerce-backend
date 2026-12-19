@@ -7710,6 +7710,11 @@ input RecordCounterSaleInput {
   The customer's account: priced as them (groups, price lists, their promotions); none = a walk-in
   """
   customerId: ID
+
+  """
+  Optional, chosen by the till once per sale (8-100 letters, digits, "-" or "_"; scoped to the cashier). Sending the same key again (a double click or a retry after a lost answer) returns the sale it recorded instead of recording another
+  """
+  idempotencyKey: String
   lines: [CounterSaleLineInput!]!
 
   """

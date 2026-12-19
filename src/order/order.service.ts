@@ -1166,7 +1166,7 @@ export class OrdersService {
   async placeSale(
     tx: Prisma.TransactionClient,
     sale: PricedSale,
-    details: { placedById: string; contactName: string | null; contactPhone: string | null },
+    details: { placedById: string; placementKey?: string; contactName: string | null; contactPhone: string | null },
   ): Promise<Order & { items: OrderItem[] }> {
     const { fulfilment, customer } = sale;
     const stockLocationId = await this.lockStockLocation(tx, fulfilment, sale.lines, sale.snapshot);
@@ -1175,6 +1175,7 @@ export class OrdersService {
       couponCodeId: sale.couponCode?.id,
       paymentMethod: PaymentMethod.IN_STORE,
       placedById: details.placedById,
+      placementKey: details.placementKey,
       contactEmail: customer?.email ?? null,
       contactPhone: details.contactPhone,
       contactName: details.contactName ?? undefined,

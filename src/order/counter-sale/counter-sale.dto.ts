@@ -18,6 +18,7 @@ import {
 import { Decimal } from '@prisma/client/runtime/client';
 import { DecimalInputField, IsMoneyAmount } from '../../commons/money/decimal.scalar';
 import { GHANA_PHONE_FORMATS_DESCRIPTION, IsGhanaPhone } from '../../commons/phone/ghana-phone';
+import { PLACEMENT_KEY_MESSAGE, PLACEMENT_KEY_PATTERN } from '../dto/create-order.input';
 import { COUNTER_SALE_MAX_LINES, CounterPaymentMethod } from './counter-sale-rules';
 
 registerEnumType(CounterPaymentMethod, {
@@ -124,4 +125,15 @@ export class RecordCounterSaleInput extends CounterSaleQuoteInput {
   @IsOptional()
   @IsGhanaPhone()
   walkInPhone?: string;
+
+  @Field(() => String, {
+    nullable: true,
+    description:
+      'Optional, chosen by the till once per sale (8-100 letters, digits, "-" or "_"; scoped to the cashier). Sending ' +
+      'the same key again (a double click or a retry after a lost answer) returns the sale it recorded instead of ' +
+      'recording another',
+  })
+  @IsOptional()
+  @Matches(PLACEMENT_KEY_PATTERN, { message: PLACEMENT_KEY_MESSAGE })
+  idempotencyKey?: string;
 }

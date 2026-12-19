@@ -11,7 +11,7 @@ type GqlBody = {
 };
 
 const PICKUP = 'counter_pickup_osu';
-const SHOP_STOCK = 10;
+const SHOP_STOCK = 20;
 
 const RECEIPT_FIELDS = `orderNumber storeLegalName storeTin storeAddress customerName
   lines { productName sku quantity unitPrice { amount } lineTotal { amount } tax { amount } }
@@ -284,6 +284,54 @@ describe('Counter sales (P10-W.1, e2e)', () => {
       }),
     ).toEqual({ provider: 'IN_STORE', status: 'CAPTURED' });
     expect([codeOf(again), reasonOf(again)]).toEqual(['CONFLICT', 'MOBILE_MONEY_REFERENCE_USED']);
+  });
+
+  it('refuses a reference already used whatever its case or spacing, and stores it normalised (UAT-091)', async () => {
+    const reference = `UAT3MOMO${Date.now()}`;
+    const lines = [{ variantId, quantity: 1 }];
+
+    const sale = await sell(lines, {
+      paymentMethod: 'MOBILE_MONEY',
+      mobileMoneyReference: ` ${reference.toLowerCase()} `,
+    });
+    const priced = await quote({ lines });
+    const again = await record({
+      lines,
+      quoteHash: priced.data!.counterSaleQuote.quoteHash,
+      paymentMethod: 'MOBILE_MONEY',
+      mobileMoneyReference: `${reference.slice(0, 4)} ${reference.slice(4)}`,
+    });
+
+    expect([codeOf(again), reasonOf(again)]).toEqual(['CONFLICT', 'MOBILE_MONEY_REFERENCE_USED']);
+    expect(sale.receipt.paymentReference).toBe(reference);
+    expect((await prisma.paymentAttempt.findFirstOrThrow({ where: { intent: { orderId: sale.id } } })).reference).toBe(
+      `momo:${reference}`,
+    );
+  });
+
+  it('records a sale once per idempotency key, also when the two calls race (UAT-090)', async () => {
+    const lines = [{ variantId, quantity: 1 }];
+    const priced = await quote({ lines });
+    const input = { lines, quoteHash: priced.data!.counterSaleQuote.quoteHash, paymentMethod: 'CASH' };
+    const before = { orders: await prisma.order.count(), level: await levelAt(shopId) };
+
+    const [first, second] = await Promise.all([
+      record({ ...input, idempotencyKey: 'till-1-sale-0001' }),
+      record({ ...input, idempotencyKey: 'till-1-sale-0001' }),
+    ]);
+    const third = await record({ ...input, idempotencyKey: 'till-1-sale-0001' });
+
+    expect([first.errors, second.errors, third.errors]).toEqual([undefined, undefined, undefined]);
+    const id = first.data!.recordCounterSale.id as string;
+    expect(second.data!.recordCounterSale.id).toBe(id);
+    expect(third.data!.recordCounterSale).toMatchObject({ id, status: 'COMPLETED' });
+    expect(await prisma.order.count()).toBe(before.orders + 1);
+    expect(await prisma.cashCollection.count({ where: { orderId: id } })).toBe(1);
+    expect(await levelAt(shopId)).toEqual({ onHand: before.level.onHand - 1, reserved: 0 });
+    const other = await staffMember('cashier-two@test.local', 'CASHIER');
+    const otherTill = await record({ ...input, idempotencyKey: 'till-1-sale-0001' }, other.token);
+    expect(otherTill.errors).toBeUndefined();
+    expect(otherTill.data!.recordCounterSale.id).not.toBe(id);
   });
 
   it('refuses a stale quote, too little cash and a mobile money sale without a reference', async () => {
