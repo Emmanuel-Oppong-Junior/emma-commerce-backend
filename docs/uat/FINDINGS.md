@@ -96,7 +96,7 @@ Tracked as **Phase 10** of the roadmap (`docs/roadmap/ROADMAP.md`, tasks `P10-<e
 
 ## How to record a finding
 
-Next free ID: **UAT-127**. Add a row to the index and a section below, in the same turn as the finding. Never renumber.
+Next free ID: **UAT-135**. Add a row to the index and a section below, in the same turn as the finding. Never renumber.
 
 - **Type:** `Bug` (does the wrong thing) · `Gap` (a real shop would offer it; no operation does) · `Dead end` (a journey or a record gets stuck: no persona can move it on) · `Performance` · `Security` · `API` (errors, contract, ergonomics a client trips over) · `Docs` · `Testability` (blocks testing, not users).
 - **Severity:** `S1` blocks a core journey, loses money or data, or exposes data · `S2` a journey needs a workaround or staff intervention, or an important capability is missing · `S3` friction, a minor gap or a slow path · `S4` polish, wording, docs.
@@ -233,6 +233,14 @@ Next free ID: **UAT-127**. Add a row to the index and a section below, in the sa
 | [UAT-124](#uat-124-old-failed-jobs-cannot-be-cleared-and-the-owner-is-not-told-about-new-ones) | Old failed jobs cannot be cleared, and the Owner is not told about new ones | Gap | S4 | Owner | O-12 | Open |
 | [UAT-125](#uat-125-the-stores-support-phone-refuses-the-local-ghana-form) | The store's support phone refuses the local Ghana form | API | S4 | Owner | O-02 | Open |
 | [UAT-126](#uat-126-starting-a-real-store-is-not-documented-end-to-end) | Starting a real store is not documented end to end | Docs | S4 | Owner | O-01 | Open |
+| [UAT-127](#uat-127-a-signed-out-refresh-token-sent-again-ends-every-session-of-the-account) | A signed-out refresh token sent again ends every session of the account | Bug | S3 | Customer, staff | X-03 | Open |
+| [UAT-128](#uat-128-vieworder-with-an-unknown-id-answers-internal_server_error) | `viewOrder` with an unknown id answers INTERNAL_SERVER_ERROR | Bug | S3 | All staff | X-09 | Open |
+| [UAT-129](#uat-129-brand-names-are-unique-only-as-typed-and-stored-untrimmed) | Brand names are unique only as typed, and stored untrimmed | Bug | S3 | Manager | X-04 | Open |
+| [UAT-130](#uat-130-anyone-can-lock-any-account-staff-included-out-of-sign-in) | Anyone can lock any account, staff included, out of sign-in | Security | S3 | All | X-03 | Open |
+| [UAT-131](#uat-131-no-notice-when-an-accounts-password-or-second-factor-is-locked) | No notice when an account's password or second factor is locked | Gap | S4 | Customer, staff | X-10 | Open |
+| [UAT-132](#uat-132-refreshtoken-timed-out-and-answered-500-under-light-load) | `refreshToken` timed out and answered 500 under light load | Performance | S4 | All | X-08 | Open |
+| [UAT-133](#uat-133-password-operations-take-1-3-seconds) | Password operations take 1-3 seconds | Performance | S4 | All | X-08 | Open |
+| [UAT-134](#uat-134-every-expected-refusal-is-logged-twice-at-error-level) | Every expected refusal is logged twice at error level | Gap | S4 | Operations | X-09 | Open |
 
 ## Findings
 
@@ -1060,3 +1068,45 @@ Next free ID: **UAT-127**. Add a row to the index and a section below, in the sa
 - **Journey:** O-01 · **Persona:** Owner · **Type:** Docs · **Severity:** S4 · **Status:** Open (round 2, C12)
 - **Expected:** `.env.example` lists `OWNER_EMAIL`, `OWNER_PASSWORD`, `OWNER_NAME`; a go-live runbook (migrate, bootstrap the Owner, enrol two-factor, store details, address and TIN, Paystack keys, zones and rates, pickup points, taxes, first products, staff); the bootstrapped Owner's email counts as verified.
 - **Actual:** the variables appear only in `CLAUDE.md` and the script's comment; `docs/runbooks/` covers backup, Redis loss, migrations and drills only; the Owner is created with `emailVerifiedAt` null. Minor: `rebuildAnalytics` accepts future days and writes empty rows for them (`0c729fef-9241-4325-b666-c041a938ccdf`).
+
+### UAT-127 A signed-out refresh token sent again ends every session of the account
+- **Journey:** X-03 · **Persona:** Customer, staff · **Type:** Bug · **Severity:** S3 · **Status:** Open (round 2, C12)
+- **Steps:** sign in twice (sessions A and B); `signOut` A with its refresh token; send A's refresh token to `refreshToken`.
+- **Expected:** `UNAUTHENTICATED` for that token; session B unaffected (a second tab or a retry replaying a signed-out token is not theft).
+- **Actual:** treated as rotated-token reuse: every refresh token revoked and the generation bumped, so B is signed out too (`24afe442`, `dec85e82`, `acbbdf64`; again `ebf20368`, `bd5289fd`). `UsersRepository.rotateRefreshToken` treats any revoked token as reuse, not only rotated ones. Console test marked `test.fail()`.
+
+### UAT-128 `viewOrder` with an unknown id answers INTERNAL_SERVER_ERROR
+- **Journey:** X-09 · **Persona:** All staff · **Type:** Bug · **Severity:** S3 · **Status:** Open (round 2, C12)
+- **Steps:** as any staff persona `{ viewOrder(id: "cmuat6notarealid000000000") { id } }` (also a malformed id).
+- **Expected:** `NOT_FOUND`.
+- **Actual:** `INTERNAL_SERVER_ERROR` "Cannot return null for non-nullable field Query.viewOrder.", reported as a 5xx (`92acf37c-1fed-41a7-8f05-01d652f381cc`, `5e34adca-1e5e-457d-99ec-9e93f2c9e09f`). Console test marked `test.fail()`.
+
+### UAT-129 Brand names are unique only as typed, and stored untrimmed
+- **Journey:** X-04 · **Persona:** Manager · **Type:** Bug · **Severity:** S3 · **Status:** Open (round 2, C12)
+- **Steps:** as Manager `createBrand(input: { name: " <existing brand in upper case> " })`.
+- **Expected:** `CONFLICT` `ALREADY_EXISTS`, as for categories and stock locations (unique ignoring case and spacing), name trimmed.
+- **Actual:** created and stored with the spaces (`5ff1c031`); categories refuse the same (`c6318f19`). Probe brand deleted (`920c523c-605c-4e54-b86c-a6df9dd011c3`). Console test marked `test.fail()`.
+
+### UAT-130 Anyone can lock any account, staff included, out of sign-in
+- **Journey:** X-03 · **Persona:** All · **Type:** Security · **Severity:** S3 · **Status:** Open (round 2, C12)
+- **Steps:** 5 wrong passwords for an email within 15 minutes, repeated every 15 minutes.
+- **Expected:** a lockout that does not hand an attacker control over a real user's access (counted per email and IP, an extra step, or the right password still accepted from a known device), at least not for the Owner.
+- **Actual:** the right password is refused for 15 minutes (`4ae1a8b3`) for any email; per-IP throttles do not stop a distributed attacker. Verified on a test customer only; staff are counted the same way (`SIGN_IN_ATTEMPTS`). Round 1's UAT-026 (no enumeration) holds.
+
+### UAT-131 No notice when an account's password or second factor is locked
+- **Journey:** X-10 · **Persona:** Customer, staff · **Type:** Gap · **Severity:** S4 · **Status:** Open (round 2, C12)
+- **Steps:** trigger the second-factor lockout (5 wrong codes, `1b4c4bc5-fc36-49cf-8664-b49cea0a77a1`) or the password lockout; read the dev outbox.
+- **Expected:** an `account.security_changed`-style notice, since a second-factor lockout means the password is already known.
+- **Actual:** nothing sent.
+
+### UAT-132 `refreshToken` timed out and answered 500 under light load
+- **Journey:** X-08 · **Persona:** All · **Type:** Performance · **Severity:** S4 · **Status:** Open (round 2, C12)
+- **Actual:** request `c4e26432-6eb3-4ad6-9ace-28988c225afc` took 7.4 s and failed with Prisma P2028 (interactive transaction limit 5 s) as `INTERNAL_SERVER_ERROR`, while two testers ran. Not reproduced; P2028 appears 7 times in the day's log. A client sees a sign-out for a transient stall; a retryable `SERVICE_UNAVAILABLE` would be better.
+
+### UAT-133 Password operations take 1-3 seconds
+- **Journey:** X-08 · **Persona:** All · **Type:** Performance · **Severity:** S4 · **Status:** Open (round 2, C12)
+- **Actual:** idle machine, 20 samples: `signIn` p50 745 / p90 1,155 ms; `changeUserPassword` p50 1,967 / p90 3,237 ms (three bcrypt operations at cost 12). Acceptable for security, but each sign-in holds a CPU for ~0.7 s, which caps sign-in throughput per instance and amplifies UAT-130 floods. Everything else measured is 20-200 ms.
+
+### UAT-134 Every expected refusal is logged twice at error level
+- **Journey:** X-09 · **Persona:** Operations · **Type:** Gap · **Severity:** S4 · **Status:** Open (round 2, C12)
+- **Actual:** `formatError` and `AllExceptionsFilter` both log `UNAUTHENTICATED`, `FORBIDDEN`, `NOT_FOUND` and `BAD_REQUEST` refusals at level error; the day's error log is 17 MB (738 "Unauthorized" lines). Real errors drown and a log-based error alert would fire on normal traffic. No emails or phones found in the logs.
