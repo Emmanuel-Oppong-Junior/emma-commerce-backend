@@ -14,6 +14,8 @@ Everything found while testing the store as its users would (console phase C11, 
 
 ### Round 2 fix order
 
+Tracked as **Phase 11** of the roadmap (`docs/roadmap/ROADMAP.md`, tasks `P11-<epic>.<n>`; each finding is named in exactly one task; four decisions D1 to D4 in `STATUS.md`).
+
 1. **Money (S2).**
    - [UAT-090](#uat-090-a-double-submitted-walk-in-sale-is-recorded-twice): a double-submitted walk-in sale is recorded twice (add an idempotency key, as `createOrder` has).
    - [UAT-091](#uat-091-a-momo-reference-is-accepted-again-in-another-case-or-with-spaces): a MoMo reference is accepted again in another case (normalise before the uniqueness check).

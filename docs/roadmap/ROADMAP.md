@@ -33,7 +33,8 @@ Legend: `- [x]` done (commit in brackets) · `- [ ] 🔄` in progress · `- [ ]`
 | 8 — Admin, analytics & content | 4 / 4 | ✅ complete |
 | 9 — Scale & hardening | 3 / 5 | ✅ done except T, M (parked on their triggers) |
 | 10 — UAT fixes | 33 / 33 | ✅ complete (2026-12-18) |
-| **All** | **162 / 187** | |
+| 11 — UAT round 2 fixes | 0 / 24 | ⏳ planned (2026-12-19) |
+| **All** | **162 / 211** | |
 
 ---
 
@@ -52,6 +53,7 @@ Legend: `- [x]` done (commit in brackets) · `- [ ] 🔄` in progress · `- [ ]`
 | **8 — Admin, analytics & content** | Correct analytics, margins, reports, CMS, bulk import/export, feature flags UI | 1, 2 | L | 🟥 correct revenue / 🟧 rest |
 | **9 — Scale & hardening** | Load tests to targets, caching/CDN, DR rehearsal, pooled multi-tenancy (if chosen) | all | L | 🟥 load test + DR before first promo / ⬜ pooling |
 | **10 — UAT fixes** | Fix the 85 findings of the user acceptance test (`docs/uat/FINDINGS.md`): money and data loss, stuck records, security, missing everyday operations, error contract | all | XL | 🟥 S1/S2 / 🟧 rest |
+| **11 — UAT round 2 fixes** | Fix the 50 findings of the second user acceptance test (`docs/uat/FINDINGS.md`, UAT-086 to UAT-135): counter money, cash refunds, guest payment, sign-in lockout, staff tools, messages | 10 | L | 🟥 S2 and security / 🟧 rest |
 
 ```mermaid
 flowchart LR
@@ -590,6 +592,59 @@ A first real client can go live when **Phase 0 + Phase 1 + the 🟥 parts of Pha
 
 ### P10-D — Docs ✅ complete
 - [x] **P10-D.1** (f372491) Wave 5 · S · `FRONTEND_API_DOCUMENTATION.md` drift (UAT-006)
+
+## Phase 11 — UAT round 2 fixes (from `docs/uat/FINDINGS.md`)
+> Added 2026-12-19 (Emmanuel: "Plan Phase 11") after the C12 round 2 user acceptance test: 50 open findings, UAT-086 to UAT-135 (S2 4 · S3 16 · S4 30). Same rules as Phase 10: every finding sits in exactly one task; a repro test that fails before the fix, then the fix; mark each finding `Fixed in <commit>` in `FINDINGS.md` (index row and section) when its task merges. Epics are lanes by module, so tasks of different epics run in parallel; tasks inside an epic are → unless marked ∥. Tasks marked **Decision Dn** start only once Emmanuel has answered Dn (`STATUS.md` → Waiting on Emmanuel; each has a proposed default).
+>
+> **Waves:** 1 the four S2 money items, the security items and the seed/testability fix · 2 everyday staff and customer tools (S3) · 3 the tasks waiting on a decision · 4 S4 polish · 5 the error-contract pass, last because it touches every module.
+
+### P11-P — Payments & cash
+> Lane: `src/payment/` (incl. `cash/`, `settings/`), `src/order/counter-sale/` (P.1) · 🟥
+- [ ] **P11-P.1** Wave 1 · S · A walk-in sale takes an idempotency key (a double submit returns the first sale); a MoMo reference is normalised (trimmed, upper case) before the uniqueness check and stored so (UAT-090 S2, UAT-091 S2)
+- [ ] **P11-P.2** Wave 1 · M · **Decision D2** · Cash refunded from a till comes off it: the refund names who paid it out, their unremitted amount and `codCashReport` net it, and a remittance's expected amount follows (UAT-093 S2)
+- [ ] **P11-P.3** Wave 1 · S · A guest without an email can pay online (a placeholder address Paystack accepts, or the email asked at online guest checkout); a provider rejection at initialize is a reasoned refusal, not a masked 502 (UAT-114 S2)
+- [ ] **P11-P.4** Wave 2 · S · A payment that lands after cancellation is explained to the customer (message now and when the refund is sent) and the order shows the payment taken and awaiting refund, not CANCELLED (UAT-135)
+- [ ] **P11-P.5** Wave 2 · S · Paystack keys tried against Paystack when saved (refused with a reason when rejected); the callback must be https in production (UAT-119)
+- [ ] **P11-P.6** Wave 4 · S · `Payment.paymentMethod` an enum with consistent values (seed included) `[breaking-api]`; `orderPayments` of an unknown order is `NOT_FOUND` (UAT-087, UAT-088)
+
+### P11-O — Orders, counter & fulfilment
+> Lane: `src/order/` (incl. `receipt/`, `counter-sale/` after P.1), `src/delivery/`, `src/returns/` (O.1) · 🟥 O.1, O.2 / 🟧 rest
+- [ ] **P11-O.1** Wave 2 · M · A walk-in sale can be returned or voided with its stock put back; the receipt shows each unit's serial/IMEI and warranty end, falls back to the selling shop's address, and a refunded sale gets a credit note · Depends: P11-P.1 (UAT-092, UAT-094, UAT-100)
+- [ ] **P11-O.2** Wave 2 · S · Failed deliveries reach staff (alert to `order.fulfil` holders, `orders` filter by shipment status); staff need a reason for FAILED_DELIVERY as riders do; a RETURNED shipment tells staff what to do next (UAT-097, UAT-106)
+- [ ] **P11-O.3** Wave 3 · M · **Decision D4** · Riders keep recipient phone and address only while a delivery is open (past ones minimised) and read their own unremitted cash (UAT-098)
+- [ ] **P11-O.4** Wave 4 · S · Counter-sale refusals in sale terms, checked before the sale is built; the VAT split per line, not per unit × quantity (pricing engine: bump `PRICING_VERSION`); staff see a refund's method and note on the order; `viewOrder` of an unknown id is `NOT_FOUND`; an empty-cart quote names no internal id and has a reason (UAT-096, UAT-109, UAT-128, UAT-112)
+
+### P11-C — Catalogue & search
+> Lane: `src/products/` (search), `src/brand/`, `src/users/` (C.1 search only), `src/inventory/low-stock/`, `src/shipping-zones/` (C.2) · 🟧
+- [ ] **P11-C.1** Wave 2 · M · Staff find a variant by SKU or barcode (search and an exact lookup for the counter); `users` finds a customer by any Ghana phone form and by first and last name (UAT-095)
+- [ ] **P11-C.2** Wave 4 · S · Brand names unique ignoring case and spacing, trimmed; a product created at or below its threshold raises a low-stock alert; zone towns and areas shown as typed; `relatedProducts` over its limit refused with a reason (UAT-129, UAT-110, UAT-108, UAT-107)
+
+### P11-S — Security & access
+> Lane: `src/iam/` (authentication, MFA, roles), `src/loyalty/` settings (S.4) · 🟥
+- [ ] **P11-S.1** Wave 1 · M · **Decision D1** · A stranger cannot lock someone out of sign-in at will (revisits the wave 1 lockout default); the account holder is told when their password or second factor is locked (UAT-130, UAT-131)
+- [ ] **P11-S.2** Wave 1 · S · A refresh token revoked by sign-out is refused without ending the account's other sessions (only a rotated token is theft); a refresh that stalls on the database is a retryable `SERVICE_UNAVAILABLE` (UAT-127, UAT-132)
+- [ ] **P11-S.3** Wave 3 · M · The Owner resets a staff member's two-factor (step-up, audited, re-enrol at next sign-in); a user regenerates their own recovery codes (UAT-118)
+- [ ] **P11-S.4** Wave 3 · S · **Decision D3** · Who may do what: loyalty rates, Owner-only permissions in custom roles (MFA required), unique role names, the Inventory clerk's share of products, returns and stock-take variances (UAT-117, UAT-123, UAT-122, UAT-104, UAT-105, UAT-111)
+
+### P11-A — Admin & operations
+> Lane: `src/audit-log/`, `src/commons/` (logging), `src/jobs/`, `src/worker/`, store settings, `src/owner-bootstrap/`, `docs/runbooks/` · 🟧
+- [ ] **P11-A.1** Wave 4 · M · Audit trail: sign-in, sign-out and lockout events; case-insensitive filters and actor by email; the list of entity and action names; the created account's email kept; no entry for a save that changes nothing (UAT-120, UAT-121)
+- [ ] **P11-A.2** Wave 4 · S · Dismiss a failed job; `jobs.manage` holders alerted when jobs fail; store support phone in any Ghana form; go-live runbook, `OWNER_*` in `.env.example`, the bootstrapped Owner's email verified; `rebuildAnalytics` refuses future days (UAT-124, UAT-125, UAT-126)
+- [ ] **P11-A.3** Wave 4 · S · Expected refusals logged once and below error level; password hashing cost and sign-in throughput measured and decided; cart and checkout latency rechecked under the P9-L load test (UAT-134, UAT-133, UAT-113)
+
+### P11-K — Customer account & messages
+> Lane: `src/notifications/`, `src/guest-checkout/` and throttler config (K.2), `src/data-protection/` (K.3) · 🟧
+- [ ] **P11-K.1** Wave 2 · S · The verification email carries a link like the reset email; emails signed with the store's trading name; a counter pickup is "collected", not "delivered"; the early cash refusal says what to do (UAT-115, UAT-102, UAT-101)
+- [ ] **P11-K.2** Wave 2 · S · Limits a shared network can live with: guest checkout counted per cart or phone where there is one, per-IP limits raised for verification and reset emails, every limit in the documentation's table (UAT-116)
+- [ ] **P11-K.3** Wave 4 · S · `closeMyAccount` input and password required in the schema `[breaking-api]` (UAT-089)
+
+### P11-E — Error contract
+> Last: touches every module · 🟧
+- [ ] **P11-E.1** Wave 5 · S · Field-level refusals carry `reason` and `permissions` at the top level of `extensions` in production; `refusal-contract.spec.ts` covers field middleware (UAT-099)
+
+### P11-T — Testability & seed
+> Lane: `prisma/seeders/`, `src/commons/` Cloudinary config, `.env.example` · 🟧
+- [ ] **P11-T.1** Wave 1 · S · Demo customers get a default address; locally, Cloudinary values that cannot work fall back to the upload stub (or fail at startup with a clear message), so uploads can be tested (UAT-086, UAT-103)
 
 ---
 
