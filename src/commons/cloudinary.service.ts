@@ -7,6 +7,7 @@ import { sharp } from './sharp';
 import { LoggerService } from './logger.service';
 import { MAX_IMAGE_PIXELS } from './image-upload-validation';
 import { describeErrorForLog } from './filters/error-classification';
+import { isPlaceholderValue } from '../config/env.validation';
 
 export const IMAGE_STORAGE_UNAVAILABLE = 'IMAGE_STORAGE_UNAVAILABLE';
 
@@ -15,9 +16,20 @@ const CLOUDINARY_KEYS = ['CLOUDINARY_CLOUD_NAME', 'CLOUDINARY_API_KEY', 'CLOUDIN
 /** RFC 2606 reserves .invalid, so a stub URL can never resolve to someone's server. */
 export const DEV_IMAGE_STUB_BASE_URL = 'https://dev-image-stub.invalid';
 
+/** Outside production, values copied from .env.example (your-api-key, change-me, ...) count as unset. */
+export function cloudinaryPlaceholderKeys(config: Pick<ConfigService, 'get'>): string[] {
+  if (config.get<string>('NODE_ENV') === 'production') return [];
+  return CLOUDINARY_KEYS.filter((key) => {
+    const value = config.get<string>(key);
+    return Boolean(value) && isPlaceholderValue(value as string);
+  });
+}
+
 /** Env validation makes the three all-or-none and requires them in production. */
 export function cloudinaryConfigured(config: Pick<ConfigService, 'get'>): boolean {
-  return CLOUDINARY_KEYS.every((key) => Boolean(config.get<string>(key)));
+  return (
+    CLOUDINARY_KEYS.every((key) => Boolean(config.get<string>(key))) && cloudinaryPlaceholderKeys(config).length === 0
+  );
 }
 
 /**
@@ -35,6 +47,13 @@ export class CloudinaryService {
     this.stub = !cloudinaryConfigured(configService);
     if (this.stub && configService.get<string>('NODE_ENV') === 'production') {
       throw new Error(`Cloudinary is not configured: set ${CLOUDINARY_KEYS.join(', ')}`);
+    }
+    const placeholders = cloudinaryPlaceholderKeys(configService);
+    if (placeholders.length > 0) {
+      this.logger.warn(
+        `Cloudinary not used: ${placeholders.join(', ')} look(s) like a placeholder; uploads return stub URLs`,
+        'CloudinaryService',
+      );
     }
     if (this.stub) return;
     cloudinary.config({

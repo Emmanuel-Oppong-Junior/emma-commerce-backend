@@ -339,6 +339,7 @@ async function seedPeople(passwordHash: string, totpSecret: string, mfaKey: Buff
         landmark: c.address.landmark,
         ghanaPostGps: c.address.gps,
         country: 'Ghana',
+        isDefault: true,
       },
     });
     for (const [channel, enabled] of [

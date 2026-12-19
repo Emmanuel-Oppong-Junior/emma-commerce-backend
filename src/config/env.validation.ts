@@ -26,6 +26,10 @@ const JWT_SECRET_KEYS = ['JWT_SECRET', 'JWT_REFRESH_SECRET', 'JWT_RESET_SECRET']
 const PLACEHOLDER_SECRET_PATTERN =
   /change[-_]?me|replace[-_]?me|placeholder|^your[-_]|^(secret|password|test|example)$|(^|[-_])x{3,}($|[-_])|^(.)\4*$/i;
 
+export function isPlaceholderValue(value: string): boolean {
+  return PLACEHOLDER_SECRET_PATTERN.test(value);
+}
+
 // A hex key that is one short unit repeated (abab..., 0123456789abcdef...) was typed or copied, not generated.
 const REPEATED_UNIT_PATTERN = /^(.{1,16})\1+$/;
 
@@ -38,7 +42,7 @@ function rejectUnsafeProductionSecrets(env: Record<string, unknown>, helpers: Jo
   const placeholderKeys = PRODUCTION_SECRET_KEYS.filter(
     (key) =>
       typeof env[key] === 'string' &&
-      (PLACEHOLDER_SECRET_PATTERN.test(env[key] as string) ||
+      (isPlaceholderValue(env[key] as string) ||
         ((ENCRYPTION_KEYS as readonly string[]).includes(key) && REPEATED_UNIT_PATTERN.test(env[key] as string))),
   );
   if (placeholderKeys.length > 0) {

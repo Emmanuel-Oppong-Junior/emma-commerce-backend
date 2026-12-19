@@ -109,7 +109,7 @@ describe('CloudinaryService without Cloudinary credentials (UAT-011)', () => {
     const values: Record<string, string> = {
       CLOUDINARY_CLOUD_NAME: 'emma',
       CLOUDINARY_API_KEY: 'key',
-      CLOUDINARY_API_SECRET: 'secret',
+      CLOUDINARY_API_SECRET: 'kq3ZpL9vT2xW8mN4bR7yC1dF6gH',
     };
     expect(cloudinaryConfigured({ get: (key: string) => values[key] } as ConfigService)).toBe(true);
     expect(
@@ -145,5 +145,78 @@ describe('CloudinaryService without Cloudinary credentials (UAT-011)', () => {
     expect(() => new CloudinaryService(logger, configWithout('production'))).toThrow(
       'Cloudinary is not configured: set CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, CLOUDINARY_API_SECRET',
     );
+  });
+});
+
+describe('CloudinaryService with placeholder credentials (UAT-103)', () => {
+  const uploadStream = cloudinary.uploader.upload_stream as jest.Mock;
+  const EXAMPLE_VALUES: Record<string, string> = {
+    CLOUDINARY_CLOUD_NAME: 'your-cloud-name',
+    CLOUDINARY_API_KEY: 'your-api-key',
+    CLOUDINARY_API_SECRET: 'your-api-secret',
+  };
+  const configOf = (nodeEnv: string, values: Record<string, string>) =>
+    ({
+      get: jest.fn((key: string) => (key === 'NODE_ENV' ? nodeEnv : values[key])),
+      getOrThrow: jest.fn((key: string) => values[key]),
+    }) as unknown as ConfigService;
+  const file = { buffer: ONE_PIXEL_PNG, originalname: 'x.png' } as Express.Multer.File;
+  let logger: { error: jest.Mock; warn: jest.Mock };
+
+  beforeEach(() => {
+    uploadStream.mockReset();
+    (cloudinary.config as jest.Mock).mockReset();
+    logger = { error: jest.fn(), warn: jest.fn() };
+  });
+
+  it.each(['development', 'test'])(
+    'in %s, treats the .env.example values as unset and returns a stub URL',
+    async (nodeEnv) => {
+      const config = configOf(nodeEnv, EXAMPLE_VALUES);
+      const service = new CloudinaryService(logger as unknown as LoggerService, config);
+
+      const result = (await service.uploadImage(file, 'ecommerce')) as Record<string, string>;
+
+      expect(cloudinaryConfigured(config)).toBe(false);
+      expect(result.secure_url).toMatch(/^https:\/\/dev-image-stub\.invalid\/ecommerce\/dev-/);
+      expect(uploadStream).not.toHaveBeenCalled();
+      expect(cloudinary.config).not.toHaveBeenCalled();
+    },
+  );
+
+  it('names only the placeholder variables in its startup warning, never a value', () => {
+    const values = { ...EXAMPLE_VALUES, CLOUDINARY_CLOUD_NAME: 'emma-shop', CLOUDINARY_API_KEY: '734918264519283' };
+
+    new CloudinaryService(logger as unknown as LoggerService, configOf('development', values));
+
+    expect(logger.warn).toHaveBeenCalledTimes(1);
+    const warning = logger.warn.mock.calls[0][0] as string;
+    expect(warning).toContain('CLOUDINARY_API_SECRET');
+    expect(warning).not.toContain('CLOUDINARY_API_KEY');
+    expect(warning).not.toMatch(/your-api-secret|emma-shop|734918264519283/);
+  });
+
+  it('uses Cloudinary for real-looking values outside production', () => {
+    const values = {
+      CLOUDINARY_CLOUD_NAME: 'emma-shop',
+      CLOUDINARY_API_KEY: '734918264519283',
+      CLOUDINARY_API_SECRET: 'a1B2c3D4e5F6g7H8i9J0k1L2m3N',
+    };
+    const config = configOf('development', values);
+
+    new CloudinaryService(logger as unknown as LoggerService, config);
+
+    expect(cloudinaryConfigured(config)).toBe(true);
+    expect(cloudinary.config).toHaveBeenCalled();
+    expect(logger.warn).not.toHaveBeenCalled();
+  });
+
+  it('does not change production: the values are used as given', () => {
+    const config = configOf('production', EXAMPLE_VALUES);
+
+    new CloudinaryService(logger as unknown as LoggerService, config);
+
+    expect(cloudinaryConfigured(config)).toBe(true);
+    expect(cloudinary.config).toHaveBeenCalled();
   });
 });

@@ -427,6 +427,7 @@ async function seedPeople() {
       city: accra ? 'Accra' : 'Kumasi',
       area: accra ? 'Osu' : 'Adum',
       country: 'Ghana',
+      isDefault: true,
     });
   }
   await inChunks(customers, (data) => prisma.user.createMany({ data, skipDuplicates: true }));
