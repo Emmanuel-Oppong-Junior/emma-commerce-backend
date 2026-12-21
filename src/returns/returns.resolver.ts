@@ -123,7 +123,7 @@ export class ReturnsResolver {
   refundReturn(@ActiveUser('id') actorId: string, @Args('input') input: RefundReturnInput) {
     return this.returnsService.refundReturn(
       input.returnRequestId,
-      { refundShipping: input.refundShipping, staffNote: input.staffNote },
+      { refundShipping: input.refundShipping, staffNote: input.staffNote, paidOutById: input.paidOutById },
       actorId,
     );
   }

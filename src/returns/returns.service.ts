@@ -23,7 +23,7 @@ import { transitionOrder } from '../order/order-transition';
 import { PRICING_VERSION } from '../pricing/price';
 import { notSellableReason } from '../variant/sellable';
 import { RefundsService } from './refunds.service';
-import { RefundRepository } from './refund.repository';
+import { PAYOUT_FOR_CASH_REFUNDS_ONLY, RefundRepository } from './refund.repository';
 import { ReturnFilter, ReturnsRepository, ReturnWithLines } from './returns.repository';
 import { transitionReturn } from './return-transition';
 import { GUEST_ORDER_NOT_ATTACHED } from '../guest-checkout/guest-order-claims';
@@ -316,11 +316,17 @@ export class ReturnsService {
    */
   async refundReturn(
     returnRequestId: string,
-    params: { refundShipping: boolean; staffNote?: string },
+    params: { refundShipping: boolean; staffNote?: string; paidOutById?: string },
     actorId: string,
   ): Promise<ReturnRequestEntity> {
     const request = await this.findOrThrow(returnRequestId);
     if (request.lines.length === 0) {
+      if (params.paidOutById !== undefined) {
+        throw badRequest(
+          PAYOUT_FOR_CASH_REFUNDS_ONLY,
+          'paidOutById is only for refunds handed back in cash; a legacy return is refunded through the provider',
+        );
+      }
       await this.refundLegacy(request, actorId);
     } else {
       if (request.status !== ReturnStatus.INSPECTED && request.status !== ReturnStatus.REFUND_PENDING) {
@@ -332,7 +338,7 @@ export class ReturnsService {
       }
       await this.refundsService.refundReturnLines(
         request,
-        { shipping: params.refundShipping, note: params.staffNote?.trim() || null },
+        { shipping: params.refundShipping, note: params.staffNote?.trim() || null, paidOutById: params.paidOutById },
         actorId,
       );
     }

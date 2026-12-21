@@ -4,7 +4,7 @@ import * as request from 'supertest';
 import { Redis } from 'ioredis';
 import { PrismaService } from '../../src/prisma/prisma.service';
 import { REDIS_CLIENT } from '../../src/redis/redis.module';
-import { PaystackClient } from '../../src/payment/paystack.client';
+import { PaystackClient, PaystackRequestRejected } from '../../src/payment/paystack.client';
 import { SMS_PROVIDER } from '../../src/notifications/sms/sms-provider.port';
 import { EmailService } from '../../src/notifications/email/email.service';
 import { otpKeys } from '../../src/phone-verification/phone-otp';
@@ -325,6 +325,27 @@ describe('Guest checkout with phone verification (P6-G.1, e2e)', () => {
         { a: other.orderAccessToken, r: reference },
       );
       expect(errorOf(res)).toMatchObject({ code: 'NOT_FOUND', reason: 'PAYMENT_NOT_FOUND' });
+    });
+
+    it('pays online without an email, and answers a provider refusal with a reason (UAT-114)', async () => {
+      const noEmail = await placeGuestOrder('+233244777003');
+
+      paystack.initializeTransaction.mockRejectedValueOnce(
+        new PaystackRequestRejected('Paystack initialize failed with HTTP 400: Invalid Email Address Passed'),
+      );
+      const refused = await request(app.getHttpServer()).post('/payment/guest/initialize').send({
+        orderAccessToken: noEmail.orderAccessToken,
+        paymentMethod: 'MOBILE_MONEY',
+        idempotencyKey: 'key-uat114-1',
+      });
+      const paid = await initializePayment(noEmail.orderAccessToken).expect(201);
+      const sentEmail = (paystack.initializeTransaction.mock.lastCall![0] as unknown as { email: string }).email;
+
+      expect(sentEmail).toBe(`guest-order-${noEmail.order.id}@example.com`);
+      expect(refused.status).toBe(502);
+      expect(JSON.stringify(refused.body)).toContain('PAYMENT_PROVIDER_REJECTED');
+      expect(JSON.stringify(refused.body)).not.toContain('Invalid Email');
+      expect(paid.body.authorizationUrl).toMatch(/^https:\/\/checkout\.test\//);
     });
   });
 

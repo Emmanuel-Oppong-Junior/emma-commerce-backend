@@ -1,7 +1,9 @@
 import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { Prisma } from '../../generated/prisma/client';
 import {
+  assertCashPayer,
   assertCollectionsRemittable,
+  assertPayoutsRemittable,
   assertReceivedAt,
   assertRemittanceNotEmpty,
   assertRemittingRider,
@@ -41,6 +43,23 @@ describe('cash remittance rules', () => {
       expect(totals.discrepancy.toFixed(2)).toBe('20.00');
       expect(totals.kind).toBe(DiscrepancyKind.OVER);
     });
+
+    it('expects the collections less the cash refunds paid out of them (UAT-093)', () => {
+      const totals = remittanceTotals(collections, d('290'), [{ amount: d('60.00') }]);
+
+      expect(totals.expectedAmount.toFixed(2)).toBe('290.00');
+      expect(totals.discrepancy.toFixed(2)).toBe('0.00');
+      expect(totals.kind).toBeNull();
+    });
+
+    it('refuses payouts larger than the collections they come off (PAYOUTS_EXCEED_COLLECTIONS)', () => {
+      expect(() => remittanceTotals([{ amount: d('50') }], d('0'), [{ amount: d('50.01') }])).toThrow(
+        expect.objectContaining({
+          response: expect.objectContaining({ extensions: { reason: 'PAYOUTS_EXCEED_COLLECTIONS' } }),
+        }),
+      );
+      expect(remittanceTotals([{ amount: d('50') }], d('0'), [{ amount: d('50') }]).kind).toBeNull();
+    });
   });
 
   describe('remittanceNote', () => {
@@ -68,6 +87,13 @@ describe('cash remittance rules', () => {
     it('accepts collections with no cash (all short) and cash with no collections', () => {
       expect(() => assertRemittanceNotEmpty(['c1'], d('0'))).not.toThrow();
       expect(() => assertRemittanceNotEmpty([], d('5'))).not.toThrow();
+    });
+
+    it('counts refund payouts as content and refuses one listed twice', () => {
+      expect(() => assertRemittanceNotEmpty([], d('0'), ['p1'])).not.toThrow();
+      expect(() => assertRemittanceNotEmpty(['c1'], d('0'), ['p1', 'p1'])).toThrow(
+        'A refund payout is listed more than once',
+      );
     });
   });
 
@@ -99,6 +125,38 @@ describe('cash remittance rules', () => {
       expect(() => assertCollectionsRemittable(['c1'], [{ ...own, remittanceId: 'rem0' }], 'r1')).toThrow(
         ConflictException,
       );
+    });
+  });
+
+  describe('assertPayoutsRemittable', () => {
+    const own = { id: 'p1', paidOutById: 'r1', remittanceId: null };
+
+    it("accepts the person's unremitted payouts and refuses unknown, someone else's and remitted ones", () => {
+      expect(() => assertPayoutsRemittable(['p1'], [own], 'r1')).not.toThrow();
+      expect(() => assertPayoutsRemittable(['p1', 'p9'], [own], 'r1')).toThrow(NotFoundException);
+      expect(() => assertPayoutsRemittable(['p1'], [{ ...own, paidOutById: 'r2' }], 'r1')).toThrow(
+        expect.objectContaining({
+          response: expect.objectContaining({ extensions: { reason: 'PAYOUT_NOT_RIDERS' } }),
+        }),
+      );
+      expect(() => assertPayoutsRemittable(['p1'], [{ ...own, remittanceId: 'rem0' }], 'r1')).toThrow(
+        expect.objectContaining({
+          response: expect.objectContaining({ extensions: { reason: 'PAYOUT_ALREADY_REMITTED' } }),
+        }),
+      );
+    });
+  });
+
+  describe('assertCashPayer', () => {
+    it('takes an active staff member and refuses anyone else (PAYER_NOT_STAFF)', () => {
+      expect(() => assertCashPayer({ isActive: true, isStaff: true }, 'u1')).not.toThrow();
+      for (const payer of [null, { isActive: true, isStaff: false }, { isActive: false, isStaff: true }]) {
+        expect(() => assertCashPayer(payer, 'u1')).toThrow(
+          expect.objectContaining({
+            response: expect.objectContaining({ extensions: { reason: 'PAYER_NOT_STAFF' } }),
+          }),
+        );
+      }
     });
   });
 

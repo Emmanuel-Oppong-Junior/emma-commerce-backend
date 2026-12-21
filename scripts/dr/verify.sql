@@ -145,10 +145,11 @@ WHERE a."provider" = 'CASH_ON_DELIVERY' AND a."status" = 'CAPTURED'
   AND NOT EXISTS (SELECT 1 FROM "CashCollection" c WHERE c."attemptId" = a."id" AND c."amount" = a."amount");
 
 INSERT INTO verify_result
-SELECT 'payments: remittance <> its collections and discrepancy', count(*), count(*) = 0
+SELECT 'payments: remittance <> its collections, refund payouts and discrepancy', count(*), count(*) = 0
 FROM "CashRemittance" m
 WHERE m."amount" - m."expectedAmount" <> m."discrepancy"
-   OR m."expectedAmount" <> COALESCE((SELECT sum(c."amount") FROM "CashCollection" c WHERE c."remittanceId" = m."id"), 0);
+   OR m."expectedAmount" <> COALESCE((SELECT sum(c."amount") FROM "CashCollection" c WHERE c."remittanceId" = m."id"), 0)
+      - COALESCE((SELECT sum(p."amount") FROM "CashRefundPayout" p WHERE p."remittanceId" = m."id"), 0);
 
 -- Sequences continue after the restore: each column-owned sequence is at or past its column's maximum, and the store's
 -- order-number counter is past every order number.

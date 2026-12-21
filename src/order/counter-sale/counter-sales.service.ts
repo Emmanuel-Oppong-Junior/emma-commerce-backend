@@ -35,9 +35,15 @@ export interface RecordCounterSaleParams extends CounterSaleQuoteParams, Counter
   paymentMethod: CounterPaymentMethod;
   amountTendered?: Prisma.Decimal;
   mobileMoneyReference?: string;
+  /** Chosen by the client once per sale; a repeat returns the sale it recorded (UAT-090). */
+  idempotencyKey?: string;
 }
 
 const HANDOVER_REASON = 'Sold at the counter';
+
+function counterSaleKey(cashierId: string, idempotencyKey: string): string {
+  return `counter-sale:${cashierId}:${idempotencyKey}`;
+}
 
 /**
  * Walk-in sales at the shop counter (P10-W.1, staff with order.counter_sale). The cashier prices the lines for the
@@ -73,13 +79,22 @@ export class CounterSalesService {
    * SERIALS_NOT_ASSIGNED otherwise; a unit not in stock at the shop is CONFLICT SERIAL_NOT_AVAILABLE). Cash must cover
    * the total (CASH_TENDERED_TOO_LOW); mobile money needs the payer's reference, once (CONFLICT
    * MOBILE_MONEY_REFERENCE_USED). Nothing is written when anything is refused. Loyalty points are earned by an attached
-   * customer as at any completion; `order.status_changed.v2` (COMPLETED) is the only message recorded.
+   * customer as at any completion; `order.status_changed.v2` (COMPLETED) is the only message recorded. With an
+   * `idempotencyKey` (scoped to the cashier, stored as Order.placementKey) a repeat returns the sale already recorded
+   * and writes nothing, also when the two calls race.
    */
   async record(params: RecordCounterSaleParams, cashierId: string): Promise<OrderWithItems> {
     this.assertLines(params.lines);
     const buyerProblem = counterSaleBuyerProblem(params);
     if (buyerProblem) throw badRequest('INVALID_COUNTER_SALE', buyerProblem);
+    const key = params.idempotencyKey ? counterSaleKey(cashierId, params.idempotencyKey) : undefined;
     const orderId = await this.repository.runTransaction(async (tx) => {
+      if (key) {
+        // Repeats of one key queue on this lock, so the second sees the sale the first committed.
+        await this.repository.lockSaleKey(tx, key);
+        const recorded = await this.ordersRepository.findByPlacementKey(key, tx);
+        if (recorded) return recorded.id;
+      }
       const sale = await this.orders.priceSale(this.pricingOf(params), tx);
       if (sale.snapshot.quoteHash !== params.quoteHash) throw quoteChanged();
       const payment = counterPayment(
@@ -101,6 +116,7 @@ export class CounterSalesService {
       }
       const order = await this.orders.placeSale(tx, sale, {
         placedById: cashierId,
+        placementKey: key,
         contactName: sale.customer ? (sale.customer.name ?? null) : (params.walkInName?.trim() ?? null),
         contactPhone: sale.customer ? (sale.customer.phoneNumber ?? null) : (params.walkInPhone ?? null),
       });

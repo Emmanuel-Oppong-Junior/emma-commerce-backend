@@ -195,6 +195,18 @@ export class RefundReturnInput extends ReturnStepInput {
   })
   @IsBoolean()
   refundShipping: boolean = false;
+
+  @Field(() => ID, {
+    nullable: true,
+    description:
+      'Refunds handed back in cash (cash on delivery, counter sales): the staff member who pays the cash out, default ' +
+      'you. It comes off their unremitted cash (unremittedCash, codCashReport, the next remittance). Refused ' +
+      '(PAYOUT_FOR_CASH_REFUNDS_ONLY) for a payment refunded through its provider',
+  })
+  @IsOptional()
+  @IsString()
+  @IsNotEmpty()
+  paidOutById?: string;
 }
 
 @ArgsType()

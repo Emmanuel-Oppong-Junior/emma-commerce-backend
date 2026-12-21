@@ -12,6 +12,8 @@ function row(riderId: string, overrides: Partial<RiderCashRow> = {}): RiderCashR
     collectedTotal: d('0'),
     outstandingCount: 0,
     outstandingTotal: d('0'),
+    paidOutCount: 0,
+    paidOutTotal: d('0'),
     remittancesCount: 0,
     remittedTotal: d('0'),
     discrepancyCount: 0,
@@ -43,7 +45,9 @@ const yaw = row('r_yaw', {
   collectionsCount: 2,
   collectedTotal: d('80'),
   outstandingCount: 2,
-  outstandingTotal: d('80'),
+  outstandingTotal: d('50'),
+  paidOutCount: 1,
+  paidOutTotal: d('30'),
 });
 
 describe('buildRiderCashReport', () => {
@@ -59,7 +63,9 @@ describe('buildRiderCashReport', () => {
       collectionsCount: 6,
       collectedTotal: d('930.50'),
       outstandingCount: 3,
-      outstandingTotal: d('180.00'),
+      outstandingTotal: d('150.00'),
+      paidOutCount: 1,
+      paidOutTotal: d('30.00'),
       remittancesCount: 3,
       remittedTotal: d('735.50'),
       discrepancyCount: 2,

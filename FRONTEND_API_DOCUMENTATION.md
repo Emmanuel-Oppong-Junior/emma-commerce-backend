@@ -2284,14 +2284,18 @@ input RecordCounterSaleInput {
   quoteHash: String!                    # from counterSaleQuote
   paymentMethod: CounterPaymentMethod!  # CASH | MOBILE_MONEY
   amountTendered: Decimal               # CASH only: what the customer handed over (default: exactly grandTotal)
-  mobileMoneyReference: String          # MOBILE_MONEY only, required: the payer's MoMo transaction id (max 64), unique
+  mobileMoneyReference: String          # MOBILE_MONEY only, required: the payer's MoMo transaction id (max 64), unique;
+                                        # P11-P.1: stored without whitespace, upper case (" ab 12 " = "AB12")
   walkInName: String                    # walk-in only (max 100): the order's contact name
   walkInPhone: String                   # walk-in only, a Ghana phone; not verified
+  idempotencyKey: String                # P11-P.1, optional: 8-100 letters, digits, "-" or "_", chosen once per sale
 }
 ```
 Re-prices in the transaction (`CONFLICT` `QUOTE_CHANGED` on another hash), reserves and consumes the stock at the shop's location at once (lots FEFO; serial-tracked lines need `serials` naming the units on the shelf there; they are sold to the order and their warranty starts), records the payment, hands the goods over (one pickup shipment, DELIVERED) and returns the order `COMPLETED` with `paymentMethod: IN_STORE`. Cash is a cash collection taken by the cashier: it shows in `codCashReport` under the cashier and is handed in with `recordCashRemittance`. Mobile money is a captured payment with provider `IN_STORE` (no Paystack call). A customer's sale earns loyalty points like any completed order (points cannot be redeemed at the counter). No order-placed or pickup messages are sent. Refusals: `BAD_REQUEST` with `reason` `CASH_TENDERED_TOO_LOW`, `MOBILE_MONEY_REFERENCE_REQUIRED` or `SERIALS_NOT_ASSIGNED`; `CONFLICT` with `MOBILE_MONEY_REFERENCE_USED`, `SERIAL_NOT_AVAILABLE`, `QUOTE_CHANGED` or a promotion limit reason; out of stock `BAD_REQUEST`.
 
-**Refunds** of counter sales go through `refundOrder` as usual. Cash and mobile money sales alike are refunded with `method: CASH` (`PROCESSED` at once): staff hand the cash back, or send the money from the shop's MoMo wallet themselves. Counter sales cannot be disputed.
+**Refunds** of counter sales go through `refundOrder` as usual. Cash and mobile money sales alike are refunded with `method: CASH` (`PROCESSED` at once): staff hand the cash back, or send the money from the shop's MoMo wallet themselves. P11-P.2: `paidOutById` (default the caller) names who paid it out; it comes off their unremitted cash, so a cashier who refunds from the till hands in that much less without showing short. Counter sales cannot be disputed.
+
+**Idempotency (P11-P.1):** send an `idempotencyKey` generated once per sale (e.g. a UUID when the cashier opens the payment step). The key is scoped to the cashier: sending it again (a double click, or a retry after a lost answer), also concurrently, returns the sale already recorded (same order, nothing written again: no second payment, invoice number, cash collection or stock movement), whatever the rest of the input. Without a key every call records a new sale. The mobile money reference is compared normalised (whitespace removed, upper case), so the same wallet transaction typed in another case or with spaces is `MOBILE_MONEY_REFERENCE_USED`; the receipt shows the normalised form.
 
 ##### `Order.receipt` → `OrderReceipt` (nullable)
 On any order the viewer may read (customers their own, staff with `order.view`), once it is paid (null before). Built from the order snapshot, never re-priced:
@@ -2556,18 +2560,25 @@ CashCollection {
 CashRemittance {
   id: string; riderId: string; receivedById: string;
   amount: Money;                   // cash handed in
-  expectedAmount: Money;           // sum of the covered collections
+  expectedAmount: Money;           // sum of the covered collections less the refund payouts it covers (P11-P.2)
   discrepancy: string;             // amount - expectedAmount, 2 decimals: "-20.00" short, "5.00" over, "0.00"
   discrepancyKind: CashDiscrepancyKind | null; // SHORT | OVER | null when it matches
   currency: string; note: string | null; receivedAt: DateTime; createdAt: DateTime;
   collections: CashCollection[];   // empty for an adjusting entry
+  refundPayouts: CashRefundPayout[]; // P11-P.2: cash refunds the rider paid out, netted here
+}
+CashRefundPayout {                 // P11-P.2: cash a staff member handed back for a CASH refund
+  id: string; refundId: string; orderId: string; orderNumber: number;
+  paidOutById: string; amount: Money; currency: string; paidOutAt: DateTime;
+  remittanceId: string | null;     // the remittance that netted it; null while outstanding
 }
 ```
 
 - `unremittedCashCollections(riderId: ID!): [CashCollection!]!`: the rider's collections not handed in yet, oldest first (what a remittance can cover).
-- `recordCashRemittance(input: { riderId: ID!, amount: Decimal!, collectionIds: [ID!]!, receivedAt: DateTime, note: String }): CashRemittance!` (audited): `amount` 0 or more; `collectionIds` up to 500 of that rider's unremitted collections; `receivedAt` defaults to now. When `amount` differs from the collections' sum the difference is recorded as a discrepancy and `note` is required (`BAD_REQUEST`, `reason: DISCREPANCY_NOTE_REQUIRED`, nothing saved). Remittances can never be edited or deleted: correct one with a new **adjusting entry**, a remittance with no collections (e.g. the GHS 20 a rider brings the next day after a short remittance), which counts entirely as `OVER` and needs a note. Errors: unknown collection → `NOT_FOUND`; another rider's collection, a collection listed twice, no collections and amount 0 → `BAD_REQUEST`; a rider who is neither active staff nor has collected cash before → `BAD_REQUEST` `RIDER_NOT_STAFF`; a collection already remitted (also when two remittances race for it: one wins) → `CONFLICT`, `reason: COLLECTION_ALREADY_REMITTED`; the caller is the `riderId` (receiving their own cash, e.g. a cashier who took cash at the counter) → `FORBIDDEN`, `reason: SELF_REMITTANCE` (P10-S.3: another staff member with `cod.cash.manage` must receive it, so a shortfall is always confirmed by someone else). A short or over remittance records `cod.remittance_discrepancy.v1` (a short one alerts staff with `payment.alerts` by email and in the feed, P10-K.3; an over one is only logged) and counts in `cod_remittance_discrepancies_total`.
+- `unremittedCash(riderId: ID!): UnremittedCash!` (P11-P.2): what a rider or cashier has not handed in yet: `{ collections: [CashCollection!]!, refundPayouts: [CashRefundPayout!]!, collectedTotal: Money!, paidOutTotal: Money!, expectedAmount: Money! }`; `expectedAmount` = collected − paid out, what remitting all of it should bring. Use it to fill `recordCashRemittance`.
+- `recordCashRemittance(input: { riderId: ID!, amount: Decimal!, collectionIds: [ID!]!, refundPayoutIds: [ID!] = [], receivedAt: DateTime, note: String }): CashRemittance!` (audited): `amount` 0 or more; `collectionIds` up to 500 of that rider's unremitted collections; `refundPayoutIds` (P11-P.2) up to 500 of their unremitted cash refund payouts, which lower the expected amount (their total may not exceed the collections covered: `BAD_REQUEST` `PAYOUTS_EXCEED_COLLECTIONS`; another person's: `BAD_REQUEST` `PAYOUT_NOT_RIDERS`; already netted, also by a racing remittance: `CONFLICT` `PAYOUT_ALREADY_REMITTED`); `receivedAt` defaults to now. When `amount` differs from the collections' sum less the payouts the difference is recorded as a discrepancy and `note` is required (`BAD_REQUEST`, `reason: DISCREPANCY_NOTE_REQUIRED`, nothing saved). Remittances can never be edited or deleted: correct one with a new **adjusting entry**, a remittance with no collections (e.g. the GHS 20 a rider brings the next day after a short remittance), which counts entirely as `OVER` and needs a note. Errors: unknown collection → `NOT_FOUND`; another rider's collection, a collection listed twice, no collections and amount 0 → `BAD_REQUEST`; a rider who is neither active staff nor has collected cash before → `BAD_REQUEST` `RIDER_NOT_STAFF`; a collection already remitted (also when two remittances race for it: one wins) → `CONFLICT`, `reason: COLLECTION_ALREADY_REMITTED`; the caller is the `riderId` (receiving their own cash, e.g. a cashier who took cash at the counter) → `FORBIDDEN`, `reason: SELF_REMITTANCE` (P10-S.3: another staff member with `cod.cash.manage` must receive it, so a shortfall is always confirmed by someone else). A short or over remittance records `cod.remittance_discrepancy.v1` (a short one alerts staff with `payment.alerts` by email and in the feed, P10-K.3; an over one is only logged) and counts in `cod_remittance_discrepancies_total`.
 - `cashRemittances(riderId: ID, first: Int = 20): [CashRemittance!]!` (1-100): newest first.
-- `codCashReport(input: { from: DateTime!, to: DateTime!, riderId: ID, first: Int = 20, after: ID }): CodCashReport!`: for `[from, to)` (`from` must be before `to`, else `BAD_REQUEST`). `riders` lists every rider with collections taken or remittances received in the range, ordered by id, paged with `first` (1-100) and `after` (the last `riderId` of the previous page); `totals` covers every rider of the range, not just the page.
+- `codCashReport(input: { from: DateTime!, to: DateTime!, riderId: ID, first: Int = 20, after: ID }): CodCashReport!`: for `[from, to)` (`from` must be before `to`, else `BAD_REQUEST`). `riders` lists every rider with collections taken, cash refunds paid out or remittances received in the range, ordered by id, paged with `first` (1-100) and `after` (the last `riderId` of the previous page); `totals` covers every rider of the range, not just the page.
 
 ```typescript
 CodCashReport {
@@ -2575,7 +2586,8 @@ CodCashReport {
   riders: {
     riderId: string; riderName: string | null;
     collectionsCount: number; collectedTotal: Money;     // collections taken in the range
-    outstandingCount: number; outstandingTotal: Money;   // ...of which not remitted yet
+    outstandingCount: number; outstandingTotal: Money;   // ...of which not remitted yet; the total less the unremitted refund payouts of the range (P11-P.2)
+    paidOutCount: number; paidOutTotal: Money;           // P11-P.2: cash refunds paid out in the range
     remittancesCount: number; remittedTotal: Money;      // remittances received in the range
     discrepancyCount: number; shortTotal: Money; overTotal: Money; // their short/over amounts (shortTotal is positive)
     netDiscrepancy: string;                              // overTotal - shortTotal; negative: the rider owes cash
@@ -3372,8 +3384,8 @@ interface ReturnRequest {
 - Restocked units go back into sellable stock at the location the order was fulfilled from (`RETURN_RESTOCK` movement referring to the return): a lot-tracked variant into the existing lot named in `lot` or, by default, the lots the order's sale drew from; a serial-tracked variant needs one serial per restocked unit, each a unit sold on this order (`CONFLICT` + `SERIAL_NOT_AVAILABLE` otherwise). Written-off units add no stock (they left stock when sold).
 
 #### `refundReturn` (`order.refund` + step-up)
-- `input: { returnRequestId, refundShipping = false, staffNote? }` · **Response**: `ReturnRequest!`
-- An `INSPECTED` return is refunded for the units received, at what the order stored for them (never re-priced), plus the delivery fee only with `refundShipping` (once per order). Online payments: a `Refund` (`RETURN`, one line per returned order line) is recorded (`REFUND_PENDING`) and sent through Paystack at once; the refund stays `SENDING` until Paystack reports it processed (then `PROCESSED` and the return `REFUNDED`) or failed (`FAILED`, the return stays `REFUND_PENDING`: call `refundReturn` again to resend). Refused → `BAD_REQUEST`, the refund `FAILED` and the return `REFUND_PENDING`: call `refundReturn` again to resend. Outcome unknown → the refund stays `SENDING` without a `providerRef` (`CONFLICT` on retries; check Paystack and settle it with `settleRefund`). Cash on delivery: recorded as cash handed back, `REFUNDED` at once. Caps (payment, line units, delivery fee) and disputes (`CONFLICT` + `PAYMENT_DISPUTED`) as for `refundOrder`. A return has at most one refund, so repeats never refund twice. Not yet inspected: `CONFLICT`. A return asking for an exchange can be refunded instead.
+- `input: { returnRequestId, refundShipping = false, staffNote?, paidOutById? }` · **Response**: `ReturnRequest!` (`paidOutById`: P11-P.2, as for `refundOrder`: who hands the cash back for a cash refund, default you)
+- An `INSPECTED` return is refunded for the units received, at what the order stored for them (never re-priced), plus the delivery fee only with `refundShipping` (once per order). Online payments: a `Refund` (`RETURN`, one line per returned order line) is recorded (`REFUND_PENDING`) and sent through Paystack at once; the refund stays `SENDING` until Paystack reports it processed (then `PROCESSED` and the return `REFUNDED`) or failed (`FAILED`, the return stays `REFUND_PENDING`: call `refundReturn` again to resend). Refused → `BAD_REQUEST`, the refund `FAILED` and the return `REFUND_PENDING`: call `refundReturn` again to resend. Outcome unknown → the refund stays `SENDING` without a `providerRef` (`CONFLICT` on retries; check Paystack and settle it with `settleRefund`). Cash on delivery: recorded as cash handed back by `paidOutById` (default you; off their unremitted cash), `REFUNDED` at once. Caps (payment, line units, delivery fee) and disputes (`CONFLICT` + `PAYMENT_DISPUTED`) as for `refundOrder`. A return has at most one refund, so repeats never refund twice. Not yet inspected: `CONFLICT`. A return asking for an exchange can be refunded instead.
 - **Legacy** requests (no lines): an `APPROVED` one with its `refundAmount` refunds that amount through Paystack (`APPROVED → REFUND_PENDING → REFUNDED`), as `processRefund` did.
 
 #### `exchangeReturn` (`return.manage`)
@@ -3462,6 +3474,7 @@ interface ReturnRequest {
   amount?: Decimal;           // a free amount (> 0) on top of the lines and the fee
   reason: RefundReason;       // CUSTOMER_REQUEST | DAMAGED | WRONG_ITEM | NOT_DELIVERED | PRICE_ADJUSTMENT | DUPLICATE_CHARGE | OTHER
   note?: string;              // internal, max 1000 characters; required for OTHER
+  paidOutById?: string;       // P11-P.2, cash refunds only: the staff member who hands the cash back (default: you)
 }
 ```
 
@@ -3469,7 +3482,7 @@ interface ReturnRequest {
 - **Caps (checked under a row lock, so two concurrent refunds cannot both pass):** all refunds of the payment (return refunds, auto-refunds and these; `FAILED` ones excluded) never exceed what it captured; a line's refunded units never exceed its quantity; the delivery fee is refunded at most once. Exceeding any of them: `CONFLICT` and nothing is written. Return requests have no lines, so they count towards the payment cap only.
 - **Validation (`BAD_REQUEST`):** nothing to refund, an unknown or repeated line, a fee the order does not have, `OTHER` without a note, or `RETURN` / `PAYMENT_NOT_ACCEPTED` (set by the system only). The order must have a captured payment (not one flagged for review).
 - **Online payments** are sent to Paystack at once; the response is the refund `SENDING` with Paystack's refund id (`providerRef`) and status (`providerStatus`). It becomes `PROCESSED` when Paystack reports the money back (`refund.processed` webhook, or the 5-minute payment sweep, which asks Paystack about each refund still `SENDING` at most every 30 minutes) or `FAILED` when Paystack reports it failed (resend it with `processPendingRefund`). Refused at once → `BAD_REQUEST` and the refund `FAILED`; outcome unknown (timeout, 5xx) → it stays `SENDING` without `providerRef`: check Paystack and settle it with `settleRefund`. Units of a `FAILED` refund are free to refund again; a `SENDING` refund counts against the caps.
-- **Cash on delivery:** there is no provider to send through; the refund is recorded as cash handed back (`method: CASH`, `PROCESSED` at once).
+- **Cash on delivery and counter sales:** there is no provider to send through; the refund is recorded as cash handed back (`method: CASH`, `PROCESSED` at once) by `paidOutById` (default the caller; an active staff member, else `BAD_REQUEST` `PAYER_NOT_STAFF`). P11-P.2: that cash comes off what the payer owes the store: a `CashRefundPayout` listed by `unremittedCash`, netted by `codCashReport.outstandingTotal` and by the remittance that covers it (see [COD cash](#cod-cash-collection-remittances-and-report-p3-b3)). `paidOutById` on a refund that goes through Paystack: `BAD_REQUEST` `PAYOUT_FOR_CASH_REFUNDS_ONLY`.
 - **Payment status:** each processed refund moves `Order.paymentStatus` to `PARTIALLY_REFUNDED`, or `REFUNDED` once the whole capture is back. The order status does not change.
 - **Customer email:** every processed refund (also return refunds and auto-refunds) emails the customer the amount, the reason label and the refunded lines, only once it is `PROCESSED` (never while `SENDING`). Failures are not emailed.
 
@@ -4349,7 +4362,7 @@ A Pharmacist role comes with its vertical. The Owner can create **custom roles**
 | `return.override` | `acceptReturnOutsidePolicy` (P6-R.1; held by Owner and Manager) |
 | `payment.view` | `payments`, `getUserPayment`, `orderPayments` and `refundQueue` (P10-P.3/P.4), `refunds`, any customer's `payment`, `disputes`, `dispute` (P3-E.2) |
 | `payment.record` | `recordCodPayment` |
-| `cod.cash.manage` | `unremittedCashCollections`, `recordCashRemittance`, `cashRemittances`, `codCashReport` (P3-B.3; held by Owner, Manager and Cashier) |
+| `cod.cash.manage` | `unremittedCashCollections`, `unremittedCash`, `recordCashRemittance`, `cashRemittances`, `codCashReport` (P3-B.3; held by Owner, Manager and Cashier) |
 | `payment.manage` | `softDeletePayment`, `restorePayment` |
 | `payment.alerts` | No operation: holders are emailed and get a feed entry when a dispute is opened or a cash remittance is short (P10-K.3; held by Owner and Manager) |
 | `payment.dispute.manage` | `recordDispute`, `updateDisputeStatus`, `addDisputeNote` (P3-E.2; held by Owner and Manager) |
@@ -4755,7 +4768,7 @@ The amount is always the order total at the first initialization; any other fiel
 - Only the owner's `PENDING`, non-deleted, online-payment order can be paid. A cancelled, processing, shipped or delivered order returns 400, a cash-on-delivery order returns 400, an already paid order returns 400 (`Payment for this order has already been completed`), a missing or deleted order returns 404, and another user's order returns 403.
 - Each call without a known key opens a **new attempt** with its own reference. The previous pending attempt is marked `CANCELLED`; it is kept, and if the customer still completes that older checkout the payment is matched.
 - Repeating an `idempotencyKey` for the same order returns the same attempt and the same `authorizationUrl` without opening a new checkout. It returns **409** if that attempt is still being set up (retry shortly) or is no longer `PENDING` (use a new key).
-- If Paystack cannot open the checkout the request fails and the same key may be retried. When Paystack rejects the store's secret key (its 401/403) the answer is **503** with `"reason": "PAYMENT_PROVIDER_MISCONFIGURED"` and the message `Online payment is unavailable: the payment provider rejected the store's credentials.`; other Paystack failures are 502 (504 on a timeout).
+- If Paystack cannot open the checkout the request fails and the same key may be retried. When Paystack rejects the store's secret key (its 401/403) the answer is **503** with `"reason": "PAYMENT_PROVIDER_MISCONFIGURED"` and the message `Online payment is unavailable: the payment provider rejected the store's credentials.`; when Paystack refuses the request itself (its 4xx, e.g. an email it does not accept) the answer is **502** with `"reason": "PAYMENT_PROVIDER_REJECTED"` and a message without Paystack's own text (P11-P.3; the attempt is failed, so a new key may be tried); other Paystack failures are 502 without a reason (504 on a timeout).
 - **Velocity checks (P3-E.1):** too many payment attempts in a short time from the same account or IP address, or too many failed payments on the account, return **403** with `"reason": "VELOCITY_LIMIT"` before any attempt is opened. A repeated `idempotencyKey` is not counted as a new attempt.
 - The checkout is opened with the provider the store configured for the method (Paystack), limited to that channel (`card` or `mobile_money`). Paystack's `callback_url` is the store's configured callback URL, else `PAYSTACK_CALLBACK_URL`, else `FRONTEND_URL` + `/payment/callback` (P10-P.4: a storefront page; see [Section 8](#8-payment-integration-paystack)).
 
@@ -4797,7 +4810,7 @@ The amount is always the order total at the first initialization; any other fiel
 }
 ```
 
-Same rules and response as [`POST /payment/initialize`](#post-paymentinitialize), with the guest order in place of the customer's: a token of no guest order is **404**; velocity checks count per verified phone and IP address. The checkout is opened with the order's `contactEmail`; a guest who gave none is sent to Paystack (which requires an email) as `guest-order-<orderId>@<FRONTEND_URL host>`. Confirm the payment after the redirect with `verifyGuestPayment`.
+Same rules and response as [`POST /payment/initialize`](#post-paymentinitialize), with the guest order in place of the customer's: a token of no guest order is **404**; velocity checks count per verified phone and IP address. The checkout is opened with the order's `contactEmail`; a guest who gave none is sent to Paystack (which requires an email) as `guest-order-<orderId>@<FRONTEND_URL host>` when that host is a public domain name, else as `guest-order-<orderId>@example.com` (P11-P.3: local setups such as `localhost`, which Paystack refuses). Confirm the payment after the redirect with `verifyGuestPayment`.
 
 ---
 
@@ -5498,6 +5511,7 @@ GraphQL errors follow the standard Apollo format:
 | `TOO_MANY_REQUESTS` | `RATE_LIMITED` | An operation's rate limit (per IP, see [Platform rules](#platform-rules)). `extensions.retryAfterSeconds` says how long to wait | Show "try again in n s"; retry after the wait |
 | `TOO_MANY_REQUESTS` | `TOO_MANY_ATTEMPTS` | Too many sign-in attempts for the email from this address, or the email is under attack and this unfamiliar address must wait (`signIn`); or wrong two-factor codes for the account (`completeMfaSignIn`, `stepUp`). `extensions.retryAfterSeconds` says how long to wait | Show the wait; do not retry before it ends |
 | `SERVICE_UNAVAILABLE` | `PAYMENT_PROVIDER_MISCONFIGURED` | Paystack rejected the store's secret key (`POST /payment/initialize`, payment verification, refunds). Nothing was charged or refunded | Tell the customer online payment is unavailable; staff fix the Paystack keys in the payment settings. A refund it hit is `FAILED` and can be sent again |
+| `INTERNAL_SERVER_ERROR` (REST 502) | `PAYMENT_PROVIDER_REJECTED` | Paystack refused to open the checkout (`POST /payment/initialize`, `POST /payment/guest/initialize`; P11-P.3). Nothing was charged; the attempt is failed | Show the message; let the customer try again with a new idempotency key |
 | `SERVICE_UNAVAILABLE` | `IMAGE_STORAGE_UNAVAILABLE` | An image upload could not reach the image storage (credentials, rate limit or outage) | Retry later |
 | `SERVICE_UNAVAILABLE` | `REFRESH_UNAVAILABLE` | `refreshToken` could not rotate the token because the database was busy; nothing changed | Retry with the same refresh token shortly; do not sign the user out |
 | `SERVICE_UNAVAILABLE` | `SMS_UNAVAILABLE` | Phone verification while SMS is not configured | Offer another payment method |

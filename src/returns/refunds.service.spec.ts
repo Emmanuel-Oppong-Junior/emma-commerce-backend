@@ -582,6 +582,26 @@ describe('RefundsService', () => {
       expect(auditService.log.mock.calls[0][0]).toMatchObject({ action: 'REFUND' });
     });
 
+    it('passes who paid the cash out to the repository, default the caller, and audits it (P11-P.2)', async () => {
+      const codLedger: RefundLedger = {
+        ...ledger,
+        attempt: { ...ledger.attempt, provider: PaymentProvider.CASH_ON_DELIVERY, reference: null },
+        refunds: [],
+      };
+      openWith(opened({ method: RefundMethod.CASH, status: RefundStatus.PROCESSED }), false, codLedger);
+
+      await service.refundOrder(params, 'admin1');
+      await service.refundOrder({ ...params, paidOutById: 'cashier1' }, 'admin1');
+
+      expect(repository.openForOrder.mock.calls.map(([request]) => request.paidOutById)).toEqual([
+        undefined,
+        'cashier1',
+      ]);
+      expect(
+        auditService.log.mock.calls.map(([entry]) => (entry.details as { paidOutById?: string }).paidOutById),
+      ).toEqual(['admin1', 'cashier1']);
+    });
+
     it('checks the disputes inside the opening transaction, so a disputed payment is refused before the refund is written', async () => {
       const disputed = new ConflictException({
         message: 'Payment "attempt1" has an unresolved dispute',

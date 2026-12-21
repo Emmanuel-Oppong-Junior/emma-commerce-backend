@@ -76,6 +76,9 @@ export type WebhookHeaders = Record<string, string | string[] | undefined>;
  */
 export class ProviderRequestRejected extends BadGatewayException {}
 
+/** `extensions.reason` (502) when the provider refused to open a checkout (P11-P.3). */
+export const PAYMENT_PROVIDER_REJECTED = 'PAYMENT_PROVIDER_REJECTED';
+
 export const PAYMENT_PROVIDER_MISCONFIGURED = 'PAYMENT_PROVIDER_MISCONFIGURED';
 
 /**

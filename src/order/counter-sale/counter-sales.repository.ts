@@ -21,6 +21,11 @@ export class CounterSalesRepository {
     return this.prisma.$transaction(work);
   }
 
+  /** Serialises the sales recorded under one (cashier-scoped) idempotency key until the transaction ends. */
+  async lockSaleKey(tx: Tx, key: string): Promise<void> {
+    await tx.$queryRaw`SELECT 1 AS locked FROM pg_advisory_xact_lock(hashtextextended(${key}, 0))`;
+  }
+
   async mobileMoneyReferenceTaken(tx: Tx, reference: string): Promise<boolean> {
     const attempt = await tx.paymentAttempt.findUnique({
       where: { reference: mobileMoneyAttemptReference(reference) },

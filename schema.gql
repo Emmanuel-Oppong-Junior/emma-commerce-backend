@@ -606,6 +606,25 @@ type CashOnDeliveryAvailability {
 }
 
 """
+Cash a staff member handed back for a CASH refund (P11-P.2); it comes off what they owe the store until a remittance nets it
+"""
+type CashRefundPayoutEntity {
+  amount: Money!
+  currency: String!
+  id: ID!
+  orderId: ID!
+  orderNumber: Int!
+  paidOutAt: DateTime!
+
+  """The staff member who paid the cash out"""
+  paidOutById: ID!
+  refundId: ID!
+
+  """The remittance that netted it; null while outstanding"""
+  remittanceId: ID
+}
+
+"""
 Cash a rider handed to the store; immutable (a correction is a new remittance)
 """
 type CashRemittanceEntity {
@@ -625,7 +644,9 @@ type CashRemittanceEntity {
   """Null when the remittance matches its collections"""
   discrepancyKind: CashDiscrepancyKind
 
-  """What the covered collections add up to"""
+  """
+  What the covered collections add up to, less the cash refunds paid out it covers
+  """
   expectedAmount: Money!
   id: ID!
   note: String
@@ -633,6 +654,9 @@ type CashRemittanceEntity {
 
   """The staff member who received the cash and recorded it"""
   receivedById: ID!
+
+  """The cash refunds paid out it nets (P11-P.2)"""
+  refundPayouts: [CashRefundPayoutEntity!]!
   riderId: ID!
 }
 
@@ -940,6 +964,8 @@ type CodCashTotals {
   outstandingCount: Int!
   outstandingTotal: Money!
   overTotal: Money!
+  paidOutCount: Int!
+  paidOutTotal: Money!
   remittancesCount: Int!
   remittedTotal: Money!
   shortTotal: Money!
@@ -962,8 +988,16 @@ type CodRiderCashSummary {
 
   """Collections taken in the range and not remitted yet"""
   outstandingCount: Int!
+
+  """
+  Unremitted collections less unremitted cash refunds paid out, both in the range: cash still to hand in
+  """
   outstandingTotal: Money!
   overTotal: Money!
+
+  """Cash refunds paid out in the range (P11-P.2)"""
+  paidOutCount: Int!
+  paidOutTotal: Money!
 
   """Remittances received in the range"""
   remittancesCount: Int!
@@ -4126,7 +4160,7 @@ type Mutation {
   receiveStockTransfer(id: ID!, input: ReceiveStockTransferInput): StockTransfer!
 
   """
-  Record cash a rider handed in, covering some of the rider's unremitted collections. A short or over amount needs a note (BAD_REQUEST reason DISCREPANCY_NOTE_REQUIRED); a collection already remitted gives CONFLICT (COLLECTION_ALREADY_REMITTED). Immutable once recorded; audited
+  Record cash a rider handed in, covering some of the rider's unremitted collections, less the cash refunds they paid out (refundPayoutIds). A short or over amount needs a note (BAD_REQUEST reason DISCREPANCY_NOTE_REQUIRED); a collection already remitted gives CONFLICT (COLLECTION_ALREADY_REMITTED). Immutable once recorded; audited
   """
   recordCashRemittance(input: RecordCashRemittanceInput!): CashRemittanceEntity!
 
@@ -4162,7 +4196,7 @@ type Mutation {
   refreshToken(input: RefreshTokenInput!): AuthEntity!
 
   """
-  Refund a paid order outside the returns flow: line units, the delivery fee and/or a free amount, with a reason. Money only (nothing is restocked). Online payments are sent to Paystack at once and come back SENDING until Paystack reports the refund processed (then PROCESSED: the payment, return and points follow and the customer is told) or failed (FAILED); cash-on-delivery payments are recorded as cash handed back (PROCESSED). CONFLICT when it would refund more than is left (units of a line, the delivery fee twice, or above what the payment captured). Admin only
+  Refund a paid order outside the returns flow: line units, the delivery fee and/or a free amount, with a reason. Money only (nothing is restocked). Online payments are sent to Paystack at once and come back SENDING until Paystack reports the refund processed (then PROCESSED: the payment, return and points follow and the customer is told) or failed (FAILED); cash-on-delivery and counter payments are recorded as cash handed back (PROCESSED) by paidOutById (default you), off their unremitted cash. CONFLICT when it would refund more than is left (units of a line, the delivery fee twice, or above what the payment captured). Admin only
   """
   refundOrder(input: RefundOrderInput!): RefundEntity!
 
@@ -7346,7 +7380,12 @@ type Query {
   unreadNotificationCount: Int!
 
   """
-  A rider's cash collections not handed in yet, oldest first (staff: Owner, Manager, Cashier)
+  What a staff member (rider or cashier) has not handed in yet: their unremitted collections, the cash refunds they paid out and not yet netted, and the amount a remittance of all of it expects (P11-P.2)
+  """
+  unremittedCash(riderId: ID!): UnremittedCash!
+
+  """
+  A rider's cash collections not handed in yet, oldest first (staff: Owner, Manager, Cashier). Cash refunds they paid out come off it: see unremittedCash
   """
   unremittedCashCollections(riderId: ID!): [CashCollectionEntity!]!
 
@@ -7678,6 +7717,11 @@ input RecordCashRemittanceInput {
   """When the cash was received (default now)"""
   receivedAt: DateTime
 
+  """
+  The person's unremitted cash refund payouts this remittance nets (at most 500): they lower the expected amount; their total may not exceed the collections covered (PAYOUTS_EXCEED_COLLECTIONS)
+  """
+  refundPayoutIds: [ID!]! = []
+
   """The rider handing in the cash"""
   riderId: ID!
 }
@@ -7710,6 +7754,11 @@ input RecordCounterSaleInput {
   The customer's account: priced as them (groups, price lists, their promotions); none = a walk-in
   """
   customerId: ID
+
+  """
+  Optional, chosen by the till once per sale (8-100 letters, digits, "-" or "_"; scoped to the cashier). Sending the same key again (a double click or a retry after a lost answer) returns the sale it recorded instead of recording another
+  """
+  idempotencyKey: String
   lines: [CounterSaleLineInput!]!
 
   """
@@ -7924,6 +7973,11 @@ input RefundOrderInput {
   """
   note: String
   orderId: ID!
+
+  """
+  Refunds handed back in cash (cash on delivery, counter sales): the staff member who pays the cash out, default you. It comes off their unremitted cash (unremittedCash, codCashReport, the next remittance). Refused (PAYOUT_FOR_CASH_REFUNDS_ONLY) for a payment refunded through its provider
+  """
+  paidOutById: ID
   reason: RefundReason!
 
   """Also refund the delivery fee the order was charged (once per order)"""
@@ -7964,6 +8018,11 @@ enum RefundReason {
 }
 
 input RefundReturnInput {
+  """
+  Refunds handed back in cash (cash on delivery, counter sales): the staff member who pays the cash out, default you. It comes off their unremitted cash (unremittedCash, codCashReport, the next remittance). Refused (PAYOUT_FOR_CASH_REFUNDS_ONLY) for a payment refunded through its provider
+  """
+  paidOutById: ID
+
   """
   Also refund the delivery fee the order was charged (once per order); not refunded on returns by default
   """
@@ -9765,6 +9824,25 @@ type UnpricedCartItem {
   Why: the variant is gone, not on sale, has no price or is priced in another currency
   """
   reason: String!
+}
+
+"""
+What a staff member has not handed in yet: cash collected less cash refunds paid out
+"""
+type UnremittedCash {
+  collectedTotal: Money!
+
+  """Oldest first"""
+  collections: [CashCollectionEntity!]!
+
+  """
+  collectedTotal - paidOutTotal: what remitting all of it should bring (negative: the store owes them)
+  """
+  expectedAmount: Money!
+  paidOutTotal: Money!
+
+  """Oldest first"""
+  refundPayouts: [CashRefundPayoutEntity!]!
 }
 
 input UpdateAddressInput {

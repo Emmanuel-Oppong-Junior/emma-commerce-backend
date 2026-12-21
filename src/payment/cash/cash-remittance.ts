@@ -9,6 +9,10 @@ export const SELF_REMITTANCE = 'SELF_REMITTANCE';
 export const INVALID_REMITTANCE = 'INVALID_REMITTANCE';
 export const COLLECTION_NOT_RIDERS = 'COLLECTION_NOT_RIDERS';
 export const INVALID_REMITTANCE_TIME = 'INVALID_REMITTANCE_TIME';
+export const PAYOUT_ALREADY_REMITTED = 'PAYOUT_ALREADY_REMITTED';
+export const PAYOUT_NOT_RIDERS = 'PAYOUT_NOT_RIDERS';
+export const PAYOUTS_EXCEED_COLLECTIONS = 'PAYOUTS_EXCEED_COLLECTIONS';
+export const PAYER_NOT_STAFF = 'PAYER_NOT_STAFF';
 
 export enum DiscrepancyKind {
   SHORT = 'SHORT',
@@ -16,7 +20,7 @@ export enum DiscrepancyKind {
 }
 
 export interface RemittanceTotals {
-  /** What the covered collections add up to. */
+  /** What the covered collections add up to, less the cash refunds paid out of them (P11-P.2). */
   expectedAmount: Prisma.Decimal;
   /** amount - expectedAmount: negative when the rider handed in less, positive when more. */
   discrepancy: Prisma.Decimal;
@@ -28,8 +32,27 @@ export function discrepancyKind(discrepancy: Prisma.Decimal): DiscrepancyKind | 
   return discrepancy.isNegative() ? DiscrepancyKind.SHORT : DiscrepancyKind.OVER;
 }
 
-export function remittanceTotals(collections: { amount: Prisma.Decimal }[], amount: Prisma.Decimal): RemittanceTotals {
-  const expectedAmount = collections.reduce((sum, { amount: collected }) => sum.plus(collected), new Prisma.Decimal(0));
+const sumOf = (rows: { amount: Prisma.Decimal }[]) =>
+  rows.reduce((sum, { amount }) => sum.plus(amount), new Prisma.Decimal(0));
+
+/**
+ * Expected = the collections less the refund payouts covered. Payouts larger than the collections would expect
+ * negative cash: the person is owed money, which a remittance cannot record (BAD_REQUEST PAYOUTS_EXCEED_COLLECTIONS).
+ */
+export function remittanceTotals(
+  collections: { amount: Prisma.Decimal }[],
+  amount: Prisma.Decimal,
+  payouts: { amount: Prisma.Decimal }[] = [],
+): RemittanceTotals {
+  const collected = sumOf(collections);
+  const paidOut = sumOf(payouts);
+  if (paidOut.gt(collected)) {
+    throw badRequest(
+      PAYOUTS_EXCEED_COLLECTIONS,
+      `The refunds paid out (${paidOut.toFixed(2)}) are more than the collections covered (${collected.toFixed(2)}); cover the collections the refunds were paid from`,
+    );
+  }
+  const expectedAmount = collected.minus(paidOut);
   const discrepancy = amount.minus(expectedAmount);
   return { expectedAmount, discrepancy, kind: discrepancyKind(discrepancy) };
 }
@@ -50,12 +73,19 @@ export function remittanceNote(totals: RemittanceTotals, note: string | null | u
  * The request names at least one collection, or is an adjusting entry: cash with no collections (e.g. the rest of a
  * short remittance handed in later), which is all discrepancy and so needs its note.
  */
-export function assertRemittanceNotEmpty(collectionIds: string[], amount: Prisma.Decimal): void {
-  if (collectionIds.length === 0 && amount.isZero()) {
-    throw badRequest(INVALID_REMITTANCE, 'A remittance needs at least one collection or an amount');
+export function assertRemittanceNotEmpty(
+  collectionIds: string[],
+  amount: Prisma.Decimal,
+  payoutIds: string[] = [],
+): void {
+  if (collectionIds.length === 0 && payoutIds.length === 0 && amount.isZero()) {
+    throw badRequest(INVALID_REMITTANCE, 'A remittance needs at least one collection, refund payout or an amount');
   }
   if (new Set(collectionIds).size !== collectionIds.length) {
     throw badRequest(INVALID_REMITTANCE, 'A collection is listed more than once');
+  }
+  if (new Set(payoutIds).size !== payoutIds.length) {
+    throw badRequest(INVALID_REMITTANCE, 'A refund payout is listed more than once');
   }
 }
 
@@ -104,6 +134,40 @@ export function assertCollectionsRemittable(
       message: `Cash collection(s) ${remitted.map(({ id }) => id).join(', ')} have already been remitted`,
       extensions: { reason: COLLECTION_ALREADY_REMITTED },
     });
+  }
+}
+
+export interface RemittablePayout {
+  id: string;
+  paidOutById: string;
+  remittanceId: string | null;
+}
+
+/** Every requested refund payout exists, was paid out by this person and has not been netted in a remittance yet. */
+export function assertPayoutsRemittable(payoutIds: string[], found: RemittablePayout[], riderId: string): void {
+  const byId = new Map(found.map((payout) => [payout.id, payout]));
+  const missing = payoutIds.filter((id) => !byId.has(id));
+  if (missing.length > 0) throw new NotFoundException(`Cash refund payout(s) not found: ${missing.join(', ')}`);
+  const otherPayer = found.filter((payout) => payout.paidOutById !== riderId);
+  if (otherPayer.length > 0) {
+    throw badRequest(
+      PAYOUT_NOT_RIDERS,
+      `Cash refund payout(s) ${otherPayer.map(({ id }) => id).join(', ')} were not paid out by "${riderId}"`,
+    );
+  }
+  const remitted = found.filter((payout) => payout.remittanceId !== null);
+  if (remitted.length > 0) {
+    throw new ConflictException({
+      message: `Cash refund payout(s) ${remitted.map(({ id }) => id).join(', ')} have already been remitted`,
+      extensions: { reason: PAYOUT_ALREADY_REMITTED },
+    });
+  }
+}
+
+/** Whoever hands cash back for a refund holds the store's cash: an active staff member, as for any collection. */
+export function assertCashPayer(payer: { isActive: boolean; isStaff: boolean } | null, payerId: string): void {
+  if (!payer || !payer.isStaff || !payer.isActive) {
+    throw badRequest(PAYER_NOT_STAFF, `"${payerId}" must be an active staff member of the store to pay a refund out`);
   }
 }
 

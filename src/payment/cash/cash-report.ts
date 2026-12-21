@@ -8,7 +8,11 @@ export interface RiderCashRow {
   collectionsCount: number;
   collectedTotal: Prisma.Decimal;
   outstandingCount: number;
+  /** Unremitted collections less unremitted cash refund payouts, both of the range: the cash still to hand in. */
   outstandingTotal: Prisma.Decimal;
+  /** Cash refunds paid out in the range (P11-P.2). */
+  paidOutCount: number;
+  paidOutTotal: Prisma.Decimal;
   remittancesCount: number;
   remittedTotal: Prisma.Decimal;
   discrepancyCount: number;
@@ -51,6 +55,8 @@ function totalsOf(rows: RiderCashRow[]): CashTotals {
       collectedTotal: sum.collectedTotal.plus(row.collectedTotal),
       outstandingCount: sum.outstandingCount + row.outstandingCount,
       outstandingTotal: sum.outstandingTotal.plus(row.outstandingTotal),
+      paidOutCount: sum.paidOutCount + row.paidOutCount,
+      paidOutTotal: sum.paidOutTotal.plus(row.paidOutTotal),
       remittancesCount: sum.remittancesCount + row.remittancesCount,
       remittedTotal: sum.remittedTotal.plus(row.remittedTotal),
       discrepancyCount: sum.discrepancyCount + row.discrepancyCount,
@@ -62,6 +68,8 @@ function totalsOf(rows: RiderCashRow[]): CashTotals {
       collectedTotal: zero,
       outstandingCount: 0,
       outstandingTotal: zero,
+      paidOutCount: 0,
+      paidOutTotal: zero,
       remittancesCount: 0,
       remittedTotal: zero,
       discrepancyCount: 0,
