@@ -339,7 +339,7 @@ describe('Guest checkout with phone verification (P6-G.1, e2e)', () => {
         idempotencyKey: 'key-uat114-1',
       });
       const paid = await initializePayment(noEmail.orderAccessToken).expect(201);
-      const sentEmail = (paystack.initializeTransaction.mock.calls.at(-1)![0] as unknown as { email: string }).email;
+      const sentEmail = (paystack.initializeTransaction.mock.lastCall![0] as unknown as { email: string }).email;
 
       expect(sentEmail).toBe(`guest-order-${noEmail.order.id}@example.com`);
       expect(refused.status).toBe(502);
