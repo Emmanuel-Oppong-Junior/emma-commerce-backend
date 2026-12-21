@@ -33,7 +33,7 @@ Legend: `- [x]` done (commit in brackets) · `- [ ] 🔄` in progress · `- [ ]`
 | 8 — Admin, analytics & content | 4 / 4 | ✅ complete |
 | 9 — Scale & hardening | 3 / 5 | ✅ done except T, M (parked on their triggers) |
 | 10 — UAT fixes | 33 / 33 | ✅ complete (2026-12-18) |
-| 11 — UAT round 2 fixes | 6 / 24 | 🔄 in progress (wave 1 done 2026-12-21) |
+| 11 — UAT round 2 fixes | 6 / 24 | 🔄 in progress (wave 1 done 2026-12-21; wave 2 started 2026-12-21) |
 | **All** | **168 / 211** | |
 
 ---
@@ -603,20 +603,20 @@ A first real client can go live when **Phase 0 + Phase 1 + the 🟥 parts of Pha
 - [x] **P11-P.1** Wave 1 · S · A walk-in sale takes an idempotency key (a double submit returns the first sale); a MoMo reference is normalised (trimmed, upper case) before the uniqueness check and stored so (UAT-090 S2, UAT-091 S2) (4c95bce)
 - [x] **P11-P.2** Wave 1 · M · **Decision D2** · Cash refunded from a till comes off it: the refund names who paid it out, their unremitted amount and `codCashReport` net it, and a remittance's expected amount follows (UAT-093 S2) (9fd54d8)
 - [x] **P11-P.3** Wave 1 · S · A guest without an email can pay online (a placeholder address Paystack accepts, or the email asked at online guest checkout); a provider rejection at initialize is a reasoned refusal, not a masked 502 (UAT-114 S2) (e2750b5, 42433c6)
-- [ ] **P11-P.4** Wave 2 · S · A payment that lands after cancellation is explained to the customer (message now and when the refund is sent) and the order shows the payment taken and awaiting refund, not CANCELLED (UAT-135)
-- [ ] **P11-P.5** Wave 2 · S · Paystack keys tried against Paystack when saved (refused with a reason when rejected); the callback must be https in production (UAT-119)
+- [ ] 🔄 **P11-P.4** Wave 2 · S · A payment that lands after cancellation is explained to the customer (message now and when the refund is sent) and the order shows the payment taken and awaiting refund, not CANCELLED (UAT-135)
+- [ ] 🔄 **P11-P.5** Wave 2 · S · Paystack keys tried against Paystack when saved (refused with a reason when rejected); the callback must be https in production (UAT-119)
 - [ ] **P11-P.6** Wave 4 · S · `Payment.paymentMethod` an enum with consistent values (seed included) `[breaking-api]`; `orderPayments` of an unknown order is `NOT_FOUND` (UAT-087, UAT-088)
 
 ### P11-O — Orders, counter & fulfilment
 > Lane: `src/order/` (incl. `receipt/`, `counter-sale/` after P.1), `src/delivery/`, `src/returns/` (O.1) · 🟥 O.1, O.2 / 🟧 rest
-- [ ] **P11-O.1** Wave 2 · M · A walk-in sale can be returned or voided with its stock put back; the receipt shows each unit's serial/IMEI and warranty end, falls back to the selling shop's address, and a refunded sale gets a credit note · Depends: P11-P.1 (UAT-092, UAT-094, UAT-100)
-- [ ] **P11-O.2** Wave 2 · S · Failed deliveries reach staff (alert to `order.fulfil` holders, `orders` filter by shipment status); staff need a reason for FAILED_DELIVERY as riders do; a RETURNED shipment tells staff what to do next (UAT-097, UAT-106)
+- [ ] 🔄 **P11-O.1** Wave 2 · M · A walk-in sale can be returned or voided with its stock put back; the receipt shows each unit's serial/IMEI and warranty end, falls back to the selling shop's address, and a refunded sale gets a credit note · Depends: P11-P.1 (UAT-092, UAT-094, UAT-100)
+- [ ] 🔄 **P11-O.2** Wave 2 · S · Failed deliveries reach staff (alert to `order.fulfil` holders, `orders` filter by shipment status); staff need a reason for FAILED_DELIVERY as riders do; a RETURNED shipment tells staff what to do next (UAT-097, UAT-106)
 - [ ] **P11-O.3** Wave 3 · M · **Decision D4** · Riders keep recipient phone and address only while a delivery is open (past ones minimised) and read their own unremitted cash (UAT-098)
 - [ ] **P11-O.4** Wave 4 · S · Counter-sale refusals in sale terms, checked before the sale is built; the VAT split per line, not per unit × quantity (pricing engine: bump `PRICING_VERSION`); staff see a refund's method and note on the order; `viewOrder` of an unknown id is `NOT_FOUND`; an empty-cart quote names no internal id and has a reason (UAT-096, UAT-109, UAT-128, UAT-112)
 
 ### P11-C — Catalogue & search
 > Lane: `src/products/` (search), `src/brand/`, `src/users/` (C.1 search only), `src/inventory/low-stock/`, `src/shipping-zones/` (C.2) · 🟧
-- [ ] **P11-C.1** Wave 2 · M · Staff find a variant by SKU or barcode (search and an exact lookup for the counter); `users` finds a customer by any Ghana phone form and by first and last name (UAT-095)
+- [ ] 🔄 **P11-C.1** Wave 2 · M · Staff find a variant by SKU or barcode (search and an exact lookup for the counter); `users` finds a customer by any Ghana phone form and by first and last name (UAT-095)
 - [ ] **P11-C.2** Wave 4 · S · Brand names unique ignoring case and spacing, trimmed; a product created at or below its threshold raises a low-stock alert; zone towns and areas shown as typed; `relatedProducts` over its limit refused with a reason (UAT-129, UAT-110, UAT-108, UAT-107)
 
 ### P11-S — Security & access
@@ -634,8 +634,8 @@ A first real client can go live when **Phase 0 + Phase 1 + the 🟥 parts of Pha
 
 ### P11-K — Customer account & messages
 > Lane: `src/notifications/`, `src/guest-checkout/` and throttler config (K.2), `src/data-protection/` (K.3) · 🟧
-- [ ] **P11-K.1** Wave 2 · S · The verification email carries a link like the reset email; emails signed with the store's trading name; a counter pickup is "collected", not "delivered"; the early cash refusal says what to do (UAT-115, UAT-102, UAT-101)
-- [ ] **P11-K.2** Wave 2 · S · Limits a shared network can live with: guest checkout counted per cart or phone where there is one, per-IP limits raised for verification and reset emails, every limit in the documentation's table (UAT-116)
+- [ ] 🔄 **P11-K.1** Wave 2 · S · The verification email carries a link like the reset email; emails signed with the store's trading name; a counter pickup is "collected", not "delivered"; the early cash refusal says what to do (UAT-115, UAT-102, UAT-101)
+- [ ] 🔄 **P11-K.2** Wave 2 · S · Limits a shared network can live with: guest checkout counted per cart or phone where there is one, per-IP limits raised for verification and reset emails, every limit in the documentation's table (UAT-116)
 - [ ] **P11-K.3** Wave 4 · S · `closeMyAccount` input and password required in the schema `[breaking-api]` (UAT-089)
 
 ### P11-E — Error contract
