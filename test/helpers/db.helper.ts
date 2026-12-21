@@ -168,7 +168,7 @@ export async function clearStockHistory(prisma: PrismaService): Promise<void> {
  */
 export async function clearPaymentLedger(prisma: PrismaService): Promise<void> {
   await prisma.$executeRawUnsafe(
-    'TRUNCATE "DisputeNote", "DisputeEvent", "Dispute", "RefundLine", "Refund", "CashCollection", "CashRemittance", "PaymentAttempt", "PaymentIntent", "WebhookEvent"',
+    'TRUNCATE "DisputeNote", "DisputeEvent", "Dispute", "RefundLine", "CashRefundPayout", "Refund", "CashCollection", "CashRemittance", "PaymentAttempt", "PaymentIntent", "WebhookEvent"',
   );
 }
 

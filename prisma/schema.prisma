@@ -59,6 +59,7 @@ model User {
   deliveriesConfirmed       ProofOfDelivery[]        @relation("ProofOfDeliveryActor")
   cashRemitted              CashRemittance[]         @relation("CashRemittanceRider")
   cashRemittancesReceived   CashRemittance[]         @relation("CashRemittanceReceiver")
+  cashRefundsPaidOut        CashRefundPayout[]       @relation("CashRefundPayoutPayer")
   paymentProviderConfigs    PaymentProviderConfig[]
   notifications             Notification[]
   notificationPreferences   NotificationPreference[]
@@ -970,40 +971,61 @@ model PaymentAttempt {
 }
 
 model Refund {
-  id                String         @id @default(cuid())
+  id                String            @id @default(cuid())
   attemptId         String
-  attempt           PaymentAttempt @relation(fields: [attemptId], references: [id], onDelete: Restrict)
-  returnRequestId   String?        @unique
-  returnRequest     ReturnRequest? @relation(fields: [returnRequestId], references: [id], onDelete: Restrict)
-  amount            Decimal        @db.Decimal(14, 2)
+  attempt           PaymentAttempt    @relation(fields: [attemptId], references: [id], onDelete: Restrict)
+  returnRequestId   String?           @unique
+  returnRequest     ReturnRequest?    @relation(fields: [returnRequestId], references: [id], onDelete: Restrict)
+  amount            Decimal           @db.Decimal(14, 2)
   /// Tax included in the amount, read from the order's stored tax lines in proportion; null when the order has no
   /// tax snapshot (placed before P1-O.1) or the refund returns a charge that never paid the order
-  taxAmount         Decimal?       @db.Decimal(14, 2)
-  currency          String         @default("GHS")
-  status            RefundStatus   @default(PENDING)
-  providerRef       String?        @unique
+  taxAmount         Decimal?          @db.Decimal(14, 2)
+  currency          String            @default("GHS")
+  status            RefundStatus      @default(PENDING)
+  providerRef       String?           @unique
   /// The provider's last reported status of the refund (Paystack: "pending", "processed", "failed", ...)
   providerStatus    String?
   /// When that status was last read (send, refund webhook or the payment sweep); the sweep re-checks the oldest
   providerCheckedAt DateTime?
   failureReason     String?
-  idempotencyKey    String         @unique
+  idempotencyKey    String            @unique
   reason            RefundReason
   /// Staff's internal note (required for OTHER); never shown to the customer
-  note              String?        @db.Text
+  note              String?           @db.Text
   /// How the money goes back: through the payment's provider, or handed back in cash by staff (cash on delivery)
-  method            RefundMethod   @default(PROVIDER)
+  method            RefundMethod      @default(PROVIDER)
   /// The part of the amount that returns the order's delivery fee (refunded at most once)
-  shippingAmount    Decimal        @default(0) @db.Decimal(14, 2)
+  shippingAmount    Decimal           @default(0) @db.Decimal(14, 2)
   /// The staff member who issued it (refundOrder, or a return's refund); null for legacy return refunds and
   /// system refunds (see the audit log)
   createdById       String?
-  createdAt         DateTime       @default(now())
-  updatedAt         DateTime       @updatedAt
+  createdAt         DateTime          @default(now())
+  updatedAt         DateTime          @updatedAt
   lines             RefundLine[]
+  cashPayout        CashRefundPayout?
 
   @@index([attemptId])
   @@index([status])
+}
+
+/// Cash a staff member handed back for a CASH refund (P11-P.2): it comes off what they owe the store, so the next
+/// remittance that covers it expects that much less. Linked to a remittance once, like a collection (trigger).
+model CashRefundPayout {
+  id           String          @id @default(cuid())
+  refundId     String          @unique
+  refund       Refund          @relation(fields: [refundId], references: [id], onDelete: Restrict)
+  /// The staff member who paid the cash out (default: whoever recorded the refund)
+  paidOutById  String
+  paidOutBy    User            @relation("CashRefundPayoutPayer", fields: [paidOutById], references: [id], onDelete: Restrict)
+  amount       Decimal         @db.Decimal(14, 2)
+  currency     String
+  paidOutAt    DateTime        @default(now())
+  createdAt    DateTime        @default(now())
+  remittanceId String?
+  remittance   CashRemittance? @relation(fields: [remittanceId], references: [id], onDelete: Restrict)
+
+  @@index([paidOutById, paidOutAt])
+  @@index([remittanceId])
 }
 
 /// Units of an order line a refund pays back. Amounts come from the line's stored snapshot, never re-priced.
@@ -1066,20 +1088,21 @@ model CashCollection {
 /// a new remittance. `discrepancy` = amount - expectedAmount (negative: short, positive: over); a note is required
 /// when it is not zero.
 model CashRemittance {
-  id             String           @id @default(cuid())
+  id             String             @id @default(cuid())
   riderId        String
-  rider          User             @relation("CashRemittanceRider", fields: [riderId], references: [id], onDelete: Restrict)
+  rider          User               @relation("CashRemittanceRider", fields: [riderId], references: [id], onDelete: Restrict)
   receivedById   String
-  receivedBy     User             @relation("CashRemittanceReceiver", fields: [receivedById], references: [id], onDelete: Restrict)
-  amount         Decimal          @db.Decimal(14, 2)
+  receivedBy     User               @relation("CashRemittanceReceiver", fields: [receivedById], references: [id], onDelete: Restrict)
+  amount         Decimal            @db.Decimal(14, 2)
   /// The sum of the collections it covers
-  expectedAmount Decimal          @db.Decimal(14, 2)
-  discrepancy    Decimal          @db.Decimal(14, 2)
+  expectedAmount Decimal            @db.Decimal(14, 2)
+  discrepancy    Decimal            @db.Decimal(14, 2)
   currency       String
   note           String?
   receivedAt     DateTime
-  createdAt      DateTime         @default(now())
+  createdAt      DateTime           @default(now())
   collections    CashCollection[]
+  refundPayouts  CashRefundPayout[]
 
   @@index([riderId, receivedAt])
   @@index([receivedAt])

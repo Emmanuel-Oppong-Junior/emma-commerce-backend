@@ -16,6 +16,8 @@ function build() {
     ]),
     createRemittance: jest.fn().mockResolvedValue({ id: 'rem1', currency: 'GHS' }),
     linkCollections: jest.fn().mockResolvedValue(2),
+    lockPayouts: jest.fn().mockResolvedValue([]),
+    linkPayouts: jest.fn().mockResolvedValue(0),
     findRemittance: jest.fn(),
     findRiderCashRows: jest.fn().mockResolvedValue([]),
     findUncollectedDeliveries: jest.fn().mockResolvedValue({ count: 0, total: d('0'), orders: [] }),
@@ -163,6 +165,40 @@ describe('CashService.recordRemittance', () => {
       tx,
       expect.objectContaining({ payload: expect.objectContaining({ kind: 'OVER' }) }),
     );
+  });
+});
+
+describe('CashService.recordRemittance with cash refunds paid out (P11-P.2)', () => {
+  const withPayout = { ...params, amount: d('290'), refundPayoutIds: ['p1'] };
+
+  it('expects the collections less the payouts and links the payouts after the collections', async () => {
+    const { service, repository, outbox } = build();
+    repository.lockPayouts.mockResolvedValue([{ id: 'p1', paidOutById: 'r1', remittanceId: null, amount: d('60') }]);
+    repository.linkPayouts.mockResolvedValue(1);
+
+    await service.recordRemittance(withPayout, 'cashier1');
+
+    expect(repository.lockPayouts).toHaveBeenCalledWith(tx, ['p1']);
+    expect(repository.lockCollections.mock.invocationCallOrder[0]).toBeLessThan(
+      repository.lockPayouts.mock.invocationCallOrder[0],
+    );
+    expect(repository.createRemittance).toHaveBeenCalledWith(
+      tx,
+      expect.objectContaining({ expectedAmount: d('290'), discrepancy: d('0') }),
+    );
+    expect(repository.linkPayouts).toHaveBeenCalledWith(tx, 'rem1', 'r1', ['p1']);
+    expect(outbox.record).not.toHaveBeenCalled();
+  });
+
+  it('refuses with CONFLICT when another remittance netted the payout first', async () => {
+    const { service, repository, auditService } = build();
+    repository.lockPayouts.mockResolvedValue([{ id: 'p1', paidOutById: 'r1', remittanceId: null, amount: d('60') }]);
+    repository.linkPayouts.mockResolvedValue(0);
+
+    await expect(service.recordRemittance(withPayout, 'cashier1')).rejects.toMatchObject({
+      response: { extensions: { reason: 'PAYOUT_ALREADY_REMITTED' } },
+    });
+    expect(auditService.log).not.toHaveBeenCalled();
   });
 });
 

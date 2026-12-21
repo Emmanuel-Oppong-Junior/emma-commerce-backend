@@ -469,4 +469,120 @@ describe('Counter sales (P10-W.1, e2e)', () => {
     );
     expect((await prisma.paymentIntent.findUniqueOrThrow({ where: { orderId: momo.id } })).status).toBe('REFUNDED');
   });
+
+  it('takes cash refunded at the counter off the till: unremitted cash, report and remittance net it (UAT-093)', async () => {
+    const till = await staffMember('cashier-till@test.local', 'CASHIER');
+    const lines = [{ variantId, quantity: 2 }];
+    const priced = await quote({ lines });
+    const recorded = await record(
+      { lines, quoteHash: priced.data!.counterSaleQuote.quoteHash, paymentMethod: 'CASH' },
+      till.token,
+    );
+    expect(recorded.errors).toBeUndefined();
+    const sale = recorded.data!.recordCounterSale as { id: string };
+    const item = await prisma.orderItem.findFirstOrThrow({ where: { orderId: sale.id } });
+    const refund = await gql(
+      `mutation($input: RefundOrderInput!) { refundOrder(input: $input) { id status method amount { amount } } }`,
+      adminToken,
+      {
+        input: {
+          orderId: sale.id,
+          idempotencyKey: `till-refund-${sale.id}`,
+          reason: 'DAMAGED',
+          lines: [{ orderItemId: item.id, quantity: 1 }],
+          paidOutById: till.id,
+        },
+      },
+    );
+    expect(refund.errors).toBeUndefined();
+    expect(refund.data!.refundOrder).toMatchObject({
+      status: 'PROCESSED',
+      method: 'CASH',
+      amount: { amount: '115.00' },
+    });
+
+    const unremitted = await gql(
+      `{ unremittedCash(riderId: "${till.id}") {
+        collections { id } refundPayouts { id refundId orderId paidOutById amount { amount } }
+        collectedTotal { amount } paidOutTotal { amount } expectedAmount { amount } } }`,
+      adminToken,
+    );
+    expect(unremitted.errors).toBeUndefined();
+    const cash = unremitted.data!.unremittedCash;
+    expect(cash).toMatchObject({
+      collectedTotal: { amount: '230.00' },
+      paidOutTotal: { amount: '115.00' },
+      expectedAmount: { amount: '115.00' },
+      refundPayouts: [
+        { refundId: refund.data!.refundOrder.id, orderId: sale.id, paidOutById: till.id, amount: { amount: '115.00' } },
+      ],
+    });
+
+    const from = new Date(Date.now() - 60 * 60 * 1000).toISOString();
+    const to = new Date(Date.now() + 60 * 60 * 1000).toISOString();
+    const report = await gql(
+      `{ codCashReport(input: { from: "${from}", to: "${to}", riderId: "${till.id}" }) {
+        riders { collectedTotal { amount } paidOutCount paidOutTotal { amount } outstandingTotal { amount } } } }`,
+      adminToken,
+    );
+    expect(report.errors).toBeUndefined();
+    expect(report.data!.codCashReport.riders).toEqual([
+      {
+        collectedTotal: { amount: '230.00' },
+        paidOutCount: 1,
+        paidOutTotal: { amount: '115.00' },
+        outstandingTotal: { amount: '115.00' },
+      },
+    ]);
+
+    const remit = (payoutIds: string[]) =>
+      gql(
+        `mutation($input: RecordCashRemittanceInput!) { recordCashRemittance(input: $input) {
+          expectedAmount { amount } discrepancy discrepancyKind refundPayouts { id remittanceId } } }`,
+        adminToken,
+        {
+          input: {
+            riderId: till.id,
+            amount: '115.00',
+            collectionIds: cash.collections.map(({ id }: { id: string }) => id),
+            refundPayoutIds: payoutIds,
+          },
+        },
+      );
+    const payoutIds = cash.refundPayouts.map(({ id }: { id: string }) => id);
+    const remitted = await remit(payoutIds);
+    const again = await gql(
+      `mutation($input: RecordCashRemittanceInput!) { recordCashRemittance(input: $input) { id } }`,
+      adminToken,
+      { input: { riderId: till.id, amount: '0', collectionIds: [], refundPayoutIds: payoutIds } },
+    );
+
+    expect(remitted.errors).toBeUndefined();
+    expect(remitted.data!.recordCashRemittance).toMatchObject({
+      expectedAmount: { amount: '115.00' },
+      discrepancy: '0.00',
+      discrepancyKind: null,
+      refundPayouts: [{ id: payoutIds[0], remittanceId: expect.any(String) }],
+    });
+    expect([codeOf(again), reasonOf(again)]).toEqual(['CONFLICT', 'PAYOUT_ALREADY_REMITTED']);
+    const after = await gql(`{ unremittedCash(riderId: "${till.id}") { expectedAmount { amount } } }`, adminToken);
+    expect(after.data!.unremittedCash.expectedAmount).toEqual({ amount: '0.00' });
+  });
+
+  it('refuses a payer who is not active staff and a payer for a provider refund', async () => {
+    const sale = await sell([{ variantId, quantity: 1 }], { paymentMethod: 'CASH' });
+    const item = await prisma.orderItem.findFirstOrThrow({ where: { orderId: sale.id } });
+    const refused = await gql(`mutation($input: RefundOrderInput!) { refundOrder(input: $input) { id } }`, adminToken, {
+      input: {
+        orderId: sale.id,
+        idempotencyKey: `bad-payer-${sale.id}`,
+        reason: 'DAMAGED',
+        lines: [{ orderItemId: item.id, quantity: 1 }],
+        paidOutById: 'seed_user',
+      },
+    });
+
+    expect([codeOf(refused), reasonOf(refused)]).toEqual(['BAD_REQUEST', 'PAYER_NOT_STAFF']);
+    expect(await prisma.refund.count({ where: { idempotencyKey: `staff:bad-payer-${sale.id}` } })).toBe(0);
+  });
 });

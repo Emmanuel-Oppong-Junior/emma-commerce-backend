@@ -49,8 +49,8 @@ export class RefundsResolver {
       'Refund a paid order outside the returns flow: line units, the delivery fee and/or a free amount, with a ' +
       'reason. Money only (nothing is restocked). Online payments are sent to Paystack at once and come back SENDING ' +
       'until Paystack reports the refund processed (then PROCESSED: the payment, return and points follow and the ' +
-      'customer is told) or failed (FAILED); cash-on-delivery payments are recorded as cash handed back ' +
-      '(PROCESSED). CONFLICT when it would refund more than is left ' +
+      'customer is told) or failed (FAILED); cash-on-delivery and counter payments are recorded as cash handed back ' +
+      '(PROCESSED) by paidOutById (default you), off their unremitted cash. CONFLICT when it would refund more than is left ' +
       '(units of a line, the delivery fee twice, or above what the payment captured). Admin only',
   })
   refundOrder(@ActiveUser('id') adminUserId: string, @Args('input') input: RefundOrderInput) {
@@ -63,6 +63,7 @@ export class RefundsResolver {
         amount: input.amount ?? null,
         reason: input.reason,
         note: input.note,
+        paidOutById: input.paidOutById,
       },
       adminUserId,
     );

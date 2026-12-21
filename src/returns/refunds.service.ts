@@ -34,6 +34,8 @@ export interface RefundOrderParams {
   amount: Prisma.Decimal | null;
   reason: RefundReason;
   note?: string | null;
+  /** CASH refunds: who hands the cash back (default the caller). */
+  paidOutById?: string;
 }
 import { DisputesService } from '../payment/disputes/disputes.service';
 
@@ -131,6 +133,7 @@ export class RefundsService {
         reason: params.reason,
         note,
         createdById: adminUserId,
+        paidOutById: params.paidOutById,
         parts: { lines: params.lines, shipping: params.shipping, amount: params.amount },
       },
       (tx, ledger, plan, method) => this.assertNewRefund(tx, ledger, plan.amount, method),
@@ -151,6 +154,7 @@ export class RefundsService {
               shippingAmount: String(opened.shippingAmount),
               currency: opened.currency,
               lines: params.lines.map((line) => ({ orderItemId: line.orderItemId, quantity: line.quantity })),
+              ...(opened.method === RefundMethod.CASH && { paidOutById: params.paidOutById ?? adminUserId }),
             },
           },
           tx,
@@ -207,7 +211,7 @@ export class RefundsService {
    */
   async refundReturnLines(
     returnRequest: ReturnRequest,
-    params: { shipping: boolean; note: string | null },
+    params: { shipping: boolean; note: string | null; paidOutById?: string },
     adminUserId: string,
   ): Promise<Refund> {
     if (returnRequest.status === ReturnStatus.REFUND_PENDING) {
@@ -218,7 +222,13 @@ export class RefundsService {
       return (await this.send(existing.id, adminUserId)).refund;
     }
     const refund = await this.refundRepository.openForReturnLines(
-      { returnRequestId: returnRequest.id, shipping: params.shipping, actorId: adminUserId, note: params.note },
+      {
+        returnRequestId: returnRequest.id,
+        shipping: params.shipping,
+        actorId: adminUserId,
+        note: params.note,
+        paidOutById: params.paidOutById,
+      },
       (tx, ledger, plan, method) => this.assertNewRefund(tx, ledger, plan.amount, method),
       async (tx, opened, request) => {
         const cash = opened.method === RefundMethod.CASH;
@@ -256,6 +266,7 @@ export class RefundsService {
               amount: String(opened.amount),
               shippingAmount: String(opened.shippingAmount),
               currency: opened.currency,
+              ...(cash && { paidOutById: params.paidOutById ?? adminUserId }),
             },
           },
           tx,

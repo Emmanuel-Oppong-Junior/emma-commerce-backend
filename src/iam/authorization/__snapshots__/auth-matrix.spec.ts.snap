@@ -400,6 +400,7 @@ Query topCategories                      permission: report.view
 Query topProducts                        permission: report.view
 Query unansweredProductQuestions         permission: review.moderate
 Query unreadNotificationCount            authenticated
+Query unremittedCash                     permission: cod.cash.manage
 Query unremittedCashCollections          permission: cod.cash.manage
 Query userAddresses                      authenticated
 Query userByEmail                        permission: user.view

@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { CashCollection, CashRemittance, Prisma } from '../../generated/prisma/client';
+import { CashCollection, CashRefundPayout, CashRemittance, Prisma } from '../../generated/prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { RiderCashRow } from './cash-report';
 import { RemittingRiderFacts } from './cash-remittance';
@@ -7,7 +7,15 @@ import { RemittingRiderFacts } from './cash-remittance';
 type Tx = Prisma.TransactionClient;
 
 export type CollectionRecord = CashCollection & { orderNumber: number };
-export type RemittanceRecord = CashRemittance & { collections: CollectionRecord[] };
+export type PayoutRecord = CashRefundPayout & { orderId: string; orderNumber: number };
+export type RemittanceRecord = CashRemittance & { collections: CollectionRecord[]; refundPayouts: PayoutRecord[] };
+
+export interface LockedPayout {
+  id: string;
+  paidOutById: string;
+  remittanceId: string | null;
+  amount: Prisma.Decimal;
+}
 
 export interface LockedCollection {
   id: string;
@@ -36,6 +44,37 @@ export interface UncollectedDeliveryRow {
 
 const WITH_ORDER_NUMBER = { order: { select: { orderNumber: true } } } as const;
 const UNCOLLECTED_DELIVERIES_LISTED = 100;
+const WITH_PAYOUT_ORDER = {
+  refund: {
+    select: { attempt: { select: { intent: { select: { order: { select: { id: true, orderNumber: true } } } } } } },
+  },
+} as const;
+const REMITTANCE_INCLUDE = {
+  collections: { include: WITH_ORDER_NUMBER, orderBy: { collectedAt: 'asc' } },
+  refundPayouts: { include: WITH_PAYOUT_ORDER, orderBy: [{ paidOutAt: 'asc' }, { id: 'asc' }] },
+} satisfies Prisma.CashRemittanceInclude;
+
+type PayoutWithOrder = CashRefundPayout & {
+  refund: { attempt: { intent: { order: { id: string; orderNumber: number } } } };
+};
+
+function toPayoutRecord({ refund, ...payout }: PayoutWithOrder): PayoutRecord {
+  const { order } = refund.attempt.intent;
+  return { ...payout, orderId: order.id, orderNumber: order.orderNumber };
+}
+
+function toRemittanceRecord(
+  remittance: CashRemittance & {
+    collections: (CashCollection & { order: { orderNumber: number } })[];
+    refundPayouts: PayoutWithOrder[];
+  },
+): RemittanceRecord {
+  return {
+    ...remittance,
+    collections: remittance.collections.map(toCollectionRecord),
+    refundPayouts: remittance.refundPayouts.map(toPayoutRecord),
+  };
+}
 
 function toCollectionRecord({
   order,
@@ -90,6 +129,26 @@ export class CashRepository {
       FOR UPDATE`;
   }
 
+  /** Row-locks the refund payouts (in id order, after the collections) and reads them. */
+  lockPayouts(tx: Tx, ids: string[]): Promise<LockedPayout[]> {
+    if (ids.length === 0) return Promise.resolve([]);
+    return tx.$queryRaw<LockedPayout[]>`
+      SELECT id, "paidOutById", "remittanceId", amount FROM "CashRefundPayout"
+      WHERE id IN (${Prisma.join(ids)})
+      ORDER BY id
+      FOR UPDATE`;
+  }
+
+  /** Links the payouts to the remittance only while they are still this person's and not netted elsewhere. */
+  async linkPayouts(tx: Tx, remittanceId: string, riderId: string, ids: string[]): Promise<number> {
+    if (ids.length === 0) return 0;
+    const { count } = await tx.cashRefundPayout.updateMany({
+      where: { id: { in: ids }, paidOutById: riderId, remittanceId: null },
+      data: { remittanceId },
+    });
+    return count;
+  }
+
   createRemittance(tx: Tx, data: NewRemittance): Promise<CashRemittance> {
     return tx.cashRemittance.create({ data });
   }
@@ -105,24 +164,19 @@ export class CashRepository {
   }
 
   async findRemittance(tx: Tx, id: string): Promise<RemittanceRecord> {
-    const remittance = await tx.cashRemittance.findUniqueOrThrow({
-      where: { id },
-      include: { collections: { include: WITH_ORDER_NUMBER, orderBy: { collectedAt: 'asc' } } },
-    });
-    return { ...remittance, collections: remittance.collections.map(toCollectionRecord) };
+    return toRemittanceRecord(
+      await tx.cashRemittance.findUniqueOrThrow({ where: { id }, include: REMITTANCE_INCLUDE }),
+    );
   }
 
   async findRemittances(riderId: string | undefined, take: number): Promise<RemittanceRecord[]> {
     const remittances = await this.prisma.cashRemittance.findMany({
       where: { ...(riderId && { riderId }) },
-      include: { collections: { include: WITH_ORDER_NUMBER, orderBy: { collectedAt: 'asc' } } },
+      include: REMITTANCE_INCLUDE,
       orderBy: [{ receivedAt: 'desc' }, { id: 'desc' }],
       take,
     });
-    return remittances.map((remittance) => ({
-      ...remittance,
-      collections: remittance.collections.map(toCollectionRecord),
-    }));
+    return remittances.map(toRemittanceRecord);
   }
 
   async findUnremittedCollections(riderId: string): Promise<CollectionRecord[]> {
@@ -134,10 +188,23 @@ export class CashRepository {
     return collections.map(toCollectionRecord);
   }
 
-  /** Per rider: collections taken in [from, to) (and how many are still unremitted), remittances received in it. */
+  async findUnremittedPayouts(riderId: string): Promise<PayoutRecord[]> {
+    const payouts = await this.prisma.cashRefundPayout.findMany({
+      where: { paidOutById: riderId, remittanceId: null },
+      include: WITH_PAYOUT_ORDER,
+      orderBy: [{ paidOutAt: 'asc' }, { id: 'asc' }],
+    });
+    return payouts.map(toPayoutRecord);
+  }
+
+  /**
+   * Per rider: collections taken in [from, to) (and how many are still unremitted), cash refunds paid out in it (the
+   * unremitted ones come off the outstanding total), remittances received in it.
+   */
   findRiderCashRows(from: Date, to: Date, riderId?: string): Promise<RiderCashRow[]> {
     const collectionRider = riderId ? Prisma.sql`AND cc."riderId" = ${riderId}` : Prisma.empty;
     const remittanceRider = riderId ? Prisma.sql`AND r."riderId" = ${riderId}` : Prisma.empty;
+    const payoutRider = riderId ? Prisma.sql`AND p."paidOutById" = ${riderId}` : Prisma.empty;
     return this.prisma.$queryRaw<RiderCashRow[]>`
       WITH collected AS (
         SELECT cc."riderId",
@@ -148,6 +215,15 @@ export class CashRepository {
         FROM "CashCollection" cc
         WHERE cc."riderId" IS NOT NULL AND cc."collectedAt" >= ${from} AND cc."collectedAt" < ${to} ${collectionRider}
         GROUP BY cc."riderId"
+      ),
+      paid_out AS (
+        SELECT p."paidOutById" AS "riderId",
+          count(*)::int AS "paidOutCount",
+          sum(p.amount) AS "paidOutTotal",
+          COALESCE(sum(p.amount) FILTER (WHERE p."remittanceId" IS NULL), 0) AS "outstandingPaidOut"
+        FROM "CashRefundPayout" p
+        WHERE p."paidOutAt" >= ${from} AND p."paidOutAt" < ${to} ${payoutRider}
+        GROUP BY p."paidOutById"
       ),
       remitted AS (
         SELECT r."riderId",
@@ -164,7 +240,9 @@ export class CashRepository {
         COALESCE(c."collectionsCount", 0) AS "collectionsCount",
         COALESCE(c."collectedTotal", 0) AS "collectedTotal",
         COALESCE(c."outstandingCount", 0) AS "outstandingCount",
-        COALESCE(c."outstandingTotal", 0) AS "outstandingTotal",
+        COALESCE(c."outstandingTotal", 0) - COALESCE(p."outstandingPaidOut", 0) AS "outstandingTotal",
+        COALESCE(p."paidOutCount", 0) AS "paidOutCount",
+        COALESCE(p."paidOutTotal", 0) AS "paidOutTotal",
         COALESCE(m."remittancesCount", 0) AS "remittancesCount",
         COALESCE(m."remittedTotal", 0) AS "remittedTotal",
         COALESCE(m."discrepancyCount", 0) AS "discrepancyCount",
@@ -172,7 +250,8 @@ export class CashRepository {
         COALESCE(m."overTotal", 0) AS "overTotal"
       FROM collected c
       FULL OUTER JOIN remitted m ON m."riderId" = c."riderId"
-      JOIN "User" u ON u.id = COALESCE(c."riderId", m."riderId")`;
+      FULL OUTER JOIN paid_out p ON p."riderId" = COALESCE(c."riderId", m."riderId")
+      JOIN "User" u ON u.id = COALESCE(c."riderId", m."riderId", p."riderId")`;
   }
 
   async findUncollectedDeliveries(

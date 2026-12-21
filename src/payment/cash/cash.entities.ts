@@ -60,6 +60,60 @@ export class CashCollectionEntity {
   remittanceId: string | null;
 }
 
+@ObjectType({
+  description:
+    'Cash a staff member handed back for a CASH refund (P11-P.2); it comes off what they owe the store until a ' +
+    'remittance nets it',
+})
+export class CashRefundPayoutEntity {
+  @Field(() => ID)
+  id: string;
+
+  @Field(() => ID)
+  refundId: string;
+
+  @Field(() => ID)
+  orderId: string;
+
+  @Field(() => Int)
+  orderNumber: number;
+
+  @Field(() => ID, { description: 'The staff member who paid the cash out' })
+  paidOutById: string;
+
+  @Field(() => MoneyObject)
+  amount: Decimal;
+
+  @Field()
+  currency: string;
+
+  @Field(() => GraphQLISODateTime)
+  paidOutAt: Date;
+
+  @Field(() => ID, { nullable: true, description: 'The remittance that netted it; null while outstanding' })
+  remittanceId: string | null;
+}
+
+@ObjectType({ description: 'What a staff member has not handed in yet: cash collected less cash refunds paid out' })
+export class UnremittedCash {
+  @Field(() => [CashCollectionEntity], { description: 'Oldest first' })
+  collections: CashCollectionEntity[];
+
+  @Field(() => [CashRefundPayoutEntity], { description: 'Oldest first' })
+  refundPayouts: CashRefundPayoutEntity[];
+
+  @Field(() => MoneyObject)
+  collectedTotal: Decimal;
+
+  @Field(() => MoneyObject)
+  paidOutTotal: Decimal;
+
+  @Field(() => MoneyObject, {
+    description: 'collectedTotal - paidOutTotal: what remitting all of it should bring (negative: the store owes them)',
+  })
+  expectedAmount: Decimal;
+}
+
 @ObjectType({ description: 'Cash a rider handed to the store; immutable (a correction is a new remittance)' })
 export class CashRemittanceEntity {
   @Field(() => ID)
@@ -74,7 +128,9 @@ export class CashRemittanceEntity {
   @Field(() => MoneyObject, { description: 'The cash handed in' })
   amount: Decimal;
 
-  @Field(() => MoneyObject, { description: 'What the covered collections add up to' })
+  @Field(() => MoneyObject, {
+    description: 'What the covered collections add up to, less the cash refunds paid out it covers',
+  })
   expectedAmount: Decimal;
 
   @Field(() => String, {
@@ -100,6 +156,9 @@ export class CashRemittanceEntity {
 
   @Field(() => [CashCollectionEntity], { description: 'The collections it covers (none for an adjusting entry)' })
   collections: CashCollectionEntity[];
+
+  @Field(() => [CashRefundPayoutEntity], { description: 'The cash refunds paid out it nets (P11-P.2)' })
+  refundPayouts: CashRefundPayoutEntity[];
 }
 
 @InputType()
@@ -121,6 +180,18 @@ export class RecordCashRemittanceInput {
   @IsString({ each: true })
   @IsNotEmpty({ each: true })
   collectionIds: string[];
+
+  @Field(() => [ID], {
+    defaultValue: [],
+    description:
+      `The person's unremitted cash refund payouts this remittance nets (at most ${MAX_COLLECTIONS_PER_REMITTANCE}): ` +
+      'they lower the expected amount; their total may not exceed the collections covered (PAYOUTS_EXCEED_COLLECTIONS)',
+  })
+  @IsArray()
+  @ArrayMaxSize(MAX_COLLECTIONS_PER_REMITTANCE)
+  @IsString({ each: true })
+  @IsNotEmpty({ each: true })
+  refundPayoutIds: string[] = [];
 
   @Field(() => GraphQLISODateTime, { nullable: true, description: 'When the cash was received (default now)' })
   @IsOptional()
@@ -193,8 +264,17 @@ export class CodRiderCashSummary {
   @Field(() => Int, { description: 'Collections taken in the range and not remitted yet' })
   outstandingCount: number;
 
-  @Field(() => MoneyObject)
+  @Field(() => MoneyObject, {
+    description:
+      'Unremitted collections less unremitted cash refunds paid out, both in the range: cash still to hand in',
+  })
   outstandingTotal: Decimal;
+
+  @Field(() => Int, { description: 'Cash refunds paid out in the range (P11-P.2)' })
+  paidOutCount: number;
+
+  @Field(() => MoneyObject)
+  paidOutTotal: Decimal;
 
   @Field(() => Int, { description: 'Remittances received in the range' })
   remittancesCount: number;
@@ -228,6 +308,12 @@ export class CodCashTotals {
 
   @Field(() => MoneyObject)
   outstandingTotal: Decimal;
+
+  @Field(() => Int)
+  paidOutCount: number;
+
+  @Field(() => MoneyObject)
+  paidOutTotal: Decimal;
 
   @Field(() => Int)
   remittancesCount: number;

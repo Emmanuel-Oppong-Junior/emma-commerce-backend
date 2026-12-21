@@ -26,6 +26,10 @@ import { planRefund, RefundableOrder, RefundPlan, RefundRequestParts } from './r
 import { OrderTaxSnapshot, refundTax } from './refund-tax';
 import { transitionReturn } from './return-transition';
 import { returnRefundParts } from './return-rules';
+import { assertCashPayer } from '../payment/cash/cash-remittance';
+
+/** `extensions.reason` when paidOutById is given for a refund that goes back through the payment provider. */
+export const PAYOUT_FOR_CASH_REFUNDS_ONLY = 'PAYOUT_FOR_CASH_REFUNDS_ONLY';
 
 type Tx = Prisma.TransactionClient;
 
@@ -63,6 +67,8 @@ export interface StaffRefundRequest {
   reason: RefundReason;
   note: string | null;
   createdById: string;
+  /** CASH refunds: who hands the cash back (default createdById). */
+  paidOutById?: string;
   parts: RefundRequestParts;
 }
 
@@ -82,6 +88,15 @@ export type RefundWithOrderLines = Refund & {
 const REFUND_ORDER_LINES = {
   lines: { include: { orderItem: { select: { productName: true } } }, orderBy: { id: 'asc' } },
 } as const satisfies Prisma.RefundInclude;
+
+function assertPayoutFits(method: RefundMethod, paidOutById: string | undefined): void {
+  if (paidOutById !== undefined && method !== RefundMethod.CASH) {
+    throw badRequest(
+      PAYOUT_FOR_CASH_REFUNDS_ONLY,
+      'paidOutById is only for refunds handed back in cash; this payment is refunded through its provider',
+    );
+  }
+}
 
 @Injectable()
 export class RefundRepository {
@@ -153,6 +168,7 @@ export class RefundRepository {
 
       const plan = planRefund(await this.refundableOrder(tx, request.orderId, ledger), request.parts);
       const method = refundMethodFor(ledger.attempt.provider);
+      assertPayoutFits(method, request.paidOutById);
       await check(tx, ledger, plan, method);
       const refund = await tx.refund.create({
         data: {
@@ -170,9 +186,33 @@ export class RefundRepository {
           lines: { create: plan.lines },
         },
       });
+      await this.recordCashPayout(tx, refund, request.paidOutById ?? request.createdById);
       if (method === RefundMethod.CASH) await this.followProcessed(tx, refund);
       await onOpened(tx, refund);
       return { refund, replayed: false };
+    });
+  }
+
+  /**
+   * A CASH refund (P11-P.2) is cash the payer hands back from what they hold for the store: recorded as their
+   * CashRefundPayout, which comes off their unremitted cash until a remittance nets it. The payer must be an active
+   * staff member (BAD_REQUEST PAYER_NOT_STAFF). Nothing for a provider refund.
+   */
+  private async recordCashPayout(tx: Tx, refund: Refund, payerId: string): Promise<void> {
+    if (refund.method !== RefundMethod.CASH) return;
+    const payer = await tx.user.findUnique({
+      where: { id: payerId },
+      select: { isActive: true, storeMemberships: { select: { id: true }, take: 1 } },
+    });
+    assertCashPayer(payer && { isActive: payer.isActive, isStaff: payer.storeMemberships.length > 0 }, payerId);
+    await tx.cashRefundPayout.create({
+      data: {
+        refundId: refund.id,
+        paidOutById: payerId,
+        amount: refund.amount,
+        currency: refund.currency,
+        paidOutAt: refund.createdAt,
+      },
     });
   }
 
@@ -223,7 +263,7 @@ export class RefundRepository {
    * payment's refunds and the plan and throws to refuse.
    */
   async openForReturnLines(
-    request: { returnRequestId: string; shipping: boolean; actorId: string; note: string | null },
+    request: { returnRequestId: string; shipping: boolean; actorId: string; note: string | null; paidOutById?: string },
     check: (tx: Tx, ledger: RefundLedger, plan: RefundPlan, method: RefundMethod) => Promise<void>,
     onOpened: (tx: Tx, refund: Refund, returnRequest: ReturnRequest) => Promise<void>,
   ): Promise<Refund> {
@@ -241,6 +281,7 @@ export class RefundRepository {
         throw badRequest('NO_CAPTURED_PAYMENT', `Order "${returnRequest.orderId}" has no captured payment to refund`);
       }
       const method = refundMethodFor(payment.provider);
+      assertPayoutFits(method, request.paidOutById);
       const left = await transitionReturn(
         tx,
         returnRequest.id,
@@ -276,6 +317,7 @@ export class RefundRepository {
           lines: { create: plan.lines },
         },
       });
+      await this.recordCashPayout(tx, refund, request.paidOutById ?? request.actorId);
       if (method === RefundMethod.CASH) await this.followProcessed(tx, refund);
       await onOpened(tx, refund, returnRequest);
       return refund;
