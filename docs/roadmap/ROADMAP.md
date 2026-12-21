@@ -33,8 +33,8 @@ Legend: `- [x]` done (commit in brackets) · `- [ ] 🔄` in progress · `- [ ]`
 | 8 — Admin, analytics & content | 4 / 4 | ✅ complete |
 | 9 — Scale & hardening | 3 / 5 | ✅ done except T, M (parked on their triggers) |
 | 10 — UAT fixes | 33 / 33 | ✅ complete (2026-12-18) |
-| 11 — UAT round 2 fixes | 0 / 24 | 🔄 in progress (wave 1 started 2026-12-19) |
-| **All** | **162 / 211** | |
+| 11 — UAT round 2 fixes | 6 / 24 | 🔄 in progress (wave 1 done 2026-12-21) |
+| **All** | **168 / 211** | |
 
 ---
 
@@ -600,9 +600,9 @@ A first real client can go live when **Phase 0 + Phase 1 + the 🟥 parts of Pha
 
 ### P11-P — Payments & cash
 > Lane: `src/payment/` (incl. `cash/`, `settings/`), `src/order/counter-sale/` (P.1) · 🟥
-- [ ] 🔄 **P11-P.1** Wave 1 · S · A walk-in sale takes an idempotency key (a double submit returns the first sale); a MoMo reference is normalised (trimmed, upper case) before the uniqueness check and stored so (UAT-090 S2, UAT-091 S2)
-- [ ] 🔄 **P11-P.2** Wave 1 · M · **Decision D2** · Cash refunded from a till comes off it: the refund names who paid it out, their unremitted amount and `codCashReport` net it, and a remittance's expected amount follows (UAT-093 S2)
-- [ ] 🔄 **P11-P.3** Wave 1 · S · A guest without an email can pay online (a placeholder address Paystack accepts, or the email asked at online guest checkout); a provider rejection at initialize is a reasoned refusal, not a masked 502 (UAT-114 S2)
+- [x] **P11-P.1** Wave 1 · S · A walk-in sale takes an idempotency key (a double submit returns the first sale); a MoMo reference is normalised (trimmed, upper case) before the uniqueness check and stored so (UAT-090 S2, UAT-091 S2) (4c95bce)
+- [x] **P11-P.2** Wave 1 · M · **Decision D2** · Cash refunded from a till comes off it: the refund names who paid it out, their unremitted amount and `codCashReport` net it, and a remittance's expected amount follows (UAT-093 S2) (9fd54d8)
+- [x] **P11-P.3** Wave 1 · S · A guest without an email can pay online (a placeholder address Paystack accepts, or the email asked at online guest checkout); a provider rejection at initialize is a reasoned refusal, not a masked 502 (UAT-114 S2) (e2750b5, 42433c6)
 - [ ] **P11-P.4** Wave 2 · S · A payment that lands after cancellation is explained to the customer (message now and when the refund is sent) and the order shows the payment taken and awaiting refund, not CANCELLED (UAT-135)
 - [ ] **P11-P.5** Wave 2 · S · Paystack keys tried against Paystack when saved (refused with a reason when rejected); the callback must be https in production (UAT-119)
 - [ ] **P11-P.6** Wave 4 · S · `Payment.paymentMethod` an enum with consistent values (seed included) `[breaking-api]`; `orderPayments` of an unknown order is `NOT_FOUND` (UAT-087, UAT-088)
@@ -621,8 +621,8 @@ A first real client can go live when **Phase 0 + Phase 1 + the 🟥 parts of Pha
 
 ### P11-S — Security & access
 > Lane: `src/iam/` (authentication, MFA, roles), `src/loyalty/` settings (S.4) · 🟥
-- [ ] 🔄 **P11-S.1** Wave 1 · M · **Decision D1** · A stranger cannot lock someone out of sign-in at will (revisits the wave 1 lockout default); the account holder is told when their password or second factor is locked (UAT-130, UAT-131)
-- [ ] 🔄 **P11-S.2** Wave 1 · S · A refresh token revoked by sign-out is refused without ending the account's other sessions (only a rotated token is theft); a refresh that stalls on the database is a retryable `SERVICE_UNAVAILABLE` (UAT-127, UAT-132)
+- [x] **P11-S.1** Wave 1 · M · **Decision D1** · A stranger cannot lock someone out of sign-in at will (revisits the wave 1 lockout default); the account holder is told when their password or second factor is locked (UAT-130, UAT-131) (64b99ac)
+- [x] **P11-S.2** Wave 1 · S · A refresh token revoked by sign-out is refused without ending the account's other sessions (only a rotated token is theft); a refresh that stalls on the database is a retryable `SERVICE_UNAVAILABLE` (UAT-127, UAT-132) (64b99ac)
 - [ ] **P11-S.3** Wave 3 · M · The Owner resets a staff member's two-factor (step-up, audited, re-enrol at next sign-in); a user regenerates their own recovery codes (UAT-118)
 - [ ] **P11-S.4** Wave 3 · S · **Decision D3** · Who may do what: loyalty rates, Owner-only permissions in custom roles (MFA required), unique role names, the Inventory clerk's share of products, returns and stock-take variances (UAT-117, UAT-123, UAT-122, UAT-104, UAT-105, UAT-111)
 
@@ -644,7 +644,7 @@ A first real client can go live when **Phase 0 + Phase 1 + the 🟥 parts of Pha
 
 ### P11-T — Testability & seed
 > Lane: `prisma/seeders/`, `src/commons/` Cloudinary config, `.env.example` · 🟧
-- [ ] 🔄 **P11-T.1** Wave 1 · S · Demo customers get a default address; locally, Cloudinary values that cannot work fall back to the upload stub (or fail at startup with a clear message), so uploads can be tested (UAT-086, UAT-103)
+- [x] **P11-T.1** Wave 1 · S · Demo customers get a default address; locally, Cloudinary values that cannot work fall back to the upload stub (or fail at startup with a clear message), so uploads can be tested (UAT-086, UAT-103) (5d1e151)
 
 ---
 
