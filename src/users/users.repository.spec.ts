@@ -359,23 +359,33 @@ describe('UsersRepository', () => {
       it('revokes the presented token only if it is still live, then stores the replacement', async () => {
         runTransactionInline();
         mockPrismaRefreshToken.updateMany.mockResolvedValue({ count: 1 });
+        mockPrismaUser.update.mockResolvedValue(mockUser);
 
         const outcome = await repository.rotateRefreshToken('old-hash', 'user1', 'new-hash', expiresAt);
 
         expect(outcome).toBe('rotated');
         expect(mockPrismaRefreshToken.updateMany).toHaveBeenCalledWith({
           where: { tokenHash: 'old-hash', userId: 'user1', revoked: false, expiresAt: { gt: expect.any(Date) } },
-          data: { revoked: true },
+          data: { revoked: true, rotatedAt: expect.any(Date) },
         });
         expect(mockPrismaRefreshToken.create).toHaveBeenCalledWith({
           data: { userId: 'user1', tokenHash: 'new-hash', expiresAt },
         });
+        expect(mockPrismaUser.update).toHaveBeenCalledWith({
+          where: { id: 'user1' },
+          data: { lastLoginAt: expect.any(Date) },
+        });
       });
 
-      it("revokes all of the user's tokens and stores nothing when a revoked token is presented", async () => {
+      it("revokes all of the user's tokens and stores nothing when a rotated token is presented", async () => {
         runTransactionInline();
         mockPrismaRefreshToken.updateMany.mockResolvedValue({ count: 0 });
-        mockPrismaRefreshToken.findUnique.mockResolvedValue({ tokenHash: 'old-hash', userId: 'user1', revoked: true });
+        mockPrismaRefreshToken.findUnique.mockResolvedValue({
+          tokenHash: 'old-hash',
+          userId: 'user1',
+          revoked: true,
+          rotatedAt: new Date(),
+        });
 
         const outcome = await repository.rotateRefreshToken('old-hash', 'user1', 'new-hash', expiresAt);
 
@@ -387,10 +397,15 @@ describe('UsersRepository', () => {
         expect(mockPrismaRefreshToken.create).not.toHaveBeenCalled();
       });
 
-      it('treats a revoked token as reuse even while its replacement is seconds old (UAT-072)', async () => {
+      it('treats a rotated token as reuse even while its replacement is seconds old (UAT-072)', async () => {
         runTransactionInline();
         mockPrismaRefreshToken.updateMany.mockResolvedValue({ count: 0 });
-        mockPrismaRefreshToken.findUnique.mockResolvedValue({ tokenHash: 'old-hash', userId: 'user1', revoked: true });
+        mockPrismaRefreshToken.findUnique.mockResolvedValue({
+          tokenHash: 'old-hash',
+          userId: 'user1',
+          revoked: true,
+          rotatedAt: new Date(),
+        });
         mockPrismaRefreshToken.count.mockResolvedValue(1);
 
         const outcome = await repository.rotateRefreshToken('old-hash', 'user1', 'new-hash', expiresAt);
@@ -400,6 +415,23 @@ describe('UsersRepository', () => {
           where: { userId: 'user1', revoked: false },
           data: { revoked: true },
         });
+        expect(mockPrismaRefreshToken.create).not.toHaveBeenCalled();
+      });
+
+      it('reports a token revoked otherwise (sign-out) as revoked without revoking anything else (UAT-127)', async () => {
+        runTransactionInline();
+        mockPrismaRefreshToken.updateMany.mockResolvedValue({ count: 0 });
+        mockPrismaRefreshToken.findUnique.mockResolvedValue({
+          tokenHash: 'old-hash',
+          userId: 'user1',
+          revoked: true,
+          rotatedAt: null,
+        });
+
+        const outcome = await repository.rotateRefreshToken('old-hash', 'user1', 'new-hash', expiresAt);
+
+        expect(outcome).toBe('revoked');
+        expect(mockPrismaRefreshToken.updateMany).toHaveBeenCalledTimes(1);
         expect(mockPrismaRefreshToken.create).not.toHaveBeenCalled();
       });
 

@@ -68,9 +68,9 @@ describe('AuthenticationResolver', () => {
 
       mockAuthService.signIn.mockResolvedValue(authResult);
 
-      const result = await resolver.signIn(input);
+      const result = await resolver.signIn(input, { ip: '203.0.113.7' } as never);
 
-      expect(authService.signIn).toHaveBeenCalledWith(input);
+      expect(authService.signIn).toHaveBeenCalledWith(input, '203.0.113.7');
       expect(result).toEqual(authResult);
     });
   });

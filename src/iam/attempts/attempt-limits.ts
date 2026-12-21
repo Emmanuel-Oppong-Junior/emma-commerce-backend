@@ -9,7 +9,10 @@ export interface AttemptLimit {
   cooldownMs: number;
 }
 
-/** Passwords per email (known or not, so a lockout reveals nothing about which emails have accounts). */
+/**
+ * Passwords per email and client address (D1), known email or not (so a lockout reveals nothing about which emails have
+ * accounts): a stranger's network is blocked, not the account.
+ */
 export const SIGN_IN_ATTEMPTS: AttemptLimit = { name: 'sign-in', maxAttempts: 5, cooldownMs: 15 * 60 * 1000 };
 
 /** Second-factor codes (TOTP or recovery) per account, across sign-in completion and step-up. */
@@ -28,7 +31,7 @@ export const MFA_CHALLENGE_ATTEMPTS: AttemptLimit = {
 
 export const TOO_MANY_ATTEMPTS = 'TOO_MANY_ATTEMPTS';
 
-export type AttemptOutcome = { allowed: true } | { allowed: false; retryAfterSeconds: number };
+export type AttemptOutcome = { allowed: true; attemptsLeft: number } | { allowed: false; retryAfterSeconds: number };
 
 /** The counter key: the subject (an email, a user or challenge id) only as a hash, never in clear in Redis. */
 export function attemptKey(limit: AttemptLimit, subject: string): string {
@@ -37,7 +40,7 @@ export function attemptKey(limit: AttemptLimit, subject: string): string {
 
 /** This attempt is the `count`th within the window; the counter expires in `ttlMs`. */
 export function attemptOutcome(limit: AttemptLimit, count: number, ttlMs: number): AttemptOutcome {
-  if (count <= limit.maxAttempts) return { allowed: true };
+  if (count <= limit.maxAttempts) return { allowed: true, attemptsLeft: limit.maxAttempts - count };
   return { allowed: false, retryAfterSeconds: Math.max(1, Math.ceil(ttlMs / 1000)) };
 }
 

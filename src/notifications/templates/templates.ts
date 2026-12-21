@@ -37,7 +37,14 @@ export interface OrderReceiptLine {
   lineTotal: string;
 }
 
-export type SecurityChange = 'PASSWORD_CHANGED' | 'PASSWORD_RESET' | 'MFA_ENABLED' | 'EMAIL_CHANGED' | 'ACCOUNT_CLOSED';
+export type SecurityChange =
+  | 'PASSWORD_CHANGED'
+  | 'PASSWORD_RESET'
+  | 'MFA_ENABLED'
+  | 'EMAIL_CHANGED'
+  | 'ACCOUNT_CLOSED'
+  | 'SIGN_IN_LOCKED'
+  | 'SECOND_FACTOR_LOCKED';
 
 /** The return statuses the customer is told about (a refund is told by refund.processed). */
 export type ReturnDecision = 'APPROVED' | 'REJECTED' | 'RECEIVED' | 'EXCHANGED';
@@ -360,6 +367,14 @@ const SECURITY_CHANGES: Record<SecurityChange, { subject: string; what: string }
     subject: 'Your account was closed',
     what: 'Your account was closed and your personal details were removed. We keep your orders and payments for our tax records.',
   },
+  SIGN_IN_LOCKED: {
+    subject: 'Wrong passwords were tried on your account',
+    what: 'Several wrong passwords were entered for your account, so sign-in attempts from where they came from are paused for a while. You can still sign in from where you usually do.',
+  },
+  SECOND_FACTOR_LOCKED: {
+    subject: 'Wrong two-factor codes were tried on your account',
+    what: 'Several wrong two-factor codes were entered for your account, so two-factor codes are refused for an hour. Whoever entered them had your password.',
+  },
 };
 
 function securityEmail({ change, maskedNewEmail }: TemplateData['account.security_changed']): EmailContent {
@@ -369,7 +384,9 @@ function securityEmail({ change, maskedNewEmail }: TemplateData['account.securit
   const warning =
     change === 'ACCOUNT_CLOSED'
       ? 'If this was not you, contact us at once.'
-      : 'If this was not you, reset your password now and contact us.';
+      : change === 'SIGN_IN_LOCKED'
+        ? 'If this was not you, nothing has changed on your account; if your password is weak or used elsewhere, reset it now.'
+        : 'If this was not you, reset your password now and contact us.';
   return plainEmail(`${BRAND}: ${subject.toLowerCase()}`, subject, [
     statement,
     ...(signedOut ? [signedOut] : []),
@@ -752,7 +769,7 @@ const NOTIFICATION_TEMPLATES: { [K in TemplateKey]: TemplateDefinition<TemplateD
     },
   },
   'account.security_changed': {
-    version: 2,
+    version: 3,
     category: NotificationCategory.TRANSACTIONAL,
     locales: { en: { email: securityEmail } },
   },

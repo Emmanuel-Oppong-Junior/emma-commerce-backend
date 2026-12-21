@@ -7,6 +7,7 @@ import { invalidMfaCode } from '../authorization/policy-errors';
 import { MfaRepository } from './mfa.repository';
 import { NotificationsService } from '../../notifications/notifications.service';
 import { AttemptCounter } from '../attempts/attempt-counter';
+import { LockoutNotices } from '../attempts/lockout-notices';
 import { SECOND_FACTOR_ATTEMPTS, tooManyAttempts } from '../attempts/attempt-limits';
 import { StepUpStore, STEP_UP_WINDOW_MS } from './step-up.store';
 import { base32Decode, base32Encode, matchTotp, otpauthUri } from './totp';
@@ -35,6 +36,7 @@ export class MfaService {
     private readonly auditService: AuditService,
     private readonly attempts: AttemptCounter,
     private readonly notifications: NotificationsService,
+    private readonly lockoutNotices: LockoutNotices,
     configService: ConfigService,
   ) {
     this.key = parseMfaKey(configService.getOrThrow<string>('MFA_ENCRYPTION_KEY'));
@@ -89,7 +91,8 @@ export class MfaService {
   /**
    * Checks a second factor: a current TOTP code (6 digits) or an unused recovery code. A match is used up, so the
    * same TOTP step or recovery code is never accepted twice. Returns null if MFA is off or the code does not match.
-   * Each code counts against the account (SECOND_FACTOR_ATTEMPTS); once they are used up, TOO_MANY_REQUESTS TOO_MANY_ATTEMPTS.
+   * Each code counts against the account (SECOND_FACTOR_ATTEMPTS); once they are used up, TOO_MANY_REQUESTS TOO_MANY_ATTEMPTS,
+   * and the wrong code that used the last one emails the holder (UAT-131).
    */
   async verifySecondFactor(userId: string, code: string): Promise<SecondFactorMethod | null> {
     const state = await this.mfaRepository.findMfaState(userId);
@@ -98,6 +101,9 @@ export class MfaService {
     if (!attempt.allowed) throw tooManyAttempts(attempt.retryAfterSeconds);
     const method = await this.matchSecondFactor(state, code.trim());
     if (method) await this.attempts.clear(SECOND_FACTOR_ATTEMPTS, userId);
+    else if (attempt.attemptsLeft === 0 && state.email) {
+      await this.lockoutNotices.notify(userId, state.email, 'SECOND_FACTOR_LOCKED');
+    }
     return method;
   }
 

@@ -107,6 +107,8 @@ model RefreshToken {
   tokenHash String   @unique
   expiresAt DateTime
   revoked   Boolean  @default(false)
+  /// Set when the token was exchanged for a new one (only then is presenting it again theft). CHECK: implies revoked.
+  rotatedAt DateTime?
   createdAt DateTime @default(now())
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 

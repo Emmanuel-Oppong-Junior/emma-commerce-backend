@@ -10,7 +10,8 @@ import { AttemptCounter } from './attempt-counter';
 
 describe('attempt limits', () => {
   it('allows up to the limit, then refuses until the counter expires (rounded up to whole seconds)', () => {
-    expect(attemptOutcome(SIGN_IN_ATTEMPTS, 5, 60_000)).toEqual({ allowed: true });
+    expect(attemptOutcome(SIGN_IN_ATTEMPTS, 4, 60_000)).toEqual({ allowed: true, attemptsLeft: 1 });
+    expect(attemptOutcome(SIGN_IN_ATTEMPTS, 5, 60_000)).toEqual({ allowed: true, attemptsLeft: 0 });
     expect(attemptOutcome(SIGN_IN_ATTEMPTS, 6, 899_001)).toEqual({ allowed: false, retryAfterSeconds: 900 });
     expect(attemptOutcome(SIGN_IN_ATTEMPTS, 7, -1)).toEqual({ allowed: false, retryAfterSeconds: 1 });
   });

@@ -20,6 +20,8 @@ import { MfaRepository } from './mfa/mfa.repository';
 import { MfaResolver } from './mfa/mfa.resolver';
 import { StepUpStore } from './mfa/step-up.store';
 import { AttemptCounter } from './attempts/attempt-counter';
+import { SignInLockout } from './attempts/sign-in-lockout.service';
+import { LockoutNotices } from './attempts/lockout-notices';
 import { GuestOrderClaimsModule } from '../guest-checkout/guest-order-claims.service';
 import { ReferralsModule } from '../referrals/referrals.module';
 import { CartModule } from '../cart/cart.module';
@@ -47,6 +49,8 @@ import { CartModule } from '../cart/cart.module';
     MfaResolver,
     StepUpStore,
     AttemptCounter,
+    SignInLockout,
+    LockoutNotices,
     {
       provide: APP_GUARD,
       useClass: AuthenticationGuard,

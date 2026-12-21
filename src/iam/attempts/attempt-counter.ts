@@ -24,6 +24,12 @@ export class AttemptCounter {
 
   /** Counts an attempt; refused once the subject has used up its attempts, until the cooldown ends. */
   async attempt(limit: AttemptLimit, subject: string): Promise<AttemptOutcome> {
+    const { count, ttlMs } = await this.increment(limit, subject);
+    return attemptOutcome(limit, count, ttlMs);
+  }
+
+  /** Adds one to the subject's count within the limit's window: the count so far and the ms until it expires. */
+  async increment(limit: AttemptLimit, subject: string): Promise<{ count: number; ttlMs: number }> {
     const [count, ttlMs] = (await this.redis.eval(
       ATTEMPT_SCRIPT,
       1,
@@ -31,7 +37,12 @@ export class AttemptCounter {
       limit.maxAttempts,
       limit.cooldownMs,
     )) as [number, number];
-    return attemptOutcome(limit, count, ttlMs);
+    return { count, ttlMs };
+  }
+
+  /** The subject's count within the current window, without adding to it. */
+  async count(limit: AttemptLimit, subject: string): Promise<number> {
+    return Number((await this.redis.get(attemptKey(limit, subject))) ?? 0);
   }
 
   /** A success: the subject's earlier failures no longer count. */

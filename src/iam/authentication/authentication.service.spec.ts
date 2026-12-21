@@ -11,7 +11,7 @@ import jwtConfig from '../config/jwt.config';
 import { Role } from '../../users/enums/role.enum';
 import { SignUpInput } from './dto/sign-up.input';
 import { SignInInput } from './dto/sign-in.input';
-import { User } from '../../generated/prisma/client';
+import { Prisma, User } from '../../generated/prisma/client';
 import { HttpException, UnauthorizedException } from '@nestjs/common';
 import { createHash } from 'crypto';
 import { NotificationsService } from '../../notifications/notifications.service';
@@ -22,7 +22,8 @@ import { StepUpStore } from '../mfa/step-up.store';
 import { GuestOrderClaims } from '../../guest-checkout/guest-order-claims.service';
 import { ReferralsService } from '../../referrals/referrals.service';
 import { AttemptCounter } from '../attempts/attempt-counter';
-import { MFA_CHALLENGE_ATTEMPTS, SIGN_IN_ATTEMPTS } from '../attempts/attempt-limits';
+import { MFA_CHALLENGE_ATTEMPTS, tooManyAttempts } from '../attempts/attempt-limits';
+import { SignInLockout } from '../attempts/sign-in-lockout.service';
 
 const mockUsersService = {
   findUserByEmail: jest.fn(),
@@ -93,6 +94,7 @@ const mockStepUpStore = {
 const mockReferrals = { check: jest.fn(), enter: jest.fn() };
 
 const mockAttempts = { attempt: jest.fn(), clear: jest.fn() };
+const mockSignInLockout = { admit: jest.fn(), failed: jest.fn(), succeeded: jest.fn() };
 
 const mockCarts = { mergeGuestCart: jest.fn() };
 
@@ -142,6 +144,7 @@ describe('AuthenticationService', () => {
         { provide: GuestOrderClaims, useValue: mockGuestOrderClaims },
         { provide: ReferralsService, useValue: mockReferrals },
         { provide: AttemptCounter, useValue: mockAttempts },
+        { provide: SignInLockout, useValue: mockSignInLockout },
         { provide: SessionRevocations, useValue: mockSessionRevocations },
         { provide: CartService, useValue: mockCarts },
       ],
@@ -155,6 +158,9 @@ describe('AuthenticationService', () => {
 
     jest.clearAllMocks();
     mockAttempts.attempt.mockResolvedValue({ allowed: true });
+    mockSignInLockout.admit.mockImplementation((email: string, ip: string) =>
+      Promise.resolve({ email, ip, pairAttemptsLeft: 4 }),
+    );
   });
 
   describe('signUp', () => {
@@ -293,12 +299,12 @@ describe('AuthenticationService', () => {
       expect(hashingService.compare).toHaveBeenCalledWith('p', 'dummy-hash');
     });
 
-    it('counts every attempt per email, known or not, and refuses once they are used up without checking', async () => {
-      mockAttempts.attempt.mockResolvedValue({ allowed: false, retryAfterSeconds: 600 });
+    it('admits every attempt per email and client address, known email or not, and refuses without checking', async () => {
+      mockSignInLockout.admit.mockRejectedValue(tooManyAttempts(600));
 
-      const error = await service.signIn({ email: 'x@x.com', password: 'p' }).catch((e: unknown) => e);
+      const error = await service.signIn({ email: 'x@x.com', password: 'p' }, '198.51.100.4').catch((e: unknown) => e);
 
-      expect(mockAttempts.attempt).toHaveBeenCalledWith(SIGN_IN_ATTEMPTS, 'x@x.com');
+      expect(mockSignInLockout.admit).toHaveBeenCalledWith('x@x.com', '198.51.100.4');
       expect((error as HttpException).getStatus()).toBe(429);
       expect((error as HttpException).getResponse()).toMatchObject({
         extensions: { reason: 'TOO_MANY_ATTEMPTS', retryAfterSeconds: 600 },
@@ -307,17 +313,25 @@ describe('AuthenticationService', () => {
       expect(hashingService.compare).not.toHaveBeenCalled();
     });
 
-    it('keeps a wrong password counted and forgets the failures after a right one', async () => {
+    it('records a wrong password as a failure (naming the holder, or none) and a right one as a success', async () => {
+      mockUsersService.findUserByEmail.mockResolvedValueOnce(baseUser).mockResolvedValueOnce(null);
       mockUsersService.findUserByEmail.mockResolvedValue(baseUser);
-      mockHashingService.compare.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+      mockHashingService.hash.mockResolvedValue('dummy-hash');
+      mockHashingService.compare.mockResolvedValueOnce(false).mockResolvedValueOnce(false).mockResolvedValueOnce(true);
       mockJwtService.signAsync.mockResolvedValue('token');
+      const ticket = { email: baseUser.email, ip: '198.51.100.4', pairAttemptsLeft: 4 };
 
-      await expect(service.signIn({ email: baseUser.email!, password: 'wrong' })).rejects.toThrow(
+      await expect(service.signIn({ email: baseUser.email!, password: 'wrong' }, '198.51.100.4')).rejects.toThrow(
         'Invalid email or password',
       );
-      expect(mockAttempts.clear).not.toHaveBeenCalled();
-      await service.signIn({ email: baseUser.email!, password: 'right' });
-      expect(mockAttempts.clear).toHaveBeenCalledWith(SIGN_IN_ATTEMPTS, baseUser.email);
+      expect(mockSignInLockout.failed).toHaveBeenLastCalledWith(ticket, baseUser);
+      await expect(service.signIn({ email: baseUser.email!, password: 'wrong' }, '198.51.100.4')).rejects.toThrow(
+        'Invalid email or password',
+      );
+      expect(mockSignInLockout.failed).toHaveBeenLastCalledWith(ticket, null);
+      expect(mockSignInLockout.succeeded).not.toHaveBeenCalled();
+      await service.signIn({ email: baseUser.email!, password: 'right' }, '198.51.100.4');
+      expect(mockSignInLockout.succeeded).toHaveBeenCalledWith(ticket);
     });
 
     it('refuses an inactive (archived) account with ACCOUNT_INACTIVE only once the password is right', async () => {
@@ -453,6 +467,53 @@ describe('AuthenticationService', () => {
         'Invalid or expired refresh token',
       );
       expect(mockLogger.warn).not.toHaveBeenCalled();
+    });
+
+    it('names the reason of each refusal', async () => {
+      for (const [outcome, reason] of [
+        ['reused', 'REFRESH_TOKEN_REUSED'],
+        ['revoked', 'REFRESH_TOKEN_REVOKED'],
+        ['invalid', 'INVALID_REFRESH_TOKEN'],
+      ]) {
+        arrangeValidRefresh({ sessionStart: nowSeconds() }, outcome);
+
+        await expect(service.refreshToken({ refreshToken: rawToken })).rejects.toMatchObject({
+          status: 401,
+          response: { extensions: { reason } },
+        });
+      }
+    });
+
+    it('refuses a signed-out token without ending any other session (UAT-127)', async () => {
+      arrangeValidRefresh({ sessionStart: nowSeconds(), sid: 'session-1' }, 'revoked');
+
+      await expect(service.refreshToken({ refreshToken: rawToken })).rejects.toThrow(
+        'Invalid or expired refresh token',
+      );
+      expect(mockSessionRevocations.revokeSession).not.toHaveBeenCalled();
+      expect(mockSessionRevocations.revokeAllSessions).not.toHaveBeenCalled();
+      expect(mockLogger.warn).not.toHaveBeenCalled();
+    });
+
+    it('answers a retryable SERVICE_UNAVAILABLE when the database is too busy to rotate (UAT-132)', async () => {
+      arrangeValidRefresh({ sessionStart: nowSeconds(), sid: 'session-1' }, 'rotated');
+      mockUsersRepository.rotateRefreshToken.mockRejectedValue(
+        new Prisma.PrismaClientKnownRequestError('Transaction already closed', { code: 'P2028', clientVersion: '7' }),
+      );
+
+      await expect(service.refreshToken({ refreshToken: rawToken })).rejects.toMatchObject({
+        status: 503,
+        response: { extensions: { reason: 'REFRESH_UNAVAILABLE' } },
+      });
+      expect(mockSessionRevocations.revokeAllSessions).not.toHaveBeenCalled();
+    });
+
+    it('lets any other failure through unchanged', async () => {
+      arrangeValidRefresh({ sessionStart: nowSeconds() }, 'rotated');
+      const failure = new Error('boom');
+      mockUsersRepository.rotateRefreshToken.mockRejectedValue(failure);
+
+      await expect(service.refreshToken({ refreshToken: rawToken })).rejects.toBe(failure);
     });
 
     it('should throw if user is inactive', async () => {

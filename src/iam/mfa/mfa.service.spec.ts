@@ -24,6 +24,7 @@ describe('MfaService', () => {
   const attempts = { attempt: jest.fn(), clear: jest.fn() };
   const config = { getOrThrow: jest.fn(() => KEY_HEX) };
   const notifications = { sendSecurityNotice: jest.fn() };
+  const lockoutNotices = { notify: jest.fn() };
   let audit: ReturnType<typeof createAuditServiceMock>;
   let service: MfaService;
 
@@ -46,9 +47,10 @@ describe('MfaService', () => {
       audit as never,
       attempts as never,
       notifications as never,
+      lockoutNotices as never,
       config as never,
     );
-    attempts.attempt.mockResolvedValue({ allowed: true });
+    attempts.attempt.mockResolvedValue({ allowed: true, attemptsLeft: 4 });
     repository.claimTimeStep.mockResolvedValue(true);
     repository.consumeRecoveryCode.mockResolvedValue(true);
     repository.savePendingSecret.mockResolvedValue(true);
@@ -65,6 +67,7 @@ describe('MfaService', () => {
           audit as never,
           attempts as never,
           notifications as never,
+          lockoutNotices as never,
           { getOrThrow: () => 'short' } as never,
         ),
     ).toThrow('MFA_ENCRYPTION_KEY must be 64 hexadecimal characters');
@@ -197,6 +200,25 @@ describe('MfaService', () => {
       await expect(service.verifySecondFactor('u1', '000000')).resolves.toBeNull();
       expect(attempts.attempt).toHaveBeenCalled();
       expect(attempts.clear).not.toHaveBeenCalled();
+    });
+
+    it('emails the holder when a wrong code uses the last attempt, and not before (UAT-131)', async () => {
+      repository.findMfaState.mockResolvedValue(enabledState());
+
+      await service.verifySecondFactor('u1', '000000');
+      expect(lockoutNotices.notify).not.toHaveBeenCalled();
+      attempts.attempt.mockResolvedValue({ allowed: true, attemptsLeft: 0 });
+      await service.verifySecondFactor('u1', '000000');
+
+      expect(lockoutNotices.notify).toHaveBeenCalledWith('u1', 'staff@example.com', 'SECOND_FACTOR_LOCKED');
+    });
+
+    it('sends no lockout notice when the last attempt is the right code', async () => {
+      repository.findMfaState.mockResolvedValue(enabledState());
+      attempts.attempt.mockResolvedValue({ allowed: true, attemptsLeft: 0 });
+
+      await expect(service.verifySecondFactor('u1', currentCode())).resolves.toBe('totp');
+      expect(lockoutNotices.notify).not.toHaveBeenCalled();
     });
 
     it('returns null when MFA is not enabled', async () => {
