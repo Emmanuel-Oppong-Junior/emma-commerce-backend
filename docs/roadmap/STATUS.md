@@ -5,7 +5,11 @@
 **Last checkpoint:** 2026-12-22 · **Current phase:** Phase 11 — UAT round 2 fixes (planned 2026-12-19, Emmanuel: "Plan Phase 11"; 13/24: waves 1 and 2 done 2026-12-22, 22 findings fixed, 28 open); Phase 10 — UAT fixes (added 2026-12-15, Emmanuel; done 2026-12-18, 33/33: 84 findings fixed, UAT-031 not a defect, UAT-029 closed as not reproducible); Phase 9 — Scale & hardening (started 2026-11-26, Emmanuel; 3/5: L, C, D done; T, M parked on their triggers); Phase 8 — Admin, analytics & content (started 2026-11-25, Emmanuel; done 2026-11-26, 4/4); Phase 7 — Vertical packs: not part of the base (Emmanuel 2026-11-25: each client's vertical features are built on top of the base later); Phase 6 — Customer engagement (started 2026-11-24, Emmanuel; 14/17: wave 1 done 2026-11-25 (P6-N.1/N.2/N.4, P6-R.1, P6-S.1/S.2/S.4, P6-G.2/G.3, P6-V.1/V.2); wave 2 done 2026-11-25 (G.1, L.1, L.2); only the deferred N.3, S.3, L.3 left; 3 deferred); Phase 5 — Delivery & fulfilment (started 2026-11-23, Emmanuel; done 2026-11-23 except P5-D, 7/8: P5-A, P5-B, P5-C, P5-E done; P5-D couriers deferred until a client needs one); Phase 4 — Inventory (started 2026-11-22, Emmanuel; done 2026-11-23, 7/7); Phase 3 — Payments & Ghana methods (started 2026-11-21, Emmanuel; 8/11: P3-A, P3-B, P3-E, P3-C.1 done); Phase 2 — Pricing & tax engine (started 2026-11-21; 10/15: P2-A, P2-H, P2-B, P2-W done; P2-T blocked); Phase 1 — Foundations (30/33: P1-P, P1-U, P1-K.1, P1-S, P1-G, P1-J, P1-L, P1-R, P1-V, P1-N, P1-O done; only P1-K.2–K.4 left, blocked on hosting); Phase 0 done (46/46) · **Plan:** [`ROADMAP.md`](ROADMAP.md)
 
 ## Active task
-None. Wave 3 waits for Emmanuel's go and the MoMo refund call (see Up next and Waiting on Emmanuel).
+**Phase 11 wave 3** (started 2026-12-22, Emmanuel: "Start wave 3"). Two worktree agents from dev; agents commit on their own branch, run targeted e2e only; the orchestrator merges, runs the full e2e once on the merged tree, updates this file, ROADMAP and FINDINGS. Migration slots: O 20261228100000, S 20261228200000. D3 and D4 as accepted 2026-12-19.
+- [ ] Lane O `fix/P11-O.3-rider-privacy`: P11-O.3 (UAT-098, D4) · DB `emma_p11w3_ord_test`, Redis 1 ← running
+- [ ] Lane S `fix/P11-S-access`: P11-S.3 (UAT-118) → P11-S.4 (UAT-117, 123, 122, 104, 105, 111; D3) · DB `emma_p11w3_sec_test`, Redis 2 ← running
+- **Next step:** wait for both reports; merge O then S, gates on the merged tree (full e2e on `emma_p11w3_merge_test` Redis 4), push dev.
+
 
 **Previous: Phase 11 wave 2** (started 2026-12-21, done 2026-12-22, Emmanuel: "Start wave 2"). Four worktree agents from dev dd38a61; agents commit on their own branch and run targeted e2e only; the orchestrator merges, runs the full e2e once on the merged tree, updates this file, ROADMAP and FINDINGS. Migration slots: P 20261227100000, O 20261227200000, C 20261227300000, K 20261227400000.
 - [x] Lane P `fix/P11-P-wave2`: P11-P.4 (UAT-135) → P11-P.5 (UAT-119) · DB `emma_p11w2_pay_test`, Redis 1 · reported 2026-12-22: 86d9e56 (P.4), 38b1e93 (P.5); no migration; additive API (OrderPaymentStatus AWAITING_REFUND); targeted e2e 39/39; 6 defaults to confirm
@@ -279,7 +283,7 @@ Previously: none.
 ## Up next (in order)
 | # | Task | Run | Blocked by |
 |---|---|---|---|
-| 0 | Phase 11 wave 3: P11-O.3 (D4), P11-S.3, P11-S.4 (D3) | ∥ lanes O, S | Emmanuel's go (D3, D4 accepted 2026-12-19) |
+| 0 | Phase 11 wave 3: P11-O.3 (D4), P11-S.3, P11-S.4 (D3) | ∥ lanes O, S | running (Active task) |
 | 0b | Phase 11 waves 4-5 (`ROADMAP.md` → Phase 11) | ∥ by lane | wave 3 |
 | 1c | P5-D couriers · P6-N.3 WhatsApp · P6-S.3 Meilisearch · P6-L.3 wallet/gift cards | — | a client needs one · BSP account · trigger · BoG legal sign-off |
 | 2 | P3-C.2 MoMo refunds · P3-D Flutterwave | → | Paystack MoMo-refund confirmation · Flutterwave account |

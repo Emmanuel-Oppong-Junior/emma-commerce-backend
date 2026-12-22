@@ -33,7 +33,7 @@ Legend: `- [x]` done (commit in brackets) · `- [ ] 🔄` in progress · `- [ ]`
 | 8 — Admin, analytics & content | 4 / 4 | ✅ complete |
 | 9 — Scale & hardening | 3 / 5 | ✅ done except T, M (parked on their triggers) |
 | 10 — UAT fixes | 33 / 33 | ✅ complete (2026-12-18) |
-| 11 — UAT round 2 fixes | 13 / 24 | 🔄 in progress (waves 1 and 2 done 2026-12-22) |
+| 11 — UAT round 2 fixes | 13 / 24 | 🔄 in progress (waves 1 and 2 done 2026-12-22; wave 3 started 2026-12-22) |
 | **All** | **175 / 211** | |
 
 ---
@@ -611,7 +611,7 @@ A first real client can go live when **Phase 0 + Phase 1 + the 🟥 parts of Pha
 > Lane: `src/order/` (incl. `receipt/`, `counter-sale/` after P.1), `src/delivery/`, `src/returns/` (O.1) · 🟥 O.1, O.2 / 🟧 rest
 - [x] **P11-O.1** Wave 2 · M · A walk-in sale can be returned or voided with its stock put back; the receipt shows each unit's serial/IMEI and warranty end, falls back to the selling shop's address, and a refunded sale gets a credit note · Depends: P11-P.1 (UAT-092, UAT-094, UAT-100) (95b177a, b8d3bc2, 70dc187, 6befac5)
 - [x] **P11-O.2** Wave 2 · S · Failed deliveries reach staff (alert to `order.fulfil` holders, `orders` filter by shipment status); staff need a reason for FAILED_DELIVERY as riders do; a RETURNED shipment tells staff what to do next (UAT-097, UAT-106) (70cfd47)
-- [ ] **P11-O.3** Wave 3 · M · **Decision D4** · Riders keep recipient phone and address only while a delivery is open (past ones minimised) and read their own unremitted cash (UAT-098)
+- [ ] 🔄 **P11-O.3** Wave 3 · M · **Decision D4** · Riders keep recipient phone and address only while a delivery is open (past ones minimised) and read their own unremitted cash (UAT-098)
 - [ ] **P11-O.4** Wave 4 · S · Counter-sale refusals in sale terms, checked before the sale is built; the VAT split per line, not per unit × quantity (pricing engine: bump `PRICING_VERSION`); staff see a refund's method and note on the order; `viewOrder` of an unknown id is `NOT_FOUND`; an empty-cart quote names no internal id and has a reason (UAT-096, UAT-109, UAT-128, UAT-112)
 
 ### P11-C — Catalogue & search
@@ -623,8 +623,8 @@ A first real client can go live when **Phase 0 + Phase 1 + the 🟥 parts of Pha
 > Lane: `src/iam/` (authentication, MFA, roles), `src/loyalty/` settings (S.4) · 🟥
 - [x] **P11-S.1** Wave 1 · M · **Decision D1** · A stranger cannot lock someone out of sign-in at will (revisits the wave 1 lockout default); the account holder is told when their password or second factor is locked (UAT-130, UAT-131) (64b99ac)
 - [x] **P11-S.2** Wave 1 · S · A refresh token revoked by sign-out is refused without ending the account's other sessions (only a rotated token is theft); a refresh that stalls on the database is a retryable `SERVICE_UNAVAILABLE` (UAT-127, UAT-132) (64b99ac)
-- [ ] **P11-S.3** Wave 3 · M · The Owner resets a staff member's two-factor (step-up, audited, re-enrol at next sign-in); a user regenerates their own recovery codes (UAT-118)
-- [ ] **P11-S.4** Wave 3 · S · **Decision D3** · Who may do what: loyalty rates, Owner-only permissions in custom roles (MFA required), unique role names, the Inventory clerk's share of products, returns and stock-take variances (UAT-117, UAT-123, UAT-122, UAT-104, UAT-105, UAT-111)
+- [ ] 🔄 **P11-S.3** Wave 3 · M · The Owner resets a staff member's two-factor (step-up, audited, re-enrol at next sign-in); a user regenerates their own recovery codes (UAT-118)
+- [ ] 🔄 **P11-S.4** Wave 3 · S · **Decision D3** · Who may do what: loyalty rates, Owner-only permissions in custom roles (MFA required), unique role names, the Inventory clerk's share of products, returns and stock-take variances (UAT-117, UAT-123, UAT-122, UAT-104, UAT-105, UAT-111)
 
 ### P11-A — Admin & operations
 > Lane: `src/audit-log/`, `src/commons/` (logging), `src/jobs/`, `src/worker/`, store settings, `src/owner-bootstrap/`, `docs/runbooks/` · 🟧
