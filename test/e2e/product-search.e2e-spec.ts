@@ -356,6 +356,13 @@ describe('Product search (e2e)', () => {
 
     beforeAll(async () => {
       await prisma.variant.update({ where: { id: 's_v_galaxy' }, data: { barcode: '8806095467894' } });
+      // A draft whose SKU (QX_7K) no full-text or fuzzy search of the codes below can reach.
+      await createProduct({
+        id: 's_widget',
+        name: 'Zebra Widget',
+        status: 'DRAFT',
+        variants: [{ id: 'qx_7k', price: 10 }],
+      });
     });
 
     it('finds a product by a variant SKU ignoring case, first in the list', async () => {
@@ -368,7 +375,9 @@ describe('Product search (e2e)', () => {
     });
 
     it('treats LIKE wildcards in the code literally', async () => {
-      expect(await adminIds('s%v%galaxy')).not.toContain('s_galaxy');
+      expect(await adminIds('qx_7k')).toEqual(['s_widget']);
+      expect(await adminIds('qx%7k')).toEqual([]);
+      expect(await adminIds('qx_7_')).toEqual([]);
     });
 
     it('never matches codes in the public search', async () => {
