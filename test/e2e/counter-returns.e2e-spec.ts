@@ -51,7 +51,7 @@ describe('Counter sale returns, voids, serials and credit notes (P11-O.1, e2e)',
         variants: { create: { id, sku: id.toUpperCase(), price: 115, basePrice: 115, lowStockThreshold: 0 } },
       },
     });
-    const units = serials ? Array.from({ length: 5 }, () => `SN-${id}-${(serialSeq += 1)}`) : undefined;
+    const units = serials ? Array.from({ length: 5 }, () => `SN-${id.toUpperCase()}-${(serialSeq += 1)}`) : undefined;
     const restocked = await gql(
       `mutation($input: RestockVariantInput!) { restockVariant(input: $input) { id } }`,
       adminToken,
