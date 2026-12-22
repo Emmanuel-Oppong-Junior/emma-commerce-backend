@@ -15,6 +15,7 @@ function build(row: Partial<{ status: string; category: string; channel: string;
     markSkipped: jest.fn().mockResolvedValue(undefined),
     markFailed: jest.fn().mockResolvedValue(undefined),
     consentFacts: jest.fn().mockResolvedValue({ marketingConsent: false, phoneVerified: false }),
+    storeName: jest.fn().mockResolvedValue('Emma Electronics'),
   };
   const email = { send: jest.fn().mockResolvedValue({ messageId: 'em-1' }) };
   const sms = { send: jest.fn().mockResolvedValue({ messageId: 'sms-1', status: '0' }) };
@@ -56,6 +57,17 @@ describe('NotificationDispatcher', () => {
       'evt1',
     );
     expect(notifications.markSent).toHaveBeenCalledWith('n1', 'em-1', null);
+  });
+
+  it("signs the email with the store's trading name (UAT-102)", async () => {
+    const { dispatcher, email } = build();
+
+    await dispatcher.deliver(PAID);
+
+    const [, sent] = email.send.mock.calls[0] as [string, { html: string; text: string }];
+    expect(sent.text.endsWith('\n\nEmma Electronics')).toBe(true);
+    expect(sent.html).toContain('>Emma Electronics</p>');
+    expect(sent.html).not.toContain('Emma Commerce');
   });
 
   it('sends an SMS rendered from the template, storing the provider status and counting it per template', async () => {

@@ -1,14 +1,19 @@
 import { NotificationCategory, NotificationChannel } from '../../generated/prisma/client';
 import { clip, escapeHtml, formatMoney, markup, SMS_MAX_LENGTH, SMS_SEGMENT_LENGTH } from './render';
 import {
-  renderEmail,
+  renderEmail as renderStoreEmail,
   renderInApp,
-  renderSms,
+  renderSms as renderStoreSms,
   templateChannels,
   templateDefinition,
   TemplateData,
+  TemplateKey,
   templateKeys,
 } from './templates';
+
+const STORE = 'Ama Shop';
+const renderEmail = <K extends TemplateKey>(key: K, data: TemplateData[K]) => renderStoreEmail(key, data, STORE);
+const renderSms = <K extends TemplateKey>(key: K, data: TemplateData[K]) => renderStoreSms(key, data, STORE);
 
 const SCRIPT = '<script>alert("x")</script>';
 const ESCAPED_SCRIPT = '&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt;';
@@ -109,10 +114,7 @@ describe('email templates', () => {
     ],
     ['refund (reason)', () => renderEmail('refund.processed', { ...REFUND, reasonLabel: SCRIPT })],
     ['password reset', () => renderEmail('account.password_reset', { resetUrl: SCRIPT, expiresInMinutes: 15 })],
-    [
-      'email verification',
-      () => renderEmail('account.email_verification', { verificationToken: SCRIPT, expiresInHours: 24 }),
-    ],
+    ['email verification', () => renderEmail('account.email_verification', { verifyUrl: SCRIPT, expiresInHours: 24 })],
     ['email change notice', () => renderEmail('account.email_change_requested', { maskedNewEmail: SCRIPT })],
     [
       'low-stock digest',
@@ -175,6 +177,31 @@ describe('email templates', () => {
     expect(text).toContain('If you did not ask for this');
   });
 
+  it('links the verification email to the storefront page, like the reset email (UAT-115)', () => {
+    const verifyUrl = 'https://shop.example.com/verify-email#token=abc';
+    const { html: body, text } = renderEmail('account.email_verification', { verifyUrl, expiresInHours: 24 });
+    expect(body).toContain(`<a href="${verifyUrl}">`);
+    expect(text).toContain(verifyUrl);
+    expect(text).not.toContain('token below');
+  });
+
+  it("signs every email with the store's name, never the platform's (UAT-102)", () => {
+    for (const content of [
+      renderEmail('order.completed', { orderNumber: 7 }),
+      renderEmail('account.welcome', { name: 'Ama' }),
+      renderEmail('support.replied', { subject: 'Size', orderNumber: null, staffName: 'Kofi', reply: 'Yes' }),
+    ]) {
+      expect(content.text.endsWith(`\n\n${STORE}`)).toBe(true);
+      expect(content.html.endsWith(`>${STORE}</p>`)).toBe(true);
+      expect(`${content.subject}${content.html}${content.text}`).not.toContain('Emma Commerce');
+    }
+    expect(renderEmail('account.welcome', { name: null }).subject).toBe(`Welcome to ${STORE}!`);
+  });
+
+  it("escapes the store's name in the signature", () => {
+    expect(renderStoreEmail('order.completed', { orderNumber: 7 }, SCRIPT).html).toContain(ESCAPED_SCRIPT);
+  });
+
   it('gives every email a plain-text part', () => {
     expect(renderEmail('order.completed', { orderNumber: 7 }).text).toContain('Your order #7 is complete');
   });
@@ -211,6 +238,9 @@ describe('SMS templates', () => {
     ).toBe('Your order #5 is out for delivery. Give the rider this code when you receive it: 004211.');
     expect(renderSms('shipment.delivered', { orderNumber: 1042 })).toBe(
       'Your order #1042 has been delivered. Thank you for shopping with us.',
+    );
+    expect(renderSms('shipment.collected', { orderNumber: 1042 })).toBe(
+      'You collected your order #1042. Thank you for shopping with us.',
     );
     expect(renderSms('shipment.ready_for_pickup', PICKUP)).toBe(
       'Order #10042 is ready for pickup at Osu Store, 12 Oxford St, Accra. Open: Mon-Fri 08:00-17:00.',
@@ -301,7 +331,7 @@ describe('abandoned-cart reminder (marketing)', () => {
 
   it('keeps the SMS within two segments even with the longest frontend URL', () => {
     expect(renderSms('cart.abandoned', reminder)).toBe(
-      'Emma Commerce: you left 3 items in your cart. Complete your order: https://shop.example.com/cart (stop these in your account settings)',
+      'Ama Shop: you left 3 items in your cart. Complete your order: https://shop.example.com/cart (stop these in your account settings)',
     );
     expect(renderSms('cart.abandoned', { ...reminder, cartUrl: `${longUrl}/cart` }).length).toBeLessThanOrEqual(
       SMS_MAX_LENGTH,
@@ -402,14 +432,14 @@ describe('customer messages and staff alerts (P10-K)', () => {
 
   it('names the security change in the subject', () => {
     expect(renderEmail('account.security_changed', { change: 'PASSWORD_CHANGED', maskedNewEmail: null }).subject).toBe(
-      'Emma Commerce: your password was changed',
+      'Ama Shop: your password was changed',
     );
   });
 
   it('tells a closed account what was removed and kept, without the reset-password advice', () => {
     const closed = renderEmail('account.security_changed', { change: 'ACCOUNT_CLOSED', maskedNewEmail: null });
 
-    expect(closed.subject).toBe('Emma Commerce: your account was closed');
+    expect(closed.subject).toBe('Ama Shop: your account was closed');
     expect(closed.text).toContain('We keep your orders and payments for our tax records.');
     expect(closed.text).not.toContain('reset your password');
   });
@@ -421,9 +451,9 @@ describe('customer messages and staff alerts (P10-K)', () => {
       maskedNewEmail: null,
     });
 
-    expect(password.subject).toBe('Emma Commerce: wrong passwords were tried on your account');
+    expect(password.subject).toBe('Ama Shop: wrong passwords were tried on your account');
     expect(password.text).toContain('You can still sign in from where you usually do.');
-    expect(secondFactor.subject).toBe('Emma Commerce: wrong two-factor codes were tried on your account');
+    expect(secondFactor.subject).toBe('Ama Shop: wrong two-factor codes were tried on your account');
     expect(secondFactor.text).toContain('Whoever entered them had your password.');
     expect(secondFactor.text).toContain('reset your password now');
   });

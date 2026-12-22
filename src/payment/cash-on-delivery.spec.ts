@@ -49,12 +49,30 @@ describe('assertCodCollectable', () => {
     );
   });
 
-  it.each([OrderStatus.PLACED, OrderStatus.CONFIRMED, OrderStatus.COMPLETED, OrderStatus.CANCELLED])(
-    'refuses an order in %s',
+  const DISPATCH_FIRST =
+    'Cash is recorded once a shipment of it is out for delivery or ready for pickup: create the shipment (createShipment) and move it there first';
+
+  it.each([OrderStatus.PLACED, OrderStatus.CONFIRMED])(
+    'refuses an order in %s, saying to create and dispatch a shipment first (UAT-101)',
     (status) => {
       expect(check({ ...shipped, status })).toThrow(
-        new ConflictException(`Order "order1" is ${status}; cash can only be recorded for a IN_FULFILMENT order`),
+        new ConflictException(`Order "order1" is ${status}, not yet in fulfilment. ${DISPATCH_FIRST}`),
       );
+    },
+  );
+
+  it.each([OrderStatus.COMPLETED, OrderStatus.CANCELLED])(
+    'refuses a finished order (%s): cash can no longer be recorded',
+    (status) => {
+      expect(check({ ...shipped, status })).toThrow(
+        new ConflictException(`Order "order1" is ${status}; cash can no longer be recorded for it`),
+      );
+    },
+  );
+
+  it.each([OrderStatus.PLACED, OrderStatus.CONFIRMED, OrderStatus.COMPLETED, OrderStatus.CANCELLED])(
+    'refuses an order in %s with the status in extensions',
+    (status) => {
       expect(check({ ...shipped, status })).toThrow(
         expect.objectContaining({
           response: expect.objectContaining({ extensions: { reason: 'INVALID_STATUS_TRANSITION', status } }),
@@ -67,9 +85,7 @@ describe('assertCodCollectable', () => {
     'refuses an order in fulfilment that has not been dispatched (shipments %j)',
     (shipments) => {
       expect(check({ ...shipped, shipments })).toThrow(
-        new ConflictException(
-          'Order "order1" has not been dispatched; cash can only be recorded once it is out for delivery or ready for pickup',
-        ),
+        new ConflictException(`Order "order1" has not been dispatched. ${DISPATCH_FIRST}`),
       );
     },
   );

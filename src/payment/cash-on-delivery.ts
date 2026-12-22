@@ -31,6 +31,18 @@ export function collectableShipment<S extends { id: string; status: ShipmentStat
   return shipment;
 }
 
+const DISPATCH_FIRST =
+  'Cash is recorded once a shipment of it is out for delivery or ready for pickup: create the shipment (createShipment) and move it there first';
+
+// UAT-101: say what to do next, not only which status the order is in.
+function notCollectableMessage(orderId: string, status: OrderStatus): string {
+  const finished =
+    status === OrderStatus.COMPLETED || status === OrderStatus.CANCELLED || status === OrderStatus.EXPIRED;
+  return finished
+    ? `Order "${orderId}" is ${status}; cash can no longer be recorded for it`
+    : `Order "${orderId}" is ${status}, not yet in fulfilment. ${DISPATCH_FIRST}`;
+}
+
 export function assertCodCollectable<T extends CollectableOrder>(order: T | null, orderId: string): asserts order is T {
   if (!order || order.deleted) throw new NotFoundException(`Order "${orderId}" not found`);
   if (order.paymentMethod !== PaymentMethod.CASH_ON_DELIVERY) {
@@ -44,16 +56,11 @@ export function assertCodCollectable<T extends CollectableOrder>(order: T | null
     throw conflict('CASH_ALREADY_RECORDED', `Payment for order "${orderId}" has already been recorded`);
   }
   if (!COD_COLLECTABLE_FROM.includes(order.status)) {
-    throw conflict(
-      Refusal.INVALID_STATUS_TRANSITION,
-      `Order "${orderId}" is ${order.status}; cash can only be recorded for a ${COD_COLLECTABLE_FROM.join(' or ')} order`,
-      { status: order.status },
-    );
+    throw conflict(Refusal.INVALID_STATUS_TRANSITION, notCollectableMessage(orderId, order.status), {
+      status: order.status,
+    });
   }
   if (!order.shipments.some((shipment) => isDispatch(shipment.status))) {
-    throw conflict(
-      'NOT_DISPATCHED',
-      `Order "${orderId}" has not been dispatched; cash can only be recorded once it is out for delivery or ready for pickup`,
-    );
+    throw conflict('NOT_DISPATCHED', `Order "${orderId}" has not been dispatched. ${DISPATCH_FIRST}`);
   }
 }

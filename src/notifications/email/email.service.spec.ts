@@ -9,7 +9,7 @@ jest.mock('resend', () => ({
 
 const RECIPIENT = 'kwame.asante@gmail.com';
 const MASKED_RECIPIENT = 'k***@gmail.com';
-const PAID = renderEmail('payment.received', { orderNumber: 10042, amount: '120', currency: 'GHS' });
+const PAID = renderEmail('payment.received', { orderNumber: 10042, amount: '120', currency: 'GHS' }, 'Ama Shop');
 
 function buildEmailService(resendApiKey: string | undefined) {
   const config = {
@@ -78,10 +78,14 @@ describe('EmailService', () => {
   it('never puts the password-reset link or token in logs or in the error', async () => {
     mockSend.mockResolvedValue({ data: null, error: { name: 'validation_error', message: 'Invalid `to` field.' } });
     const { service, logger } = buildEmailService('re_unit_key');
-    const reset = renderEmail('account.password_reset', {
-      resetUrl: 'https://shop.example.com/reset-password#token=reset-token-abc123',
-      expiresInMinutes: 15,
-    });
+    const reset = renderEmail(
+      'account.password_reset',
+      {
+        resetUrl: 'https://shop.example.com/reset-password#token=reset-token-abc123',
+        expiresInMinutes: 15,
+      },
+      'Ama Shop',
+    );
 
     const error = await service.send(RECIPIENT, reset).catch((e: Error) => e);
 
@@ -93,10 +97,11 @@ describe('EmailService', () => {
   it('never logs the email verification token', async () => {
     mockSend.mockResolvedValue({ data: null, error: { name: 'validation_error', message: 'Invalid `to` field.' } });
     const { service, logger } = buildEmailService('re_unit_key');
-    const verification = renderEmail('account.email_verification', {
-      verificationToken: 'verify-token-abc123',
-      expiresInHours: 24,
-    });
+    const verification = renderEmail(
+      'account.email_verification',
+      { verifyUrl: 'https://shop.example.com/verify-email#token=verify-token-abc123', expiresInHours: 24 },
+      'Ama Shop',
+    );
 
     const error = await service.send(RECIPIENT, verification).catch((e: Error) => e);
 

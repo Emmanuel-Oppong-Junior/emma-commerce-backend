@@ -1,5 +1,5 @@
 import { Prisma } from '../generated/prisma/client';
-import { NotificationSender, passwordResetUrl } from './notification-sender';
+import { emailVerificationUrl, NotificationSender, passwordResetUrl } from './notification-sender';
 
 const ORDER = {
   id: 'order1',
@@ -33,6 +33,7 @@ const SHIPMENT = {
   order: {
     orderNumber: 1042,
     userId: 'user1',
+    fulfillmentType: 'DELIVERY',
     contactPhone: '0243333333',
     shippingAddressSnapshot: { phone: '0242222222' },
     user: { phoneNumber: null, phoneVerifiedAt: null, phoneVerifiedNumber: null },
@@ -419,6 +420,24 @@ describe('NotificationSender', () => {
     );
   });
 
+  it('texts a pickup order handed over at the counter as collected, not delivered (UAT-101)', async () => {
+    const { sender, dispatcher, prisma } = buildSender();
+    prisma.shipment.findUnique.mockResolvedValue({
+      ...SHIPMENT,
+      order: { ...SHIPMENT.order, fulfillmentType: 'PICKUP', shippingAddressSnapshot: null },
+    });
+
+    await sender.send(
+      'sms.shipment_milestone.v1',
+      { orderId: 'order1', shipmentId: 'ship1', status: 'DELIVERED' },
+      'j',
+    );
+
+    expect(dispatcher.deliver).toHaveBeenCalledWith(
+      smsTo('+233243333333', 'shipment.collected', { orderNumber: 1042 }, 'j'),
+    );
+  });
+
   it('sends no milestone SMS, with a warning naming ids only, when the shipment is gone or no phone is usable', async () => {
     const { sender, dispatcher, prisma, logger } = buildSender();
     prisma.shipment.findUnique.mockResolvedValueOnce(null);
@@ -512,7 +531,7 @@ describe('NotificationSender', () => {
       'email.verification.v1',
       { to: 'kwame@gmail.com', verificationToken: 'tok', expiresInHours: 24 },
       'account.email_verification',
-      { verificationToken: 'tok', expiresInHours: 24 },
+      { verifyUrl: 'https://shop.example.com/verify-email#token=tok', expiresInHours: 24 },
     ],
     [
       'email.change_requested.v1',
@@ -773,6 +792,19 @@ describe('NotificationSender in-app feed (P6-N.4)', () => {
     expect(dispatcher.deliver).toHaveBeenCalledWith(inApp('shipment.delivered', { orderNumber: 10042 }));
   });
 
+  it('tells the feed a pickup order was collected, not delivered (UAT-101)', async () => {
+    const { sender, dispatcher } = buildSender({ ...ORDER, fulfillmentType: 'PICKUP' } as typeof ORDER);
+
+    await sender.send(
+      'shipment.status_changed.v1',
+      event({ orderId: 'order1', shipmentId: 's1', status: 'DELIVERED', trackingNumber: null }),
+      'evt1',
+    );
+
+    expect(dispatcher.deliver).toHaveBeenCalledTimes(1);
+    expect(dispatcher.deliver).toHaveBeenCalledWith(inApp('shipment.collected', { orderNumber: 10042 }));
+  });
+
   it('keeps completion and tracking-number edits out of the feed', async () => {
     const { sender, dispatcher } = buildSender();
 
@@ -901,6 +933,14 @@ describe('passwordResetUrl', () => {
   it('puts the encoded token in the fragment of the frontend reset page', () => {
     expect(passwordResetUrl('https://shop.example.com/', 'a.b+c')).toBe(
       'https://shop.example.com/reset-password#token=a.b%2Bc',
+    );
+  });
+});
+
+describe('emailVerificationUrl', () => {
+  it('puts the encoded token in the fragment of the frontend verification page (UAT-115)', () => {
+    expect(emailVerificationUrl('https://shop.example.com/', 'a.b+c')).toBe(
+      'https://shop.example.com/verify-email#token=a.b%2Bc',
     );
   });
 });

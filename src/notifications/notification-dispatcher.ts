@@ -76,7 +76,7 @@ export class NotificationDispatcher {
     let outgoing: Outgoing;
     let sent: SmsReceipt | null;
     try {
-      outgoing = this.render(delivery);
+      outgoing = this.render(delivery, await this.notifications.storeName());
       sent = await this.send(outgoing, delivery.to, delivery);
     } catch (error) {
       await this.notifications.markFailed(row.id, 'PROVIDER_ERROR', true);
@@ -99,12 +99,12 @@ export class NotificationDispatcher {
     return NotificationStatus.SENT;
   }
 
-  private render<K extends TemplateKey>(delivery: Delivery<K>): Outgoing {
+  private render<K extends TemplateKey>(delivery: Delivery<K>, storeName: string): Outgoing {
     switch (delivery.channel) {
       case NotificationChannel.EMAIL:
-        return { channel: 'EMAIL', email: renderEmail(delivery.template, delivery.data) };
+        return { channel: 'EMAIL', email: renderEmail(delivery.template, delivery.data, storeName) };
       case NotificationChannel.SMS:
-        return { channel: 'SMS', text: renderSms(delivery.template, delivery.data) };
+        return { channel: 'SMS', text: renderSms(delivery.template, delivery.data, storeName) };
       default:
         throw new Error(`Channel ${delivery.channel} is not sent through the dispatcher`);
     }

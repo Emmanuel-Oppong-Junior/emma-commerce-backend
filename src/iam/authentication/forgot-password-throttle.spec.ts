@@ -60,10 +60,10 @@ describe('forgotPassword rate limits', () => {
     await expect(forEmail('kofi@test.local')).resolves.toBe(true);
   });
 
-  it('keeps the per-IP limit', async () => {
-    for (const email of ['a@test.local', 'b@test.local', 'c@test.local']) await forEmail(email, '10.1.1.1');
+  it('lets 20 people behind one address ask within an hour (UAT-116), and keeps a per-IP limit above that', async () => {
+    for (let i = 0; i < 20; i++) await expect(forEmail(`p${i}@test.local`, '10.1.1.1')).resolves.toBe(true);
 
-    await expect(forEmail('d@test.local', '10.1.1.1')).rejects.toMatchObject(RATE_LIMITED);
+    await expect(forEmail('late@test.local', '10.1.1.1')).rejects.toMatchObject(RATE_LIMITED);
   });
 
   it('rejects a request whose email argument is missing', () => {

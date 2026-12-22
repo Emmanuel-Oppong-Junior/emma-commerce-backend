@@ -72,7 +72,7 @@ describe('phone OTP', () => {
   });
 
   it('keeps the SMS within one 160-character segment', () => {
-    const text = renderSms('account.phone_otp', { code: '123456', expiresInMinutes: 10 });
+    const text = renderSms('account.phone_otp', { code: '123456', expiresInMinutes: 10 }, 'Ama Shop');
     expect(text).toContain('123456');
     expect(text.length).toBeLessThanOrEqual(160);
     expect(text).toMatch(/^[\x20-\x7E]+$/);

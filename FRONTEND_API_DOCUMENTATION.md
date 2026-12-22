@@ -165,19 +165,31 @@ PostgreSQL via Prisma. Product search (P6-S.1, ADR-0010) runs on Postgres full-t
 
 Introspection does not count towards the limits and is disabled in production.
 
-**Rate limits** (`@nestjs/throttler`, counted per client IP unless stated):
+**Rate limits** (`@nestjs/throttler`, counted per client IP unless stated). Many people share one address (carrier NAT on mobile data, office Wi-Fi), so per-IP limits are loose and the tight ones count per email address, account, guest cart, guest order or phone where the operation names one (P11-K.2, UAT-116). This is every limit:
 
 | Scope | Limit |
 |---|---|
 | Every request (GraphQL and REST) | 120 / minute |
-| `signUp`, `signIn`, `signInWithGoogle`, `signInWithFacebook` | 20 / minute each (per operation, not shared) |
+| `signUp`, `signIn`, `signInWithGoogle`, `signInWithFacebook` | 20 / minute each (per operation, not shared); wrong passwords also pause sign-in per email and address (see `signIn`) |
 | `verifyEmail` | 10 / minute |
-| `forgotPassword` | 3 / hour per IP and 3 / hour per email address |
-| `resetPassword` | 3 / hour |
-| `resendVerificationEmail` | 5 / hour (plus one email per minute per account) |
+| `forgotPassword` | 3 / hour per email address, and 20 / hour per IP |
+| `resetPassword` | 20 / hour (the reset token itself is single-use and unguessable) |
+| `resendVerificationEmail` | 30 / hour per IP, plus one email per minute per account |
 | `completeMfaSignIn`, `startMfaEnrollment`, `confirmMfaEnrollment`, `stepUp` | 5 / minute |
+| `verifyPhone` (account) | 5 / minute (`requestPhoneVerification` has the SMS code limits instead) |
+| `unsubscribeMarketingEmail`, `closeMyAccount` | 5 / minute |
+| `createGuestCart` | 60 / minute |
+| `requestGuestPhoneVerification`, `createGuestOrder` | 5 / minute per guest cart, and 60 / minute per IP |
+| `verifyGuestPhone` | 10 / minute per guest cart, and 60 / minute per IP |
+| `verifyGuestPayment` | 10 / minute per guest order, and 60 / minute per IP |
+| `requestGuestOrderLink` | 5 / minute per phone (however it is written), and 60 / minute per IP; at most 3 links a day per order |
+| `guestOrder` | 30 / minute |
 | `POST /payment/initialize` | 5 / minute |
-| `POST /upload/*` | 10 / minute |
+| `POST /payment/guest/initialize` | 5 / minute per guest order, and 60 / minute per IP |
+| Uploads: `POST /upload/*`, `POST /imports/*`, review, return and proof-of-delivery photos, store logo | 10 / minute |
+| `createReview`, `reportReview`, `askProductQuestion`, `reportProductQuestion`, `openSupportThread`, `sendSupportMessage` | 10 / minute |
+| `recordProductView` | 60 / minute |
+| `myDataExport` | 5 / hour |
 | `refreshToken`, `signOut` | exempt from all limits |
 
 Each limit counts per operation: sign-up, sign-in and `forgotPassword` never share a bucket. Over a limit the request fails with `extensions.code: "TOO_MANY_REQUESTS"`, `extensions.reason: "RATE_LIMITED"` and `extensions.retryAfterSeconds` (the whole seconds to wait), message `Too many requests: try again in <n> seconds`; REST answers HTTP **429** with a `Retry-After` header and the same `reason`/`retryAfterSeconds` in the body (P10-E.1; see [Section 12](#12-error-handling-standard)).
@@ -199,7 +211,7 @@ All auth mutations are `@Auth(AuthType.None)` — **no token required** unless n
 - **Args**: `input: SignUpInput!`
 - **Auth Required**: No
 - **Rate Limit**: 5 requests/minute
-- **Description**: Register a new user account with email and password. Returns a token pair immediately; the account starts unverified (`User.emailVerified: false`) and a verification email with a one-time token is sent shortly after. The welcome email is sent only once the address is verified with `verifyEmail`. Unverified accounts can sign in and check out as usual.
+- **Description**: Register a new user account with email and password. Returns a token pair immediately; the account starts unverified (`User.emailVerified: false`) and a verification email with a link `FRONTEND_URL/verify-email#token=<token>` is sent shortly after. The welcome email is sent only once the address is verified with `verifyEmail`. Unverified accounts can sign in and check out as usual.
 
 **Input: `SignUpInput`**
 
@@ -2450,7 +2462,7 @@ type OrderReceipt {
 **Possible Errors**:
 - `NOT_FOUND` — order does not exist or is deleted.
 - `BAD_REQUEST` — the order is an `ONLINE` order; `reason: RIDER_NOT_STAFF` (unknown rider, no store role or archived); `reason: COLLECTION_AMOUNT_MISMATCH` (amount is not the grand total); `reason: INVALID_COLLECTION_TIME`.
-- `CONFLICT` — the order is not `IN_FULFILMENT` (e.g. `PLACED`, `CONFIRMED`, `CANCELLED`, already `COMPLETED`), its shipment has not been dispatched, or its payment was already recorded.
+- `CONFLICT` — the order is not `IN_FULFILMENT` (`reason: INVALID_STATUS_TRANSITION` + `status`; e.g. `PLACED`, `CONFIRMED`, `CANCELLED`, already `COMPLETED`), its shipment has not been dispatched (`NOT_DISPATCHED`), or its payment was already recorded (`CASH_ALREADY_RECORDED`). Before dispatch the message says what to do: create the shipment (`createShipment`) and move it to `OUT_FOR_DELIVERY` or `READY_FOR_PICKUP` first (P11-K.1, UAT-101).
 
 ---
 
@@ -5855,9 +5867,9 @@ Messages go out by email (Resend) and SMS (Hubtel), rendered from versioned temp
 
 | Trigger | Message | Channel | Recipient |
 |---|---|---|---|
-| `signUp`, `resendVerificationEmail` | Email verification token (valid 24 hours) | Email | The address being verified |
+| `signUp`, `resendVerificationEmail` | **A link** `FRONTEND_URL/verify-email#token=<token>` (valid 24 hours; token in the fragment, as for the reset link). The page reads the token from `location.hash` and calls `verifyEmail(input: { token })`. (P11-K.1, UAT-115: was the bare token.) | Email | The address being verified |
 | First successful `verifyEmail` of an account | Welcome | Email | User |
-| Email change requested (`updateMyProfile` / `updateUser` with a new email) | Verification token to the new address, and a notice (new address masked) to the current one | Email | Both addresses |
+| Email change requested (`updateMyProfile` / `updateUser` with a new email) | Verification link (as above) to the new address, and a notice (new address masked) to the current one | Email | Both addresses |
 | `forgotPassword` for an existing account | **A link** `FRONTEND_URL/reset-password#token=<token>` (valid 15 minutes; the token is in the URL fragment, so it never reaches a server log). The reset page reads the token from `location.hash` and calls `resetPassword(resetToken, newPassword)`. (P6-N.1: was the bare token in the body.) | Email | Requesting address |
 | `requestPhoneVerification` | 6-digit code | SMS | The profile phone |
 | Order created | Receipt: order number, lines, discount, delivery fee, total, how to pay | Email | Account email (not `contactEmail`) |
@@ -5865,7 +5877,7 @@ Messages go out by email (Resend) and SMS (Hubtel), rendered from versioned temp
 | Shipment `OUT_FOR_DELIVERY` | Out for delivery (carrier and tracking number when set) | Email | Account email |
 | `updateShipping` with a tracking number | Your order has shipped (tracking number) | Email | Account email |
 | Order `COMPLETED` | Order complete | Email | Account email |
-| Shipment `OUT_FOR_DELIVERY` (with the delivery code for a rider's shipment) or `DELIVERED`; one SMS per shipment and milestone | "Your order #1042 is out for delivery with DHL. Tracking number: …" / "… has been delivered" | SMS | The account's verified phone, else the delivery address phone, else the checkout contact phone (Ghana numbers only; none usable: the row is `SKIPPED`) |
+| Shipment `OUT_FOR_DELIVERY` (with the delivery code for a rider's shipment) or `DELIVERED`; one SMS per shipment and milestone | "Your order #1042 is out for delivery with DHL. Tracking number: …" / "… has been delivered" (a pickup order: "You collected your order #1042", template `shipment.collected`, also in the feed; P11-K.1, UAT-101) | SMS | The account's verified phone, else the delivery address phone, else the checkout contact phone (Ghana numbers only; none usable: the row is `SKIPPED`) |
 | Shipment `READY_FOR_PICKUP` | Ready for pickup: point, address, opening hours, contact | Email + SMS | Account email; the order's contact phone |
 | A refund processed | Refund: amount, reason label, refunded lines and delivery fee | Email | Account email |
 | Order `CANCELLED` (P10-K.3) | Cancelled; the refund to come when it was paid, else "you have not been charged". Never the staff reason | Email + feed (guests: SMS) | Account email |
@@ -5878,6 +5890,8 @@ Messages go out by email (Resend) and SMS (Hubtel), rendered from versioned temp
 | Loyalty points expiring within 14 days (at most one notice per 7 days, sent by the 00:50 UTC job) | "N loyalty points expire on <date>" | Email + feed | Account email |
 | `requestGuestOrderLink` / `resendGuestOrderLink` (P10-K.2) | The guest order's link | SMS | The order's verified guest phone |
 | Dispute opened; cash remittance short (staff, P10-K.3) | Order number, amount, reason, evidence due date / rider, shortfall | Email + feed | Every active staff member with `payment.alerts` (Owner, Manager) |
+
+Every email is signed with the store's trading name (`storeSettings.tradingName`), which also names the store in the account emails' subjects and the abandoned-cart SMS (P11-K.1, UAT-102; was "Emma Commerce").
 
 Not sent: refunds that failed or are still pending, other fulfilment steps, remittances over the collected cash (logged only).
 
@@ -6326,7 +6340,7 @@ mutation {
 }
 ```
 
-*Action*: Store both tokens. A verification email with a token is sent; the frontend page that receives it calls `verifyEmail(input: { token })`, after which the welcome email is sent. Unverified users can still shop.
+*Action*: Store both tokens. A verification email with a link to `FRONTEND_URL/verify-email#token=<token>` is sent; that page reads the token from `location.hash` and calls `verifyEmail(input: { token })`, after which the welcome email is sent. Unverified users can still shop.
 
 ---
 

@@ -5,6 +5,7 @@ import { Auth } from '../iam/authentication/decorators/auth.decorator';
 import { AuthType } from '../iam/authentication/enums/auth-type.enum';
 import { OnlinePaymentMethod } from '../payment/settings/payment-methods';
 import { GuestCheckoutService } from './guest-checkout.service';
+import { GUEST_THROTTLES } from './guest-checkout-throttle';
 
 export class GuestPaymentDto {
   @IsString()
@@ -32,7 +33,7 @@ export class GuestPaymentController {
   constructor(private readonly guestCheckout: GuestCheckoutService) {}
 
   @Auth(AuthType.None)
-  @Throttle({ payment: { limit: 5, ttl: 60000 } })
+  @Throttle(GUEST_THROTTLES.initializePayment)
   @Post('/initialize')
   initializeGuestTransaction(@Body() body: GuestPaymentDto, @Ip() clientIp: string) {
     return this.guestCheckout.initializePayment(body, clientIp);
