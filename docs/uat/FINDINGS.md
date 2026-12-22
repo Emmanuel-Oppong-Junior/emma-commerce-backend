@@ -10,7 +10,7 @@ Everything found while testing the store as its users would (console phase C11, 
 
 **Verdict.** The everyday store works end to end for every persona, including the gaps round 1 found (order search, walk-in sales, support, audit log, account closure). Before real customers: fix the four S2 items below, which take money twice or lose track of it. The S3 items are mostly missing everyday tools and hardening.
 
-**Open findings: 40** (of UAT-086 to UAT-135; S2 0 · S3 14 · S4 26; 10 fixed in Phase 11 wave 1). Open by type: Gap 18, Bug 6, API 7, Security 4, Performance 2, Dead end 2, Docs 1.
+**Open findings: 28** (of UAT-086 to UAT-135; S2 0 · S3 6 · S4 22; 10 fixed in Phase 11 wave 1, 12 in wave 2). Open by type: Gap 8, Bug 5, API 7, Security 4, Performance 2, Dead end 1, Docs 1.
 
 ### Round 2 fix order
 
@@ -225,21 +225,21 @@ Next free ID: **UAT-136**. Add a row to the index and a section below, in the sa
 | [UAT-089](#uat-089-closemyaccount-declares-its-required-password-optional) | `closeMyAccount` declares its required password optional | API | S4 | Customer | C-35 | Open |
 | [UAT-090](#uat-090-a-double-submitted-walk-in-sale-is-recorded-twice) | A double-submitted walk-in sale is recorded twice | Bug | S2 | Cashier | CA-10 | Fixed in 4c95bce (repro tests; merged-tree full e2e 1325/1325, 2026-12-21) |
 | [UAT-091](#uat-091-a-momo-reference-is-accepted-again-in-another-case-or-with-spaces) | A MoMo reference is accepted again in another case or with spaces | Security | S2 | Cashier | CA-10 | Fixed in 4c95bce (repro tests; merged-tree full e2e 1325/1325, 2026-12-21) |
-| [UAT-092](#uat-092-a-walk-in-sale-cannot-be-returned-or-voided) | A walk-in sale cannot be returned or voided | Dead end | S3 | Manager, Cashier | CA-10 | Open |
+| [UAT-092](#uat-092-a-walk-in-sale-cannot-be-returned-or-voided) | A walk-in sale cannot be returned or voided | Dead end | S3 | Manager, Cashier | CA-10 | Fixed in 95b177a (repro tests; merged-tree full e2e 2026-12-22) |
 | [UAT-093](#uat-093-cash-handed-back-at-the-counter-never-leaves-the-till) | Cash handed back at the counter never leaves the till | Bug | S2 | Cashier, Manager | CA-06, CA-07 | Fixed in 9fd54d8 (repro tests; merged-tree full e2e 1325/1325, 2026-12-21) |
-| [UAT-094](#uat-094-the-receipt-of-a-phone-sale-has-no-imei-or-warranty) | The receipt of a phone sale has no IMEI or warranty | Gap | S3 | Cashier, Customer | CA-10 | Open |
-| [UAT-095](#uat-095-staff-cannot-find-a-product-by-sku-or-barcode-or-a-customer-by-a-local-phone-or-full-name) | Staff cannot find a product by SKU or barcode, or a customer by a local phone or full name | Gap | S3 | Cashier, Support, Manager | CA-10, S-03, M-32 | Open |
+| [UAT-094](#uat-094-the-receipt-of-a-phone-sale-has-no-imei-or-warranty) | The receipt of a phone sale has no IMEI or warranty | Gap | S3 | Cashier, Customer | CA-10 | Fixed in 95b177a (repro tests; merged-tree full e2e 2026-12-22) |
+| [UAT-095](#uat-095-staff-cannot-find-a-product-by-sku-or-barcode-or-a-customer-by-a-local-phone-or-full-name) | Staff cannot find a product by SKU or barcode, or a customer by a local phone or full name | Gap | S3 | Cashier, Support, Manager | CA-10, S-03, M-32 | Fixed in 0f3b6df (repro tests; merged-tree full e2e 2026-12-22) |
 | [UAT-096](#uat-096-counter-sale-refusals-speak-in-shipment-terms-and-the-vat-split-is-one-pesewa-off) | Counter-sale refusals speak in shipment terms, and the VAT split is one pesewa off | API | S4 | Cashier | CA-10 | Open |
-| [UAT-097](#uat-097-nobody-on-the-staff-side-is-told-about-a-failed-delivery) | Nobody on the staff side is told about a failed delivery | Gap | S3 | Manager, Support | R-03 | Open |
+| [UAT-097](#uat-097-nobody-on-the-staff-side-is-told-about-a-failed-delivery) | Nobody on the staff side is told about a failed delivery | Gap | S3 | Manager, Support | R-03 | Fixed in 70cfd47 (repro tests; merged-tree full e2e 2026-12-22) |
 | [UAT-098](#uat-098-riders-keep-every-past-customers-address-and-phone-and-cannot-see-the-cash-they-hold) | Riders keep every past customer's address and phone, and cannot see the cash they hold | Security | S3 | Rider | R-01 | Open |
 | [UAT-099](#uat-099-field-level-refusals-carry-the-reason-only-inside-originalerror) | Field-level refusals carry the reason only inside `originalError` | API | S3 | All | CA-09, C-21, X-09 | Open |
-| [UAT-100](#uat-100-receipts-show-no-store-address-and-no-credit-note-after-a-refund) | Receipts show no store address and no credit note after a refund | Gap | S4 | Cashier, Customer | CA-10 | Open |
-| [UAT-101](#uat-101-a-counter-pickup-is-announced-as-delivered) | A counter pickup is announced as "delivered" | Gap | S4 | Customer, Cashier | CA-03 | Open |
-| [UAT-102](#uat-102-customer-emails-are-signed-emma-commerce-not-the-store) | Customer emails are signed "Emma Commerce", not the store | Gap | S4 | Customer | S-04, CA-10 | Open |
+| [UAT-100](#uat-100-receipts-show-no-store-address-and-no-credit-note-after-a-refund) | Receipts show no store address and no credit note after a refund | Gap | S4 | Cashier, Customer | CA-10 | Fixed in 95b177a (repro tests; merged-tree full e2e 2026-12-22) |
+| [UAT-101](#uat-101-a-counter-pickup-is-announced-as-delivered) | A counter pickup is announced as "delivered" | Gap | S4 | Customer, Cashier | CA-03 | Fixed in bccb2ed (repro tests; merged-tree full e2e 2026-12-22) |
+| [UAT-102](#uat-102-customer-emails-are-signed-emma-commerce-not-the-store) | Customer emails are signed "Emma Commerce", not the store | Gap | S4 | Customer | S-04, CA-10 | Fixed in bccb2ed (repro tests; merged-tree full e2e 2026-12-22) |
 | [UAT-103](#uat-103-image-upload-fails-locally-with-503-instead-of-using-the-dev-stub) | Image upload fails locally with 503 instead of using the dev stub | Testability | S4 | Manager, Customer | M-03, C-25, C-26 | Fixed in 5d1e151 (repro tests; merged-tree full e2e 1325/1325, 2026-12-21) |
 | [UAT-104](#uat-104-the-inventory-clerk-cannot-create-any-product) | The Inventory clerk cannot create any product | Gap | S4 | Inventory clerk | M-03 | Open |
 | [UAT-105](#uat-105-the-inventory-clerk-cannot-receive-or-inspect-returns) | The Inventory clerk cannot receive or inspect returns | Gap | S4 | Inventory clerk | M-24 | Open |
-| [UAT-106](#uat-106-staff-mark-a-delivery-failed-without-a-reason-a-returned-shipment-leaves-the-order-waiting) | Staff mark a delivery failed without a reason; a returned shipment leaves the order waiting | Bug | S4 | Manager | M-20 | Open |
+| [UAT-106](#uat-106-staff-mark-a-delivery-failed-without-a-reason-a-returned-shipment-leaves-the-order-waiting) | Staff mark a delivery failed without a reason; a returned shipment leaves the order waiting | Bug | S4 | Manager | M-20 | Fixed in 70cfd47 (repro tests; merged-tree full e2e 2026-12-22) |
 | [UAT-107](#uat-107-relatedproductsfirst-100-is-refused-without-a-reason) | `relatedProducts(first: 100)` is refused without a reason | API | S4 | Guest, Manager | M-35 | Open |
 | [UAT-108](#uat-108-zone-towns-are-shown-to-staff-lower-cased) | Zone towns are shown to staff lower-cased | Gap | S4 | Manager | M-29 | Open |
 | [UAT-109](#uat-109-the-staff-order-view-shows-refunds-without-method-or-note) | The staff order view shows refunds without method or note | Gap | S4 | Manager, Support | M-24 | Open |
@@ -248,11 +248,11 @@ Next free ID: **UAT-136**. Add a row to the index and a section below, in the sa
 | [UAT-112](#uat-112-an-empty-cart-checkout-quote-shows-the-users-internal-id) | An empty-cart checkout quote shows the user's internal id | Security | S4 | Customer | M-35 | Open |
 | [UAT-113](#uat-113-cart-and-checkout-take-about-1-s-under-concurrent-load) | Cart and checkout take about 1 s under concurrent load | Performance | S4 | Customer | M-33 | Open |
 | [UAT-114](#uat-114-a-guest-without-an-email-cannot-pay-online) | A guest without an email cannot pay online | Bug | S2 | Guest | G-09 | Fixed in e2750b5 (repro tests; merged-tree full e2e 1325/1325, 2026-12-21) |
-| [UAT-115](#uat-115-the-verification-email-has-no-link-only-a-raw-token) | The verification email has no link, only a raw token | Gap | S3 | Customer | C-02 | Open |
-| [UAT-116](#uat-116-per-ip-limits-on-guest-checkout-and-account-emails-are-too-tight-for-a-shared-network) | Per-IP limits on guest checkout and account emails are too tight for a shared network | Gap | S3 | Guest, Customer | G-16, C-02, C-04 | Open |
+| [UAT-115](#uat-115-the-verification-email-has-no-link-only-a-raw-token) | The verification email has no link, only a raw token | Gap | S3 | Customer | C-02 | Fixed in bccb2ed (repro tests; merged-tree full e2e 2026-12-22) |
+| [UAT-116](#uat-116-per-ip-limits-on-guest-checkout-and-account-emails-are-too-tight-for-a-shared-network) | Per-IP limits on guest checkout and account emails are too tight for a shared network | Gap | S3 | Guest, Customer | G-16, C-02, C-04 | Fixed in e3b5acf (repro tests; merged-tree full e2e 2026-12-22) |
 | [UAT-117](#uat-117-a-manager-can-multiply-the-cash-value-of-every-customers-points) | A Manager can multiply the cash value of every customer's points | Security | S3 | Manager, Owner | O-09 | Open |
 | [UAT-118](#uat-118-nobody-can-reset-a-staff-members-two-factor-after-a-lost-phone) | Nobody can reset a staff member's two-factor after a lost phone | Dead end | S3 | Owner, Manager | O-05 | Open |
-| [UAT-119](#uat-119-paystack-keys-are-saved-without-checking-them-and-the-callback-may-be-any-http-url) | Paystack keys are saved without checking them, and the callback may be any http URL | Gap | S3 | Owner | O-07 | Open |
+| [UAT-119](#uat-119-paystack-keys-are-saved-without-checking-them-and-the-callback-may-be-any-http-url) | Paystack keys are saved without checking them, and the callback may be any http URL | Gap | S3 | Owner | O-07 | Fixed in 38b1e93 (repro tests; merged-tree full e2e 2026-12-22) |
 | [UAT-120](#uat-120-the-audit-trail-has-no-sign-ins-and-is-hard-to-search) | The audit trail has no sign-ins and is hard to search | Gap | S4 | Owner | O-13 | Open |
 | [UAT-121](#uat-121-saves-that-change-nothing-are-recorded-in-the-audit-trail) | Saves that change nothing are recorded in the audit trail | Bug | S4 | Owner | O-13 | Open |
 | [UAT-122](#uat-122-two-staff-roles-can-have-the-same-name) | Two staff roles can have the same name | Bug | S4 | Owner | O-03 | Open |
@@ -268,7 +268,7 @@ Next free ID: **UAT-136**. Add a row to the index and a section below, in the sa
 | [UAT-132](#uat-132-refreshtoken-timed-out-and-answered-500-under-light-load) | `refreshToken` timed out and answered 500 under light load | Performance | S4 | All | X-08 | Fixed in 64b99ac (repro tests; merged-tree full e2e 1325/1325, 2026-12-21) |
 | [UAT-133](#uat-133-password-operations-take-1-3-seconds) | Password operations take 1-3 seconds | Performance | S4 | All | X-08 | Open |
 | [UAT-134](#uat-134-every-expected-refusal-is-logged-twice-at-error-level) | Every expected refusal is logged twice at error level | Gap | S4 | Operations | X-09 | Open |
-| [UAT-135](#uat-135-a-customer-whose-payment-arrives-after-cancellation-is-not-told-it-will-be-refunded) | A customer whose payment arrives after cancellation is not told it will be refunded | Gap | S3 | Customer | C-18, X-07 | Open |
+| [UAT-135](#uat-135-a-customer-whose-payment-arrives-after-cancellation-is-not-told-it-will-be-refunded) | A customer whose payment arrives after cancellation is not told it will be refunded | Gap | S3 | Customer | C-18, X-07 | Fixed in 86d9e56 (repro tests; merged-tree full e2e 2026-12-22) |
 
 ## Findings
 
@@ -897,7 +897,7 @@ Next free ID: **UAT-136**. Add a row to the index and a section below, in the sa
 - **Evidence:** `d08e36e0-…` (C12-U.3).
 
 ### UAT-092 A walk-in sale cannot be returned or voided
-- **Journey:** CA-10 · **Persona:** Manager, Cashier · **Type:** Dead end · **Severity:** S3 · **Status:** Open (round 2, C12)
+- **Journey:** CA-10 · **Persona:** Manager, Cashier · **Type:** Dead end · **Severity:** S3 · **Status:** Fixed in 95b177a (repro tests; merged-tree full e2e 2026-12-22)
 - **Steps:** Manager `acceptReturnOutsidePolicy` on walk-in sale #10120, to take back goods of a mistaken or returned sale.
 - **Expected:** a walk-in customer can bring a faulty item back with the receipt; a wrong sale can be voided with the goods back on the shelf.
 - **Actual:** `BAD_REQUEST` `GUEST_ORDER_NOT_ATTACHED` (`0adb0177-…`): the guest-order rule catches walk-in sales, which can never get an account. Only `refundOrder` works, and it never restocks, so a void is a refund plus a manual stock correction. The Cashier can do neither.
@@ -909,13 +909,13 @@ Next free ID: **UAT-136**. Add a row to the index and a section below, in the sa
 - **Actual:** the collection for #10120 stays unremitted at 118.00 and the Cashier's outstanding stays 1806.00 (`a5415a15-…`, `6d7a42fa-…`); nothing records who paid the cash out or from which till. The Cashier will be 177.00 "short" when handing in. COD refunds handed back by staff have the same gap.
 
 ### UAT-094 The receipt of a phone sale has no IMEI or warranty
-- **Journey:** CA-10 · **Persona:** Cashier, Customer · **Type:** Gap · **Severity:** S3 · **Status:** Open (round 2, C12)
+- **Journey:** CA-10 · **Persona:** Cashier, Customer · **Type:** Gap · **Severity:** S3 · **Status:** Fixed in 95b177a (repro tests; merged-tree full e2e 2026-12-22)
 - **Steps:** serial sale #10125 (itel A70, 12-month warranty); read `Order.receipt` and its `html`.
 - **Expected:** the IMEI/serial and the warranty end on the receipt, as customers need it for warranty claims.
 - **Actual:** `OrderReceiptLine` has no serials; the html shows neither the IMEI nor the warranty.
 
 ### UAT-095 Staff cannot find a product by SKU or barcode, or a customer by a local phone or full name
-- **Journey:** CA-10, S-03, M-32 · **Persona:** Cashier, Support, Manager · **Type:** Gap · **Severity:** S3 · **Status:** Open (round 2, C12)
+- **Journey:** CA-10, S-03, M-32 · **Persona:** Cashier, Support, Manager · **Type:** Gap · **Severity:** S3 · **Status:** Fixed in 0f3b6df (repro tests; merged-tree full e2e 2026-12-22)
 - **Steps:** as Cashier `adminProducts(filterArgs: { search: "EE-ORAIMO-USBC-CABLE-1" })`; as Support or Manager `users(filter: { phoneNumber: "0240001004" })`, `"024 000 1004"`, and `users(filter: { name: "Nana Appiah" })`.
 - **Expected:** a scanned barcode or typed SKU finds the variant to sell (counter sales take variant ids); a phone typed as the caller says it finds them, as `orders(phone)` does; a first and last name finds the customer.
 - **Actual:** the SKU search returns nothing (search covers names and descriptions; no lookup by SKU or barcode, and demo variants have no barcode). `users(phoneNumber)` matches only `+233240001004`; the local forms return an empty list. A full name returns nothing; only a contiguous part of one name matches.
@@ -928,7 +928,7 @@ Next free ID: **UAT-136**. Add a row to the index and a section below, in the sa
 - **Actual:** `SERIALS_NOT_ASSIGNED` "Assign a serial to every unit before dispatch: shipment line "cmxtpee5n…" has 0 of 1" (`d5801cfb-…`, 473 ms: the sale is built and rolled back). The cashier never saw a shipment. The tax split is computed per unit and multiplied (9.83 × 2 = 19.66) where the line's own share is 19.67: VAT 14.74 instead of 14.75 on the tax invoice.
 
 ### UAT-097 Nobody on the staff side is told about a failed delivery
-- **Journey:** R-03 · **Persona:** Manager, Support · **Type:** Gap · **Severity:** S3 · **Status:** Open (round 2, C12)
+- **Journey:** R-03 · **Persona:** Manager, Support · **Type:** Gap · **Severity:** S3 · **Status:** Fixed in 70cfd47 (repro tests; merged-tree full e2e 2026-12-22)
 - **Steps:** rider1 `failMyDelivery` on #10117.
 - **Expected:** the customer's SMS says the shop will contact them to arrange another delivery, so the shop needs an alert or list of failed deliveries to call back.
 - **Actual:** no staff feed entry or email; `orders` cannot filter by shipment status, so staff find FAILED_DELIVERY shipments only by opening each IN_FULFILMENT order. The rider can also start again at once without anyone arranging it.
@@ -946,18 +946,18 @@ Next free ID: **UAT-136**. Add a row to the index and a section below, in the sa
 - **Actual:** `extensions: { code: FORBIDDEN, originalError: { message, extensions: { permissions, reason } } }` (`dd6e626a-…`, `4ea2e4e7-…`; also `eacf8b00-1052-426e-91b4-7cd0d41be539`, `0e1f6f40-74ec-4118-ab66-76ac11b28781` for `Product.totalStock`). `originalError` is only there because development includes it, so in production the reason and permissions are gone. `refusal-contract.spec.ts` does not cover field middleware.
 
 ### UAT-100 Receipts show no store address and no credit note after a refund
-- **Journey:** CA-10 · **Persona:** Cashier, Customer · **Type:** Gap · **Severity:** S4 · **Status:** Open (round 2, C12)
+- **Journey:** CA-10 · **Persona:** Cashier, Customer · **Type:** Gap · **Severity:** S4 · **Status:** Fixed in 95b177a (repro tests; merged-tree full e2e 2026-12-22)
 - **Steps:** read the receipt of #10118 and #10119; refund #10120 and read its receipt.
 - **Expected:** a tax invoice names the seller's address (the selling shop's is known on the pickup point); a refunded sale gets a credit note.
 - **Actual:** `storeAddress: null` on a "Tax invoice" with TIN (the demo store has none set) and no fallback to the shop; #10120 (`paymentStatus: REFUNDED`) still has the plain sale receipt.
 
 ### UAT-101 A counter pickup is announced as "delivered"
-- **Journey:** CA-03 · **Persona:** Customer, Cashier · **Type:** Gap · **Severity:** S4 · **Status:** Open (round 2, C12)
+- **Journey:** CA-03 · **Persona:** Customer, Cashier · **Type:** Gap · **Severity:** S4 · **Status:** Fixed in bccb2ed (repro tests; merged-tree full e2e 2026-12-22)
 - **Steps:** collect cash for pickup order #10118 at the counter; also `recordCodPayment` before the order is in fulfilment.
 - **Actual:** the customer's feed says "Your order #10118 has been delivered" for goods they collected. The early cash refusal reads "cash can only be recorded for a IN_FULFILMENT order" (grammar) and does not say a shipment must be created first.
 
 ### UAT-102 Customer emails are signed "Emma Commerce", not the store
-- **Journey:** S-04, CA-10 · **Persona:** Customer · **Type:** Gap · **Severity:** S4 · **Status:** Open (round 2, C12)
+- **Journey:** S-04, CA-10 · **Persona:** Customer · **Type:** Gap · **Severity:** S4 · **Status:** Fixed in bccb2ed (repro tests; merged-tree full e2e 2026-12-22)
 - **Actual:** `support.replied` and `order.completed` emails end with "Emma Commerce" while the store trades as "Emma Electronics" (receipt `storeTradingName`).
 
 ### UAT-103 Image upload fails locally with 503 instead of using the dev stub
@@ -980,7 +980,7 @@ Next free ID: **UAT-136**. Add a row to the index and a section below, in the sa
 - **Actual:** `MISSING_PERMISSION` `return.manage`; only Owner, Manager and Support can.
 
 ### UAT-106 Staff mark a delivery failed without a reason; a returned shipment leaves the order waiting
-- **Journey:** M-20 · **Persona:** Manager · **Type:** Bug · **Severity:** S4 · **Status:** Open (round 2, C12)
+- **Journey:** M-20 · **Persona:** Manager · **Type:** Bug · **Severity:** S4 · **Status:** Fixed in 70cfd47 (repro tests; merged-tree full e2e 2026-12-22)
 - **Steps:** COD order #10140, `updateShipmentStatus(FAILED_DELIVERY)` as Manager without a reason, then RETURNED.
 - **Expected:** a reason required, as on the rider path; after RETURNED, a clear next step for staff.
 - **Actual:** accepted without a reason (`a65edb17`); after RETURNED (`08338809`) the order stays IN_FULFILMENT, and stock comes back only if staff think to cancel the order. Related: UAT-078 (now partly fixed: the units are freed).
@@ -1024,14 +1024,14 @@ Next free ID: **UAT-136**. Add a row to the index and a section below, in the sa
 - **Evidence:** `dbca9ceb-d932-42fd-a993-e4ed7ad75099` (guest #10126). The same flow with an email answers 201 (#10116).
 
 ### UAT-115 The verification email has no link, only a raw token
-- **Journey:** C-02 · **Persona:** Customer · **Type:** Gap · **Severity:** S3 · **Status:** Open (round 2, C12)
+- **Journey:** C-02 · **Persona:** Customer · **Type:** Gap · **Severity:** S3 · **Status:** Fixed in bccb2ed (repro tests; merged-tree full e2e 2026-12-22)
 - **Steps:** sign up; open the `account.email_verification` email (dev outbox).
 - **Expected:** a link to the storefront (`FRONTEND_URL/verify-email#token=…`), as the password-reset email has.
 - **Actual:** "Use the token below…" and a bare token; the shopper must copy it into a screen a storefront does not normally have.
 - **Evidence:** outbox entry at 2026-12-19T00:48:53Z; verify with the copied token `977d0948-f753-49a3-a0c4-7ff441afc3e4`.
 
 ### UAT-116 Per-IP limits on guest checkout and account emails are too tight for a shared network
-- **Journey:** G-16, C-02, C-04 · **Persona:** Guest, Customer · **Type:** Gap · **Severity:** S3 · **Status:** Open (round 2, C12)
+- **Journey:** G-16, C-02, C-04 · **Persona:** Guest, Customer · **Type:** Gap · **Severity:** S3 · **Status:** Fixed in e3b5acf (repro tests; merged-tree full e2e 2026-12-22)
 - **Steps:** from one IP, `createGuestCart` 6 times in a minute; or `resendVerificationEmail` 6 times in an hour for different accounts; or `forgotPassword`/`resetPassword` 4 times in an hour for different accounts.
 - **Expected:** limits that carrier-grade NAT (usual on Ghana mobile data) or an office Wi-Fi can live with, keyed per cart or account where one exists, and listed in the documentation's rate-limit table.
 - **Actual:** the guest checkout resolver's throttle allows 5 a minute per IP for `createGuestCart`, `requestGuestPhoneVerification`, `verifyGuestPhone`, `createGuestOrder`, `requestGuestOrderLink` and `verifyGuestPayment`, so the sixth shopper behind one address gets `TOO_MANY_REQUESTS` `RATE_LIMITED` before adding anything to a cart. `resendVerificationEmail` allows 5 an hour per IP; `forgotPassword` and `resetPassword` 3 an hour per IP besides the per-email limit ("try again in 3274 seconds"). None of these are in `FRONTEND_API_DOCUMENTATION.md`'s rate-limit table.
@@ -1051,7 +1051,7 @@ Next free ID: **UAT-136**. Add a row to the index and a section below, in the sa
 - **Actual:** only `startMfaEnrollment`, `confirmMfaEnrollment`, `completeMfaSignIn` and `stepUp` exist. A Manager who loses phone and recovery codes can never use a staff operation again; the Owner's only way out is a new account. An Owner in the same position needs the database.
 
 ### UAT-119 Paystack keys are saved without checking them, and the callback may be any http URL
-- **Journey:** O-07 · **Persona:** Owner · **Type:** Gap · **Severity:** S3 · **Status:** Open (round 2, C12)
+- **Journey:** O-07 · **Persona:** Owner · **Type:** Gap · **Severity:** S3 · **Status:** Fixed in 38b1e93 (repro tests; merged-tree full e2e 2026-12-22)
 - **Steps:** Owner, step-up, `setPaystackConfig({ secretKey: "sk_test_UAT5fake…" })`, then with `callbackUrl: "http://evil.example.com/cb"`.
 - **Expected:** the key is tried against Paystack (a cheap authenticated call) and refused with a reason when rejected, so a typo does not break checkout; the callback is https (http only outside production), ideally on the storefront's host.
 - **Actual:** both accepted (`283cb803-0a5e-475c-83ec-623e1af525b6`, `707df8bf-c259-4e1e-8d11-e9034cfa4480`). With a wrong key every online payment fails with 503 `PAYMENT_PROVIDER_MISCONFIGURED` until someone notices; no "test connection". `@IsUrl({ protocols: ['https','http'] })` in `payment-settings.entities.ts`. Restored at once with `removePaystackConfig`.
@@ -1140,7 +1140,7 @@ Next free ID: **UAT-136**. Add a row to the index and a section below, in the sa
 - **Actual:** `formatError` and `AllExceptionsFilter` both log `UNAUTHENTICATED`, `FORBIDDEN`, `NOT_FOUND` and `BAD_REQUEST` refusals at level error; the day's error log is 17 MB (738 "Unauthorized" lines). Real errors drown and a log-based error alert would fire on normal traffic. No emails or phones found in the logs.
 
 ### UAT-135 A customer whose payment arrives after cancellation is not told it will be refunded
-- **Journey:** C-18, X-07 · **Persona:** Customer · **Type:** Gap · **Severity:** S3 · **Status:** Open (round 2, C12)
+- **Journey:** C-18, X-07 · **Persona:** Customer · **Type:** Gap · **Severity:** S3 · **Status:** Fixed in 86d9e56 (repro tests; merged-tree full e2e 2026-12-22)
 - **Steps:** place an online order (#10172), open the Paystack checkout, cancel the order, then complete the payment (Paystack test card) and `verifyPayment`.
 - **Expected:** the customer is told the payment arrived after the cancellation and will be refunded (and again when it is sent); the order shows the payment as taken, awaiting refund.
 - **Actual:** the money is captured (12,824.14), a PENDING refund `PAYMENT_NOT_ACCEPTED` is created and staff get `staff.refund_awaiting` (UAT-079 fixed), but the customer gets no message (the dev outbox has only `order.placed` and `order.cancelled` for them), and their `order` reads `status: PAYMENT_REVIEW`, `paymentStatus: CANCELLED` with one PENDING refund, even after staff sent it (`processPendingRefund` → SENDING). "Payment cancelled" while the card was charged invites a support call.
