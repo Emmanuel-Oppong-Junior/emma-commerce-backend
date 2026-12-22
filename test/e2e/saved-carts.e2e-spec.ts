@@ -196,9 +196,12 @@ describe('Saved for later and abandoned-cart reminders (e2e)', () => {
       await consume((await reminderEvents())[0]);
 
       expect(emails).not.toHaveBeenCalled();
+      const { tradingName } = await prisma.store.findUniqueOrThrow({ where: { singleton: true } });
       expect(texts).toHaveBeenCalledWith(
         '+233244000000',
-        expect.stringMatching(/^Emma Commerce: you left 2 items in your cart\. Complete your order: http\S+\/cart /),
+        expect.stringMatching(
+          new RegExp(`^${tradingName}: you left 2 items in your cart\\. Complete your order: http\\S+/cart `),
+        ),
         'cart.abandoned',
       );
     });

@@ -199,7 +199,7 @@ All auth mutations are `@Auth(AuthType.None)` — **no token required** unless n
 - **Args**: `input: SignUpInput!`
 - **Auth Required**: No
 - **Rate Limit**: 5 requests/minute
-- **Description**: Register a new user account with email and password. Returns a token pair immediately; the account starts unverified (`User.emailVerified: false`) and a verification email with a one-time token is sent shortly after. The welcome email is sent only once the address is verified with `verifyEmail`. Unverified accounts can sign in and check out as usual.
+- **Description**: Register a new user account with email and password. Returns a token pair immediately; the account starts unverified (`User.emailVerified: false`) and a verification email with a link `FRONTEND_URL/verify-email#token=<token>` is sent shortly after. The welcome email is sent only once the address is verified with `verifyEmail`. Unverified accounts can sign in and check out as usual.
 
 **Input: `SignUpInput`**
 
@@ -2443,7 +2443,7 @@ type OrderReceipt {
 **Possible Errors**:
 - `NOT_FOUND` — order does not exist or is deleted.
 - `BAD_REQUEST` — the order is an `ONLINE` order; `reason: RIDER_NOT_STAFF` (unknown rider, no store role or archived); `reason: COLLECTION_AMOUNT_MISMATCH` (amount is not the grand total); `reason: INVALID_COLLECTION_TIME`.
-- `CONFLICT` — the order is not `IN_FULFILMENT` (e.g. `PLACED`, `CONFIRMED`, `CANCELLED`, already `COMPLETED`), its shipment has not been dispatched, or its payment was already recorded.
+- `CONFLICT` — the order is not `IN_FULFILMENT` (`reason: INVALID_STATUS_TRANSITION` + `status`; e.g. `PLACED`, `CONFIRMED`, `CANCELLED`, already `COMPLETED`), its shipment has not been dispatched (`NOT_DISPATCHED`), or its payment was already recorded (`CASH_ALREADY_RECORDED`). Before dispatch the message says what to do: create the shipment (`createShipment`) and move it to `OUT_FOR_DELIVERY` or `READY_FOR_PICKUP` first (P11-K.1, UAT-101).
 
 ---
 
@@ -5848,9 +5848,9 @@ Messages go out by email (Resend) and SMS (Hubtel), rendered from versioned temp
 
 | Trigger | Message | Channel | Recipient |
 |---|---|---|---|
-| `signUp`, `resendVerificationEmail` | Email verification token (valid 24 hours) | Email | The address being verified |
+| `signUp`, `resendVerificationEmail` | **A link** `FRONTEND_URL/verify-email#token=<token>` (valid 24 hours; token in the fragment, as for the reset link). The page reads the token from `location.hash` and calls `verifyEmail(input: { token })`. (P11-K.1, UAT-115: was the bare token.) | Email | The address being verified |
 | First successful `verifyEmail` of an account | Welcome | Email | User |
-| Email change requested (`updateMyProfile` / `updateUser` with a new email) | Verification token to the new address, and a notice (new address masked) to the current one | Email | Both addresses |
+| Email change requested (`updateMyProfile` / `updateUser` with a new email) | Verification link (as above) to the new address, and a notice (new address masked) to the current one | Email | Both addresses |
 | `forgotPassword` for an existing account | **A link** `FRONTEND_URL/reset-password#token=<token>` (valid 15 minutes; the token is in the URL fragment, so it never reaches a server log). The reset page reads the token from `location.hash` and calls `resetPassword(resetToken, newPassword)`. (P6-N.1: was the bare token in the body.) | Email | Requesting address |
 | `requestPhoneVerification` | 6-digit code | SMS | The profile phone |
 | Order created | Receipt: order number, lines, discount, delivery fee, total, how to pay | Email | Account email (not `contactEmail`) |
@@ -5858,7 +5858,7 @@ Messages go out by email (Resend) and SMS (Hubtel), rendered from versioned temp
 | Shipment `OUT_FOR_DELIVERY` | Out for delivery (carrier and tracking number when set) | Email | Account email |
 | `updateShipping` with a tracking number | Your order has shipped (tracking number) | Email | Account email |
 | Order `COMPLETED` | Order complete | Email | Account email |
-| Shipment `OUT_FOR_DELIVERY` (with the delivery code for a rider's shipment) or `DELIVERED`; one SMS per shipment and milestone | "Your order #1042 is out for delivery with DHL. Tracking number: …" / "… has been delivered" | SMS | The account's verified phone, else the delivery address phone, else the checkout contact phone (Ghana numbers only; none usable: the row is `SKIPPED`) |
+| Shipment `OUT_FOR_DELIVERY` (with the delivery code for a rider's shipment) or `DELIVERED`; one SMS per shipment and milestone | "Your order #1042 is out for delivery with DHL. Tracking number: …" / "… has been delivered" (a pickup order: "You collected your order #1042", template `shipment.collected`, also in the feed; P11-K.1, UAT-101) | SMS | The account's verified phone, else the delivery address phone, else the checkout contact phone (Ghana numbers only; none usable: the row is `SKIPPED`) |
 | Shipment `READY_FOR_PICKUP` | Ready for pickup: point, address, opening hours, contact | Email + SMS | Account email; the order's contact phone |
 | A refund processed | Refund: amount, reason label, refunded lines and delivery fee | Email | Account email |
 | Order `CANCELLED` (P10-K.3) | Cancelled; the refund to come when it was paid, else "you have not been charged". Never the staff reason | Email + feed (guests: SMS) | Account email |
@@ -5884,6 +5884,8 @@ type NotificationPreferenceEntity { category: NotificationCategory!  channel: No
 enum NotificationCategory { TRANSACTIONAL MARKETING }
 enum NotificationChannel { EMAIL SMS IN_APP }
 enum ConsentSource { CHECKOUT ACCOUNT_SETTINGS STAFF_REQUEST EMAIL_LINK ACCOUNT_CLOSED }
+Every email is signed with the store's trading name (`storeSettings.tradingName`), which also names the store in the account emails' subjects and the abandoned-cart SMS (P11-K.1, UAT-102; was "Emma Commerce").
+
 
 query { myNotificationPreferences { category channel enabled locked } }          # any signed-in user
 mutation { updateNotificationPreference(input: {
@@ -6319,7 +6321,7 @@ mutation {
 }
 ```
 
-*Action*: Store both tokens. A verification email with a token is sent; the frontend page that receives it calls `verifyEmail(input: { token })`, after which the welcome email is sent. Unverified users can still shop.
+*Action*: Store both tokens. A verification email with a link to `FRONTEND_URL/verify-email#token=<token>` is sent; that page reads the token from `location.hash` and calls `verifyEmail(input: { token })`, after which the welcome email is sent. Unverified users can still shop.
 
 ---
 

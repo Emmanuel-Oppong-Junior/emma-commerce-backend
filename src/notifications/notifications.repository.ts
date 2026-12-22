@@ -96,6 +96,15 @@ export class NotificationsRepository {
     });
   }
 
+  /** The store's trading name, which signs every message (UAT-102); read per message, so a rename applies at once. */
+  async storeName(): Promise<string> {
+    const store = await this.prisma.store.findUniqueOrThrow({
+      where: { singleton: true },
+      select: { tradingName: true },
+    });
+    return store.tradingName;
+  }
+
   /** Whether the customer consented to marketing on the channel, and whether their phone is verified. */
   async consentFacts(
     userId: string,

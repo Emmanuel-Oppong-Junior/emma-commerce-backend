@@ -52,7 +52,7 @@ export type ReturnDecision = 'APPROVED' | 'REJECTED' | 'RECEIVED' | 'EXCHANGED';
 /** The data each template renders. Amounts are decimal strings in `currency`; orders go by their order number. */
 export interface TemplateData {
   'account.welcome': { name: string | null };
-  'account.email_verification': { verificationToken: string; expiresInHours: number };
+  'account.email_verification': { verifyUrl: string; expiresInHours: number };
   'account.email_change_requested': { maskedNewEmail: string };
   'account.password_reset': { resetUrl: string; expiresInMinutes: number };
   'account.phone_otp': { code: string; expiresInMinutes: number };
@@ -81,6 +81,8 @@ export interface TemplateData {
     deliveryCode: string | null;
   };
   'shipment.delivered': { orderNumber: number };
+  /** A pickup order handed over at the counter (UAT-101): "collected", never "delivered". */
+  'shipment.collected': { orderNumber: number };
   'shipment.ready_for_pickup': ReadyForPickupNotice;
   'payment.received': { orderNumber: number; amount: string; currency: string };
   'refund.processed': {
@@ -142,9 +144,10 @@ export interface TemplateData {
 
 export type TemplateKey = keyof TemplateData;
 
+/** `storeName`: the store's trading name, which signs every email and brands some texts (UAT-102). */
 interface ChannelVariants<D> {
-  email?: (data: D) => EmailContent;
-  sms?: (data: D) => string;
+  email?: (data: D, storeName: string) => EmailContent;
+  sms?: (data: D, storeName: string) => string;
   inApp?: (data: D) => InAppContent;
 }
 
@@ -155,13 +158,16 @@ export interface TemplateDefinition<D> {
   locales: Record<Locale, ChannelVariants<D>>;
 }
 
-const BRAND = 'Emma Commerce';
-
+// Unsigned: renderEmail adds the store's name below every email.
 function email(subject: string, title: string, body: SafeHtml, text: string[]): EmailContent {
+  return { subject, html: markup`<h1>${title}</h1>${body}`.value, text: [title, '', ...text].join('\n') };
+}
+
+function signed(content: EmailContent, storeName: string): EmailContent {
   return {
-    subject,
-    html: markup`<h1>${title}</h1>${body}<p style="color:#666;font-size:12px">${BRAND}</p>`.value,
-    text: [title, '', ...text, '', BRAND].join('\n'),
+    subject: content.subject,
+    html: content.html + markup`<p style="color:#666;font-size:12px">${storeName}</p>`.value,
+    text: [content.text, '', storeName].join('\n'),
   };
 }
 
@@ -377,7 +383,10 @@ const SECURITY_CHANGES: Record<SecurityChange, { subject: string; what: string }
   },
 };
 
-function securityEmail({ change, maskedNewEmail }: TemplateData['account.security_changed']): EmailContent {
+function securityEmail(
+  { change, maskedNewEmail }: TemplateData['account.security_changed'],
+  storeName: string,
+): EmailContent {
   const { subject, what } = SECURITY_CHANGES[change];
   const statement = change === 'EMAIL_CHANGED' ? `${what} to ${maskedNewEmail ?? 'a new address'}.` : what;
   const signedOut = change === 'MFA_ENABLED' ? 'Signing in now also needs a code from your authenticator app.' : null;
@@ -387,7 +396,7 @@ function securityEmail({ change, maskedNewEmail }: TemplateData['account.securit
       : change === 'SIGN_IN_LOCKED'
         ? 'If this was not you, nothing has changed on your account; if your password is weak or used elsewhere, reset it now.'
         : 'If this was not you, reset your password now and contact us.';
-  return plainEmail(`${BRAND}: ${subject.toLowerCase()}`, subject, [
+  return plainEmail(`${storeName}: ${subject.toLowerCase()}`, subject, [
     statement,
     ...(signedOut ? [signedOut] : []),
     warning,
@@ -400,9 +409,9 @@ const NOTIFICATION_TEMPLATES: { [K in TemplateKey]: TemplateDefinition<TemplateD
     category: NotificationCategory.TRANSACTIONAL,
     locales: {
       en: {
-        email: ({ name }) => {
-          const intro = `Thanks for joining ${BRAND}. Start shopping today.`;
-          return email(`Welcome to ${BRAND}!`, name ? `Welcome, ${name}!` : 'Welcome!', markup`<p>${intro}</p>`, [
+        email: ({ name }, storeName) => {
+          const intro = `Thanks for joining ${storeName}. Start shopping today.`;
+          return email(`Welcome to ${storeName}!`, name ? `Welcome, ${name}!` : 'Welcome!', markup`<p>${intro}</p>`, [
             intro,
           ]);
         },
@@ -410,18 +419,18 @@ const NOTIFICATION_TEMPLATES: { [K in TemplateKey]: TemplateDefinition<TemplateD
     },
   },
   'account.email_verification': {
-    version: 2,
+    version: 3,
     category: NotificationCategory.TRANSACTIONAL,
     locales: {
       en: {
-        email: ({ verificationToken, expiresInHours }) => {
-          const intro = `Use the token below to confirm this email address for your ${BRAND} account. It expires in ${expiresInHours} hours.`;
+        email: ({ verifyUrl, expiresInHours }, storeName) => {
+          const intro = `Confirm this email address for your ${storeName} account. The link expires in ${expiresInHours} hours.`;
           const ignore = 'If you did not request this, you can ignore this email.';
           return email(
-            `Confirm your ${BRAND} email address`,
+            `Confirm your ${storeName} email address`,
             'Confirm your email address',
-            markup`<p>${intro}</p><p><strong>${verificationToken}</strong></p><p>${ignore}</p>`,
-            [intro, '', verificationToken, '', ignore],
+            markup`<p>${intro}</p><p><a href="${verifyUrl}">Confirm your email address</a></p><p>${ignore}</p>`,
+            [intro, '', verifyUrl, '', ignore],
           );
         },
       },
@@ -432,12 +441,12 @@ const NOTIFICATION_TEMPLATES: { [K in TemplateKey]: TemplateDefinition<TemplateD
     category: NotificationCategory.TRANSACTIONAL,
     locales: {
       en: {
-        email: ({ maskedNewEmail }) => {
-          const notice = `Someone asked to change the email address of your ${BRAND} account to`;
+        email: ({ maskedNewEmail }, storeName) => {
+          const notice = `Someone asked to change the email address of your ${storeName} account to`;
           const effect = 'The change takes effect only once the new address is confirmed.';
           const warning = 'If this was not you, reset your password now and contact support.';
           return email(
-            `Your ${BRAND} email address is changing`,
+            `Your ${storeName} email address is changing`,
             'Email change requested',
             markup`<p>${notice} <strong>${maskedNewEmail}</strong>. ${effect}</p><p>${warning}</p>`,
             [`${notice} ${maskedNewEmail}. ${effect}`, warning],
@@ -451,11 +460,11 @@ const NOTIFICATION_TEMPLATES: { [K in TemplateKey]: TemplateDefinition<TemplateD
     category: NotificationCategory.TRANSACTIONAL,
     locales: {
       en: {
-        email: ({ resetUrl, expiresInMinutes }) => {
+        email: ({ resetUrl, expiresInMinutes }, storeName) => {
           const intro = `We received a request to reset your password. The link expires in ${expiresInMinutes} minutes.`;
           const ignore = 'If you did not ask for this, ignore this email: your password stays the same.';
           return email(
-            `Reset your ${BRAND} password`,
+            `Reset your ${storeName} password`,
             'Reset your password',
             markup`<p>${intro}</p><p><a href="${resetUrl}">Reset your password</a></p><p>${ignore}</p>`,
             [intro, '', resetUrl, '', ignore],
@@ -597,6 +606,16 @@ const NOTIFICATION_TEMPLATES: { [K in TemplateKey]: TemplateDefinition<TemplateD
           title: 'Delivered',
           body: `Your order ${order(orderNumber)} has been delivered.`,
         }),
+      },
+    },
+  },
+  'shipment.collected': {
+    version: 1,
+    category: NotificationCategory.TRANSACTIONAL,
+    locales: {
+      en: {
+        sms: ({ orderNumber }) => `You collected your order ${order(orderNumber)}. Thank you for shopping with us.`,
+        inApp: ({ orderNumber }) => ({ title: 'Collected', body: `You collected your order ${order(orderNumber)}.` }),
       },
     },
   },
@@ -832,9 +851,9 @@ const NOTIFICATION_TEMPLATES: { [K in TemplateKey]: TemplateDefinition<TemplateD
     locales: {
       en: {
         email: abandonedCartEmail,
-        sms: ({ items, cartUrl }) => {
+        sms: ({ items, cartUrl }, storeName) => {
           const units = items.reduce((total, item) => total + item.quantity, 0);
-          return `${BRAND}: you left ${units} item${units === 1 ? '' : 's'} in your cart. Complete your order: ${cartUrl} (stop these in your account settings)`;
+          return `${clip(storeName, 40)}: you left ${units} item${units === 1 ? '' : 's'} in your cart. Complete your order: ${cartUrl} (stop these in your account settings)`;
         },
       },
     },
@@ -870,18 +889,24 @@ function missing(key: TemplateKey, channel: NotificationChannel): Error {
 export function renderEmail<K extends TemplateKey>(
   key: K,
   data: TemplateData[K],
+  storeName: string,
   locale = DEFAULT_LOCALE,
 ): EmailContent {
   const render = variantsOf(key, locale).email;
   if (!render) throw missing(key, NotificationChannel.EMAIL);
-  return render(data);
+  return signed(render(data, storeName), storeName);
 }
 
 /** The SMS text, refused above two segments: a template must keep its free-text fields clipped. */
-export function renderSms<K extends TemplateKey>(key: K, data: TemplateData[K], locale = DEFAULT_LOCALE): string {
+export function renderSms<K extends TemplateKey>(
+  key: K,
+  data: TemplateData[K],
+  storeName: string,
+  locale = DEFAULT_LOCALE,
+): string {
   const render = variantsOf(key, locale).sms;
   if (!render) throw missing(key, NotificationChannel.SMS);
-  const text = render(data);
+  const text = render(data, storeName);
   if (text.length > SMS_MAX_LENGTH) {
     throw new Error(`SMS from template "${key}" is ${text.length} characters, over ${SMS_MAX_LENGTH}`);
   }

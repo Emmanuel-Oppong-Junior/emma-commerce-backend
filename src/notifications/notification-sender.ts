@@ -68,6 +68,11 @@ export function passwordResetUrl(frontendUrl: string, resetToken: string): strin
   return `${frontendUrl.replace(/\/+$/, '')}/reset-password#token=${encodeURIComponent(resetToken)}`;
 }
 
+/** Where the email-verification link sends the customer (UAT-115); the token goes in the fragment, as for resets. */
+export function emailVerificationUrl(frontendUrl: string, verificationToken: string): string {
+  return `${frontendUrl.replace(/\/+$/, '')}/verify-email#token=${encodeURIComponent(verificationToken)}`;
+}
+
 /**
  * Turns one notifications-queue job into the messages it stands for, each rendered from the template registry and
  * recorded as a Notification row by the dispatcher. Outbox events carry ids only, so the recipient is read when
@@ -174,7 +179,9 @@ export class NotificationSender {
         const order = await this.findOrder(payload.orderId, jobName);
         if (!order) return;
         if (payload.status === ShipmentStatus.DELIVERED) {
-          await this.inAppOrder(order, jobId, 'shipment.delivered', { orderNumber: order.orderNumber });
+          const handedOver =
+            order.fulfillmentType === FulfillmentType.PICKUP ? 'shipment.collected' : 'shipment.delivered';
+          await this.inAppOrder(order, jobId, handedOver, { orderNumber: order.orderNumber });
           return;
         }
         const outForDelivery = {
@@ -287,7 +294,7 @@ export class NotificationSender {
       case 'email.verification.v1': {
         const job = data as EmailJobData['email.verification.v1'];
         return this.emailDirect(job, jobId, 'account.email_verification', {
-          verificationToken: job.verificationToken,
+          verifyUrl: emailVerificationUrl(this.frontendUrl, job.verificationToken),
           expiresInHours: job.expiresInHours,
         });
       }
@@ -612,6 +619,7 @@ export class NotificationSender {
           select: {
             orderNumber: true,
             userId: true,
+            fulfillmentType: true,
             contactPhone: true,
             guestPhone: true,
             shippingAddressSnapshot: true,
@@ -640,9 +648,10 @@ export class NotificationSender {
       ...(order.userId === null && { ref: { type: 'Order' as const, id: orderId } }),
     };
     if (status === ShipmentStatus.DELIVERED || status === ShipmentStatus.FAILED_DELIVERY) {
+      const delivered = order.fulfillmentType === FulfillmentType.PICKUP ? 'shipment.collected' : 'shipment.delivered';
       await this.dispatcher.deliver({
         ...sms,
-        template: status === ShipmentStatus.DELIVERED ? 'shipment.delivered' : 'shipment.delivery_failed',
+        template: status === ShipmentStatus.DELIVERED ? delivered : 'shipment.delivery_failed',
         data: { orderNumber: order.orderNumber },
       });
       return;

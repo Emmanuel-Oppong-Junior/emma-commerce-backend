@@ -171,8 +171,9 @@ describe('Customer and staff messages (P10-K.3, e2e)', () => {
     await app.get(UsersService).changePassword('seed_user', { oldPassword: 'User@123', newPassword: 'User@1234!' });
 
     await waitForRows('account.security_changed', 1, { userId: 'seed_user' });
+    const { tradingName } = await prisma.store.findUniqueOrThrow({ where: { singleton: true } });
     expect(emailsTo(USER_EMAIL).map((content) => content.subject)).toContain(
-      'Emma Commerce: your password was changed',
+      `${tradingName}: your password was changed`,
     );
   });
 
