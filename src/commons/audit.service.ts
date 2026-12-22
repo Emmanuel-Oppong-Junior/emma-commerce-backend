@@ -20,6 +20,8 @@ export type AuditAction =
   | 'PROOF_OF_DELIVERY'
   | 'MFA_ENABLE'
   | 'MFA_RECOVERY_CODE_USED'
+  | 'MFA_RECOVERY_CODES_REGENERATED'
+  | 'MFA_RESET'
   | 'STEP_UP'
   | 'EXPORT'
   | 'GUEST_LINK_RESENT'

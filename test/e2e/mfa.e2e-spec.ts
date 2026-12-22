@@ -300,6 +300,89 @@ describe('Two-factor authentication and step-up (e2e)', () => {
     });
   });
 
+  describe('resetting two-factor and recovery codes (UAT-118)', () => {
+    const resetMfa = (token: string, userId: string) =>
+      gql(`mutation { resetStaffMfa(userId: "${userId}") { id mfaEnabled } }`, token);
+    const regenerate = (token: string) => gql('mutation { regenerateMfaRecoveryCodes { recoveryCodes } }', token);
+
+    // Each test may forget every step-up, the Owner's included.
+    beforeEach(async () => {
+      ownerToken = await signInSuperAdmin(app);
+    });
+
+    it('lets the Owner reset an enrolled Manager: sessions end, recovery codes go, they enrol again at sign-in', async () => {
+      const email = 'lost-phone@example.com';
+      const staff = await newStaff(email, 'MANAGER');
+      await enrol(staff.token);
+
+      const reset = await resetMfa(ownerToken, staff.id);
+      const oldSession = await gql('{ userProfile { email } }', staff.token);
+      const signedIn = await signIn(email);
+      const newToken = signedIn.body.data.signIn.accessToken as string;
+      const blocked = await gql('{ orders { id } }', newToken);
+      await enrol(newToken);
+      const allowed = await gql('{ orders { id } }', newToken);
+
+      expect(reset.body.errors).toBeUndefined();
+      expect(reset.body.data.resetStaffMfa).toEqual({ id: staff.id, mfaEnabled: false });
+      expect(oldSession.body.errors[0].extensions.code).toBe('UNAUTHENTICATED');
+      expect(signedIn.body.errors).toBeUndefined();
+      expect(reasonOf(blocked)).toBe('MFA_ENROLLMENT_REQUIRED');
+      expect(allowed.body.errors).toBeUndefined();
+      const audit = await prisma.auditLog.findFirstOrThrow({ where: { entityId: staff.id, action: 'MFA_RESET' } });
+      expect(audit).toMatchObject({ userId: 'seed_super_admin', details: { role: 'MANAGER' } });
+    });
+
+    it('needs staff.manage and a fresh step-up, and refuses a customer, an account without two-factor and oneself', async () => {
+      const staff = await newStaff('reset-refusals@example.com', 'CASHIER');
+      const customer = await prisma.user.findUniqueOrThrow({ where: { email: 'user@example.com' } });
+      const managerToken = (await signInWithPassword(app, 'admin@example.com', 'Admin@123')).accessToken;
+
+      const byManager = await resetMfa(managerToken, staff.id);
+      const notEnrolled = await resetMfa(ownerToken, staff.id);
+      const ofCustomer = await resetMfa(ownerToken, customer.id);
+      const ofSelf = await resetMfa(ownerToken, 'seed_super_admin');
+      await forgetStepUps();
+      const stale = await resetMfa(ownerToken, staff.id);
+
+      expect(reasonOf(byManager)).toBe('MISSING_PERMISSION');
+      expect(notEnrolled.body.errors[0].extensions).toMatchObject({ code: 'CONFLICT', reason: 'MFA_NOT_ENABLED' });
+      expect(ofCustomer.body.errors[0].extensions).toMatchObject({ code: 'BAD_REQUEST', reason: 'NOT_STAFF' });
+      expect(ofSelf.body.errors[0].extensions).toMatchObject({ code: 'BAD_REQUEST', reason: 'OWN_MFA_RESET' });
+      expect(reasonOf(stale)).toBe('STEP_UP_REQUIRED');
+    });
+
+    it('regenerates the recovery codes after a fresh step-up; the old codes stop working', async () => {
+      const email = 'new-codes@example.com';
+      const staff = await newStaff(email, 'MANAGER');
+      const { secret, recoveryCodes: oldCodes } = await enrol(staff.token);
+      await forgetStepUps();
+
+      const stale = await regenerate(staff.token);
+      await prisma.user.update({ where: { id: staff.id }, data: { mfaLastUsedStep: null } });
+      await stepUp(staff.token, totp(base32Decode(secret), Date.now()));
+      const regenerated = await regenerate(staff.token);
+      const newCodes: string[] = regenerated.body.data.regenerateMfaRecoveryCodes.recoveryCodes;
+      const challengeOf = async () => (await signIn(email)).body.errors[0].extensions.mfaChallenge as string;
+      const withOld = await complete(await challengeOf(), oldCodes[1]);
+      const withNew = await complete(await challengeOf(), newCodes[0]);
+      const customerToken = await signInUser(app);
+      const withoutMfa = await regenerate(customerToken);
+
+      expect(reasonOf(stale)).toBe('STEP_UP_REQUIRED');
+      expect(regenerated.body.errors).toBeUndefined();
+      expect(newCodes).toHaveLength(10);
+      expect(newCodes).not.toContain(oldCodes[1]);
+      expect(withOld.body.errors[0].message).toBe('Invalid two-factor code');
+      expect(withNew.body.errors).toBeUndefined();
+      expect(reasonOf(withoutMfa)).toBe('STEP_UP_REQUIRED');
+      expect(await prisma.mfaRecoveryCode.count({ where: { userId: staff.id } })).toBe(10);
+      expect(
+        await prisma.auditLog.count({ where: { entityId: staff.id, action: 'MFA_RECOVERY_CODES_REGENERATED' } }),
+      ).toBe(1);
+    });
+  });
+
   describe('step-up for sensitive actions', () => {
     let managerToken: string;
 

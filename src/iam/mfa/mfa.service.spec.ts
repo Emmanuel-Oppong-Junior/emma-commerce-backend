@@ -5,7 +5,7 @@ import { base32Decode, hotp, timeStep } from './totp';
 import { STEP_UP_WINDOW_MS } from './step-up.store';
 import { SECOND_FACTOR_ATTEMPTS } from '../attempts/attempt-limits';
 import { AUDIT_TX, createAuditServiceMock } from '../../../test/helpers/audit.helper';
-import { TEST_TOTP_SEED } from '../../../test/helpers/staff.helper';
+import { accessWith, OWNER_ACCESS, TEST_TOTP_SEED } from '../../../test/helpers/staff.helper';
 
 const KEY_HEX = 'cd'.repeat(32);
 const KEY = parseMfaKey(KEY_HEX);
@@ -19,12 +19,15 @@ describe('MfaService', () => {
     claimTimeStep: jest.fn(),
     consumeRecoveryCode: jest.fn(),
     enable: jest.fn(),
+    lockResetTarget: jest.fn(),
+    disable: jest.fn(),
   };
   const stepUpStore = { markVerified: jest.fn() };
   const attempts = { attempt: jest.fn(), clear: jest.fn() };
   const config = { getOrThrow: jest.fn(() => KEY_HEX) };
   const notifications = { sendSecurityNotice: jest.fn() };
   const lockoutNotices = { notify: jest.fn() };
+  const sessionRevocations = { revokeAllSessions: jest.fn() };
   let audit: ReturnType<typeof createAuditServiceMock>;
   let service: MfaService;
 
@@ -48,6 +51,7 @@ describe('MfaService', () => {
       attempts as never,
       notifications as never,
       lockoutNotices as never,
+      sessionRevocations as never,
       config as never,
     );
     attempts.attempt.mockResolvedValue({ allowed: true, attemptsLeft: 4 });
@@ -68,6 +72,7 @@ describe('MfaService', () => {
           attempts as never,
           notifications as never,
           lockoutNotices as never,
+          sessionRevocations as never,
           { getOrThrow: () => 'short' } as never,
         ),
     ).toThrow('MFA_ENCRYPTION_KEY must be 64 hexadecimal characters');
@@ -255,6 +260,55 @@ describe('MfaService', () => {
 
       await expect(service.stepUp('u1', undefined, currentCode())).rejects.toThrow(UnauthorizedException);
       expect(stepUpStore.markVerified).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('resetForStaff (UAT-118)', () => {
+    const OWNER = { key: 'OWNER', permissions: [], mfaRequired: true };
+
+    it('lets only an Owner reset an Owner, and nobody a role holding permissions they lack', async () => {
+      repository.lockResetTarget.mockResolvedValue({
+        id: 'u2',
+        email: 'o@example.com',
+        mfaEnabledAt: new Date(),
+        role: OWNER,
+      });
+      const staffManager = accessWith('staff.manage', 'staff.view');
+
+      await expect(service.resetForStaff({ id: 'u1', access: staffManager }, 'u2')).rejects.toMatchObject({
+        response: { extensions: { reason: 'OWNER_ONLY' } },
+      });
+      repository.lockResetTarget.mockResolvedValue({
+        id: 'u2',
+        email: 'm@example.com',
+        mfaEnabledAt: new Date(),
+        role: { key: 'MANAGER', permissions: ['order.refund'], mfaRequired: true },
+      });
+      await expect(service.resetForStaff({ id: 'u1', access: staffManager }, 'u2')).rejects.toMatchObject({
+        response: { extensions: { reason: 'MISSING_PERMISSION' } },
+      });
+      expect(repository.disable).not.toHaveBeenCalled();
+      expect(sessionRevocations.revokeAllSessions).not.toHaveBeenCalled();
+    });
+
+    it('turns MFA off, ends every session after the commit and emails the staff member', async () => {
+      repository.lockResetTarget.mockResolvedValue({
+        id: 'u2',
+        email: 'o@example.com',
+        mfaEnabledAt: new Date(),
+        role: OWNER,
+      });
+      repository.disable.mockResolvedValue({ id: 'u2', mfaEnabledAt: null });
+
+      const user = await service.resetForStaff({ id: 'u1', access: OWNER_ACCESS }, 'u2');
+
+      expect(user).toEqual({ id: 'u2', mfaEnabledAt: null });
+      expect(repository.disable).toHaveBeenCalledWith(AUDIT_TX, 'u2');
+      expect(audit.log.mock.calls.map(([entry]) => entry)).toEqual([
+        { entity: 'User', entityId: 'u2', action: 'MFA_RESET', userId: 'u1', details: { role: 'OWNER' } },
+      ]);
+      expect(sessionRevocations.revokeAllSessions).toHaveBeenCalledWith('u2');
+      expect(notifications.sendSecurityNotice).toHaveBeenCalledWith('u2', 'o@example.com', 'MFA_RESET');
     });
   });
 });

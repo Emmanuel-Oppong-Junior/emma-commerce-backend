@@ -118,7 +118,7 @@ Mutation failMyDelivery                  permission: delivery.ride
 Mutation forgotPassword                  public
 Mutation hideProductQuestion             permission: review.moderate
 Mutation hideReview                      permission: review.moderate
-Mutation inspectReturn                   permission: return.manage + inventory.adjust
+Mutation inspectReturn                   permission: return.receive + inventory.adjust
 Mutation markAllNotificationsRead        authenticated
 Mutation markNotificationsRead           authenticated
 Mutation markSupportThreadRead           customer only
@@ -129,7 +129,7 @@ Mutation permanentlyDeleteProduct        permission: catalog.product.write
 Mutation processPendingRefund            permission: order.refund; step-up
 Mutation rebuildAnalytics                permission: report.view + jobs.manage
 Mutation receivePurchaseOrder            permission: purchasing.receive
-Mutation receiveReturn                   permission: return.manage
+Mutation receiveReturn                   permission: return.receive
 Mutation receiveStockTransfer            permission: inventory.transfer
 Mutation recordCashRemittance            permission: cod.cash.manage
 Mutation recordCodPayment                permission: payment.record
@@ -141,6 +141,7 @@ Mutation recordStockTakeCounts           permission: inventory.adjust
 Mutation refreshToken                    public
 Mutation refundOrder                     permission: order.refund; step-up
 Mutation refundReturn                    permission: order.refund; step-up
+Mutation regenerateMfaRecoveryCodes      authenticated; step-up
 Mutation rejectReturn                    permission: return.manage
 Mutation removeAttributeDefinition       permission: catalog.taxonomy.write
 Mutation removeCategory                  permission: catalog.taxonomy.write
@@ -171,6 +172,7 @@ Mutation requestReturn                   customer only
 Mutation resendGuestOrderLink            permission: order.view
 Mutation resendVerificationEmail         authenticated
 Mutation resetPassword                   public
+Mutation resetStaffMfa                   permission: staff.manage; step-up
 Mutation restockVariant                  permission: inventory.adjust
 Mutation restorePayment                  permission: payment.manage
 Mutation retryFailedJob                  permission: jobs.manage
@@ -221,7 +223,7 @@ Mutation updateDeliverySlot              permission: shipping.manage
 Mutation updateDisputeStatus             permission: payment.dispute.manage
 Mutation updateGuestCartItem             public
 Mutation updateHomepageSection           permission: content.manage
-Mutation updateLoyaltySettings           permission: loyalty.manage; step-up
+Mutation updateLoyaltySettings           permission: loyalty.settings.manage; step-up
 Mutation updateMyProfile                 authenticated
 Mutation updateNotificationPreference    authenticated
 Mutation updatePaymentMethods            permission: payment.settings.manage; step-up
@@ -359,8 +361,8 @@ Query reportedProductQuestions           permission: review.moderate
 Query reportedReviews                    permission: review.moderate
 Query resolvePath                        public, optional sign-in
 Query resolveSlug                        public, optional sign-in
-Query returnRequest                      permission: return.manage
-Query returns                            permission: return.manage
+Query returnRequest                      permission: return.receive
+Query returns                            permission: return.receive
 Query review                             public, optional sign-in
 Query riders                             permission: order.fulfil
 Query salesReport                        permission: report.view

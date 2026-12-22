@@ -51,13 +51,13 @@ export class ReturnsResolver {
     return this.returnsService.findMyReturns(userId, first, after);
   }
 
-  @RequirePermission('return.manage')
+  @RequirePermission('return.receive')
   @Query(() => ReturnRequestPage, { description: 'Return requests, newest first, by status, order or date (staff)' })
   returns(@Args() { first, after, ...filter }: ReturnsArgs) {
     return this.returnsService.findReturns(filter, first, after);
   }
 
-  @RequirePermission('return.manage')
+  @RequirePermission('return.receive')
   @Query(() => ReturnRequestEntity, { description: 'A return request with its lines and history (staff)' })
   returnRequest(@Args('id', { type: () => ID }) id: string) {
     return this.returnsService.findReturn(id);
@@ -122,19 +122,19 @@ export class ReturnsResolver {
     return this.returnsService.rejectReturn(input.returnRequestId, input.reason, input.staffNote, actorId);
   }
 
-  @RequirePermission('return.manage')
+  @RequirePermission('return.receive')
   @Mutation(() => ReturnRequestEntity, {
-    description: 'Record the goods of an approved return arriving back: units received per line (staff)',
+    description: 'Record the goods of an approved return arriving back: units received per line (return.receive)',
   })
   receiveReturn(@ActiveUser('id') actorId: string, @Args('input') input: ReceiveReturnInput) {
     return this.returnsService.receiveReturn(input.returnRequestId, input.lines, input.staffNote, actorId);
   }
 
-  @RequirePermission('return.manage', 'inventory.adjust')
+  @RequirePermission('return.receive', 'inventory.adjust')
   @Mutation(() => ReturnRequestEntity, {
     description:
       "Decide per line how many received units go back into stock (at the order's location) and how many are written " +
-      'off (staff)',
+      'off (return.receive and inventory.adjust)',
   })
   inspectReturn(@ActiveUser('id') actorId: string, @Args('input') input: InspectReturnInput) {
     return this.returnsService.inspectReturn(input.returnRequestId, input.lines, input.staffNote, actorId);

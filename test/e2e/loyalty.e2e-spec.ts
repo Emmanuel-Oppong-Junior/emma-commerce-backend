@@ -389,6 +389,22 @@ describe('Loyalty points (P6-L.1, e2e)', () => {
     await expect(prisma.$executeRaw`DELETE FROM "LoyaltyTransaction"`).rejects.toThrow(/append-only/);
   });
 
+  it('keeps the programme rates to the Owner; a Manager still adjusts points (UAT-117)', async () => {
+    const setRates = (token: string) =>
+      gql('mutation { updateLoyaltySettings(input: { earnPointsPerCedi: 1 }) { earnPointsPerCedi } }', token);
+
+    const byManager = await setRates(adminToken);
+    const byOwner = await setRates(await signInSuperAdmin(app));
+
+    expect(byManager.errors?.[0].extensions).toMatchObject({
+      code: 'FORBIDDEN',
+      reason: 'MISSING_PERMISSION',
+      permissions: ['loyalty.settings.manage'],
+    });
+    expect(byOwner.errors).toBeUndefined();
+    expect((await adjust(5)).errors).toBeUndefined();
+  });
+
   // The on/off switch is the LOYALTY store feature since P8-F (setStoreFeature, Owner only).
   it('applies the store settings: off stops earning and redeeming', async () => {
     const ownerToken = await signInSuperAdmin(app);

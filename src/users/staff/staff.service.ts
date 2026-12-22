@@ -9,6 +9,7 @@ import {
   assertHoldsPermissions,
   assertMayGrantRole,
   assertMayManageStaff,
+  assertOwnerOnlyPermissionsNeedMfa,
   legacyRoleFor,
 } from '../../iam/authorization/staff-rules';
 import { StaffRepository } from './staff.repository';
@@ -100,16 +101,19 @@ export class StaffService {
   async createRole(actor: StaffActor, input: CreateStaffRoleInput): Promise<StaffRoleEntity> {
     this.assertKnownPermissions(input.permissions);
     assertHoldsPermissions(actor.access, input.permissions, 'create this role');
+    const mfaRequired = input.mfaRequired ?? false;
+    assertOwnerOnlyPermissionsNeedMfa({ permissions: input.permissions, mfaRequired });
     const role = await this.auditService.record(
       async (tx) => {
         if (await this.staffRepository.findRoleByKey(input.key, tx)) {
           throw conflict(Refusal.ALREADY_EXISTS, `A role with key ${input.key} already exists`, { fields: ['key'] });
         }
+        await this.assertNameFree(tx, input.name);
         return this.staffRepository.createRole(tx, {
           key: input.key,
           name: input.name,
           permissions: input.permissions,
-          mfaRequired: input.mfaRequired ?? false,
+          mfaRequired,
         });
       },
       (created) => ({
@@ -131,6 +135,11 @@ export class StaffService {
         const before = await this.findRoleOrThrow(key, tx);
         if (before.isSystem) throw forbidden('SYSTEM_ROLE', 'System roles cannot be changed');
         assertHoldsPermissions(actor.access, [...before.permissions, ...(input.permissions ?? [])], 'change this role');
+        assertOwnerOnlyPermissionsNeedMfa({
+          permissions: input.permissions ?? before.permissions,
+          mfaRequired: input.mfaRequired ?? before.mfaRequired,
+        });
+        if (input.name) await this.assertNameFree(tx, input.name, before.id);
         const data: Prisma.StaffRoleUpdateInput = {
           name: input.name ?? undefined,
           permissions: input.permissions ?? undefined,
@@ -189,6 +198,15 @@ export class StaffService {
   async assertAnotherOwnerRemains(tx: Prisma.TransactionClient, userId: string): Promise<void> {
     if ((await this.staffRepository.lockOwnersAndCountOthers(tx, userId)) === 0) {
       throw forbidden('LAST_OWNER', LAST_OWNER_MESSAGE);
+    }
+  }
+
+  /** Role names are unique ignoring case and spacing (UAT-122), checked under a lock on role naming. */
+  private async assertNameFree(tx: Prisma.TransactionClient, name: string, exceptId?: string): Promise<void> {
+    await this.staffRepository.lockRoleNames(tx);
+    const named = await this.staffRepository.findRoleNamed(tx, name, exceptId);
+    if (named) {
+      throw conflict(Refusal.ALREADY_EXISTS, `A role named ${named.name} already exists`, { fields: ['name'] });
     }
   }
 

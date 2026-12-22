@@ -41,6 +41,8 @@ export type SecurityChange =
   | 'PASSWORD_CHANGED'
   | 'PASSWORD_RESET'
   | 'MFA_ENABLED'
+  | 'MFA_RESET'
+  | 'MFA_RECOVERY_CODES_REGENERATED'
   | 'EMAIL_CHANGED'
   | 'ACCOUNT_CLOSED'
   | 'SIGN_IN_LOCKED'
@@ -395,6 +397,14 @@ const SECURITY_CHANGES: Record<SecurityChange, { subject: string; what: string }
   MFA_ENABLED: {
     subject: 'Two-factor authentication turned on',
     what: 'Two-factor authentication was turned on for your account.',
+  },
+  MFA_RESET: {
+    subject: 'Two-factor authentication reset',
+    what: 'The store owner turned two-factor authentication off for your account and signed you out everywhere. Set it up again when you next sign in.',
+  },
+  MFA_RECOVERY_CODES_REGENERATED: {
+    subject: 'New recovery codes created',
+    what: 'New two-factor recovery codes were created for your account; the old ones no longer work.',
   },
   EMAIL_CHANGED: { subject: 'Your email address was changed', what: 'The email address of your account was changed' },
   ACCOUNT_CLOSED: {
