@@ -14,7 +14,8 @@ import { PaymentIntentStatusEnum } from './enums/order.enum';
 import { OrdersService } from './order.service';
 import { UsersLoader } from '../users/loaders/users.loader';
 import { User } from '../users/entities/user.entity';
-import { FulfillmentType, PaymentMethod } from '../generated/prisma/client';
+import { FulfillmentType, OrderStatus, PaymentIntentStatus, PaymentMethod } from '../generated/prisma/client';
+import { orderPaymentStatus } from './order-payment-status';
 import { ownerOrAdmin } from '../iam/authorization/owner-or-admin.field-middleware';
 import { Auth } from '../iam/authentication/decorators/auth.decorator';
 import { AuthType } from '../iam/authentication/enums/auth-type.enum';
@@ -165,9 +166,24 @@ export class OrdersResolver {
     return order.shipments ?? this.ordersService.getShipments(order.id);
   }
 
-  @ResolveField(() => PaymentIntentStatusEnum, { nullable: true })
-  async paymentStatus(@Parent() order: Order & { paymentIntent?: { status: string } | null }) {
-    if (order.paymentIntent !== undefined) return order.paymentIntent?.status ?? null;
+  @ResolveField(() => PaymentIntentStatusEnum, {
+    nullable: true,
+    description: "The order payment's status; AWAITING_REFUND for a payment that arrived after the order closed",
+  })
+  async paymentStatus(
+    @Parent()
+    order: Order & {
+      paymentIntent?: { status: PaymentIntentStatus } | null;
+      statusEvents?: { from?: OrderStatus | null }[];
+    },
+  ) {
+    if (order.paymentIntent !== undefined && order.statusEvents !== undefined) {
+      return orderPaymentStatus({
+        status: order.status as OrderStatus,
+        intentStatus: order.paymentIntent?.status ?? null,
+        events: order.statusEvents,
+      });
+    }
     return this.ordersService.getPaymentStatus(order.id);
   }
 

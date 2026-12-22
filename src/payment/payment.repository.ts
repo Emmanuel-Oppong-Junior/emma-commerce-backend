@@ -559,6 +559,23 @@ export class PaymentRepository {
           aggregateId: intent.orderId,
           payload: { orderId: intent.orderId, refundId },
         });
+        const closedAs = attempt.intent.order.status;
+        if (
+          outcome.reason === PaymentReviewReason.ORDER_NOT_PAYABLE &&
+          (closedAs === OrderStatus.CANCELLED || closedAs === OrderStatus.EXPIRED)
+        ) {
+          await this.outbox.record(tx, {
+            type: 'payment.received_after_close.v1',
+            aggregateId: intent.orderId,
+            payload: {
+              orderId: intent.orderId,
+              paymentId: attemptId,
+              refundId,
+              amount: refund.amount.toFixed(2),
+              closedAs,
+            },
+          });
+        }
       }
 
       const settled = await tx.paymentAttempt.findUniqueOrThrow({ where: { id: attemptId }, include: WITH_ORDER });

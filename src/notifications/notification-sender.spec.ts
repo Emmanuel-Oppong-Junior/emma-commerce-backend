@@ -19,6 +19,7 @@ const REFUND = {
   currency: 'GHS',
   reason: 'DAMAGED',
   shippingAmount: new Prisma.Decimal('20'),
+  attempt: { reviewReason: null as string | null },
   lines: [{ quantity: 2, orderItem: { productName: 'Kente scarf' } }],
 };
 
@@ -483,6 +484,69 @@ describe('NotificationSender', () => {
 
     expect(dispatcher.deliver).not.toHaveBeenCalled();
     expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('refundId: gone'), 'NotificationSender');
+  });
+
+  describe('a payment that arrived after the order closed (UAT-135)', () => {
+    const GUEST_ORDER = { ...ORDER, userId: null, user: null, contactEmail: null, guestPhone: '+233244777011' };
+    const lateEvent = event({
+      orderId: 'order1',
+      paymentId: 'pay1',
+      refundId: 'rf1',
+      amount: '250.50',
+      closedAs: 'CANCELLED',
+    });
+    const late = { orderNumber: 10042, amount: '250.50', currency: 'GHS', closedAs: 'CANCELLED' };
+    const lateRefund = {
+      ...REFUND,
+      amount: new Prisma.Decimal('250.5'),
+      reason: 'PAYMENT_NOT_ACCEPTED',
+      attempt: { reviewReason: 'ORDER_NOT_PAYABLE' },
+      lines: [],
+    };
+    const refunded = { orderNumber: 10042, amount: '250.50', currency: 'GHS' };
+
+    it('tells an account holder by email and feed that the payment will be refunded', async () => {
+      const { sender, dispatcher } = buildSender();
+
+      await sender.send('payment.received_after_close.v1', lateEvent, 'evt1');
+
+      expect(dispatcher.deliver).toHaveBeenCalledTimes(2);
+      expect(dispatcher.deliver).toHaveBeenCalledWith(orderEmail('payment.late_received', late));
+      expect(dispatcher.deliver).toHaveBeenCalledWith(
+        expect.objectContaining({ channel: 'IN_APP', template: 'payment.late_received', data: late }),
+      );
+    });
+
+    it('texts a guest at the verified phone (no contact email: the email row is skipped)', async () => {
+      const { sender, dispatcher } = buildSender(GUEST_ORDER as never);
+
+      await sender.send('payment.received_after_close.v1', lateEvent, 'evt1');
+
+      expect(dispatcher.deliver).toHaveBeenCalledWith({
+        dedupeKey: 'evt1:SMS',
+        userId: null,
+        template: 'payment.late_received',
+        data: late,
+        channel: 'SMS',
+        to: '+233244777011',
+        ref: { type: 'Order', id: 'order1' },
+      });
+    });
+
+    it('tells the customer in the same words when its refund is sent, a guest by SMS too', async () => {
+      const account = buildSender(ORDER, lateRefund as never);
+      await account.sender.send('refund.succeeded.v1', event({ orderId: 'order1', refundId: 'rf1' }), 'evt1');
+      expect(account.dispatcher.deliver).toHaveBeenCalledWith(orderEmail('payment.late_refunded', refunded));
+      expect(account.dispatcher.deliver).toHaveBeenCalledWith(
+        expect.objectContaining({ channel: 'IN_APP', template: 'payment.late_refunded' }),
+      );
+
+      const guest = buildSender(GUEST_ORDER as never, lateRefund as never);
+      await guest.sender.send('refund.succeeded.v1', event({ orderId: 'order1', refundId: 'rf1' }), 'evt1');
+      expect(guest.dispatcher.deliver).toHaveBeenCalledWith(
+        expect.objectContaining({ channel: 'SMS', template: 'payment.late_refunded', to: '+233244777011' }),
+      );
+    });
   });
 
   it('hands disputes and COD remittance discrepancies to the staff alerts (UAT-081)', async () => {

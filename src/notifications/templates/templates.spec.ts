@@ -437,3 +437,32 @@ describe('customer messages and staff alerts (P10-K)', () => {
     }
   });
 });
+
+describe('a payment that arrived after the order closed (UAT-135)', () => {
+  it('says the payment came after the cancellation or expiry and will be refunded in full', () => {
+    const cancelled = renderEmail('payment.late_received', {
+      orderNumber: 10172,
+      amount: '12824.14',
+      currency: 'GHS',
+      closedAs: 'CANCELLED',
+    });
+    expect(cancelled.subject).toBe('Your payment for order #10172 will be refunded');
+    expect(cancelled.text).toContain('GHS 12,824.14');
+    expect(cancelled.text).toContain('arrived after the order was cancelled');
+    expect(cancelled.text).toContain('refund it in full');
+    expect(
+      renderInApp('payment.late_received', { orderNumber: 1, amount: '1', currency: 'GHS', closedAs: 'EXPIRED' }).body,
+    ).toContain('after the order had expired');
+  });
+
+  it('tells the refund once sent, and keeps both SMS within two segments', () => {
+    const late = { orderNumber: 99999999, amount: '1000000', currency: 'GHS' };
+    expect(renderEmail('payment.late_refunded', late).text).toContain('We refunded your payment of GHS 1,000,000.00');
+    for (const text of [
+      renderSms('payment.late_received', { ...late, closedAs: 'EXPIRED' }),
+      renderSms('payment.late_refunded', late),
+    ]) {
+      expect(text.length).toBeLessThanOrEqual(SMS_MAX_LENGTH);
+    }
+  });
+});

@@ -1763,7 +1763,7 @@ All order operations require `Bearer` JWT.
   userId: string;
   user?: User;                                 // The order's own customer or staff with `user.view` (Owner, Manager, Support); FORBIDDEN for anyone else, e.g. a Cashier or Inventory clerk, who use `contactName`/`contactPhone` instead
   status: OrderStatus;                         // PLACED | CONFIRMED | IN_FULFILMENT | COMPLETED | CANCELLED | EXPIRED | PAYMENT_REVIEW
-  paymentStatus?: OrderPaymentStatus;          // PENDING | CAPTURED | PARTIALLY_REFUNDED | REFUNDED | FAILED | CANCELLED; null before any payment
+  paymentStatus?: OrderPaymentStatus;          // PENDING | CAPTURED | PARTIALLY_REFUNDED | REFUNDED | FAILED | CANCELLED | AWAITING_REFUND; null before any payment
   timeline: OrderStatusEvent[];                // Status history, oldest first
   trackingTimeline: TrackingStep[];            // P5-B.2: the customer's tracking timeline, oldest first: order steps { at, orderStatus } and every shipment's steps { at, shipmentId, shipmentStatus, carrier, trackingNumber }; no actor or staff reason. Poll it (no subscription); on a tie order steps come first, so the order is stable
   shipments: Shipment[];                       // P5-B.1: several when split; empty until staff create one (createShipment). Each: id, orderId, status, items [{ id, orderItemId, quantity }], carrier, trackingNumber, dispatchedAt, deliveredAt, cancelledAt, events
@@ -1910,7 +1910,7 @@ PAYMENT_REVIEW  — Money arrived after the order was cancelled or expired; it i
 }
 ```
 
-**`OrderPaymentStatus` Enum**: the order's payment machine. `PENDING` (awaiting payment), `CAPTURED` (paid; Paystack captures at once, there is no authorised step), `PARTIALLY_REFUNDED` / `REFUNDED` (processed refunds of that payment), `FAILED` (the last attempt failed; a new attempt reopens it), `CANCELLED` (the order closed before payment).
+**`OrderPaymentStatus` Enum**: the order's payment machine. `PENDING` (awaiting payment), `CAPTURED` (paid; Paystack captures at once, there is no authorised step), `PARTIALLY_REFUNDED` / `REFUNDED` (processed refunds of that payment), `FAILED` (the last attempt failed; a new attempt reopens it), `CANCELLED` (the order closed before payment; nothing was charged), `AWAITING_REFUND` (P11-P.4, UAT-135: a payment arrived after the order was cancelled or expired, so the money was taken and is being refunded; the order is `PAYMENT_REVIEW` with a `PAYMENT_NOT_ACCEPTED` refund in `refunds`; once that refund is sent the order is `CANCELLED` and this reads `REFUNDED`). The customer is emailed (guests texted) when such a payment arrives (template `payment.late_received`, plus a feed entry for accounts) and again when its refund is sent (`payment.late_refunded`, instead of the usual refund email). Adding `AWAITING_REFUND` is not breaking for inputs (output only), but a client switching over this enum must handle it.
 
 **New (P5-B.2):** `Order.trackingTimeline: [TrackingStep!]!` (`TrackingStep { at, orderStatus, shipmentId, shipmentStatus, carrier, trackingNumber }`); SMS milestones at dispatch and delivery. No guest tracking lookup (guest checkout is Phase 6).
 
@@ -2353,7 +2353,7 @@ type OrderReceipt {
 - **Behaviour**:
   - The payment counts only if Paystack reports `success` for exactly the attempt's amount and currency (GHS). Then the attempt becomes `CAPTURED`, the order's payment `CAPTURED` and the order moves `PLACED → CONFIRMED`.
   - A success for a different amount or currency returns `status: FAILED`; the order stays `PLACED` and can be paid again. The captured money is queued for refund.
-  - A success that arrives after the order was cancelled (or already paid by another attempt) returns `status: CAPTURED`; the money is queued for refund and the payment flagged for staff. A cancelled or expired order moves to `PAYMENT_REVIEW` until that refund is processed (then `CANCELLED`); an already-paid order is not changed. Read the order's own `status` to decide what to show.
+  - A success that arrives after the order was cancelled (or already paid by another attempt) returns `status: CAPTURED`; the money is queued for refund and the payment flagged for staff. A cancelled or expired order moves to `PAYMENT_REVIEW` until that refund is processed (then `CANCELLED`); an already-paid order is not changed. Read the order's own `status` to decide what to show; its `paymentStatus` reads `AWAITING_REFUND` until that refund is sent, then `REFUNDED` (P11-P.4).
   - While Paystack has not decided yet (e.g. MoMo approval pending) the attempt stays `PENDING`; call again later.
   - A declined attempt (`FAILED` because Paystack reported `failed`) is asked again (P10-P.1): Paystack's checkout lets the customer retry on the same reference, so a later success captures it under the rules above (`CAPTURED` and the order `CONFIRMED`, or flagged and queued for refund when the order closed meanwhile). The `charge.success` webhook does the same.
   - Verifying any other settled attempt (`CAPTURED`, or `FAILED` for a wrong amount or currency) returns it unchanged, with its `order` (safe to repeat, e.g. a reload of the callback page).
@@ -4978,7 +4978,7 @@ Money fields added since: `Variant.basePrice` (P1-V.4), `Variant.discountedPrice
 | `Role` | `USER`, `ADMIN`, `SUPER_ADMIN` | `CreateUserInput.role`, `UserPaginateArgs.role` (`User.role` is a plain `String`) |
 | `OrderStatus` | `PLACED`, `CONFIRMED`, `IN_FULFILMENT`, `COMPLETED`, `CANCELLED`, `EXPIRED`, `PAYMENT_REVIEW` | `Order.status`, `OrderStatusEvent.from/to` |
 | `ShipmentStatus` | `PENDING`, `PICKING`, `PACKED`, `READY_FOR_PICKUP`, `OUT_FOR_DELIVERY`, `DELIVERED`, `FAILED_DELIVERY`, `RETURNED` | `Shipment.status`, `UpdateShipmentStatusInput.status` |
-| `OrderPaymentStatus` | `PENDING`, `CAPTURED`, `PARTIALLY_REFUNDED`, `REFUNDED`, `FAILED`, `CANCELLED` | `Order.paymentStatus` |
+| `OrderPaymentStatus` | `PENDING`, `CAPTURED`, `PARTIALLY_REFUNDED`, `REFUNDED`, `FAILED`, `CANCELLED`, `AWAITING_REFUND` | `Order.paymentStatus`, `GuestOrder.paymentStatus` |
 | `OrderAdjustmentType` | `DISCOUNT`, `COUPON` | `OrderAdjustment.type` |
 | `FulfillmentType` | `DELIVERY`, `PICKUP` | `Order`, `CreateOrderInput` |
 | `GhanaRegion` | `AHAFO`, `ASHANTI`, `BONO`, `BONO_EAST`, `CENTRAL`, `EASTERN`, `GREATER_ACCRA`, `NORTH_EAST`, `NORTHERN`, `OTI`, `SAVANNAH`, `UPPER_EAST`, `UPPER_WEST`, `VOLTA`, `WESTERN`, `WESTERN_NORTH` | `Address.region`, address inputs |

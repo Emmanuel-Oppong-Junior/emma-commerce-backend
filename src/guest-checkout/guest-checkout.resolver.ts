@@ -13,7 +13,8 @@ import { PaymentIntentStatusEnum } from '../order/enums/order.enum';
 import { OrdersService } from '../order/order.service';
 import { ShipmentHistory, trackingTimeline } from '../order/tracking-timeline';
 import { PhoneVerificationRequest, VerifyPhoneInput } from '../phone-verification/phone-verification.entities';
-import { PaymentIntentStatus } from '../generated/prisma/client';
+import { OrderStatus, PaymentIntentStatus } from '../generated/prisma/client';
+import { orderPaymentStatus } from '../order/order-payment-status';
 import { GuestCheckoutService } from './guest-checkout.service';
 import {
   CreateGuestOrderInput,
@@ -35,7 +36,7 @@ const TOKEN_ARG = { name: 'guestCartToken', description: 'The token createGuestC
 const ACCESS_ARG = { name: 'orderAccessToken', description: 'The token createGuestOrder returned' } as const;
 
 type GuestOrderWithHistory = GuestOrder & {
-  statusEvents?: Parameters<typeof trackingTimeline>[0];
+  statusEvents?: (Parameters<typeof trackingTimeline>[0][number] & { from?: OrderStatus | null })[];
   shipments?: ShipmentHistory[];
   paymentIntent?: { status: PaymentIntentStatus } | null;
 };
@@ -180,9 +181,18 @@ export class GuestCheckoutResolver {
     return this.guestCheckout.verifyPayment(orderAccessToken, reference);
   }
 
-  @ResolveField(() => PaymentIntentStatusEnum, { nullable: true, description: "The order payment's status" })
+  @ResolveField(() => PaymentIntentStatusEnum, {
+    nullable: true,
+    description: "The order payment's status; AWAITING_REFUND for a payment that arrived after the order closed",
+  })
   async paymentStatus(@Parent() order: GuestOrderWithHistory) {
-    if (order.paymentIntent !== undefined) return order.paymentIntent?.status ?? null;
+    if (order.paymentIntent !== undefined && order.statusEvents !== undefined) {
+      return orderPaymentStatus({
+        status: order.status,
+        intentStatus: order.paymentIntent?.status ?? null,
+        events: order.statusEvents,
+      });
+    }
     return this.orders.getPaymentStatus(order.id);
   }
 

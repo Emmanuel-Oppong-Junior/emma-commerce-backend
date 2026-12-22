@@ -3019,7 +3019,9 @@ type GuestOrder {
   orderNumber: Int!
   paymentMethod: OrderPaymentMethod!
 
-  """The order payment's status"""
+  """
+  The order payment's status; AWAITING_REFUND for a payment that arrived after the order closed
+  """
   paymentStatus: OrderPaymentStatus
 
   """The pickup point as ordered"""
@@ -4842,6 +4844,10 @@ type Order {
 
   """Payment method chosen at order creation"""
   paymentMethod: OrderPaymentMethod!
+
+  """
+  The order payment's status; AWAITING_REFUND for a payment that arrived after the order closed
+  """
   paymentStatus: OrderPaymentStatus
 
   """Set when fulfillmentType is PICKUP"""
@@ -5067,6 +5073,12 @@ enum OrderPaymentMethod {
 }
 
 enum OrderPaymentStatus {
+  """
+  A payment arrived after the order was cancelled or expired: the money was taken and is being refunded (REFUNDED once it is sent)
+  """
+  AWAITING_REFUND
+
+  """The order closed before it was paid; nothing was charged"""
   CANCELLED
   CAPTURED
   FAILED

@@ -131,6 +131,15 @@ export interface TemplateData {
     evidenceDueOn: string | null;
   };
   'staff.remittance_short': { riderName: string; shortBy: string; currency: string; receivedOn: string };
+  /** UAT-135: a payment that arrived after the order was cancelled or expired; it is refunded in full. */
+  'payment.late_received': {
+    orderNumber: number;
+    amount: string;
+    currency: string;
+    closedAs: 'CANCELLED' | 'EXPIRED';
+  };
+  /** UAT-135: the refund of that late payment was sent. */
+  'payment.late_refunded': { orderNumber: number; amount: string; currency: string };
   /** Marketing (P6-G.2): only with the customer's consent for the channel. */
   'cart.abandoned': {
     items: { productName: string; variantLabel: string; quantity: number }[];
@@ -313,6 +322,23 @@ function cancelledText({ orderNumber, refundAmount, currency }: TemplateData['or
       ? `We will refund ${formatMoney(refundAmount, currency)} to the account you paid with and tell you once it is sent.`
       : 'You have not been charged for it.',
   ];
+}
+
+function lateReceivedText({
+  orderNumber,
+  amount,
+  currency,
+  closedAs,
+}: TemplateData['payment.late_received']): string[] {
+  const closed = closedAs === 'EXPIRED' ? 'had expired' : 'was cancelled';
+  return [
+    `Your payment of ${formatMoney(amount, currency)} for order ${order(orderNumber)} arrived after the order ${closed}, so we could not accept it.`,
+    'We will refund it in full to the account you paid with and tell you once it is sent.',
+  ];
+}
+
+function lateRefundedText({ orderNumber, amount, currency }: TemplateData['payment.late_refunded']): string {
+  return `We refunded your payment of ${formatMoney(amount, currency)} for order ${order(orderNumber)}, which arrived after the order closed. Banks and mobile money can take a few days to show it.`;
 }
 
 function expiredText({ orderNumber }: TemplateData['order.expired']): string {
@@ -672,6 +698,34 @@ const NOTIFICATION_TEMPLATES: { [K in TemplateKey]: TemplateDefinition<TemplateD
           plainEmail(`Your order ${order(data.orderNumber)} was cancelled`, 'Order cancelled', cancelledText(data)),
         sms: (data) => cancelledText(data).join(' '),
         inApp: (data) => ({ title: 'Order cancelled', body: cancelledText(data).join(' ') }),
+      },
+    },
+  },
+  'payment.late_received': {
+    version: 1,
+    category: NotificationCategory.TRANSACTIONAL,
+    locales: {
+      en: {
+        email: (data) =>
+          plainEmail(
+            `Your payment for order ${order(data.orderNumber)} will be refunded`,
+            'Payment received after cancellation',
+            lateReceivedText(data),
+          ),
+        sms: (data) => lateReceivedText(data).join(' '),
+        inApp: (data) => ({ title: 'Payment to be refunded', body: lateReceivedText(data).join(' ') }),
+      },
+    },
+  },
+  'payment.late_refunded': {
+    version: 1,
+    category: NotificationCategory.TRANSACTIONAL,
+    locales: {
+      en: {
+        email: (data) =>
+          plainEmail(`Refund for order ${order(data.orderNumber)}`, 'Refund sent', [lateRefundedText(data)]),
+        sms: lateRefundedText,
+        inApp: (data) => ({ title: 'Refund sent', body: lateRefundedText(data) }),
       },
     },
   },

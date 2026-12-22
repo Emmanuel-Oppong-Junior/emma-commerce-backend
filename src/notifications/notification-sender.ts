@@ -9,6 +9,8 @@ import {
   NotificationChannel,
   OrderStatus,
   PaymentMethod,
+  PaymentReviewReason,
+  RefundReason,
   RefundStatus,
   ReturnStatus,
   ShipmentStatus,
@@ -48,7 +50,8 @@ const REFUND_SENDERS_PERMISSION = 'order.refund';
 const EMAILED_SHIPMENT_STATUSES: ShipmentStatus[] = [ShipmentStatus.OUT_FOR_DELIVERY];
 /**
  * The in-app feed (P6-N.4) gets what a customer acts on: order placed, payment received, out for delivery, delivered,
- * ready for pickup (ReadyForPickupNotifier) and refund sent. Completion and tracking-number edits stay email only.
+ * ready for pickup (ReadyForPickupNotifier), refund sent and a late payment to be refunded (UAT-135). Completion
+ * and tracking-number edits stay email only.
  */
 const IN_APP_SHIPMENT_STATUSES: ShipmentStatus[] = [ShipmentStatus.OUT_FOR_DELIVERY, ShipmentStatus.DELIVERED];
 
@@ -61,6 +64,14 @@ const RETURN_DECISIONS: readonly ReturnStatus[] = [
 
 function isReturnDecision(status: ReturnStatus): status is ReturnDecision {
   return RETURN_DECISIONS.includes(status);
+}
+
+/** The refund of a payment that arrived after its order closed (UAT-135), told in its own words. */
+function isLatePaymentRefund(refund: { reason: RefundReason; attempt: { reviewReason: PaymentReviewReason | null } }) {
+  return (
+    refund.reason === RefundReason.PAYMENT_NOT_ACCEPTED &&
+    refund.attempt.reviewReason === PaymentReviewReason.ORDER_NOT_PAYABLE
+  );
 }
 
 /** Where the password-reset link sends the customer; the token goes in the fragment, which browsers never send on. */
@@ -202,6 +213,17 @@ export class NotificationSender {
         const refund = await this.findRefund(payload.refundId, jobName);
         const order = refund && (await this.findOrder(payload.orderId, jobName));
         if (!refund || !order) return;
+        if (isLatePaymentRefund(refund)) {
+          const refunded = {
+            orderNumber: order.orderNumber,
+            amount: refund.amount.toFixed(2),
+            currency: refund.currency,
+          };
+          await this.emailOrder(order, jobId, 'payment.late_refunded', refunded);
+          await this.inAppOrder(order, jobId, 'payment.late_refunded', refunded);
+          await this.smsGuestOrder(order, jobId, 'payment.late_refunded', refunded);
+          return;
+        }
         const processed = {
           orderNumber: order.orderNumber,
           amount: refund.amount.toFixed(2),
@@ -212,6 +234,21 @@ export class NotificationSender {
         };
         await this.emailOrder(order, jobId, 'refund.processed', processed);
         await this.inAppOrder(order, jobId, 'refund.processed', processed);
+        return;
+      }
+      case 'payment.received_after_close.v1': {
+        const { payload } = data as DomainEventJobData<'payment.received_after_close.v1'>;
+        const order = await this.findOrder(payload.orderId, jobName);
+        if (!order) return;
+        const late: TemplateData['payment.late_received'] = {
+          orderNumber: order.orderNumber,
+          amount: payload.amount,
+          currency: order.currency,
+          closedAs: payload.closedAs,
+        };
+        await this.emailOrder(order, jobId, 'payment.late_received', late);
+        await this.inAppOrder(order, jobId, 'payment.late_received', late);
+        await this.smsGuestOrder(order, jobId, 'payment.late_received', late);
         return;
       }
       case 'refund.awaiting_staff.v1': {
@@ -909,6 +946,7 @@ export class NotificationSender {
         currency: true,
         reason: true,
         shippingAmount: true,
+        attempt: { select: { reviewReason: true } },
         lines: { select: { quantity: true, orderItem: { select: { productName: true } } }, orderBy: { id: 'asc' } },
       },
     });
