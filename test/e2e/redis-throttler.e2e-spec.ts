@@ -99,11 +99,13 @@ describe('Throttle limits shared across API instances (e2e)', () => {
     await Promise.all([first.close(), second.close()]);
   });
 
-  it('refuses the fourth forgotPassword from one client even when the requests hit different instances', async () => {
+  it('refuses the 21st forgotPassword from one client even when the requests hit different instances', async () => {
     const send = (app: INestApplication) =>
       gqlRequest(app, FORGOT_PASSWORD, { input: { email: `nobody-${randomUUID()}@example.com` } });
 
-    for (const app of [first, second, first]) {
+    // 20 an hour per address (UAT-116), alternating instances so only a shared count refuses the next.
+    for (let i = 0; i < 20; i++) {
+      const app = i % 2 === 0 ? first : second;
       const res = await send(app).expect(200);
       expect(res.body.errors).toBeUndefined();
       expect(res.body.data.forgotPassword).toBe(true);
@@ -141,7 +143,9 @@ describe('Throttle limits shared across API instances (e2e)', () => {
 
   it('answers a throttled REST call with 429, Retry-After and the reason', async () => {
     await deleteThrottleKeys(first.get<Redis>(REDIS_CLIENT));
-    const send = () => request(first.getHttpServer()).post('/payment/guest/initialize').send({});
+    // 5 a minute per guest order (UAT-116); an incomplete body is still counted, then refused by validation.
+    const send = () =>
+      request(first.getHttpServer()).post('/payment/guest/initialize').send({ orderAccessToken: 'not-a-token' });
     for (let i = 0; i < 5; i++) await send().expect(400);
 
     const refused = await send().expect(429);

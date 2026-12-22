@@ -284,7 +284,8 @@ describe('Order, payment and fulfilment state machines (P1-O.2, e2e)', () => {
       `mutation { verifyPayment(verifyPaymentInput: { reference: "${attempt.reference}" }) { status } }`,
       userToken,
     );
-    expect(await viewOrder(orderId)).toMatchObject({ status: 'PAYMENT_REVIEW', paymentStatus: 'CANCELLED' });
+    // UAT-135: the money taken is shown as awaiting its refund, not as a cancelled payment.
+    expect(await viewOrder(orderId)).toMatchObject({ status: 'PAYMENT_REVIEW', paymentStatus: 'AWAITING_REFUND' });
 
     const refund = await prisma.refund.findFirstOrThrow({ where: { attemptId: attempt.id } });
     const sent = await gql(`mutation { processPendingRefund(refundId: "${refund.id}") { status } }`);

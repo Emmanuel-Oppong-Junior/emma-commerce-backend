@@ -125,7 +125,8 @@ describe('Customer and staff messages (P10-K.3, e2e)', () => {
     expect(emailsTo(USER_EMAIL).map((content) => content.subject)).toContain(
       `We could not deliver your order #${order.orderNumber}`,
     );
-    expect(JSON.stringify([texts, emails.mock.calls])).not.toContain('dog');
+    // The staff alert (P11-O.2) carries the rider's note on purpose; the customer's messages never do.
+    expect(JSON.stringify([texts, emailsTo(USER_EMAIL)])).not.toContain('dog');
   });
 
   it('tells the customer a return was not accepted, with the reason given to them (UAT-081)', async () => {
