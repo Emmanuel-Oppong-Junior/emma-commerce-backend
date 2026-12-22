@@ -25,6 +25,17 @@ import { MFA_THROTTLE } from '../mfa/mfa.resolver';
 // Per IP and operation. Shared networks (offices, campuses, carrier NAT) put many people behind one address, so this
 // stays loose; the per email and address lockout and the across-address wait (SignInLockout) stop password guessing.
 const ACCOUNT_ENTRY_THROTTLE = { auth: { ttl: 60000, limit: 20 } };
+const HOUR = 3600000;
+// UAT-116: per IP only against floods; the tight limits count per email address, account or unguessable token.
+export const EMAIL_THROTTLES = {
+  forgotPassword: {
+    forgotPassword: { ttl: HOUR, limit: 20 },
+    forgotPasswordEmail: { ttl: HOUR, limit: 3, getTracker: trackForgotPasswordByEmail },
+  },
+  resetPassword: { passwordReset: { ttl: HOUR, limit: 20 } },
+  // EmailVerificationService also sends at most one email a minute per account.
+  resendVerificationEmail: { verificationEmail: { ttl: HOUR, limit: 30 } },
+};
 
 @Auth(AuthType.None)
 @Resolver(() => AuthEntity)
@@ -94,17 +105,13 @@ export class AuthenticationResolver {
     return this.facebookAuthService.authenticate(input.token);
   }
 
-  //1 hour to prevent abuse while allowing reasonable time for users to act on password reset emails
-  @Throttle({
-    forgotPassword: { ttl: 3600000, limit: 3 },
-    forgotPasswordEmail: { ttl: 3600000, limit: 3, getTracker: trackForgotPasswordByEmail },
-  })
+  @Throttle(EMAIL_THROTTLES.forgotPassword)
   @Mutation(() => Boolean, { description: 'Request a password reset email' })
   forgotPassword(@Args('input', { type: () => ForgotPasswordInput }) input: ForgotPasswordInput) {
     return this.authService.forgotPassword(input.email);
   }
 
-  @Throttle({ passwordReset: { ttl: 3600000, limit: 3 } })
+  @Throttle(EMAIL_THROTTLES.resetPassword)
   @Mutation(() => Boolean, { description: 'Reset password using a valid reset token' })
   resetPassword(@Args('input', { type: () => ResetPasswordInput }) input: ResetPasswordInput) {
     return this.authService.resetPassword(input.resetToken, input.newPassword);
@@ -119,7 +126,7 @@ export class AuthenticationResolver {
     return this.emailVerificationService.verify(input.token);
   }
 
-  @Throttle({ verificationEmail: { ttl: 3600000, limit: 5 } })
+  @Throttle(EMAIL_THROTTLES.resendVerificationEmail)
   @Auth(AuthType.Bearer)
   @Mutation(() => Boolean, {
     description:

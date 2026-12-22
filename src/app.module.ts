@@ -129,6 +129,11 @@ const THROTTLERS: ThrottlerOptions[] = [
     limit: 60, // recordProductView calls per minute
   },
   {
+    name: 'guestCheckout',
+    ttl: 60000, // 1 minute, per guest cart, guest order or phone (limits per operation in guest-checkout-throttle.ts)
+    limit: 5,
+  },
+  {
     name: 'dataExport',
     ttl: 3600000, // 1 hour
     limit: 5, // myDataExport documents per hour

@@ -165,19 +165,31 @@ PostgreSQL via Prisma. Product search (P6-S.1, ADR-0010) runs on Postgres full-t
 
 Introspection does not count towards the limits and is disabled in production.
 
-**Rate limits** (`@nestjs/throttler`, counted per client IP unless stated):
+**Rate limits** (`@nestjs/throttler`, counted per client IP unless stated). Many people share one address (carrier NAT on mobile data, office Wi-Fi), so per-IP limits are loose and the tight ones count per email address, account, guest cart, guest order or phone where the operation names one (P11-K.2, UAT-116). This is every limit:
 
 | Scope | Limit |
 |---|---|
 | Every request (GraphQL and REST) | 120 / minute |
-| `signUp`, `signIn`, `signInWithGoogle`, `signInWithFacebook` | 20 / minute each (per operation, not shared) |
+| `signUp`, `signIn`, `signInWithGoogle`, `signInWithFacebook` | 20 / minute each (per operation, not shared); wrong passwords also pause sign-in per email and address (see `signIn`) |
 | `verifyEmail` | 10 / minute |
-| `forgotPassword` | 3 / hour per IP and 3 / hour per email address |
-| `resetPassword` | 3 / hour |
-| `resendVerificationEmail` | 5 / hour (plus one email per minute per account) |
+| `forgotPassword` | 3 / hour per email address, and 20 / hour per IP |
+| `resetPassword` | 20 / hour (the reset token itself is single-use and unguessable) |
+| `resendVerificationEmail` | 30 / hour per IP, plus one email per minute per account |
 | `completeMfaSignIn`, `startMfaEnrollment`, `confirmMfaEnrollment`, `stepUp` | 5 / minute |
+| `verifyPhone` (account) | 5 / minute (`requestPhoneVerification` has the SMS code limits instead) |
+| `unsubscribeMarketingEmail`, `closeMyAccount` | 5 / minute |
+| `createGuestCart` | 60 / minute |
+| `requestGuestPhoneVerification`, `createGuestOrder` | 5 / minute per guest cart, and 60 / minute per IP |
+| `verifyGuestPhone` | 10 / minute per guest cart, and 60 / minute per IP |
+| `verifyGuestPayment` | 10 / minute per guest order, and 60 / minute per IP |
+| `requestGuestOrderLink` | 5 / minute per phone (however it is written), and 60 / minute per IP; at most 3 links a day per order |
+| `guestOrder` | 30 / minute |
 | `POST /payment/initialize` | 5 / minute |
-| `POST /upload/*` | 10 / minute |
+| `POST /payment/guest/initialize` | 5 / minute per guest order, and 60 / minute per IP |
+| Uploads: `POST /upload/*`, `POST /imports/*`, review, return and proof-of-delivery photos, store logo | 10 / minute |
+| `createReview`, `reportReview`, `askProductQuestion`, `reportProductQuestion`, `openSupportThread`, `sendSupportMessage` | 10 / minute |
+| `recordProductView` | 60 / minute |
+| `myDataExport` | 5 / hour |
 | `refreshToken`, `signOut` | exempt from all limits |
 
 Each limit counts per operation: sign-up, sign-in and `forgotPassword` never share a bucket. Over a limit the request fails with `extensions.code: "TOO_MANY_REQUESTS"`, `extensions.reason: "RATE_LIMITED"` and `extensions.retryAfterSeconds` (the whole seconds to wait), message `Too many requests: try again in <n> seconds`; REST answers HTTP **429** with a `Retry-After` header and the same `reason`/`retryAfterSeconds` in the body (P10-E.1; see [Section 12](#12-error-handling-standard)).
@@ -5872,6 +5884,8 @@ Messages go out by email (Resend) and SMS (Hubtel), rendered from versioned temp
 | `requestGuestOrderLink` / `resendGuestOrderLink` (P10-K.2) | The guest order's link | SMS | The order's verified guest phone |
 | Dispute opened; cash remittance short (staff, P10-K.3) | Order number, amount, reason, evidence due date / rider, shortfall | Email + feed | Every active staff member with `payment.alerts` (Owner, Manager) |
 
+Every email is signed with the store's trading name (`storeSettings.tradingName`), which also names the store in the account emails' subjects and the abandoned-cart SMS (P11-K.1, UAT-102; was "Emma Commerce").
+
 Not sent: refunds that failed or are still pending, other fulfilment steps, remittances over the collected cash (logged only).
 
 ### Categories, preferences and consent (P6-N.1)
@@ -5884,8 +5898,6 @@ type NotificationPreferenceEntity { category: NotificationCategory!  channel: No
 enum NotificationCategory { TRANSACTIONAL MARKETING }
 enum NotificationChannel { EMAIL SMS IN_APP }
 enum ConsentSource { CHECKOUT ACCOUNT_SETTINGS STAFF_REQUEST EMAIL_LINK ACCOUNT_CLOSED }
-Every email is signed with the store's trading name (`storeSettings.tradingName`), which also names the store in the account emails' subjects and the abandoned-cart SMS (P11-K.1, UAT-102; was "Emma Commerce").
-
 
 query { myNotificationPreferences { category channel enabled locked } }          # any signed-in user
 mutation { updateNotificationPreference(input: {

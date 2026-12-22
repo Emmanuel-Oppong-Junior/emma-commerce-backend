@@ -27,8 +27,8 @@ import {
 } from './guest-checkout.entities';
 import { RequireFeature } from '../store-features/require-feature';
 import { GuestOrderLinksService } from './guest-order-links.service';
+import { GUEST_THROTTLES } from './guest-checkout-throttle';
 
-const SENSITIVE = { auth: { ttl: 60000, limit: 5 } };
 // Guests poll their order for tracking; the token is unguessable, so this only caps a misbehaving client.
 const ORDER_READS = { global: { ttl: 60000, limit: 30 } };
 const TOKEN_ARG = { name: 'guestCartToken', description: 'The token createGuestCart returned' } as const;
@@ -50,7 +50,7 @@ export class GuestCheckoutResolver {
     private readonly links: GuestOrderLinksService,
   ) {}
 
-  @Throttle(SENSITIVE)
+  @Throttle(GUEST_THROTTLES.createCart)
   @RequireFeature('GUEST_CHECKOUT')
   @Mutation(() => GuestCartSession, { description: 'Start a guest cart; every guest cart call takes its token' })
   createGuestCart() {
@@ -90,7 +90,7 @@ export class GuestCheckoutResolver {
     return this.guestCheckout.removeItem(token, cartItemId);
   }
 
-  @Throttle(SENSITIVE)
+  @Throttle(GUEST_THROTTLES.requestPhoneCode)
   @RequireFeature('GUEST_CHECKOUT')
   @Mutation(() => PhoneVerificationRequest, {
     description:
@@ -104,7 +104,7 @@ export class GuestCheckoutResolver {
     return this.guestCheckout.requestPhoneCode(token, input.phone);
   }
 
-  @Throttle(SENSITIVE)
+  @Throttle(GUEST_THROTTLES.verifyPhone)
   @RequireFeature('GUEST_CHECKOUT')
   @Mutation(() => GuestCart, {
     description:
@@ -133,7 +133,7 @@ export class GuestCheckoutResolver {
     return this.guestCheckout.quote(token, input);
   }
 
-  @Throttle(SENSITIVE)
+  @Throttle(GUEST_THROTTLES.placeOrder)
   @RequireFeature('GUEST_CHECKOUT')
   @Mutation(() => GuestOrderPlacement, {
     description:
@@ -155,7 +155,7 @@ export class GuestCheckoutResolver {
     return this.guestCheckout.getOrder(orderAccessToken);
   }
 
-  @Throttle(SENSITIVE)
+  @Throttle(GUEST_THROTTLES.requestOrderLink)
   @Mutation(() => Boolean, {
     description:
       "Lost the guest order's link? Texts it again to the phone the order was placed with (never returned here). " +
@@ -167,7 +167,7 @@ export class GuestCheckoutResolver {
     return true;
   }
 
-  @Throttle(SENSITIVE)
+  @Throttle(GUEST_THROTTLES.verifyPayment)
   @Mutation(() => GuestOrder, {
     description:
       'Check a payment of the guest order with the provider after its redirect (as verifyPayment); FORBIDDEN for a ' +
