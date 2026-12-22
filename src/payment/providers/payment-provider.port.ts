@@ -120,4 +120,9 @@ export interface PaymentProvider {
   /** Whether a stored event of this type settles a payment attempt by re-verifying its reference. */
   settlesPayment(event: string): boolean;
   listTransactions(request: ListTransactionsRequest): Promise<TransactionPage>;
+  /**
+   * Tries credentials staff are about to save with a cheap authenticated call (UAT-119): 'REJECTED' when the provider
+   * refuses them. A provider it could not reach throws (502/504), so nothing unchecked is saved.
+   */
+  checkCredentials(secretKey: string): Promise<'ACCEPTED' | 'REJECTED'>;
 }

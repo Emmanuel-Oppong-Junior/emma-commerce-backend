@@ -3,6 +3,8 @@ import { ActiveUser } from '../../iam/authentication/decorators/active-user.deco
 import { Auth } from '../../iam/authentication/decorators/auth.decorator';
 import { AuthType } from '../../iam/authentication/enums/auth-type.enum';
 import { RequirePermission, RequireStepUp } from '../../iam/authorization/policy.decorators';
+import { PaymentProvider } from '../../generated/prisma/client';
+import { PaymentProviderRegistry } from '../providers/payment-provider.registry';
 import { PaymentSettingsService } from './payment-settings.service';
 import {
   AvailablePaymentMethods,
@@ -13,7 +15,10 @@ import {
 
 @Resolver(() => PaymentSettings)
 export class PaymentSettingsResolver {
-  constructor(private readonly settings: PaymentSettingsService) {}
+  constructor(
+    private readonly settings: PaymentSettingsService,
+    private readonly providers: PaymentProviderRegistry,
+  ) {}
 
   @RequirePermission('payment.settings.manage')
   @Query(() => PaymentSettings, {
@@ -28,10 +33,11 @@ export class PaymentSettingsResolver {
   @RequireStepUp()
   @Mutation(() => PaymentSettings, {
     description:
-      'Store the Paystack keys for this store, encrypted, replacing any earlier ones; they take precedence over PAYSTACK_SECRET_KEY and sign-check webhooks from then on. Owner, recent step-up, audited without the secret',
+      'Store the Paystack keys for this store, encrypted, replacing any earlier ones; they take precedence over PAYSTACK_SECRET_KEY and sign-check webhooks from then on. The secret key is tried against Paystack first: BAD_REQUEST PAYSTACK_KEY_REJECTED when Paystack refuses it, 502/504 when Paystack cannot be reached (nothing saved); callbackUrl must be https in production (CALLBACK_URL_NOT_HTTPS). Owner, recent step-up, audited without the secret',
   })
   setPaystackConfig(@ActiveUser('id') actorId: string, @Args('input') input: SetPaystackConfigInput) {
-    return this.settings.setPaystackConfig(input, actorId);
+    const paystack = this.providers.get(PaymentProvider.PAYSTACK);
+    return this.settings.setPaystackConfig(input, actorId, (secretKey) => paystack.checkCredentials(secretKey));
   }
 
   @RequirePermission('payment.settings.manage')

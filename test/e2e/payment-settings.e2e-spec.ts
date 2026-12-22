@@ -30,6 +30,7 @@ describe('Store payment settings (P3-A.2, e2e)', () => {
       authorization_url: `https://checkout.test/${reference}`,
       access_code: `ac-${reference}`,
     })),
+    checkSecretKey: jest.fn(async () => 'ACCEPTED'),
   };
 
   const gql = (query: string, token?: string, variables?: Record<string, unknown>) =>
@@ -160,6 +161,16 @@ describe('Store payment settings (P3-A.2, e2e)', () => {
     it('refuses a public key of the other mode', async () => {
       const res = await setConfig(ownerToken, { secretKey: DB_SECRET, publicKey: 'pk_live_e2ePublic' });
       expect(errorOf(res)).toMatchObject({ code: 'BAD_REQUEST', message: expect.stringContaining('LIVE key') });
+    });
+
+    it('refuses a secret key Paystack rejects and stores nothing (UAT-119)', async () => {
+      paystack.checkSecretKey.mockResolvedValueOnce('REJECTED');
+
+      const res = await setConfig(ownerToken, { secretKey: 'sk_test_UAT5fakeKey' });
+
+      expect(errorOf(res)).toMatchObject({ code: 'BAD_REQUEST', reason: 'PAYSTACK_KEY_REJECTED' });
+      expect(paystack.checkSecretKey).toHaveBeenCalledWith('sk_test_UAT5fakeKey');
+      expect(await prisma.paymentProviderConfig.count()).toBe(0);
     });
 
     it('stores the keys encrypted and returns only the last 4 characters of the secret', async () => {

@@ -43,6 +43,16 @@ export function assertPublicKeyMatches(publicKey: string, mode: PaymentProviderM
   }
 }
 
+/** Paystack returns the customer, with the payment reference, to the callback: https in production (UAT-119). */
+export function assertCallbackUrlAllowed(callbackUrl: string, production: boolean): void {
+  if (production && new URL(callbackUrl).protocol !== 'https:') {
+    throw badRequest(
+      'CALLBACK_URL_NOT_HTTPS',
+      `callbackUrl must be an https URL in production; got ${new URL(callbackUrl).protocol.replace(':', '')}`,
+    );
+  }
+}
+
 /** All a read ever shows of a secret. */
 export function lastFour(secret: string): string {
   return secret.slice(-4);

@@ -12,6 +12,7 @@ const paystackClient = {
   createRefund: jest.fn(),
   fetchRefund: jest.fn(),
   listTransactions: jest.fn(),
+  checkSecretKey: jest.fn(),
 };
 const registry = providerRegistryWith(paystackClient, { callbackUrl: 'https://shop.test/paid' });
 
@@ -186,6 +187,19 @@ describe('PaystackAdapter', () => {
 
     await expect(paystack.listTransactions(listRequest)).resolves.toBe(page);
     expect(paystackClient.listTransactions).toHaveBeenCalledWith(listRequest);
+  });
+
+  it('tries credentials about to be saved through the client (UAT-119)', async () => {
+    paystackClient.checkSecretKey.mockResolvedValue('REJECTED');
+
+    await expect(paystack.checkCredentials('sk_test_typo')).resolves.toBe('REJECTED');
+    expect(paystackClient.checkSecretKey).toHaveBeenCalledWith('sk_test_typo');
+  });
+});
+
+describe.each(['CASH_ON_DELIVERY', 'IN_STORE'] as const)('%s credentials', (name) => {
+  it('has none to check', async () => {
+    await expect(registry.get(name).checkCredentials('sk_test_x')).rejects.toThrow(BadRequestException);
   });
 });
 

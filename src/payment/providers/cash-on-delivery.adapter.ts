@@ -41,6 +41,10 @@ export class CashOnDeliveryAdapter implements PaymentProvider {
     return this.unsupported('a transaction list');
   }
 
+  checkCredentials(): Promise<never> {
+    return this.unsupported('provider credentials');
+  }
+
   private unsupported(operation: string): Promise<never> {
     return Promise.reject(
       badRequest(

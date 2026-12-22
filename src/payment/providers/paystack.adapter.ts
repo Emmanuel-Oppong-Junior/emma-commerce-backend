@@ -94,6 +94,10 @@ export class PaystackAdapter implements PaymentProvider {
   listTransactions(request: ListTransactionsRequest): Promise<TransactionPage> {
     return this.client.listTransactions(request);
   }
+
+  checkCredentials(secretKey: string): Promise<'ACCEPTED' | 'REJECTED'> {
+    return this.client.checkSecretKey(secretKey);
+  }
 }
 
 /** Verification data reduced to safe audit fields: no customer PII, IP addresses, channel tokens or authorizations. */

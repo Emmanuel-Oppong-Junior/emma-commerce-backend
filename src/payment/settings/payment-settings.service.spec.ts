@@ -40,6 +40,8 @@ const dbConfig = (overrides: Record<string, unknown> = {}) => ({
   ...overrides,
 });
 
+const keyAccepted = () => Promise.resolve('ACCEPTED' as const);
+
 describe('PaymentSettingsService', () => {
   const repository = {
     find: jest.fn(),
@@ -187,6 +189,7 @@ describe('PaymentSettingsService', () => {
       await service.setPaystackConfig(
         { secretKey: DB_SECRET, publicKey: 'pk_live_pub1', callbackUrl: 'https://shop.test/paid' },
         'owner1',
+        keyAccepted,
       );
 
       const [, storeId, provider, written] = repository.upsertProviderConfig.mock.calls[0];
@@ -211,7 +214,7 @@ describe('PaymentSettingsService', () => {
 
     it('decrypts what it stored', async () => {
       const service = build();
-      await service.setPaystackConfig({ secretKey: DB_SECRET }, 'owner1');
+      await service.setPaystackConfig({ secretKey: DB_SECRET }, 'owner1', keyAccepted);
       const written = repository.upsertProviderConfig.mock.calls[0][3];
       repository.find.mockResolvedValue(store({ paymentProviderConfigs: [dbConfig(written)] }));
 
@@ -220,9 +223,46 @@ describe('PaymentSettingsService', () => {
 
     it('refuses a public key of the other mode and writes nothing', async () => {
       await expect(
-        build().setPaystackConfig({ secretKey: DB_SECRET, publicKey: 'pk_test_pub1' }, 'owner1'),
+        build().setPaystackConfig({ secretKey: DB_SECRET, publicKey: 'pk_test_pub1' }, 'owner1', keyAccepted),
       ).rejects.toThrow('publicKey is a TEST key but secretKey is a LIVE key');
       expect(repository.upsertProviderConfig).not.toHaveBeenCalled();
+    });
+
+    it('tries the secret key with Paystack first and refuses one it rejects, writing nothing (UAT-119)', async () => {
+      const check = jest.fn().mockResolvedValue('REJECTED');
+
+      const refused = build().setPaystackConfig({ secretKey: DB_SECRET }, 'owner1', check);
+
+      await expect(refused).rejects.toMatchObject({
+        response: {
+          message: 'Paystack rejected the live secret key ending 9z8y; nothing was saved',
+          extensions: { reason: 'PAYSTACK_KEY_REJECTED' },
+        },
+      });
+      expect(check).toHaveBeenCalledWith(DB_SECRET);
+      expect(repository.upsertProviderConfig).not.toHaveBeenCalled();
+    });
+
+    it('saves nothing when Paystack cannot be reached to check the key', async () => {
+      const check = jest.fn().mockRejectedValue(new Error('Paystack key check did not answer'));
+
+      await expect(build().setPaystackConfig({ secretKey: DB_SECRET }, 'owner1', check)).rejects.toThrow(
+        'did not answer',
+      );
+      expect(repository.upsertProviderConfig).not.toHaveBeenCalled();
+    });
+
+    it('refuses an http callback in production before asking Paystack, and allows it elsewhere', async () => {
+      const check = jest.fn().mockResolvedValue('ACCEPTED');
+      const input = { secretKey: DB_SECRET, callbackUrl: 'http://evil.example.com/cb' };
+
+      await expect(build({ NODE_ENV: 'production' }).setPaystackConfig(input, 'owner1', check)).rejects.toMatchObject({
+        response: { extensions: { reason: 'CALLBACK_URL_NOT_HTTPS' } },
+      });
+      expect(check).not.toHaveBeenCalled();
+
+      await build({ NODE_ENV: 'development' }).setPaystackConfig(input, 'owner1', check);
+      expect(repository.upsertProviderConfig).toHaveBeenCalledTimes(1);
     });
   });
 

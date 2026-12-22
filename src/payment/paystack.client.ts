@@ -127,6 +127,26 @@ export class PaystackClient {
     return toPaystackRefund(data, 'fetch refund');
   }
 
+  /**
+   * Tries a secret key that is not stored yet (UAT-119) with the cheapest authenticated call, a one-item transaction
+   * list: 'REJECTED' when Paystack refuses it (401/403). Unreachable or other failures throw as for every call.
+   */
+  async checkSecretKey(secretKey: string): Promise<'ACCEPTED' | 'REJECTED'> {
+    const query = new URLSearchParams({ perPage: '1', page: '1' });
+    try {
+      await this.send(
+        'key check',
+        `${PAYSTACK_TRANSACTION_LIST_URL}?${query.toString()}`,
+        { method: 'GET' },
+        secretKey,
+      );
+      return 'ACCEPTED';
+    } catch (error) {
+      if (error instanceof ProviderCredentialsRejected) return 'REJECTED';
+      throw error;
+    }
+  }
+
   private async call(operation: string, url: string, init: RequestInit): Promise<Record<string, unknown>> {
     const envelope = await this.send(operation, url, init);
     if (!isRecord(envelope.data)) {
@@ -135,8 +155,13 @@ export class PaystackClient {
     return envelope.data;
   }
 
-  private async send(operation: string, url: string, init: RequestInit): Promise<Record<string, unknown>> {
-    const { secretKey } = await this.paymentSettings.requirePaystackCredentials();
+  private async send(
+    operation: string,
+    url: string,
+    init: RequestInit,
+    keyToTry?: string,
+  ): Promise<Record<string, unknown>> {
+    const secretKey = keyToTry ?? (await this.paymentSettings.requirePaystackCredentials()).secretKey;
     let response: Response;
     let body: unknown;
     try {
