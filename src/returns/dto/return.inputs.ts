@@ -247,3 +247,99 @@ export class ReturnsArgs extends MyReturnsArgs {
   @Type(() => Date)
   createdTo?: Date;
 }
+
+const PAID_OUT_BY_DESCRIPTION =
+  'The staff member who hands the cash back, default you; it comes off their unremitted cash (unremittedCash, ' +
+  'codCashReport, the next remittance)';
+
+@InputType()
+export class CounterReturnLineInput {
+  @Field(() => ID)
+  @IsString()
+  orderItemId: string;
+
+  @Field(() => Int, { description: 'Units brought back: at most those sold and not yet refunded or returned' })
+  @IsInt()
+  @Min(1)
+  quantity: number;
+
+  @Field(() => ReturnReason)
+  @IsEnum(ReturnReason)
+  reason: ReturnReason;
+
+  @Field({ nullable: true, description: 'Required when reason is OTHER' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(1000)
+  note?: string;
+
+  @Field(() => Int, {
+    nullable: true,
+    description: 'Units put back on the shelf (default all of them); the rest are written off (no stock added)',
+  })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  restockQuantity?: number;
+
+  @Field(() => LotInput, {
+    nullable: true,
+    description: 'Lot-tracked variants: the lot the units go back into; else the lots the sale drew from',
+  })
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => LotInput)
+  lot?: LotInput;
+
+  @SerialsField(
+    'Serial-tracked variants: one serial per restocked unit, each sold on this sale; may be left out when every ' +
+      'unit of the line still sold comes back on the shelf',
+  )
+  serials?: string[];
+}
+
+@InputType()
+export class ReturnCounterSaleInput {
+  @Field(() => ID, { description: 'The counter sale (an IN_STORE order)' })
+  @IsString()
+  orderId: string;
+
+  @Field(() => [CounterReturnLineInput])
+  @ArrayMinSize(1)
+  @ArrayMaxSize(MAX_RETURN_LINES)
+  @ValidateNested({ each: true })
+  @Type(() => CounterReturnLineInput)
+  lines: CounterReturnLineInput[];
+
+  @Field({ nullable: true, description: 'Internal note, never shown to the customer' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(1000)
+  staffNote?: string;
+
+  @Field(() => ID, { nullable: true, description: PAID_OUT_BY_DESCRIPTION })
+  @IsOptional()
+  @IsString()
+  @IsNotEmpty()
+  paidOutById?: string;
+}
+
+@InputType()
+export class VoidCounterSaleInput {
+  @Field(() => ID, { description: 'The counter sale (an IN_STORE order) to void, on the day it was made' })
+  @IsString()
+  orderId: string;
+
+  @Field({ description: 'Why the sale is voided (e.g. wrong item rung up), kept on the return and in the audit log' })
+  @Transform(trim)
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(1000)
+  reason: string;
+
+  @Field(() => ID, { nullable: true, description: PAID_OUT_BY_DESCRIPTION })
+  @IsOptional()
+  @IsString()
+  @IsNotEmpty()
+  paidOutById?: string;
+}

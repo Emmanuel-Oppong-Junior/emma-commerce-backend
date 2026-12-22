@@ -15,6 +15,7 @@ import { OrderAllocationRepository } from './completion/order-allocation.reposit
 import { OrderCompletion } from './completion/order-completion.service';
 import { riderMayMove } from '../delivery/rider-assignment';
 import { proofRequired } from '../delivery/proof/proof-of-delivery';
+import { shipmentNextSteps, ShipmentNextStep } from './shipment-next-steps';
 
 type Tx = Prisma.TransactionClient;
 type OrderWithItems = Order & { items: OrderItem[] };
@@ -26,6 +27,8 @@ type OrderWithItems = Order & { items: OrderItem[] };
  * shipment starts fulfilment; an online order completes when all its units are delivered (or refunded, OrderCompletion); a
  * cash-on-delivery order, never split, completes when its cash is recorded (recordCodPayment).
  */
+export const FAILED_DELIVERY_REASON_REQUIRED = 'FAILED_DELIVERY_REASON_REQUIRED';
+
 @Injectable()
 export class ShipmentsService {
   constructor(
@@ -134,6 +137,12 @@ export class ShipmentsService {
       throw badRequest(
         'USE_CANCEL_SHIPMENT',
         'Cancel a shipment with cancelShipment, which gives its units back to the order',
+      );
+    }
+    if (to === ShipmentStatus.FAILED_DELIVERY && !reason?.trim()) {
+      throw badRequest(
+        FAILED_DELIVERY_REASON_REQUIRED,
+        'Say why the delivery failed (customer not reachable, wrong address, refused...), as riders do',
       );
     }
     return this.shipmentsRepository.runTransaction(async (tx) => {
@@ -270,6 +279,20 @@ export class ShipmentsService {
         });
       }
       return this.ordersRepository.findForTransaction(tx, order.id);
+    });
+  }
+
+  /** What staff can do next with a shipment after a failed delivery or a return (P11-O.2); no read for others. */
+  async nextSteps(shipment: { orderId: string; status: ShipmentStatus }): Promise<ShipmentNextStep[]> {
+    if (shipment.status !== ShipmentStatus.FAILED_DELIVERY && shipment.status !== ShipmentStatus.RETURNED) return [];
+    const order = await this.shipmentsRepository.findNextStepFacts(shipment.orderId);
+    if (!order) return [];
+    return shipmentNextSteps({
+      status: shipment.status,
+      fulfillmentType: order.fulfillmentType,
+      orderStatus: order.status,
+      paymentStatus: order.paymentIntent?.status ?? null,
+      shipmentStatuses: order.shipments.map((other) => other.status),
     });
   }
 

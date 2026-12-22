@@ -1370,6 +1370,33 @@ enum CounterPaymentMethod {
   MOBILE_MONEY
 }
 
+input CounterReturnLineInput {
+  """
+  Lot-tracked variants: the lot the units go back into; else the lots the sale drew from
+  """
+  lot: LotInput
+
+  """Required when reason is OTHER"""
+  note: String
+  orderItemId: ID!
+
+  """
+  Units brought back: at most those sold and not yet refunded or returned
+  """
+  quantity: Int!
+  reason: ReturnReason!
+
+  """
+  Units put back on the shelf (default all of them); the rest are written off (no stock added)
+  """
+  restockQuantity: Int
+
+  """
+  Serial-tracked variants: one serial per restocked unit, each sold on this sale; may be left out when every unit of the line still sold comes back on the shelf
+  """
+  serials: [String!]
+}
+
 """One line of a counter sale; each variant on one line"""
 input CounterSaleLineInput {
   quantity: Int!
@@ -2367,6 +2394,54 @@ input CreateVariantInput {
   sku: String
   weightGrams: Int
   widthMm: Int
+}
+
+"""
+The credit note of a processed refund (P11-O.1): numbered from the store's own sequence, without gaps, naming the invoice it corrects; from the refund as recorded
+"""
+type CreditNote {
+  creditNoteNumber: Int!
+  customerName: String
+
+  """The credit note as a printable HTML document (every value escaped)"""
+  html: String!
+
+  """The invoice it corrects"""
+  invoiceNumber: Int
+
+  """When the refund was processed"""
+  issuedAt: DateTime!
+  lines: [CreditNoteLine!]!
+  orderId: ID!
+  orderNumber: Int!
+
+  """Any amount credited beyond the lines and the delivery fee"""
+  otherAmount: Money!
+  refundId: ID!
+  refundMethod: RefundMethod!
+
+  """The delivery fee credited back"""
+  shippingAmount: Money!
+
+  """As on the receipt (with the counter sale shop fallback)"""
+  storeAddress: String
+  storeLegalName: String!
+  storeTin: String
+  storeTradingName: String!
+  storeVatRegistered: Boolean!
+
+  """VAT and levies included in total; null when unknown"""
+  taxIncluded: Money
+  total: Money!
+}
+
+"""Units a credit note credits back"""
+type CreditNoteLine {
+  """What these units were charged, credited back"""
+  amount: Money!
+  productName: String!
+  quantity: Int!
+  sku: String
 }
 
 enum Currency {
@@ -4350,6 +4425,11 @@ type Mutation {
   retryFailedJob(jobId: ID!, queue: JobQueue!): FailedJob!
 
   """
+  Take goods of a counter sale back at the counter (P11-O.1), within the return policy: one call creates, receives and inspects the return (restockQuantity per line, default all, back on the shelf at the sale's location; the rest written off) and refunds the units in cash, paid out by paidOutById (default you), audited. BAD_REQUEST: NOT_A_COUNTER_SALE, NOT_RETURNABLE, OUTSIDE_RETURN_WINDOW (a Manager uses acceptReturnOutsidePolicy), INVALID_RETURN_LINES, PAYER_NOT_STAFF; CONFLICT: RETURN_QUANTITY_EXCEEDED, SERIAL_NOT_AVAILABLE
+  """
+  returnCounterSale(input: ReturnCounterSaleInput!): ReturnRequest!
+
+  """
   Move a cart line to "saved for later" (its quantity adds to the variant if already saved); returns the cart. CONFLICT with reason SAVED_ITEMS_LIMIT_REACHED at 100 saved variants
   """
   saveCartItemForLater(cartItemId: ID!): Cart!
@@ -4695,6 +4775,11 @@ type Mutation {
   Confirm the phone number with the code from the SMS. BAD_REQUEST with reason OTP_INVALID (attemptsRemaining), OTP_ATTEMPTS_EXCEEDED (5 wrong codes: the code is dead) or OTP_EXPIRED (none live: request a new one)
   """
   verifyPhone(input: VerifyPhoneInput!): PhoneVerificationStatusEntity!
+
+  """
+  Void a counter sale rung up by mistake (P11-O.1), on the day it was made: every unit back on the shelf and the whole sale refunded in cash (paidOutById, default you), recorded as one return of the sale with the reason, audited. BAD_REQUEST: NOT_A_COUNTER_SALE, COUNTER_SALE_VOID_EXPIRED (use returnCounterSale); CONFLICT: COUNTER_SALE_NOT_VOIDABLE (part of it was already refunded or returned)
+  """
+  voidCounterSale(input: VoidCounterSaleInput!): ReturnRequest!
 }
 
 """Your referral code and the friends who used it"""
@@ -4816,6 +4901,11 @@ type Order {
   """
   contactPhone: String
   createdAt: DateTime!
+
+  """
+  The credit notes of its processed refunds (P11-O.1, UAT-100), lowest number first; each names the invoice it corrects and has a printable html
+  """
+  creditNotes: [CreditNote!]!
   currency: Currency!
 
   """DELIVERY: the delivery slot booked (P5-A.2)"""
@@ -5134,7 +5224,9 @@ type OrderReceipt {
   placedAt: DateTime!
   shippingTotal: Money
 
-  """Street, area, town and region; null when the store has none"""
+  """
+  Street, area, town and region; when the store has none, a counter sale's shop (its pickup point) address (P11-O.1); null otherwise
+  """
   storeAddress: String
   storeEmail: String
   storeLegalName: String!
@@ -5173,6 +5265,9 @@ type OrderReceiptLine {
   lineTotal: Money!
   productName: String!
   quantity: Int!
+
+  """The units sold, for serial-tracked products (P11-O.1)"""
+  serials: [OrderReceiptSerial!]!
   sku: String
 
   """VAT and levies included in lineTotal"""
@@ -5183,6 +5278,15 @@ type OrderReceiptLine {
 
   """One unit as listed, tax included"""
   unitPrice: Money!
+}
+
+"""A serial-tracked unit sold on a receipt line (P11-O.1)"""
+type OrderReceiptSerial {
+  """The serial number or IMEI"""
+  serial: String!
+
+  """When its warranty ends; null without a warranty"""
+  warrantyEndsAt: DateTime
 }
 
 """A tax included in the order, summed over its lines"""
@@ -6891,6 +6995,11 @@ type Query {
 
     """Placed before"""
     placedTo: DateTime
+
+    """
+    Orders with at least one shipment in this status, e.g. FAILED_DELIVERY: the customers to call back
+    """
+    shipmentStatus: ShipmentStatus
     status: OrderStatus
   ): [Order!]!
 
@@ -8192,6 +8301,21 @@ input RestockVariantInput {
   variantId: ID!
 }
 
+input ReturnCounterSaleInput {
+  lines: [CounterReturnLineInput!]!
+
+  """The counter sale (an IN_STORE order)"""
+  orderId: ID!
+
+  """
+  The staff member who hands the cash back, default you; it comes off their unremitted cash (unremittedCash, codCashReport, the next remittance)
+  """
+  paidOutById: ID
+
+  """Internal note, never shown to the customer"""
+  staffNote: String
+}
+
 """Units of one order line under a return, as the customer sees them"""
 type ReturnLine {
   """The variant wanted instead (exchange)"""
@@ -8292,7 +8416,11 @@ type ReturnRequest {
   staffNote: String
   status: ReturnStatus!
   updatedAt: DateTime!
-  userId: ID!
+
+  """
+  The customer; null for a walk-in counter sale without an account (P11-O.1)
+  """
+  userId: ID
 }
 
 type ReturnRequestPage {
@@ -8803,6 +8931,11 @@ type Shipment {
 
   """The order lines and units in this shipment"""
   items: [ShipmentItem!]!
+
+  """
+  Staff (order.view): what to do next with a shipment after a failed delivery (send again or mark returned) or once returned (ship again, refund the units, cancel the order); empty for other shipments (P11-O.2)
+  """
+  nextSteps: [ShipmentNextStep!]
   orderId: ID!
 
   """
@@ -8837,6 +8970,26 @@ input ShipmentItemSerialsInput {
 
   """The shipment line (ShipmentItem) the units were picked for"""
   shipmentItemId: ID!
+}
+
+"""What staff can do with a shipment waiting for them (P11-O.2)"""
+enum ShipmentNextAction {
+  CANCEL_ORDER
+  MARK_RETURNED
+  REFUND_UNITS
+  SEND_AGAIN
+  SHIP_AGAIN
+}
+
+"""
+A step staff can take next on a shipment after a failed delivery or a return (P11-O.2)
+"""
+type ShipmentNextStep {
+  action: ShipmentNextAction!
+  description: String!
+
+  """The operation that takes it, e.g. createShipment"""
+  operation: String!
 }
 
 enum ShipmentStatus {
@@ -10406,7 +10559,9 @@ input UpdateReviewInput {
 }
 
 input UpdateShipmentStatusInput {
-  """Shown in the history and audit log, e.g. why a delivery failed"""
+  """
+  Shown in the history and audit log; required for FAILED_DELIVERY (BAD_REQUEST FAILED_DELIVERY_REASON_REQUIRED)
+  """
   reason: String
 
   """The shipment that moves"""
@@ -11026,6 +11181,21 @@ input VerifyPaymentInput {
 input VerifyPhoneInput {
   """The 6-digit code from the SMS"""
   code: String!
+}
+
+input VoidCounterSaleInput {
+  """The counter sale (an IN_STORE order) to void, on the day it was made"""
+  orderId: ID!
+
+  """
+  The staff member who hands the cash back, default you; it comes off their unremitted cash (unremittedCash, codCashReport, the next remittance)
+  """
+  paidOutById: ID
+
+  """
+  Why the sale is voided (e.g. wrong item rung up), kept on the return and in the audit log
+  """
+  reason: String!
 }
 
 enum Weekday {

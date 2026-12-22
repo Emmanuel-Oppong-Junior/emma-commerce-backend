@@ -84,6 +84,8 @@ const FEATURE_OWNERS: Record<StoreFeatureKey, { classes: string[]; open: Record<
       'Query returns': 'staff',
       'Query returnRequest': 'staff',
       'Mutation acceptReturnOutsidePolicy': 'staff',
+      'Mutation returnCounterSale': 'staff, at the counter',
+      'Mutation voidCounterSale': 'staff, at the counter',
       'Mutation approveReturn': 'staff finish open returns',
       'Mutation rejectReturn': 'staff finish open returns',
       'Mutation receiveReturn': 'staff finish open returns',

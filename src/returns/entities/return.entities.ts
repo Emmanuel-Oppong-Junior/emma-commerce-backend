@@ -108,8 +108,11 @@ export class ReturnRequestEntity {
   @Field(() => ID)
   orderId: string;
 
-  @Field(() => ID)
-  userId: string;
+  @Field(() => ID, {
+    nullable: true,
+    description: 'The customer; null for a walk-in counter sale without an account (P11-O.1)',
+  })
+  userId: string | null;
 
   @Field(() => ReturnStatus)
   status: ReturnStatus;

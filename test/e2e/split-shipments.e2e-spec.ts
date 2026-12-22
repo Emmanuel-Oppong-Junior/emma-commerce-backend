@@ -85,7 +85,7 @@ describe('Split shipments (P5-B.1, e2e)', () => {
     });
   const move = (shipmentId: string, status: string, token = adminToken) =>
     gql(
-      `mutation { updateShipmentStatus(input: { shipmentId: "${shipmentId}", status: ${status} }) { id status } }`,
+      `mutation { updateShipmentStatus(input: { shipmentId: "${shipmentId}", status: ${status}${status === 'FAILED_DELIVERY' ? ', reason: "Nobody home"' : ''} }) { id status } }`,
       token,
     );
   const cancelShipment = (shipmentId: string, token = adminToken) =>
@@ -352,6 +352,31 @@ describe('Split shipments (P5-B.1, e2e)', () => {
       expect((await restocks(orderId))._sum.onHandDelta).toBe(2);
       expect((await stockOf(prisma, 'seed_var2')).onHand).toBe(before.onHand - 1);
       expect(await reconcile()).toEqual([]);
+    });
+
+    it('needs a staff reason for a failed delivery, finds the order by it and names the next steps (UAT-097, UAT-106)', async () => {
+      const { orderId } = await placeOrder();
+      await payOnline(orderId);
+      const shipment = (await createShipment(orderId)).data!.createShipment;
+      await move(shipment.id, 'OUT_FOR_DELIVERY');
+      const failWithout = await gql(
+        `mutation { updateShipmentStatus(input: { shipmentId: "${shipment.id}", status: FAILED_DELIVERY }) { id } }`,
+      );
+      expect(reasonOf(failWithout)).toBe('FAILED_DELIVERY_REASON_REQUIRED');
+      expect((await move(shipment.id, 'FAILED_DELIVERY')).errors).toBeUndefined();
+
+      const failed = await gql(`{ orders(first: 100, shipmentStatus: FAILED_DELIVERY) { id } }`);
+      expect(failed.data!.orders.map((o: { id: string }) => o.id)).toContain(orderId);
+      const nextSteps = async () =>
+        (
+          await gql(`{ orderShipments(orderId: "${orderId}") { id nextSteps { action operation } } }`)
+        ).data!.orderShipments[0].nextSteps.map((step: { action: string }) => step.action);
+      expect(await nextSteps()).toEqual(['SEND_AGAIN', 'MARK_RETURNED']);
+
+      await move(shipment.id, 'RETURNED');
+      expect(await nextSteps()).toEqual(['SHIP_AGAIN', 'REFUND_UNITS', 'CANCEL_ORDER']);
+      const returned = await gql(`{ orders(first: 100, shipmentStatus: FAILED_DELIVERY) { id } }`);
+      expect(returned.data!.orders.map((o: { id: string }) => o.id)).not.toContain(orderId);
     });
 
     it('completes the order when the units never shipped are refunded after the last shipment step', async () => {

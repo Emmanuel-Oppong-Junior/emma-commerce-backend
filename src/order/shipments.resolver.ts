@@ -1,4 +1,4 @@
-import { Args, ID, Mutation, Query, Resolver } from '@nestjs/graphql';
+import { Args, ID, Mutation, Parent, Query, ResolveField, Resolver } from '@nestjs/graphql';
 import { ActiveUser } from '../iam/authentication/decorators/active-user.decorator';
 import { RequirePermission } from '../iam/authorization/policy.decorators';
 import { ShipmentStatus } from '../generated/prisma/client';
@@ -6,7 +6,8 @@ import { CancelShipmentInput, CreateShipmentInput } from './dto/create-shipment.
 import { UpdateShipmentStatusInput } from './dto/update-shipment-status.input';
 import { UpdateShippingInput } from './dto/update-shipping.input';
 import { Order } from './entities/order.entity';
-import { Shipment } from './entities/shipment.entity';
+import { Shipment, ShipmentNextStep } from './entities/shipment.entity';
+import { staffWith } from '../iam/authorization/staff-permission.field-middleware';
 import { ShipmentsService } from './shipments.service';
 
 @Resolver(() => Shipment)
@@ -63,5 +64,16 @@ export class ShipmentsResolver {
   })
   updateShipping(@ActiveUser('id') actorId: string, @Args('input') input: UpdateShippingInput) {
     return this.shipments.updateShipping(input.shipmentId, input.trackingNumber, input.carrier, actorId);
+  }
+
+  @ResolveField(() => [ShipmentNextStep], {
+    nullable: true,
+    description:
+      'Staff (order.view): what to do next with a shipment after a failed delivery (send again or mark returned) or ' +
+      'once returned (ship again, refund the units, cancel the order); empty for other shipments (P11-O.2)',
+    middleware: [staffWith('order.view')],
+  })
+  nextSteps(@Parent() shipment: Shipment) {
+    return this.shipments.nextSteps(shipment);
   }
 }

@@ -86,7 +86,7 @@ describe('Order, payment and fulfilment state machines (P1-O.2, e2e)', () => {
 
   const moveShipment = async (orderId: string, status: string, token = adminToken) =>
     gql(
-      `mutation { updateShipmentStatus(input: { shipmentId: "${await shipmentOf(prisma, orderId)}", status: ${status} }) { ${ORDER_FIELDS} } }`,
+      `mutation { updateShipmentStatus(input: { shipmentId: "${await shipmentOf(prisma, orderId)}", status: ${status}${status === 'FAILED_DELIVERY' ? ', reason: "Nobody home"' : ''} }) { ${ORDER_FIELDS} } }`,
       token,
     );
   const viewOrder = async (orderId: string) =>

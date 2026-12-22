@@ -72,6 +72,7 @@ function buildSender(order: typeof ORDER | null = ORDER, refund: typeof REFUND |
   const staffAlerts = {
     disputeOpened: jest.fn().mockResolvedValue(undefined),
     remittanceDiscrepancy: jest.fn().mockResolvedValue(undefined),
+    deliveryFailed: jest.fn().mockResolvedValue(undefined),
   };
   return {
     lowStockAlerts,
@@ -578,6 +579,15 @@ describe('NotificationSender', () => {
 
     expect(staffAlerts.remittanceDiscrepancy).toHaveBeenCalledWith(remittance, 'evt1');
     expect(staffAlerts.disputeOpened).toHaveBeenCalledWith(dispute, 'evt2');
+  });
+
+  it('alerts the staff who fulfil orders about a failed delivery (UAT-097)', async () => {
+    const { sender, staffAlerts } = buildSender();
+    const failed = event({ orderId: 'order1', shipmentId: 'ship1', status: 'FAILED_DELIVERY', trackingNumber: null });
+
+    await sender.send('shipment.status_changed.v1', failed, 'evt1');
+
+    expect(staffAlerts.deliveryFailed).toHaveBeenCalledWith(failed.payload, 'evt1');
   });
 
   it('skips with a warning, and does not fail, when the order no longer exists', async () => {

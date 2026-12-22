@@ -3,7 +3,8 @@ import { AuthenticatedRequest } from '../../commons/request-context';
 import { hasPermission } from '../../iam/authorization/staff-access';
 import { Order } from '../entities/order.entity';
 import { buildReceipt } from './order-receipt';
-import { OrderReceipt } from './order-receipt.entities';
+import { buildCreditNote, renderCreditNoteHtml } from './credit-note';
+import { CreditNote, OrderReceipt } from './order-receipt.entities';
 import { OrderReceiptRepository } from './order-receipt.repository';
 import { renderReceiptHtml } from './receipt-html';
 
@@ -23,5 +24,19 @@ export class OrderReceiptResolver {
     if (!facts) return null;
     const receipt = buildReceipt(facts);
     return { ...receipt, html: renderReceiptHtml(receipt) };
+  }
+
+  // Same visibility as the receipt: whoever may read the order reads its credit notes.
+  @ResolveField(() => [CreditNote], {
+    description:
+      'The credit notes of its processed refunds (P11-O.1, UAT-100), lowest number first; each names the invoice it ' +
+      'corrects and has a printable html',
+  })
+  async creditNotes(@Parent() order: Order): Promise<CreditNote[]> {
+    const facts = await this.repository.findCreditNoteFacts(order.id);
+    return facts.map((fact) => {
+      const note = buildCreditNote(fact);
+      return { ...note, html: renderCreditNoteHtml(note) };
+    });
   }
 }

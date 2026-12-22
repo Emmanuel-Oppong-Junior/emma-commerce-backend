@@ -1,13 +1,17 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { badRequest, conflict, Refusal } from '../commons/refusals';
 import {
+  Order,
   OrderStatus,
+  PaymentMethod,
   PaymentStatus,
   Prisma,
   Refund,
+  ReturnReason,
   ReturnRequest,
   ReturnResolution,
   ReturnStatus,
+  SerialUnitStatus,
 } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../commons/audit.service';
@@ -40,6 +44,7 @@ import {
   receiptProblem,
   RETURN_ALREADY_REFUNDED,
   replacementLines,
+  returnableUnits,
   RequestedReturnLine,
   returnLineRefusal,
 } from './return-rules';
@@ -53,6 +58,33 @@ export interface ReturnRequestParams {
   orderId: string;
   resolution: ReturnResolution;
   lines: RequestedReturnLine[];
+}
+
+export const NOT_A_COUNTER_SALE = 'NOT_A_COUNTER_SALE';
+export const COUNTER_SALE_NOT_VOIDABLE = 'COUNTER_SALE_NOT_VOIDABLE';
+export const COUNTER_SALE_VOID_EXPIRED = 'COUNTER_SALE_VOID_EXPIRED';
+
+export interface CounterReturnLine extends RequestedReturnLine {
+  /** Units back on the shelf; default all of them, the rest written off. */
+  restockQuantity?: number;
+  lot?: { lotNumber: string; expiresAt?: Date; manufacturedAt?: Date };
+  serials?: string[];
+}
+
+export interface CounterReturnParams {
+  orderId: string;
+  staffNote?: string;
+  paidOutById?: string;
+}
+
+/** A walk-in counter sale without an account: its returns name no customer (P11-O.1). */
+function isWalkInSale(order: Order): boolean {
+  return order.paymentMethod === PaymentMethod.IN_STORE && order.userId === null;
+}
+
+/** The UTC (= Africa/Accra) calendar day of a time. */
+function dayOf(at: Date): string {
+  return at.toISOString().slice(0, 10);
 }
 
 export interface Page<T> {
@@ -134,8 +166,9 @@ export class ReturnsService {
       async (tx) => {
         const order = await this.repository.lockOrder(tx, params.orderId);
         if (!order || order.deleted) throw new NotFoundException(`Order "${params.orderId}" not found`);
-        // Returns belong to an account (P6-G.1): a guest order is returned once its phone is claimed by an account.
-        if (order.userId === null) {
+        // Returns belong to an account (P6-G.1): a guest order is returned once its phone is claimed by an account. A
+        // walk-in counter sale never gets one, so it is returned without (P11-O.1).
+        if (order.userId === null && !isWalkInSale(order)) {
           throw new BadRequestException({
             message: 'This guest order has no account yet: the customer signs up or verifies the phone it used first',
             extensions: { reason: GUEST_ORDER_NOT_ATTACHED },
@@ -171,6 +204,184 @@ export class ReturnsService {
       }),
     );
     return this.staffView(created);
+  }
+
+  /**
+   * A customer brings goods of a counter sale back to the counter (P11-O.1, UAT-092): within the return policy, the
+   * return is created, received and inspected (units back on the shelf at the sale's location, or written off) and
+   * refunded in cash by `paidOutById` (default the cashier), all in one transaction and audited. Outside the policy a
+   * Manager uses acceptReturnOutsidePolicy and the staff return steps.
+   * @throws BadRequestException NOT_A_COUNTER_SALE for any other order; the requestReturn refusals.
+   */
+  async returnCounterSale(
+    params: CounterReturnParams & { lines: CounterReturnLine[] },
+    actorId: string,
+  ): Promise<ReturnRequestEntity> {
+    return this.counterReturn(params, actorId, async (tx) => {
+      const checked = await this.checkRequest(
+        tx,
+        { orderId: params.orderId, resolution: ReturnResolution.REFUND, lines: params.lines },
+        false,
+      );
+      return { lines: checked, restock: params.lines, overrideReason: null };
+    });
+  }
+
+  /**
+   * Voids a counter sale rung up by mistake (P11-O.1, UAT-092): on the day it was made and while none of it was
+   * refunded or returned, every unit goes back on the shelf and the whole sale is refunded in cash, as one return of
+   * the sale (whatever the return policy), audited.
+   * @throws BadRequestException NOT_A_COUNTER_SALE, COUNTER_SALE_VOID_EXPIRED (another day: return it instead);
+   *   ConflictException COUNTER_SALE_NOT_VOIDABLE when part of it was already refunded or returned.
+   */
+  async voidCounterSale(
+    params: CounterReturnParams & { reason: string },
+    actorId: string,
+  ): Promise<ReturnRequestEntity> {
+    return this.counterReturn({ ...params, staffNote: params.reason }, actorId, async (tx, order) => {
+      if (dayOf(order.createdAt) !== dayOf(new Date())) {
+        throw badRequest(
+          COUNTER_SALE_VOID_EXPIRED,
+          `Counter sale "${order.id}" was made on another day: take the goods back with returnCounterSale`,
+        );
+      }
+      const orderLines = await this.repository.returnableLines(tx, order.id);
+      const touched = orderLines.some(
+        (line) => line.units.refundedOutsideReturns > 0 || line.units.claimedByReturns > 0,
+      );
+      if (touched) {
+        throw conflict(
+          COUNTER_SALE_NOT_VOIDABLE,
+          `Part of counter sale "${order.id}" was already refunded or returned: take the rest back with returnCounterSale`,
+        );
+      }
+      const all = orderLines
+        .filter((line) => returnableUnits(line.units) > 0)
+        .map((line) => ({
+          orderItemId: line.id,
+          quantity: returnableUnits(line.units),
+          reason: ReturnReason.OTHER,
+          note: params.reason,
+        }));
+      const checked = await this.checkRequest(
+        tx,
+        { orderId: order.id, resolution: ReturnResolution.REFUND, lines: all },
+        true,
+      );
+      return { lines: checked, restock: all, overrideReason: `Sale voided: ${params.reason}` };
+    });
+  }
+
+  /** Creates, receives, inspects and refunds a counter sale's return in one transaction (see returnCounterSale). */
+  private async counterReturn(
+    params: CounterReturnParams,
+    actorId: string,
+    plan: (
+      tx: Tx,
+      order: Order,
+    ) => Promise<{ lines: CheckedReturnLine[]; restock: CounterReturnLine[]; overrideReason: string | null }>,
+  ): Promise<ReturnRequestEntity> {
+    const staffNote = params.staffNote?.trim() || null;
+    const created = await this.auditService.record(
+      async (tx) => {
+        const order = await this.repository.lockOrder(tx, params.orderId);
+        if (!order || order.deleted) throw new NotFoundException(`Order "${params.orderId}" not found`);
+        if (order.paymentMethod !== PaymentMethod.IN_STORE) {
+          throw badRequest(
+            NOT_A_COUNTER_SALE,
+            `Order "${order.id}" is not a counter sale: its returns go through requestReturn and the staff return steps`,
+          );
+        }
+        const { lines, restock, overrideReason } = await plan(tx, order);
+        for (const line of restock) {
+          if (line.restockQuantity !== undefined && line.restockQuantity > line.quantity) {
+            throw badRequest(
+              INVALID_RETURN_LINES,
+              `Order line "${line.orderItemId}": restockQuantity ${line.restockQuantity} is more than the ${line.quantity} units brought back`,
+            );
+          }
+        }
+        const request = await this.repository.create(tx, {
+          orderId: order.id,
+          userId: order.userId,
+          resolution: ReturnResolution.REFUND,
+          lines,
+          actorId,
+          createdById: actorId,
+          policyOverrideReason: overrideReason ?? undefined,
+          staffNote,
+          approved: true,
+        });
+        for (const line of request.lines) await this.repository.setReceived(tx, line.id, line.quantity);
+        await this.step(tx, request.id, ReturnStatus.RECEIVED, ReturnStatus.APPROVED, actorId);
+        const movements: { returnLineId: string; restocked: number; serials: string[] }[] = [];
+        for (const line of request.lines) {
+          const wanted = restock.find((candidate) => candidate.orderItemId === line.orderItemId)!;
+          const restocked = wanted.restockQuantity ?? line.quantity;
+          await this.repository.setDisposition(tx, line.id, restocked, line.quantity - restocked);
+          if (restocked === 0) continue;
+          const result = await this.inventory.restockReturn(
+            tx,
+            {
+              variantId: line.orderItem.variantId,
+              quantity: restocked,
+              returnRequestId: request.id,
+              orderId: order.id,
+              locationId: order.stockLocationId ?? undefined,
+              lot: wanted.lot,
+              serials: wanted.serials ?? (await this.soldSerials(tx, line.orderItemId, restocked)),
+              note: 'Counter sale goods back on the shelf',
+            },
+            actorId,
+          );
+          movements.push({ returnLineId: line.id, restocked, serials: result.serials });
+        }
+        await this.step(tx, request.id, ReturnStatus.INSPECTED, ReturnStatus.RECEIVED, actorId);
+        const refund = await this.refundsService.refundCounterReturn(
+          tx,
+          request.id,
+          { note: staffNote, paidOutById: params.paidOutById },
+          actorId,
+        );
+        return { request, refund, movements };
+      },
+      ({ request, refund, movements }) => ({
+        entity: 'ReturnRequest',
+        entityId: request.id,
+        action: 'CREATE',
+        userId: actorId,
+        details: JSON.parse(
+          JSON.stringify({
+            orderId: request.orderId,
+            counterSale: true,
+            policyOverrideReason: request.policyOverrideReason,
+            lines: request.lines.map((line) => ({ orderItemId: line.orderItemId, quantity: line.quantity })),
+            movements,
+            refundId: refund.id,
+            amount: String(refund.amount),
+            paidOutById: params.paidOutById ?? actorId,
+          }),
+        ),
+      }),
+    );
+    return this.staffView(await this.findOrThrow(created.request.id));
+  }
+
+  private async step(tx: Tx, id: string, to: ReturnStatus, from: ReturnStatus, actorId: string): Promise<void> {
+    if (!(await transitionReturn(tx, id, to, [from], { actorId }))) throw this.changedMeanwhile(id);
+  }
+
+  /**
+   * The serials to put back when none are named: every unit of the line still sold, when that is exactly the number
+   * restocked; otherwise none, and a serial-tracked variant refuses the restock without them.
+   */
+  private async soldSerials(tx: Tx, orderItemId: string, quantity: number): Promise<string[] | undefined> {
+    const sold = await tx.serialUnit.findMany({
+      where: { orderItemId, status: SerialUnitStatus.SOLD },
+      select: { serial: true },
+      orderBy: { serial: 'asc' },
+    });
+    return sold.length === quantity ? sold.map((unit) => unit.serial) : undefined;
   }
 
   /** Approves a REQUESTED item-level return: the customer sends the goods back. */

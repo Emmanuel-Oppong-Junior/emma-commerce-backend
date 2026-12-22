@@ -260,14 +260,21 @@ export class RefundRepository {
    * cash handed back), then, under the paying attempt's row lock, the units received on each line (and the delivery fee
    * when `shipping`) are priced from the order's stored snapshot (planRefund) into a refund with one RefundLine per
    * line. A return no longer INSPECTED was claimed by another request: CONFLICT, nothing written. `check` sees the
-   * payment's refunds and the plan and throws to refuse.
+   * payment's refunds and the plan and throws to refuse. Runs on `request.tx` when given (a counter return, P11-O.1).
    */
   async openForReturnLines(
-    request: { returnRequestId: string; shipping: boolean; actorId: string; note: string | null; paidOutById?: string },
+    request: {
+      returnRequestId: string;
+      shipping: boolean;
+      actorId: string;
+      note: string | null;
+      paidOutById?: string;
+      tx?: Tx;
+    },
     check: (tx: Tx, ledger: RefundLedger, plan: RefundPlan, method: RefundMethod) => Promise<void>,
     onOpened: (tx: Tx, refund: Refund, returnRequest: ReturnRequest) => Promise<void>,
   ): Promise<Refund> {
-    return this.prisma.$transaction(async (tx) => {
+    const open = async (tx: Tx) => {
       const returnRequest = await tx.returnRequest.findUnique({
         where: { id: request.returnRequestId },
         include: { lines: { select: { orderItemId: true, receivedQuantity: true }, orderBy: { id: 'asc' } } },
@@ -321,7 +328,8 @@ export class RefundRepository {
       if (method === RefundMethod.CASH) await this.followProcessed(tx, refund);
       await onOpened(tx, refund, returnRequest);
       return refund;
-    });
+    };
+    return request.tx ? open(request.tx) : this.prisma.$transaction(open);
   }
 
   /**

@@ -101,4 +101,10 @@ describe('orderSearchWhere', () => {
 
     expect(orderSearchWhere({ placedFrom }).AND).toContainEqual({ createdAt: { gte: placedFrom, lt: undefined } });
   });
+
+  it('finds orders with a shipment in a status, e.g. failed deliveries to call back (UAT-097)', () => {
+    expect(orderSearchWhere({ shipmentStatus: 'FAILED_DELIVERY' }).AND).toContainEqual({
+      shipments: { some: { status: 'FAILED_DELIVERY' } },
+    });
+  });
 });

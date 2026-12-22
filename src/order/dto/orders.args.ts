@@ -1,8 +1,8 @@
 import { ArgsType, Field, GraphQLISODateTime, ID, Int } from '@nestjs/graphql';
 import { IsDate, IsEnum, IsInt, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
-import { FulfillmentType, OrderStatus, PaymentMethod } from '../../generated/prisma/client';
+import { FulfillmentType, OrderStatus, PaymentMethod, ShipmentStatus } from '../../generated/prisma/client';
 import { Type } from 'class-transformer';
-import { FulfillmentTypeEnum, OrderPaymentMethodEnum, OrderStatusEnum } from '../enums/order.enum';
+import { FulfillmentTypeEnum, OrderPaymentMethodEnum, OrderStatusEnum, ShipmentStatusEnum } from '../enums/order.enum';
 import { MIN_NAME_SEARCH_LENGTH } from '../order-search';
 
 export const MAX_ORDERS_PAGE = 100;
@@ -83,4 +83,12 @@ export class OrdersArgs extends OrderPageArgs {
   @IsOptional()
   @IsEnum(OrderPaymentMethodEnum)
   paymentMethod?: PaymentMethod;
+
+  @Field(() => ShipmentStatusEnum, {
+    nullable: true,
+    description: 'Orders with at least one shipment in this status, e.g. FAILED_DELIVERY: the customers to call back',
+  })
+  @IsOptional()
+  @IsEnum(ShipmentStatusEnum)
+  shipmentStatus?: ShipmentStatus;
 }
