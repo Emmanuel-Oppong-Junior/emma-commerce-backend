@@ -173,6 +173,7 @@ const AUDITED: Record<string, string> = {
   updateDisputeStatus: 'disputes.service.spec (staff changes)',
   addDisputeNote: 'disputes.service.spec (staff changes)',
   assignStaffRole: 'staff.service.spec (audit trail)',
+  resetStaffMfa: 'mfa.service.spec (MFA_RESET on the reset transaction), mfa.e2e-spec',
   removeStaffRole: 'staff.service.spec (audit trail)',
   createStaffRole: 'staff.service.spec (audit trail)',
   updateStaffRole: 'staff.service.spec (audit trail)',
