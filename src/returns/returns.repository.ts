@@ -125,7 +125,7 @@ export class ReturnsRepository {
     tx: Db,
     data: {
       orderId: string;
-      userId: string;
+      userId: string | null;
       resolution: ReturnResolution;
       lines: CheckedReturnLine[];
       actorId: string;

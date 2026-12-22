@@ -11,6 +11,8 @@ const TIMESTAMP = new Intl.DateTimeFormat('en-GB', {
   timeZone: 'UTC',
 });
 
+const DAY = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+
 function percent(rate: Prisma.Decimal): string {
   return `${rate.mul(100).toDecimalPlaces(2).toString()}%`;
 }
@@ -43,7 +45,10 @@ ${receipt.lines.map(
   (line) =>
     markup`<tr><td>${line.productName}${line.sku && markup`<br>${line.sku}`}${
       line.unitDiscount.gt(0) && markup`<br>Discount ${money(line.unitDiscount)} each`
-    }</td><td>${line.quantity}</td><td class="amount">${money(line.unitPrice)}</td><td class="amount">${money(line.lineTotal)}</td></tr>`,
+    }${line.serials.map(
+      (unit) =>
+        markup`<br>Serial/IMEI ${unit.serial}${unit.warrantyEndsAt && markup`, warranty until ${DAY.format(unit.warrantyEndsAt)}`}`,
+    )}</td><td>${line.quantity}</td><td class="amount">${money(line.unitPrice)}</td><td class="amount">${money(line.lineTotal)}</td></tr>`,
 )}
 ${total('Subtotal', receipt.subtotal)}
 ${receipt.discounts.filter((discount) => !discount.onDelivery).map((discount) => total(discount.label, discount.amount))}

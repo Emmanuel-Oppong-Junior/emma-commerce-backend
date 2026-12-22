@@ -44,6 +44,8 @@ export interface ReceiptFacts {
     unitDiscount: Decimal;
     lineTotal: Decimal;
     taxLines: { name: string; rate: Decimal; amount: Decimal }[];
+    /** The serial-tracked units sold on the line (P11-O.1), with when their warranty ends once it started. */
+    serials: ReceiptSerial[];
   }[];
   /** The order's adjustments as stored: one per promotion and line, cart promotion, shipping promotion, points. */
   adjustments: {
@@ -76,6 +78,13 @@ export interface ReceiptFacts {
   };
   /** Who sold it at the counter; null for other orders or when the viewer may not see it. */
   cashierName: string | null;
+  /** The shop a counter sale was made at (its pickup point as snapshotted); null for other orders. */
+  shop: { address: string | null; city: string | null; region: string | null } | null;
+}
+
+export interface ReceiptSerial {
+  serial: string;
+  warrantyEndsAt: Date | null;
 }
 
 export interface ReceiptLine {
@@ -87,6 +96,7 @@ export interface ReceiptLine {
   lineTotal: Decimal;
   /** VAT and levies included in the line total. */
   tax: Decimal;
+  serials: ReceiptSerial[];
 }
 
 /** A promotion (summed over the lines it reduced), a coupon or redeemed points, as the receipt names it. */
@@ -159,15 +169,21 @@ function regionName(region: string): string {
     .join(' ');
 }
 
-function addressOf(store: ReceiptFacts['store']): string | null {
-  const parts = [
+function joinAddress(parts: (string | null)[]): string | null {
+  const present = parts.filter((part): part is string => !!part);
+  return present.length === 0 ? null : present.join(', ');
+}
+
+/** The store's address; when it has none, the address of the shop a counter sale was made at (UAT-100). */
+export function addressOf(store: ReceiptFacts['store'], shop: ReceiptFacts['shop']): string | null {
+  const own = joinAddress([
     store.addressStreet,
     store.addressArea,
     store.addressCity,
     store.addressRegion && regionName(store.addressRegion),
-  ];
-  const present = parts.filter((part): part is string => !!part);
-  return present.length === 0 ? null : present.join(', ');
+  ]);
+  if (own !== null || shop === null) return own;
+  return joinAddress([shop.address, shop.city, shop.region && regionName(shop.region)]);
 }
 
 /** Each tax summed over the lines, by name and rate, in the order first met. */
@@ -222,7 +238,7 @@ export function buildReceipt(facts: ReceiptFacts): OrderReceipt {
     storeTradingName: store.tradingName,
     storeTin: store.tin,
     storeVatRegistered: store.vatRegistered,
-    storeAddress: addressOf(store),
+    storeAddress: addressOf(store, facts.shop),
     storePhone: store.supportPhone,
     storeEmail: store.supportEmail,
     customerName: order.contactName,
@@ -235,6 +251,7 @@ export function buildReceipt(facts: ReceiptFacts): OrderReceipt {
       unitDiscount: item.unitDiscount,
       lineTotal: item.lineTotal,
       tax: item.taxLines.reduce((sum, line) => sum.add(line.amount), ZERO),
+      serials: item.serials,
     })),
     discounts: discountsOf(facts.adjustments),
     taxes: taxesOf(facts.items),

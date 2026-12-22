@@ -221,13 +221,38 @@ export class RefundsService {
       }
       return (await this.send(existing.id, adminUserId)).refund;
     }
-    const refund = await this.refundRepository.openForReturnLines(
+    const refund = await this.openReturnRefund(returnRequest.id, params, adminUserId);
+    if (refund.method === RefundMethod.CASH) return refund;
+    return (await this.send(refund.id, adminUserId)).refund;
+  }
+
+  /**
+   * Refunds an INSPECTED return of a counter sale (P11-O.1) on the caller's transaction: an in-person payment, so
+   * cash handed back by `paidOutById` (default the actor), PROCESSED at once with the return REFUNDED.
+   */
+  async refundCounterReturn(
+    tx: Prisma.TransactionClient,
+    returnRequestId: string,
+    params: { note: string | null; paidOutById?: string },
+    actorId: string,
+  ): Promise<Refund> {
+    return this.openReturnRefund(returnRequestId, { ...params, shipping: false }, actorId, tx);
+  }
+
+  private async openReturnRefund(
+    returnRequestId: string,
+    params: { shipping: boolean; note: string | null; paidOutById?: string },
+    adminUserId: string,
+    inTx?: Prisma.TransactionClient,
+  ): Promise<Refund> {
+    return this.refundRepository.openForReturnLines(
       {
-        returnRequestId: returnRequest.id,
+        returnRequestId,
         shipping: params.shipping,
         actorId: adminUserId,
         note: params.note,
         paidOutById: params.paidOutById,
+        tx: inTx,
       },
       (tx, ledger, plan, method) => this.assertNewRefund(tx, ledger, plan.amount, method),
       async (tx, opened, request) => {
@@ -273,8 +298,6 @@ export class RefundsService {
         );
       },
     );
-    if (refund.method === RefundMethod.CASH) return refund;
-    return (await this.send(refund.id, adminUserId)).refund;
   }
 
   /**

@@ -3,9 +3,19 @@ import { Decimal } from '@prisma/client/runtime/client';
 import { MoneyObject } from '../../commons/money/money.object';
 import { GraphQLDecimal } from '../../commons/money/decimal.scalar';
 import { staffWith } from '../../iam/authorization/staff-permission.field-middleware';
+import { RefundMethod } from '../../returns/enums/refund-reason.enum';
 import { ReceiptPaymentMethod } from './order-receipt';
 
 registerEnumType(ReceiptPaymentMethod, { name: 'ReceiptPaymentMethod' });
+
+@ObjectType({ description: 'A serial-tracked unit sold on a receipt line (P11-O.1)' })
+export class OrderReceiptSerial {
+  @Field({ description: 'The serial number or IMEI' })
+  serial: string;
+
+  @Field(() => Date, { nullable: true, description: 'When its warranty ends; null without a warranty' })
+  warrantyEndsAt: Date | null;
+}
 
 @ObjectType()
 export class OrderReceiptLine {
@@ -29,6 +39,9 @@ export class OrderReceiptLine {
 
   @Field(() => MoneyObject, { description: 'VAT and levies included in lineTotal' })
   tax: Decimal;
+
+  @Field(() => [OrderReceiptSerial], { description: 'The units sold, for serial-tracked products (P11-O.1)' })
+  serials: OrderReceiptSerial[];
 }
 
 @ObjectType({ description: 'A discount on the receipt: a promotion summed over the lines it reduced, or the points' })
@@ -96,7 +109,12 @@ export class OrderReceipt {
   @Field()
   storeVatRegistered: boolean;
 
-  @Field(() => String, { nullable: true, description: 'Street, area, town and region; null when the store has none' })
+  @Field(() => String, {
+    nullable: true,
+    description:
+      "Street, area, town and region; when the store has none, a counter sale's shop (its pickup point) address " +
+      '(P11-O.1); null otherwise',
+  })
   storeAddress: string | null;
 
   @Field(() => String, { nullable: true })
@@ -155,5 +173,84 @@ export class OrderReceipt {
   change: Decimal | null;
 
   @Field({ description: 'The receipt as a printable HTML document (every value escaped)' })
+  html: string;
+}
+
+@ObjectType({ description: 'Units a credit note credits back' })
+export class CreditNoteLine {
+  @Field()
+  productName: string;
+
+  @Field(() => String, { nullable: true })
+  sku: string | null;
+
+  @Field(() => Int)
+  quantity: number;
+
+  @Field(() => MoneyObject, { description: 'What these units were charged, credited back' })
+  amount: Decimal;
+}
+
+@ObjectType({
+  description:
+    "The credit note of a processed refund (P11-O.1): numbered from the store's own sequence, without gaps, naming " +
+    'the invoice it corrects; from the refund as recorded',
+})
+export class CreditNote {
+  @Field(() => Int)
+  creditNoteNumber: number;
+
+  @Field(() => ID)
+  refundId: string;
+
+  @Field(() => ID)
+  orderId: string;
+
+  @Field(() => Int)
+  orderNumber: number;
+
+  @Field(() => Int, { nullable: true, description: 'The invoice it corrects' })
+  invoiceNumber: number | null;
+
+  @Field({ description: 'When the refund was processed' })
+  issuedAt: Date;
+
+  @Field()
+  storeLegalName: string;
+
+  @Field()
+  storeTradingName: string;
+
+  @Field(() => String, { nullable: true })
+  storeTin: string | null;
+
+  @Field()
+  storeVatRegistered: boolean;
+
+  @Field(() => String, { nullable: true, description: 'As on the receipt (with the counter sale shop fallback)' })
+  storeAddress: string | null;
+
+  @Field(() => String, { nullable: true })
+  customerName: string | null;
+
+  @Field(() => [CreditNoteLine])
+  lines: CreditNoteLine[];
+
+  @Field(() => MoneyObject, { description: 'The delivery fee credited back' })
+  shippingAmount: Decimal;
+
+  @Field(() => MoneyObject, { description: 'Any amount credited beyond the lines and the delivery fee' })
+  otherAmount: Decimal;
+
+  @Field(() => MoneyObject)
+  total: Decimal;
+
+  @Field(() => MoneyObject, { nullable: true, description: 'VAT and levies included in total; null when unknown' })
+  taxIncluded: Decimal | null;
+
+  @Field(() => RefundMethod)
+  refundMethod: RefundMethod;
+
+  @Field({ description: 'The credit note as a printable HTML document (every value escaped)' })
   html: string;
 }

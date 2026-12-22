@@ -41,6 +41,7 @@ function facts(overrides: Partial<ReceiptFacts> = {}): ReceiptFacts {
           { name: 'VAT', rate: d('0.15'), amount: d('21.70') },
           { name: 'NHIL', rate: d('0.025'), amount: d('3.60') },
         ],
+        serials: [],
       },
       {
         productName: 'Water',
@@ -50,6 +51,7 @@ function facts(overrides: Partial<ReceiptFacts> = {}): ReceiptFacts {
         unitDiscount: d('0.00'),
         lineTotal: d('30.00'),
         taxLines: [{ name: 'VAT', rate: d('0.15'), amount: d('3.40') }],
+        serials: [],
       },
     ],
     adjustments: [
@@ -76,6 +78,7 @@ function facts(overrides: Partial<ReceiptFacts> = {}): ReceiptFacts {
       amountTendered: d('250.00'),
     },
     cashierName: 'Kofi Cashier',
+    shop: null,
     ...overrides,
   };
 }
@@ -159,6 +162,14 @@ describe('buildReceipt', () => {
 
     expect(buildReceipt(facts({ store })).storeAddress).toBeNull();
   });
+
+  it("falls back to the counter sale's shop address when the store has none (UAT-100)", () => {
+    const store = { ...facts().store, addressStreet: null, addressArea: null, addressCity: null, addressRegion: null };
+    const shop = { address: '5 Oxford Street', city: 'Osu', region: 'GREATER_ACCRA' };
+
+    expect(buildReceipt(facts({ store, shop })).storeAddress).toBe('5 Oxford Street, Osu, Greater Accra');
+    expect(buildReceipt(facts({ shop })).storeAddress).toBe('12 Ring Road, Osu, Accra, Greater Accra');
+  });
 });
 
 describe('renderReceiptHtml', () => {
@@ -179,6 +190,26 @@ describe('renderReceiptHtml', () => {
     expect(html).toContain('GHS 220.00');
     expect(html).toContain('Paid by Cash');
     expect(html).toContain('Change</td><td class="amount">GHS 30.00');
+  });
+
+  it('lists each serial or IMEI sold with its warranty end (UAT-094)', () => {
+    const [phone, water] = facts().items;
+    const items = [
+      {
+        ...phone,
+        serials: [
+          { serial: '356938035643809', warrantyEndsAt: new Date('2027-12-16T10:30:00Z') },
+          { serial: 'SN<2>', warrantyEndsAt: null },
+        ],
+      },
+      water,
+    ];
+    const receipt = buildReceipt(facts({ items }));
+    const html = renderReceiptHtml(receipt);
+
+    expect(receipt.lines[0].serials).toEqual(items[0].serials);
+    expect(html).toContain('Serial/IMEI 356938035643809, warranty until 16 Dec 2027');
+    expect(html).toContain('Serial/IMEI SN&lt;2&gt;<');
   });
 
   it('leaves out the cashier when it is not shown to the viewer', () => {

@@ -2320,6 +2320,34 @@ type OrderReceipt {
 ```
 **Invoice numbers (P10-O.5):** every order gets the store's next invoice number (1, 2, 3, ... without gaps, separate from order numbers) in the transaction that accepts its payment, whichever way it is paid: online, cash on delivery, at the counter. Orders paid before were numbered in the order of their payment. The html is headed "Tax invoice no. N" for a VAT-registered store (`StoreSettings.vatRegistered`), "Invoice no. N" otherwise, lists each discount by name and stays the printable document (print or save as PDF in the browser; no server PDF).
 
+**Serials and the shop's address (P11-O.1):** each `OrderReceiptLine` has `serials: [OrderReceiptSerial!]!` (`serial` (serial number or IMEI), `warrantyEndsAt: DateTime` (null without a warranty)): the serial-tracked units sold on the line (empty for other products, and for units since returned); the html prints them under the line ("Serial/IMEI ..., warranty until ..."). `storeAddress` falls back, when the store has no address set, to the counter sale's shop: its pickup point's address, town and region as snapshotted at the sale (other orders: still null).
+
+##### `Order.creditNotes` → `[CreditNote!]!` (P11-O.1)
+Same visibility as `receipt`. One per **processed** refund of the order's accepted payment once the order has an invoice number, lowest number first (empty otherwise):
+```graphql
+type CreditNote {
+  creditNoteNumber: Int!               # the store's own sequence (1, 2, 3 ... without gaps), taken when the refund is processed
+  refundId: ID! orderId: ID! orderNumber: Int!
+  invoiceNumber: Int                   # the invoice it corrects
+  issuedAt: DateTime!                  # when the refund was processed
+  storeLegalName: String! storeTradingName: String! storeTin: String storeVatRegistered: Boolean!
+  storeAddress: String                 # as on the receipt, with the shop fallback
+  customerName: String
+  lines: [CreditNoteLine!]!            # productName sku quantity amount (what those units were charged)
+  shippingAmount: Money! otherAmount: Money! total: Money!
+  taxIncluded: Money                   # VAT and levies included in total; null when unknown
+  refundMethod: RefundMethod!          # CASH | PROVIDER
+  html: String!                        # printable, every value escaped
+}
+```
+Refunds processed before were numbered in the order they were last updated.
+
+##### `returnCounterSale(input: ReturnCounterSaleInput!)` (permission `order.counter_sale`) → `ReturnRequest!` (audited) (P11-O.1)
+A customer brings goods of a counter sale back to the counter. `ReturnCounterSaleInput { orderId: ID!, lines: [CounterReturnLineInput!]! (1-50), staffNote: String, paidOutById: ID }`, `CounterReturnLineInput { orderItemId: ID!, quantity: Int!, reason: ReturnReason!, note: String (required for OTHER), restockQuantity: Int (default quantity; the rest is written off), lot: LotInput, serials: [String!] }`. In **one transaction**: the return is created, received and inspected (restocked units back at the sale's stock location; serial-tracked units: name the serials, or leave them out when every unit of the line still sold comes back on the shelf) and the units are refunded in cash (`RefundReason.RETURN`, `method: CASH`, `PROCESSED`), paid out by `paidOutById` (default the caller) and taken off their unremitted cash; the return ends `REFUNDED` and the refund gets its credit note. The return policy applies (window from the sale, returnable product types): outside it a Manager uses `acceptReturnOutsidePolicy` (now accepted for walk-in sales) and the staff return steps. Errors: `BAD_REQUEST` `NOT_A_COUNTER_SALE` (any other order), `NOT_RETURNABLE`, `OUTSIDE_RETURN_WINDOW`, `INVALID_RETURN_LINES` (also `restockQuantity` above `quantity`), `RETURN_NOTE_REQUIRED`, `PAYER_NOT_STAFF`; `CONFLICT` `RETURN_QUANTITY_EXCEEDED`, `SERIAL_NOT_AVAILABLE`; `NOT_FOUND` for an unknown order.
+
+##### `voidCounterSale(input: VoidCounterSaleInput!)` (permission `order.counter_sale`) → `ReturnRequest!` (audited) (P11-O.1)
+`VoidCounterSaleInput { orderId: ID!, reason: String! (1-1000), paidOutById: ID }`. Undoes a sale rung up by mistake **on the day it was made** (UTC = Accra): every unit goes back on the shelf (serials included) and the whole sale is refunded in cash, recorded as one `REFUNDED` return of the sale (`policyOverrideReason: "Sale voided: <reason>"`, return reasons `OTHER`), whatever the return policy. Errors: `BAD_REQUEST` `NOT_A_COUNTER_SALE`, `COUNTER_SALE_VOID_EXPIRED` (another day: use `returnCounterSale`); `CONFLICT` `COUNTER_SALE_NOT_VOIDABLE` (part of it was already refunded or returned).
+
 #### `buyAgain` (P10-O.5)
 - **Type**: Mutation · **Auth**: customer only (`@CustomerOnly`; staff get `FORBIDDEN`)
 - **Args**: `orderId: ID!` (one of the caller's orders, any status; another's or unknown: `NOT_FOUND`)
@@ -3350,7 +3378,7 @@ interface ReturnLine {
 
 ```typescript
 interface ReturnRequest {
-  id: string; orderId: string; userId: string;
+  id: string; orderId: string; userId: string | null; // P11-O.1: null for a walk-in counter sale without an account
   status: ReturnStatus; resolution: ReturnResolution;
   legacy: boolean;                     // a whole-order request from before P6-R.1: no lines, free-text `reason`
   reason: string | null;               // legacy only
@@ -3369,7 +3397,9 @@ interface ReturnRequest {
 
 #### `acceptReturnOutsidePolicy` (`return.manage` + `return.override`)
 - **Args**: `input: AcceptReturnOutsidePolicyInput!` = `RequestReturnInput` + `overrideReason: String!` + `staffNote?` · **Response**: `ReturnRequest!`
-- Creates an `APPROVED` return for the order's customer, skipping the window and the product type's returnable flag (never the delivered-units cap). Audited (`CREATE` with the reason).
+- Creates an `APPROVED` return for the order's customer, skipping the window and the product type's returnable flag (never the delivered-units cap). Audited (`CREATE` with the reason). P11-O.1: also for a walk-in counter sale without an account (the return has `userId: null`; it used to be refused with `GUEST_ORDER_NOT_ATTACHED`); other guest orders still need their account first. Counter returns within the policy: `returnCounterSale` / `voidCounterSale` (§2.11, Counter sales).
+
+**Breaking change (P11-O.1)** `[breaking-api]`: `ReturnRequest.userId` is nullable (walk-in counter sales).
 
 #### `approveReturn` / `rejectReturn` (`return.manage`)
 - `approveReturn(input: { returnRequestId, staffNote? })`: `REQUESTED → APPROVED`. A legacy request cannot be approved (`BAD_REQUEST`: reject it, or refund with `refundOrder`).
@@ -4354,7 +4384,7 @@ A Pharmacist role comes with its vertical. The Owner can create **custom roles**
 | `order.view` | `orders`, `viewOrder`, `orderShipments`, `deliveryBookings`, `serialUnitLookup`, `GET /exports/orders` (and with `customer.data.export` + step-up `GET /exports/orders/with-customers`), `flaggedOrders` (P3-E.1), `resendGuestOrderLink` (P10-K.2) |
 | `order.manage` | `adminCancelOrder`, `deleteOrder`, `clearOrderReviewFlags` (P3-E.1) |
 | `order.fulfil` | `createShipment`, `cancelShipment`, `updateShipmentStatus`, `updateShipping`, `assignShipmentItemSerials`, `unassignShipmentItemSerials`, `riders`, `assignShipmentRider`, `unassignShipmentRider`, `completeDelivery`, `POST /delivery/shipments/:shipmentId/photo` (P1-O.2, P5-B.1, P5-C.1/C.2; held by Owner, Manager, Inventory clerk and Cashier) |
-| `order.counter_sale` | `counterSaleQuote`, `recordCounterSale` (P10-W.1; held by Owner, Manager and Cashier) |
+| `order.counter_sale` | `counterSaleQuote`, `recordCounterSale` (P10-W.1), `returnCounterSale`, `voidCounterSale` (P11-O.1) (held by Owner, Manager and Cashier) |
 | `delivery.ride` | `myDeliveries`, `myDelivery`, `startMyDelivery`, `failMyDelivery`, `completeMyDelivery`, `POST /delivery/my-shipments/:shipmentId/photo` (P5-C.1/C.2; held by the Rider role; the Owner holds it but is never assigned deliveries) |
 | `delivery.override` | `completeDelivery` with `overrideReason` (P5-C.2; held by Owner and Manager). `completeDelivery` itself and `POST /delivery/shipments/:shipmentId/photo` need `order.fulfil` |
 | `order.refund` | `refundReturn`, `processPendingRefund`, `refundOrder`, `settleRefund` (P10-P.2) |

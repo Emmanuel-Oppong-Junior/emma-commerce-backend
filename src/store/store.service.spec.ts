@@ -27,6 +27,7 @@ const store: Store = {
   logoUrl: null,
   nextOrderNumber: 10001,
   nextInvoiceNumber: 1,
+  nextCreditNoteNumber: 1,
   cardPaymentsEnabled: true,
   mobileMoneyPaymentsEnabled: true,
   cashOnDeliveryEnabled: true,

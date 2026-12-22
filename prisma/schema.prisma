@@ -103,15 +103,15 @@ model MfaRecoveryCode {
 }
 
 model RefreshToken {
-  id        String   @id @default(cuid())
+  id        String    @id @default(cuid())
   userId    String
-  tokenHash String   @unique
+  tokenHash String    @unique
   expiresAt DateTime
-  revoked   Boolean  @default(false)
+  revoked   Boolean   @default(false)
   /// Set when the token was exchanged for a new one (only then is presenting it again theft). CHECK: implies revoked.
   rotatedAt DateTime?
-  createdAt DateTime @default(now())
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime  @default(now())
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
 }
@@ -973,38 +973,42 @@ model PaymentAttempt {
 }
 
 model Refund {
-  id                String            @id @default(cuid())
-  attemptId         String
-  attempt           PaymentAttempt    @relation(fields: [attemptId], references: [id], onDelete: Restrict)
-  returnRequestId   String?           @unique
-  returnRequest     ReturnRequest?    @relation(fields: [returnRequestId], references: [id], onDelete: Restrict)
-  amount            Decimal           @db.Decimal(14, 2)
+  id                 String            @id @default(cuid())
+  attemptId          String
+  attempt            PaymentAttempt    @relation(fields: [attemptId], references: [id], onDelete: Restrict)
+  returnRequestId    String?           @unique
+  returnRequest      ReturnRequest?    @relation(fields: [returnRequestId], references: [id], onDelete: Restrict)
+  amount             Decimal           @db.Decimal(14, 2)
   /// Tax included in the amount, read from the order's stored tax lines in proportion; null when the order has no
   /// tax snapshot (placed before P1-O.1) or the refund returns a charge that never paid the order
-  taxAmount         Decimal?          @db.Decimal(14, 2)
-  currency          String            @default("GHS")
-  status            RefundStatus      @default(PENDING)
-  providerRef       String?           @unique
+  taxAmount          Decimal?          @db.Decimal(14, 2)
+  currency           String            @default("GHS")
+  status             RefundStatus      @default(PENDING)
+  providerRef        String?           @unique
   /// The provider's last reported status of the refund (Paystack: "pending", "processed", "failed", ...)
-  providerStatus    String?
+  providerStatus     String?
   /// When that status was last read (send, refund webhook or the payment sweep); the sweep re-checks the oldest
-  providerCheckedAt DateTime?
-  failureReason     String?
-  idempotencyKey    String            @unique
-  reason            RefundReason
+  providerCheckedAt  DateTime?
+  failureReason      String?
+  idempotencyKey     String            @unique
+  reason             RefundReason
   /// Staff's internal note (required for OTHER); never shown to the customer
-  note              String?           @db.Text
+  note               String?           @db.Text
   /// How the money goes back: through the payment's provider, or handed back in cash by staff (cash on delivery)
-  method            RefundMethod      @default(PROVIDER)
+  method             RefundMethod      @default(PROVIDER)
   /// The part of the amount that returns the order's delivery fee (refunded at most once)
-  shippingAmount    Decimal           @default(0) @db.Decimal(14, 2)
+  shippingAmount     Decimal           @default(0) @db.Decimal(14, 2)
   /// The staff member who issued it (refundOrder, or a return's refund); null for legacy return refunds and
   /// system refunds (see the audit log)
-  createdById       String?
-  createdAt         DateTime          @default(now())
-  updatedAt         DateTime          @updatedAt
-  lines             RefundLine[]
-  cashPayout        CashRefundPayout?
+  createdById        String?
+  /// The credit note (P11-O.1): the store's next number, taken by a trigger once a refund of an invoiced order's
+  /// accepted payment is PROCESSED, without gaps; with when it was issued
+  creditNoteNumber   Int?              @unique
+  creditNoteIssuedAt DateTime?
+  createdAt          DateTime          @default(now())
+  updatedAt          DateTime          @updatedAt
+  lines              RefundLine[]
+  cashPayout         CashRefundPayout?
 
   @@index([attemptId])
   @@index([status])
@@ -1393,7 +1397,8 @@ enum ReturnResolution {
 model ReturnRequest {
   id                   String              @id @default(cuid())
   orderId              String
-  userId               String
+  /// The customer; null only for a walk-in counter sale without an account (P11-O.1, trigger)
+  userId               String?
   /// The free-text reason of a legacy whole-order request; null on item-level requests (reasons are per line)
   reason               String?             @db.Text
   status               ReturnStatus        @default(REQUESTED)
@@ -1415,7 +1420,7 @@ model ReturnRequest {
   updatedAt            DateTime            @updatedAt
   refund               Refund?
   order                Order               @relation(fields: [orderId], references: [id], onDelete: Restrict)
-  user                 User                @relation(fields: [userId], references: [id], onDelete: Restrict)
+  user                 User?               @relation(fields: [userId], references: [id], onDelete: Restrict)
   lines                ReturnLine[]
   events               ReturnStatusEvent[]
 
@@ -1670,6 +1675,8 @@ model Store {
   nextOrderNumber                 Int                     @default(10001)
   /// The next invoice number (P10-O.5), taken by the Order invoice trigger (CHECK > 0)
   nextInvoiceNumber               Int                     @default(1)
+  /// The next credit note number (P11-O.1), taken by the Refund credit note trigger (CHECK > 0)
+  nextCreditNoteNumber            Int                     @default(1)
   /// Payment methods on offer (P3-A.2): online card and mobile money, each served by its provider, and pay on delivery.
   cardPaymentsEnabled             Boolean                 @default(true)
   mobileMoneyPaymentsEnabled      Boolean                 @default(true)

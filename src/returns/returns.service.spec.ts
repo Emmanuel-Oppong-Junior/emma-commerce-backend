@@ -291,6 +291,35 @@ describe('ReturnsService', () => {
         expect.objectContaining({ type: 'return.status_changed.v1' }),
       );
     });
+
+    it('accepts a walk-in counter sale without an account, and still refuses other guest orders (UAT-092)', async () => {
+      repository.create.mockResolvedValue(returnRequest({ status: ReturnStatus.APPROVED, userId: null }));
+      repository.lockOrder.mockResolvedValue({ id: 'o1', userId: null, paymentMethod: 'IN_STORE', deleted: false });
+
+      await service.acceptReturnOutsidePolicy({ ...request(), overrideReason: 'Goodwill' }, 'staff1');
+
+      expect(repository.create).toHaveBeenCalledWith(AUDIT_TX, expect.objectContaining({ userId: null }));
+
+      repository.lockOrder.mockResolvedValue({ id: 'o1', userId: null, paymentMethod: 'ONLINE', deleted: false });
+      await expect(
+        service.acceptReturnOutsidePolicy({ ...request(), overrideReason: 'Goodwill' }, 'staff1'),
+      ).rejects.toMatchObject({ response: { extensions: { reason: 'GUEST_ORDER_NOT_ATTACHED' } } });
+    });
+  });
+
+  describe('counter sales (UAT-092)', () => {
+    it('refuses to return or void an order that is not a counter sale, writing nothing', async () => {
+      repository.lockOrder.mockResolvedValue({ id: 'o1', userId: 'u1', paymentMethod: 'ONLINE', deleted: false });
+      const line = { orderItemId: 'oi1', quantity: 1, reason: ReturnReason.DEFECTIVE };
+
+      await expect(service.returnCounterSale({ orderId: 'o1', lines: [line] }, 'cashier1')).rejects.toMatchObject({
+        response: { extensions: { reason: 'NOT_A_COUNTER_SALE' } },
+      });
+      await expect(service.voidCounterSale({ orderId: 'o1', reason: 'Mistake' }, 'cashier1')).rejects.toMatchObject({
+        response: { extensions: { reason: 'NOT_A_COUNTER_SALE' } },
+      });
+      expect(repository.create).not.toHaveBeenCalled();
+    });
   });
 
   describe('approve, reject and cancel', () => {

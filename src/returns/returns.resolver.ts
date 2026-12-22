@@ -12,7 +12,9 @@ import {
   RejectReturnInput,
   RequestReturnInput,
   ReturnsArgs,
+  ReturnCounterSaleInput,
   ReturnStepInput,
+  VoidCounterSaleInput,
 } from './dto/return.inputs';
 import { ReturnsService } from './returns.service';
 import { RequireFeature } from '../store-features/require-feature';
@@ -59,6 +61,32 @@ export class ReturnsResolver {
   @Query(() => ReturnRequestEntity, { description: 'A return request with its lines and history (staff)' })
   returnRequest(@Args('id', { type: () => ID }) id: string) {
     return this.returnsService.findReturn(id);
+  }
+
+  @RequirePermission('order.counter_sale')
+  @Mutation(() => ReturnRequestEntity, {
+    description:
+      'Take goods of a counter sale back at the counter (P11-O.1), within the return policy: one call creates, ' +
+      "receives and inspects the return (restockQuantity per line, default all, back on the shelf at the sale's " +
+      'location; the rest written off) and refunds the units in cash, paid out by paidOutById (default you), audited. ' +
+      'BAD_REQUEST: NOT_A_COUNTER_SALE, NOT_RETURNABLE, OUTSIDE_RETURN_WINDOW (a Manager uses ' +
+      'acceptReturnOutsidePolicy), INVALID_RETURN_LINES, PAYER_NOT_STAFF; CONFLICT: RETURN_QUANTITY_EXCEEDED, ' +
+      'SERIAL_NOT_AVAILABLE',
+  })
+  returnCounterSale(@ActiveUser('id') actorId: string, @Args('input') input: ReturnCounterSaleInput) {
+    return this.returnsService.returnCounterSale(input, actorId);
+  }
+
+  @RequirePermission('order.counter_sale')
+  @Mutation(() => ReturnRequestEntity, {
+    description:
+      'Void a counter sale rung up by mistake (P11-O.1), on the day it was made: every unit back on the shelf and the ' +
+      'whole sale refunded in cash (paidOutById, default you), recorded as one return of the sale with the reason, ' +
+      'audited. BAD_REQUEST: NOT_A_COUNTER_SALE, COUNTER_SALE_VOID_EXPIRED (use returnCounterSale); CONFLICT: ' +
+      'COUNTER_SALE_NOT_VOIDABLE (part of it was already refunded or returned)',
+  })
+  voidCounterSale(@ActiveUser('id') actorId: string, @Args('input') input: VoidCounterSaleInput) {
+    return this.returnsService.voidCounterSale(input, actorId);
   }
 
   @RequirePermission('return.manage', 'return.override')
