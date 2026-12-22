@@ -10,6 +10,9 @@ import { AttemptCounter } from '../attempts/attempt-counter';
 import { LockoutNotices } from '../attempts/lockout-notices';
 import { SECOND_FACTOR_ATTEMPTS, tooManyAttempts } from '../attempts/attempt-limits';
 import { StepUpStore, STEP_UP_WINDOW_MS } from './step-up.store';
+import { SessionRevocations } from '../authentication/session-revocations';
+import { StaffAccess } from '../authorization/staff-access';
+import { assertMayManageStaff } from '../authorization/staff-rules';
 import { base32Decode, base32Encode, matchTotp, otpauthUri } from './totp';
 import {
   generateRecoveryCodes,
@@ -37,6 +40,7 @@ export class MfaService {
     private readonly attempts: AttemptCounter,
     private readonly notifications: NotificationsService,
     private readonly lockoutNotices: LockoutNotices,
+    private readonly sessionRevocations: SessionRevocations,
     configService: ConfigService,
   ) {
     this.key = parseMfaKey(configService.getOrThrow<string>('MFA_ENCRYPTION_KEY'));
@@ -135,6 +139,55 @@ export class MfaService {
     await this.auditService.log({ entity: 'User', entityId: userId, action: 'STEP_UP', userId, details: { method } });
     await this.stepUpStore.markVerified(userId, sessionId, now);
     return new Date(now + STEP_UP_WINDOW_MS);
+  }
+
+  /**
+   * Turns a staff member's two-factor off after a lost phone (UAT-118): recovery codes deleted, every session ended, so
+   * they sign in with their password and, if their role requires it, enrol again before any staff operation. The
+   * staff-account rules apply (only an Owner resets an Owner); never one's own, never a customer's. Audited.
+   */
+  async resetForStaff(actor: { id: string; access: StaffAccess }, userId: string) {
+    if (userId === actor.id) {
+      throw badRequest('OWN_MFA_RESET', 'You cannot reset your own two-factor authentication: ask another Owner');
+    }
+    const { user, email } = await this.auditService.record(
+      async (tx) => {
+        const target = await this.mfaRepository.lockResetTarget(tx, userId);
+        if (!target) throw new NotFoundException('User not found');
+        if (!target.role) throw badRequest('NOT_STAFF', "Only a staff member's two-factor authentication can be reset");
+        assertMayManageStaff(actor.access, target.role, 'reset');
+        if (!target.mfaEnabledAt) throw conflict('MFA_NOT_ENABLED', 'Two-factor authentication is not enabled');
+        return { user: await this.mfaRepository.disable(tx, userId), email: target.email, role: target.role.key };
+      },
+      ({ role }) => ({ entity: 'User', entityId: userId, action: 'MFA_RESET', userId: actor.id, details: { role } }),
+    );
+    await this.sessionRevocations.revokeAllSessions(userId);
+    if (email) this.notifications.sendSecurityNotice(userId, email, 'MFA_RESET');
+    return user;
+  }
+
+  /** Replaces the user's recovery codes (used or not) with 10 new ones, shown only now. Audited. */
+  async regenerateRecoveryCodes(userId: string): Promise<string[]> {
+    const state = await this.findStateOrThrow(userId);
+    if (!state.mfaEnabledAt) throw badRequest('MFA_NOT_ENABLED', 'Enrol two-factor authentication first');
+    const codes = generateRecoveryCodes();
+    const hashes = codes.map((recoveryCode) => hashRecoveryCode(this.key, userId, recoveryCode));
+    await this.auditService.record(
+      async (tx) => {
+        if (!(await this.mfaRepository.replaceRecoveryCodes(tx, userId, hashes))) {
+          throw badRequest('MFA_NOT_ENABLED', 'Enrol two-factor authentication first');
+        }
+      },
+      () => ({
+        entity: 'User',
+        entityId: userId,
+        action: 'MFA_RECOVERY_CODES_REGENERATED',
+        userId,
+        details: { recoveryCodes: RECOVERY_CODE_COUNT },
+      }),
+    );
+    if (state.email) this.notifications.sendSecurityNotice(userId, state.email, 'MFA_RECOVERY_CODES_REGENERATED');
+    return codes;
   }
 
   private secretOf(state: MfaState): Buffer {

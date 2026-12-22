@@ -4283,6 +4283,11 @@ type Mutation {
   refundReturn(input: RefundReturnInput!): ReturnRequest!
 
   """
+  Replace your recovery codes (used or not) with 10 new single-use ones, shown only this once; the old ones stop working. Needs two-factor on and a step-up in the last 10 minutes. Audited; the account is emailed.
+  """
+  regenerateMfaRecoveryCodes: MfaRecoveryCodes!
+
+  """
   Refuse a requested return, or an approved one whose goods never arrived, with a reason (staff)
   """
   rejectReturn(input: RejectReturnInput!): ReturnRequest!
@@ -4412,6 +4417,11 @@ type Mutation {
 
   """Reset password using a valid reset token"""
   resetPassword(input: ResetPasswordInput!): Boolean!
+
+  """
+  Turn a staff member's two-factor authentication off after a lost phone (staff.manage, step-up): their recovery codes are deleted and every session ends; they sign in with their password and enrol again (Owner and Manager before any staff operation). Only an Owner resets an Owner; not your own (BAD_REQUEST OWN_MFA_RESET) nor a customer's (BAD_REQUEST NOT_STAFF); CONFLICT MFA_NOT_ENABLED when it is off. Audited; the staff member is emailed.
+  """
+  resetStaffMfa(userId: ID!): User!
 
   """
   Add stock to a variant: a RECEIPT, or a RETURN_RESTOCK with returnRequestId (admin only)

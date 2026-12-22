@@ -62,4 +62,40 @@ export class MfaRepository {
     await tx.mfaRecoveryCode.createMany({ data: codeHashes.map((codeHash) => ({ userId, codeHash })) });
     return true;
   }
+
+  /** Locks the user row and reads their MFA state and staff role (null for a customer); null if there is no such user. */
+  async lockResetTarget(tx: Prisma.TransactionClient, userId: string) {
+    await tx.$queryRaw`SELECT 1 AS locked FROM "User" WHERE id = ${userId} FOR UPDATE`;
+    const user = await tx.user.findUnique({
+      where: { id: userId },
+      select: { id: true, email: true, mfaEnabledAt: true, storeMemberships: { select: { role: true }, take: 1 } },
+    });
+    if (!user) return null;
+    return {
+      id: user.id,
+      email: user.email,
+      mfaEnabledAt: user.mfaEnabledAt,
+      role: user.storeMemberships[0]?.role ?? null,
+    };
+  }
+
+  /** Turns MFA off, deletes the recovery codes and revokes every refresh token, so the user enrols again at next sign-in. */
+  async disable(tx: Prisma.TransactionClient, userId: string) {
+    await tx.mfaRecoveryCode.deleteMany({ where: { userId } });
+    await tx.refreshToken.updateMany({ where: { userId, revoked: false }, data: { revoked: true } });
+    return tx.user.update({
+      where: { id: userId },
+      data: { mfaSecret: null, mfaEnabledAt: null, mfaLastUsedStep: null },
+    });
+  }
+
+  /** Replaces every recovery code, used or not, only while MFA is on. */
+  async replaceRecoveryCodes(tx: Prisma.TransactionClient, userId: string, codeHashes: string[]): Promise<boolean> {
+    const [enabled] = await tx.$queryRaw<{ id: string }[]>`
+      SELECT id FROM "User" WHERE id = ${userId} AND "mfaEnabledAt" IS NOT NULL FOR UPDATE`;
+    if (!enabled) return false;
+    await tx.mfaRecoveryCode.deleteMany({ where: { userId } });
+    await tx.mfaRecoveryCode.createMany({ data: codeHashes.map((codeHash) => ({ userId, codeHash })) });
+    return true;
+  }
 }

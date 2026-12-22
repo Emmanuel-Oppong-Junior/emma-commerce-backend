@@ -1,9 +1,12 @@
-import { Args, Mutation, Resolver } from '@nestjs/graphql';
+import { Args, ID, Mutation, Resolver } from '@nestjs/graphql';
 import { Throttle } from '@nestjs/throttler';
 import { Auth } from '../authentication/decorators/auth.decorator';
 import { AuthType } from '../authentication/enums/auth-type.enum';
 import { ActiveUser } from '../authentication/decorators/active-user.decorator';
 import { ActiveSession } from '../authentication/decorators/active-session.decorator';
+import { ActiveAccess, RequirePermission, RequireStepUp } from '../authorization/policy.decorators';
+import { StaffAccess } from '../authorization/staff-access';
+import { User } from '../../users/entities/user.entity';
 import { MfaService } from './mfa.service';
 import { MfaEnrollment, MfaRecoveryCodes, StepUpResult } from './mfa.entities';
 
@@ -46,5 +49,28 @@ export class MfaResolver {
     @Args('code') code: string,
   ) {
     return { validUntil: await this.mfaService.stepUp(userId, sessionId, code) };
+  }
+
+  @RequireStepUp()
+  @Mutation(() => MfaRecoveryCodes, {
+    description:
+      'Replace your recovery codes (used or not) with 10 new single-use ones, shown only this once; the old ones stop working. Needs two-factor on and a step-up in the last 10 minutes. Audited; the account is emailed.',
+  })
+  async regenerateMfaRecoveryCodes(@ActiveUser('id') userId: string) {
+    return { recoveryCodes: await this.mfaService.regenerateRecoveryCodes(userId) };
+  }
+
+  @RequirePermission('staff.manage')
+  @RequireStepUp()
+  @Mutation(() => User, {
+    description:
+      "Turn a staff member's two-factor authentication off after a lost phone (staff.manage, step-up): their recovery codes are deleted and every session ends; they sign in with their password and enrol again (Owner and Manager before any staff operation). Only an Owner resets an Owner; not your own (BAD_REQUEST OWN_MFA_RESET) nor a customer's (BAD_REQUEST NOT_STAFF); CONFLICT MFA_NOT_ENABLED when it is off. Audited; the staff member is emailed.",
+  })
+  resetStaffMfa(
+    @ActiveUser('id') actorId: string,
+    @ActiveAccess() access: StaffAccess,
+    @Args('userId', { type: () => ID }) userId: string,
+  ) {
+    return this.mfaService.resetForStaff({ id: actorId, access }, userId);
   }
 }

@@ -141,6 +141,7 @@ Mutation recordStockTakeCounts           permission: inventory.adjust
 Mutation refreshToken                    public
 Mutation refundOrder                     permission: order.refund; step-up
 Mutation refundReturn                    permission: order.refund; step-up
+Mutation regenerateMfaRecoveryCodes      authenticated; step-up
 Mutation rejectReturn                    permission: return.manage
 Mutation removeAttributeDefinition       permission: catalog.taxonomy.write
 Mutation removeCategory                  permission: catalog.taxonomy.write
@@ -171,6 +172,7 @@ Mutation requestReturn                   customer only
 Mutation resendGuestOrderLink            permission: order.view
 Mutation resendVerificationEmail         authenticated
 Mutation resetPassword                   public
+Mutation resetStaffMfa                   permission: staff.manage; step-up
 Mutation restockVariant                  permission: inventory.adjust
 Mutation restorePayment                  permission: payment.manage
 Mutation retryFailedJob                  permission: jobs.manage

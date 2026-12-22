@@ -175,7 +175,7 @@ Introspection does not count towards the limits and is disabled in production.
 | `forgotPassword` | 3 / hour per email address, and 20 / hour per IP |
 | `resetPassword` | 20 / hour (the reset token itself is single-use and unguessable) |
 | `resendVerificationEmail` | 30 / hour per IP, plus one email per minute per account |
-| `completeMfaSignIn`, `startMfaEnrollment`, `confirmMfaEnrollment`, `stepUp` | 5 / minute |
+| `completeMfaSignIn`, `startMfaEnrollment`, `confirmMfaEnrollment`, `stepUp`, `regenerateMfaRecoveryCodes`, `resetStaffMfa` | 5 / minute |
 | `verifyPhone` (account) | 5 / minute (`requestPhoneVerification` has the SMS code limits instead) |
 | `unsubscribeMarketingEmail`, `closeMyAccount` | 5 / minute |
 | `createGuestCart` | 60 / minute |
@@ -4433,7 +4433,7 @@ A Pharmacist role comes with its vertical. The Owner can create **custom roles**
 | `user.manage` | `updateUser`, `removeUser`, `archiveUser`, `deArchiveUser` (customer accounts; staff accounts also need `staff.manage`), `recordCustomerConsent`, `closeCustomerAccount` (also step-up) |
 | `customer.data.export` | `addresses` without `userId` (every customer address; with `user.view` and step-up), `GET /exports/orders/with-customers` (with `order.view` and step-up) (Owner only) |
 | `staff.view` | `staffRoles`, `staffPermissions`, `staffMembers` |
-| `staff.manage` | `createUser`, `assignStaffRole`, `removeStaffRole`, `createStaffRole`, `updateStaffRole`, `deleteStaffRole` (P10-A.1), managing staff accounts |
+| `staff.manage` | `createUser`, `assignStaffRole`, `removeStaffRole`, `createStaffRole`, `updateStaffRole`, `deleteStaffRole` (P10-A.1), `resetStaffMfa` (P11-S.3), managing staff accounts |
 | `report.view` | `salesReport`, `topProducts`, `topCategories`, `conversionReport`, `cohortReport`, `promotionPerformance`, `dashboardSummary`; with `inventory.cost.view`: `marginReport`, `inventoryValuation`; with `jobs.manage`: `rebuildAnalytics` |
 | `store.settings.manage` | `updateStoreSettings`, `POST /store/logo` (P10-A.2) |
 | `store.features.manage` | `setStoreFeature` (with step-up; P8-F, Owner only) |
@@ -4548,7 +4548,8 @@ Time-based one-time passwords (RFC 6238: SHA1, 6 digits, 30-second steps, any au
 
 | Kind | Operations |
 |---|---|
-| Role and permission changes | `assignStaffRole`, `removeStaffRole`, `createStaffRole`, `updateStaffRole`, `createUser` with `role: ADMIN` |
+| Role and permission changes | `assignStaffRole`, `removeStaffRole`, `createStaffRole`, `updateStaffRole`, `createUser` with `role: ADMIN`, `resetStaffMfa` |
+| Two-factor | `regenerateMfaRecoveryCodes` |
 | Refunds | `refundReturn`, `processPendingRefund`, `refundOrder`, `settleRefund` |
 | Price changes | `updateProduct` when `isTaxable` is sent (it reprices every variant), `updateVariant` when `basePrice` is sent, every discount and coupon mutation, `createTax` / `updateTax` / `deleteTax`, `createRateRule` / `updateRateRule` / `deleteRateRule` (P5-A.1) |
 | Data exports | `addresses` without `userId` |
@@ -4588,6 +4589,21 @@ User.mfaEnabled: boolean                 // The user themself or user.view
 - **Response**: `StepUpResult!`
 - **Side effects**: audit entry (entity `User`, action `STEP_UP`, `details.method` `totp` or `recovery`).
 - **Possible Errors**: `BAD_REQUEST` ("Invalid two-factor code", "Enrol two-factor authentication first"), `TOO_MANY_REQUESTS` `TOO_MANY_ATTEMPTS` (5 wrong codes within an hour, counted with `completeMfaSignIn`; wait `retryAfterSeconds`), `UNAUTHENTICATED` (token without a session id: sign in again).
+
+#### `regenerateMfaRecoveryCodes` (P11-S.3, UAT-118)
+- **Type**: Mutation · **Auth**: any signed-in user with two-factor on, plus a `stepUp` in the last 10 minutes · **Rate Limit**: 5/minute
+- **Response**: `MfaRecoveryCodes!`: 10 new codes, shown only this once. Every earlier code, used or not, stops working.
+- **Side effects**: audit entry (entity `User`, action `MFA_RECOVERY_CODES_REGENERATED`); the account is emailed (`account.security_changed`, kind `MFA_RECOVERY_CODES_REGENERATED`).
+- **Possible Errors**: `FORBIDDEN` `STEP_UP_REQUIRED` (no fresh step-up, or two-factor is off: enrol first), `UNAUTHENTICATED`.
+
+#### `resetStaffMfa` (P11-S.3, UAT-118)
+For a staff member who lost their phone and recovery codes.
+- **Type**: Mutation · **Auth**: `staff.manage` (Owner) + step-up · **Rate Limit**: 5/minute
+- **Args**: `userId: ID!`
+- **Response**: `User!` (`mfaEnabled` false).
+- **Effect**: two-factor is turned off for the staff member, their recovery codes deleted and every session ended (access and refresh tokens). They sign in with their password alone and enrol again (`startMfaEnrollment`); an Owner or Manager gets `MFA_ENROLLMENT_REQUIRED` on staff operations until then. The staff-account rules apply: only an Owner resets an Owner, and nobody resets staff holding a permission they lack.
+- **Side effects**: audit entry (entity `User`, action `MFA_RESET`, `details.role`, by the caller); the staff member is emailed (`account.security_changed`, kind `MFA_RESET`).
+- **Possible Errors**: `BAD_REQUEST` `OWN_MFA_RESET` (your own: another Owner resets it), `BAD_REQUEST` `NOT_STAFF` (a customer account), `CONFLICT` `MFA_NOT_ENABLED`, `FORBIDDEN` `OWNER_ONLY` / `MISSING_PERMISSION` / `STEP_UP_REQUIRED`, `NOT_FOUND`.
 
 ### 2.26 Product types and attributes
 
@@ -5919,7 +5935,7 @@ Messages go out by email (Resend) and SMS (Hubtel), rendered from versioned temp
 | Return `APPROVED`, `REJECTED` (with the customer-facing reason), `RECEIVED`, `EXCHANGED` (with the replacement order number) | Return decision | Email + feed | Account email |
 | First store answer to a product question / first store reply to a review | The answer / reply | Email + feed | The asker / author |
 | Every staff reply in a support thread (P10-K.4) | Subject, order number, the staff member's first name and the reply | Email + feed | The thread's customer (account email) |
-| Password changed (`changePassword`), password reset, MFA turned on, email changed | Security notice ("if this was not you…") | Email | The account email; for an email change the previous address, naming the new one masked |
+| Password changed (`changePassword`), password reset, MFA turned on, MFA reset by the Owner (`resetStaffMfa`), recovery codes regenerated, email changed | Security notice ("if this was not you…") | Email | The account email; for an email change the previous address, naming the new one masked |
 | Loyalty points expiring within 14 days (at most one notice per 7 days, sent by the 00:50 UTC job) | "N loyalty points expire on <date>" | Email + feed | Account email |
 | `requestGuestOrderLink` / `resendGuestOrderLink` (P10-K.2) | The guest order's link | SMS | The order's verified guest phone |
 | Dispute opened; cash remittance short (staff, P10-K.3) | Order number, amount, reason, evidence due date / rider, shortfall | Email + feed | Every active staff member with `payment.alerts` (Owner, Manager) |
