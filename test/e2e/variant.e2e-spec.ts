@@ -234,4 +234,47 @@ describe('Variants as SKUs: admin API (e2e)', () => {
 
     expect(res.body.errors[0].extensions.code).toBe('FORBIDDEN');
   });
+
+  describe('variantByCode (P11-C.1, UAT-095)', () => {
+    const lookup = (code: string, token = adminToken) =>
+      gqlRequest(
+        app,
+        `query ($code: String!) { variantByCode(code: $code) { id sku product { id name } } }`,
+        { code },
+        token,
+      ).expect(200);
+
+    beforeAll(async () => {
+      await prisma.variant.update({ where: { id: 'seed_var1' }, data: { barcode: '6001234567890' } });
+    });
+
+    it('finds a variant by its SKU ignoring case and surrounding spaces', async () => {
+      const res = await lookup('  seed-lap-001 ');
+      expect(res.body.errors).toBeUndefined();
+      expect(res.body.data.variantByCode).toMatchObject({ id: 'seed_var1', product: { id: 'seed_prod1' } });
+    });
+
+    it('finds a variant by its exact barcode', async () => {
+      const res = await lookup('6001234567890');
+      expect(res.body.data.variantByCode.id).toBe('seed_var1');
+    });
+
+    it('answers null for an unknown code, a partial SKU or a LIKE wildcard', async () => {
+      for (const code of ['NO-SUCH-SKU', 'SEED-LAP', 'SEED-LAP-00_', '%']) {
+        const res = await lookup(code);
+        expect(res.body.errors).toBeUndefined();
+        expect(res.body.data.variantByCode).toBeNull();
+      }
+    });
+
+    it('refuses a blank code', async () => {
+      const res = await lookup('   ');
+      expect(res.body.errors[0].extensions).toMatchObject({ code: 'BAD_REQUEST', reason: 'INVALID_CODE' });
+    });
+
+    it('is staff-only', async () => {
+      const res = await lookup('SEED-LAP-001', customerToken);
+      expect(res.body.errors[0].extensions.code).toBe('FORBIDDEN');
+    });
+  });
 });

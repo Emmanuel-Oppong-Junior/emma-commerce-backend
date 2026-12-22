@@ -296,6 +296,8 @@ model Variant {
 
   @@unique([productId, optionsKey], where: raw("\"isActive\""))
   @@index([productId])
+  /// Staff lookup by SKU ignoring case (P11-C.1): ILIKE
+  @@index([sku(ops: raw("gin_trgm_ops"))], type: Gin, map: "Variant_sku_trgm_idx")
 }
 
 /// A kind of product (ADR-0002) owning the attribute definitions its products and variants are validated against.

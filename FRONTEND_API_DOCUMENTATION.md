@@ -512,10 +512,10 @@ Customer accounts are managed with `user.manage` (Manager, Owner). Acting on a *
   orderBy?: string;       // One of: id, name, email, phoneNumber, role, isActive, createdAt, updatedAt, lastLoginAt, profilePicture (also accepts "password")
   orderInAsc?: boolean;   // Default true
   email?: string;         // Partial match, case-insensitive
-  phoneNumber?: string;   // Exact match against the stored form (+233XXXXXXXXX); not normalised
+  phoneNumber?: string;   // P11-C.1: a Ghana number in any form (0244..., 233244..., +233 24 4..., spaces/dashes ignored) is compared as +233XXXXXXXXX; anything else exactly, separators removed
   role?: Role;            // USER | ADMIN (SUPER_ADMIN is always excluded)
   isActive?: boolean;
-  name?: string;          // Partial match, case-insensitive
+  name?: string;          // P11-C.1: every word must appear in the name, any order, case-insensitive ("Nana Appiah" finds "Nana Yaw Appiah")
   createdAfter?: DateTime;// Users created on or after this date
 }
 ```
@@ -934,6 +934,7 @@ query { searchSuggestions(prefix: "gal", first: 5) { products { id name } brands
 - **Type**: Query
 - **Args**: same as `products`: `paginationArgs: PaginationArgs`, `filterArgs: ProductFilterArgs`, `sortArgs: ProductSortArgs`
 - **Description**: Products in every status (`DRAFT`, `PUBLISHED`, `ARCHIVED`). Use `filterArgs.status` to list one, e.g. the drafts waiting to be published: the status alone says whether a product is on the shop.
+- **Search by code (P11-C.1):** here `filterArgs.search` also finds the product of a variant whose SKU equals the text ignoring case, or whose barcode equals it exactly; such products come first with the default relevance order. Partial codes are not matched (the public `products` search never matches codes). To get the variant itself, use [`variantByCode`](#variantbycode).
 - **Response**: `ProductConnection!`
 
 ---
@@ -1402,6 +1403,12 @@ All variant operations need a staff permission. Customers see the active variant
 - **Type**: Query · **Auth**: `catalog.product.read`
 - **Args**: `variantId: String!`
 - **Response**: `Variant!` (archived ones too) · **Errors**: `NOT_FOUND`, `FORBIDDEN`
+
+#### `variantByCode`
+- **Type**: Query · **Auth**: `catalog.product.read` (Owner, Manager, Inventory clerk, Cashier) · P11-C.1
+- **Args**: `code: String!`: a scanned barcode or a typed SKU; surrounding spaces ignored
+- **Response**: `Variant | null`: the variant whose barcode equals the code, else whose SKU equals it (exactly, then ignoring case); archived variants and products in any status too (check `isActive` and `product.status` before selling). `null` when none. Use its `id` in `counterSaleQuote`.
+- **Errors**: blank or over 100 characters → `BAD_REQUEST` `INVALID_CODE`; `FORBIDDEN`
 
 #### `variants`
 - **Type**: Query · **Auth**: `catalog.product.read`
@@ -4333,7 +4340,7 @@ A Pharmacist role comes with its vertical. The Owner can create **custom roles**
 
 | Permission | Allows |
 |---|---|
-| `catalog.product.read` | `adminProducts`, `adminProduct`, `variant`, `variants`, `priceChanges`; the `Variant.priceHistory` field; (P10-C.3) the `Product.trackLots`, `trackSerials` and `serialFormat` fields; `adminRelatedProducts` (P10-C.5), `searchSynonyms` (P6-S.4) |
+| `catalog.product.read` | `adminProducts`, `adminProduct`, `variant`, `variantByCode` (P11-C.1), `variants`, `priceChanges`; the `Variant.priceHistory` field; (P10-C.3) the `Product.trackLots`, `trackSerials` and `serialFormat` fields; `adminRelatedProducts` (P10-C.5), `searchSynonyms` (P6-S.4) |
 | `catalog.product.write` | `createProduct`, `updateProduct`, `setProductStatus`, `permanentlyDeleteProduct`, `addTagToProduct`, `removeTagFromProduct`, `setRelatedProducts` (P10-C.5), `createVariant`, `updateVariant`, `deleteVariant` |
 | `catalog.price.write` | Setting or changing a price (P10-S.3; held by Owner and Manager, not the Inventory clerk): `createProduct`, `createVariant`, `updateVariant` with `basePrice` (also step-up), `updateProduct` with `isTaxable` (also step-up). Price imports stay under `catalog.import` |
 | `catalog.taxonomy.write` | create/update/delete brands, categories, sub-categories, tags and product types (with their attribute definitions: `addAttributeDefinition`, `updateAttributeDefinition`, `removeAttributeDefinition`; `setProductTypeReturnPolicy`); `addProductsToTag`, `removeProductsFromTag`; `createSearchSynonym`, `updateSearchSynonym`, `deleteSearchSynonym` (P6-S.4) |
@@ -5768,7 +5775,7 @@ query {
 
 **Products** (`ProductFilterArgs`): `categoryId`, `categoryName`, `subCategoryName`, `subcategoryId`, `status` (`adminProducts` only), `search`, `createdAfter` (ISO date), `priceMin`, `priceMax`, `brand` (exact name), `brandId`, `productTypeId`, `inStock` (`true` = an active variant a customer can buy now, `false` = none), `tagId`, `tagName`, `attributes` (P6-S.2, AND across keys, OR within one). All filters combine; with `inStock: true` the price bounds and the stock must hold for the same active variant. See [2.3](#23-products).
 
-**Users** (`UserPaginateArgs`): `email` (partial), `phoneNumber` (exact), `role`, `isActive`, `name` (partial), `createdAfter`.
+**Users** (`UserPaginateArgs`): `email` (partial), `phoneNumber` (Ghana numbers in any form, P11-C.1), `role`, `isActive`, `name` (every word, any order, P11-C.1), `createdAfter`.
 
 **Other resources** (orders, payments, reviews, returns, refunds, coupons, discounts, zones, locations) return full lists (`stockMovements` is paginated, see [2.15](#215-inventory)) without pagination. `refunds` accepts an optional `status` filter.
 

@@ -31,6 +31,19 @@ export class VariantResolver {
   }
 
   @RequirePermission('catalog.product.read')
+  @Query(() => Variant, {
+    name: 'variantByCode',
+    nullable: true,
+    description:
+      'Staff: the variant with this barcode (exact) or SKU (ignoring case), archived or not, e.g. scanned at the ' +
+      'counter; a barcode match wins over a SKU match; null when none. Blank or over 100 characters: BAD_REQUEST ' +
+      'INVALID_CODE',
+  })
+  async getVariantByCode(@Args('code', { type: () => String }) code: string) {
+    return this.variantService.findByCode(code);
+  }
+
+  @RequirePermission('catalog.product.read')
   @Query(() => VariantConnection, {
     name: 'variants',
     description: 'Admin: variants of every product, or of one, archived included, by ID (max 100 per page)',

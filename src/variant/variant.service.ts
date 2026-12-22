@@ -36,6 +36,8 @@ export interface PreparedVariant {
   quantity: number;
 }
 
+const MAX_CODE_LENGTH = 100;
+
 export interface VariantPage {
   nodes: Variant[];
   totalCount: number;
@@ -152,6 +154,15 @@ export class VariantService {
 
   async getVariant(variantId: string): Promise<VariantWithProduct> {
     return this.retrieveVariant(variantId);
+  }
+
+  /** The variant with this barcode or SKU (P11-C.1), or null; blank or over-long codes are refused. */
+  async findByCode(code: string): Promise<VariantWithProduct | null> {
+    const trimmed = code.trim();
+    if (!trimmed || trimmed.length > MAX_CODE_LENGTH) {
+      throw badRequest('INVALID_CODE', `code must be 1-${MAX_CODE_LENGTH} characters, got ${trimmed.length}`);
+    }
+    return this.variantRepository.findByCode(trimmed);
   }
 
   /** Admin list of variants (all products, or one), active and archived, paginated by id (VAR-09). */

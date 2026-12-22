@@ -109,6 +109,7 @@ describe('VariantService', () => {
       create: jest.fn().mockImplementation(async (data) => storedPrices({ id: 'var-new', product: shirt, ...data })),
       findById: jest.fn().mockResolvedValue(existingVariant),
       findPage: jest.fn(),
+      findByCode: jest.fn().mockResolvedValue(existingVariant),
       update: jest
         .fn()
         .mockImplementation(async (id, data) => storedPrices({ ...existingVariant, id, ...withoutUndefined(data) })),
@@ -409,6 +410,20 @@ describe('VariantService', () => {
         { take: 3, skip: 1, cursor: { id: 'x' } },
       );
       expect(page).toEqual({ nodes: [{ id: 'a' }, { id: 'b' }], totalCount: 5, hasNextPage: true });
+    });
+  });
+
+  describe('findByCode (P11-C.1, UAT-095)', () => {
+    it('looks the trimmed code up', async () => {
+      await expect(service.findByCode('  EE-ORAIMO-USBC-CABLE-1 ')).resolves.toBe(existingVariant);
+      expect(repository.findByCode).toHaveBeenCalledWith('EE-ORAIMO-USBC-CABLE-1');
+    });
+
+    it.each(['', '   ', 'x'.repeat(101)])('refuses the code %p', async (code) => {
+      await expect(service.findByCode(code)).rejects.toMatchObject({
+        response: { extensions: { reason: 'INVALID_CODE' } },
+      });
+      expect(repository.findByCode).not.toHaveBeenCalled();
     });
   });
 });

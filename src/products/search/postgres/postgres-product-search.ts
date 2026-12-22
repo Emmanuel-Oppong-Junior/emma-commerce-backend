@@ -22,6 +22,7 @@ import {
   sortKeyMayBeNull,
   suggestionQuery,
   textMatch,
+  withCodeMatch,
 } from './product-search-sql';
 import { SearchSynonymsRepository } from '../synonyms/search-synonyms.repository';
 import { expandSearchText } from '../synonyms/synonym-rules';
@@ -63,7 +64,7 @@ export class PostgresProductSearch extends ProductSearch {
     const now = new Date();
     const conditions = filterConditions(filters, now);
     const text = await this.textSearch(filters, conditions, cursor?.mode);
-    const match = text ? textMatch(text.texts, text.mode) : undefined;
+    const match = text ? this.match(filters, text) : undefined;
     if (match) conditions.push(match.condition);
     const query = pageQuery({
       conditions,
@@ -88,7 +89,7 @@ export class PostgresProductSearch extends ProductSearch {
   async facets(filters: ProductSearchFilters): Promise<ProductFacets> {
     const now = new Date();
     const text = await this.textSearch(filters, filterConditions(filters, now));
-    const condition = text ? textMatch(text.texts, text.mode).condition : undefined;
+    const condition = text ? this.match(filters, text).condition : undefined;
     const [row] = await this.run<FacetRow>(facetQuery(filters, now, condition), text?.mode === 'FUZZY');
     return {
       totalCount: row.totalCount,
@@ -129,9 +130,15 @@ export class PostgresProductSearch extends ProductSearch {
     const texts = expandSearchText(filters.text, await this.synonyms.findAll());
     if (cursorMode) return { texts, mode: cursorMode };
     const [{ found }] = await this.prisma.$queryRaw<{ found: boolean }[]>(
-      existsQuery([...conditions, textMatch(texts, 'FTS').condition]),
+      existsQuery([...conditions, this.match(filters, { texts, mode: 'FTS' }).condition]),
     );
     return { texts, mode: found ? 'FTS' : 'FUZZY' };
+  }
+
+  /** Staff searches also find products by a variant's exact SKU (ignoring case) or barcode (P11-C.1). */
+  private match(filters: ProductSearchFilters, text: TextSearch) {
+    const match = textMatch(text.texts, text.mode);
+    return filters.visibility === 'ADMIN' ? withCodeMatch(match, filters.text!) : match;
   }
 
   /** The <% operator reads its threshold from a setting, so a fuzzy query sets it for its own transaction only. */

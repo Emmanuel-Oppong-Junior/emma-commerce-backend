@@ -106,6 +106,19 @@ export class VariantRepository {
     });
   }
 
+  /**
+   * The variant scanned or typed at the counter (P11-C.1): the barcode exactly, else the SKU exactly, else the SKU
+   * ignoring case (ILIKE with wildcards escaped, trigram index); the oldest id breaks a tie.
+   */
+  async findByCode(code: string): Promise<VariantWithProduct | null> {
+    const pattern = code.replace(/[\\%_]/g, (character) => `\\${character}`);
+    const [row] = await this.prisma.$queryRaw<{ id: string }[]>`
+      SELECT "id" FROM "Variant" WHERE "barcode" = ${code} OR "sku" ILIKE ${pattern}
+      ORDER BY ("barcode" IS NOT DISTINCT FROM ${code}) DESC, ("sku" = ${code}) DESC, "id" LIMIT 1
+    `;
+    return row ? this.findById(row.id) : null;
+  }
+
   /** The variant's current prices, row-locked until the transaction ends so they stay current while it reprices. */
   async lockPrices(variantId: string, tx: Prisma.TransactionClient): Promise<VariantPrices> {
     const [row] = await tx.$queryRaw<VariantPrices[]>`

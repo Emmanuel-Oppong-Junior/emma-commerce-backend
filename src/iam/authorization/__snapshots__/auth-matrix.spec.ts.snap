@@ -412,6 +412,7 @@ Query userReviews                        authenticated
 Query users                              permission: user.view
 Query validateCouponCode                 authenticated
 Query variant                            permission: catalog.product.read
+Query variantByCode                      permission: catalog.product.read
 Query variantCostHistory                 permission: inventory.cost.view
 Query variantLots                        permission: inventory.view
 Query variants                           permission: catalog.product.read

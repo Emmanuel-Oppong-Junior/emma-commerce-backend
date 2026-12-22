@@ -16,6 +16,7 @@ import { NotificationsService } from '../notifications/notifications.service';
 import { assertMayGrantRole, assertMayManageStaff } from '../iam/authorization/staff-rules';
 import { MANAGER_ROLE_KEY, OWNER_ROLE_KEY } from '../iam/authorization/permissions';
 import { SessionRevocations } from '../iam/authentication/session-revocations';
+import { nameFilter, phoneNumberFilter } from './user-search';
 
 /** A closed account (P10-K.5) had its personal data erased: staff must not bring it back or refill it. */
 function assertNotClosed(user: User, action: string): void {
@@ -212,9 +213,9 @@ export class UsersService {
     return {
       role: { not: Role.SUPER_ADMIN, ...(role && { equals: role }) },
       ...(email && { email: { contains: email, mode: 'insensitive' as const } }),
-      ...(phoneNumber && { phoneNumber }),
+      ...(phoneNumber && phoneNumberFilter(phoneNumber)),
       ...(isActive !== undefined && { isActive }),
-      ...(name && { name: { contains: name, mode: 'insensitive' as const } }),
+      ...(name && nameFilter(name)),
       ...(createdAfter && { createdAt: { gte: createdAfter } }),
     };
   }

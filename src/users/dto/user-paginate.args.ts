@@ -16,7 +16,8 @@ export class UserPaginateArgs extends PaginationArgs {
 
   @Field(() => String, {
     nullable: true,
-    description: 'Filter by phone number (exact match)',
+    description:
+      'Filter by phone number: a Ghana number in any form (0XX..., 233..., +233..., spaces ignored), else exact',
   })
   @IsOptional()
   @IsString()
@@ -41,7 +42,8 @@ export class UserPaginateArgs extends PaginationArgs {
 
   @Field(() => String, {
     nullable: true,
-    description: 'Filter by name (partial match, case-insensitive)',
+    description:
+      'Filter by name: every word must appear in the name, in any order, ignoring case ("Nana Appiah" finds "Nana Yaw Appiah")',
   })
   @IsOptional()
   @IsString()

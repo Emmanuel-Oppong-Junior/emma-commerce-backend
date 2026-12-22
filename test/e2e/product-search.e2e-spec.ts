@@ -342,6 +342,40 @@ describe('Product search (e2e)', () => {
     });
   });
 
+  describe('staff search by SKU or barcode (P11-C.1, UAT-095)', () => {
+    const adminIds = async (search: string) => {
+      const res = await gqlRequest(
+        app,
+        `query ($search: String) { adminProducts(paginationArgs: { first: 100 }, filterArgs: { search: $search }) { edges { node { id } } } }`,
+        { search },
+        await adminToken(),
+      ).expect(200);
+      expect(res.body.errors).toBeUndefined();
+      return res.body.data.adminProducts.edges.map((edge: { node: { id: string } }) => edge.node.id);
+    };
+
+    beforeAll(async () => {
+      await prisma.variant.update({ where: { id: 's_v_galaxy' }, data: { barcode: '8806095467894' } });
+    });
+
+    it('finds a product by a variant SKU ignoring case, first in the list', async () => {
+      expect((await adminIds('s_v_galaxy'))[0]).toBe('s_galaxy');
+      expect((await adminIds('S_V_GALAXY'))[0]).toBe('s_galaxy');
+    });
+
+    it('finds a product by a variant barcode', async () => {
+      expect(await adminIds('8806095467894')).toEqual(['s_galaxy']);
+    });
+
+    it('treats LIKE wildcards in the code literally', async () => {
+      expect(await adminIds('s%v%galaxy')).not.toContain('s_galaxy');
+    });
+
+    it('never matches codes in the public search', async () => {
+      expect(await filtered('search: "8806095467894"')).toEqual([]);
+    });
+  });
+
   describe('full-text search', () => {
     it.each([
       "'",

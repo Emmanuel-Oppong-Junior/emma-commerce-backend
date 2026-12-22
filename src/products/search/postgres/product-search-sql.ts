@@ -408,9 +408,38 @@ export function pageQuery(args: {
            ), '[]'::json) AS "rows"`;
 }
 
+/** The text as a LIKE pattern matching exactly it, its wildcards escaped. */
+export function literalPattern(text: string): string {
+  return text.replace(/[\\%_]/g, (character) => `\\${character}`);
+}
+
 /** The text as a LIKE pattern matching it anywhere, its wildcards escaped. */
 export function containsPattern(text: string): string {
-  return `%${text.replace(/[\\%_]/g, (character) => `\\${character}`)}%`;
+  return `%${literalPattern(text)}%`;
+}
+
+/** How far above any text match a product with a variant of that exact code ranks. */
+export const CODE_MATCH_SCORE = 100;
+
+/**
+ * Staff search (P11-C.1): p has a variant whose SKU is the text ignoring case (ILIKE, trigram index) or whose barcode
+ * is the text.
+ */
+export function codeMatch(text: string): Prisma.Sql {
+  return Prisma.sql`p."id" IN (SELECT v."productId" FROM "Variant" v
+    WHERE v."sku" ILIKE ${literalPattern(text)} OR v."barcode" = ${text})`;
+}
+
+/** A text match that also takes products by variant code, those first. */
+export function withCodeMatch(
+  match: { condition: Prisma.Sql; score: Prisma.Sql },
+  text: string,
+): { condition: Prisma.Sql; score: Prisma.Sql } {
+  const code = codeMatch(text);
+  return {
+    condition: Prisma.sql`(${match.condition} OR ${code})`,
+    score: Prisma.sql`((CASE WHEN ${code} THEN ${CODE_MATCH_SCORE} ELSE 0 END) + ${match.score})::float8`,
+  };
 }
 
 /**

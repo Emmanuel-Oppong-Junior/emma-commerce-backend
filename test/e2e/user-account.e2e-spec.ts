@@ -81,6 +81,29 @@ describe('User Account (e2e)', () => {
       await expect(emails('isActive: false')).resolves.toEqual([]);
       await expect(emails('createdAfter: "2999-01-01T00:00:00.000Z"')).resolves.toEqual([]);
     });
+
+    it('finds a customer by a Ghana phone in any form and by first and last name together (UAT-095)', async () => {
+      await prisma.user.create({
+        data: { email: 'nana@example.com', phoneNumber: '+233240001004', name: 'Nana Yaw Appiah' },
+      });
+      const emails = async (filter: string) => {
+        const res = await gqlRequest(
+          app,
+          `{ users(filter: { first: 10, ${filter} }) { edges { node { email } } } }`,
+          undefined,
+          adminToken,
+        ).expect(200);
+        expect(res.body.errors).toBeUndefined();
+        return res.body.data.users.edges.map((edge: { node: { email: string } }) => edge.node.email);
+      };
+
+      for (const phone of ['0240001004', '024 000 1004', '233240001004', '+233 24 000 1004']) {
+        await expect(emails(`phoneNumber: "${phone}"`)).resolves.toEqual(['nana@example.com']);
+      }
+      await expect(emails('name: "Nana Appiah"')).resolves.toEqual(['nana@example.com']);
+      await expect(emails('name: "appiah nana"')).resolves.toEqual(['nana@example.com']);
+      await expect(emails('name: "Nana Mensah"')).resolves.toEqual([]);
+    });
   });
 
   // ─── updateMyProfile ──────────────────────────────────────────────────────────

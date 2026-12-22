@@ -7437,6 +7437,11 @@ type Query {
   """Admin: a variant by ID, archived or not"""
   variant(variantId: String!): Variant!
 
+  """
+  Staff: the variant with this barcode (exact) or SKU (ignoring case), archived or not, e.g. scanned at the counter; a barcode match wins over a SKU match; null when none. Blank or over 100 characters: BAD_REQUEST INVALID_CODE
+  """
+  variantByCode(code: String!): Variant
+
   """A variant's cost changes, newest first (staff)"""
   variantCostHistory(
     """Id of the last entry of the previous page"""
@@ -10688,7 +10693,9 @@ input UserPaginateArgs {
   """Filter by active status (true for active, false for inactive)"""
   isActive: Boolean
 
-  """Filter by name (partial match, case-insensitive)"""
+  """
+  Filter by name: every word must appear in the name, in any order, ignoring case ("Nana Appiah" finds "Nana Yaw Appiah")
+  """
   name: String
 
   """field to order by"""
@@ -10697,7 +10704,9 @@ input UserPaginateArgs {
   """boolean to determine order preference"""
   orderInAsc: Boolean = true
 
-  """Filter by phone number (exact match)"""
+  """
+  Filter by phone number: a Ghana number in any form (0XX..., 233..., +233..., spaces ignored), else exact
+  """
   phoneNumber: String
 
   """Filter by user role (USER or ADMIN)"""

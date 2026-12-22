@@ -13,7 +13,10 @@ import {
   sortKeyMayBeNull,
   suggestionQuery,
   containsPattern,
+  CODE_MATCH_SCORE,
+  codeMatch,
   textMatch,
+  withCodeMatch,
   tsQuery,
 } from './product-search-sql';
 
@@ -215,6 +218,23 @@ describe('product search SQL', () => {
       );
       expect(condition.values).toEqual(['phone case', 'mobile case']);
       expect(score.values).toEqual(['phone case', 'mobile case']);
+    });
+  });
+
+  describe('codeMatch (P11-C.1, UAT-095)', () => {
+    it('matches a variant SKU ignoring case with wildcards literal, or a barcode exactly, all bound', () => {
+      const query = codeMatch('EE_50%');
+      expect(flat(query)).toContain(
+        'p."id" IN (SELECT v."productId" FROM "Variant" v WHERE v."sku" ILIKE ? OR v."barcode" = ?)',
+      );
+      expect(query.values).toEqual(['EE\\_50\\%', 'EE_50%']);
+    });
+
+    it('adds code matches to a text match and ranks them first', () => {
+      const match = withCodeMatch(textMatch(['cable'], 'FTS'), 'cable');
+      expect(flat(match.condition)).toMatch(/^\(p\."searchVector" @@ .* OR p\."id" IN \(SELECT/);
+      expect(flat(match.score)).toContain(`CASE WHEN p."id" IN`);
+      expect(match.score.values).toContain(CODE_MATCH_SCORE);
     });
   });
 
