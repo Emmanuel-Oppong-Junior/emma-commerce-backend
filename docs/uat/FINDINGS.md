@@ -10,7 +10,7 @@ Everything found while testing the store as its users would (console phase C11, 
 
 **Verdict.** The everyday store works end to end for every persona, including the gaps round 1 found (order search, walk-in sales, support, audit log, account closure). Before real customers: fix the four S2 items below, which take money twice or lose track of it. The S3 items are mostly missing everyday tools and hardening.
 
-**Open findings: 28** (of UAT-086 to UAT-135; S2 0 · S3 6 · S4 22; 10 fixed in Phase 11 wave 1, 12 in wave 2). Open by type: Gap 8, Bug 5, API 7, Security 4, Performance 2, Dead end 1, Docs 1.
+**Open findings: 20** (of UAT-086 to UAT-135; S2 0 · S3 3 · S4 17; fixed in Phase 11: 10 in wave 1, 12 in wave 2, 8 in wave 3). Open by type: Gap 5, Bug 4, API 7, Security 1, Performance 2, Docs 1.
 
 ### Round 2 fix order
 
@@ -231,32 +231,32 @@ Next free ID: **UAT-136**. Add a row to the index and a section below, in the sa
 | [UAT-095](#uat-095-staff-cannot-find-a-product-by-sku-or-barcode-or-a-customer-by-a-local-phone-or-full-name) | Staff cannot find a product by SKU or barcode, or a customer by a local phone or full name | Gap | S3 | Cashier, Support, Manager | CA-10, S-03, M-32 | Fixed in 0f3b6df (repro tests; merged-tree full e2e 2026-12-22) |
 | [UAT-096](#uat-096-counter-sale-refusals-speak-in-shipment-terms-and-the-vat-split-is-one-pesewa-off) | Counter-sale refusals speak in shipment terms, and the VAT split is one pesewa off | API | S4 | Cashier | CA-10 | Open |
 | [UAT-097](#uat-097-nobody-on-the-staff-side-is-told-about-a-failed-delivery) | Nobody on the staff side is told about a failed delivery | Gap | S3 | Manager, Support | R-03 | Fixed in 70cfd47 (repro tests; merged-tree full e2e 2026-12-22) |
-| [UAT-098](#uat-098-riders-keep-every-past-customers-address-and-phone-and-cannot-see-the-cash-they-hold) | Riders keep every past customer's address and phone, and cannot see the cash they hold | Security | S3 | Rider | R-01 | Open |
+| [UAT-098](#uat-098-riders-keep-every-past-customers-address-and-phone-and-cannot-see-the-cash-they-hold) | Riders keep every past customer's address and phone, and cannot see the cash they hold | Security | S3 | Rider | R-01 | Fixed in a37d9f6 (repro tests; merged-tree full e2e 2026-12-22) |
 | [UAT-099](#uat-099-field-level-refusals-carry-the-reason-only-inside-originalerror) | Field-level refusals carry the reason only inside `originalError` | API | S3 | All | CA-09, C-21, X-09 | Open |
 | [UAT-100](#uat-100-receipts-show-no-store-address-and-no-credit-note-after-a-refund) | Receipts show no store address and no credit note after a refund | Gap | S4 | Cashier, Customer | CA-10 | Fixed in 95b177a (repro tests; merged-tree full e2e 2026-12-22) |
 | [UAT-101](#uat-101-a-counter-pickup-is-announced-as-delivered) | A counter pickup is announced as "delivered" | Gap | S4 | Customer, Cashier | CA-03 | Fixed in bccb2ed (repro tests; merged-tree full e2e 2026-12-22) |
 | [UAT-102](#uat-102-customer-emails-are-signed-emma-commerce-not-the-store) | Customer emails are signed "Emma Commerce", not the store | Gap | S4 | Customer | S-04, CA-10 | Fixed in bccb2ed (repro tests; merged-tree full e2e 2026-12-22) |
 | [UAT-103](#uat-103-image-upload-fails-locally-with-503-instead-of-using-the-dev-stub) | Image upload fails locally with 503 instead of using the dev stub | Testability | S4 | Manager, Customer | M-03, C-25, C-26 | Fixed in 5d1e151 (repro tests; merged-tree full e2e 1325/1325, 2026-12-21) |
-| [UAT-104](#uat-104-the-inventory-clerk-cannot-create-any-product) | The Inventory clerk cannot create any product | Gap | S4 | Inventory clerk | M-03 | Open |
-| [UAT-105](#uat-105-the-inventory-clerk-cannot-receive-or-inspect-returns) | The Inventory clerk cannot receive or inspect returns | Gap | S4 | Inventory clerk | M-24 | Open |
+| [UAT-104](#uat-104-the-inventory-clerk-cannot-create-any-product) | The Inventory clerk cannot create any product | Gap | S4 | Inventory clerk | M-03 | Fixed in 3783fdb (D3: stays with Owner and Manager, documented in the roles table and permission catalogue; 2026-12-22) |
+| [UAT-105](#uat-105-the-inventory-clerk-cannot-receive-or-inspect-returns) | The Inventory clerk cannot receive or inspect returns | Gap | S4 | Inventory clerk | M-24 | Fixed in 3783fdb (repro tests; merged-tree full e2e 2026-12-22) |
 | [UAT-106](#uat-106-staff-mark-a-delivery-failed-without-a-reason-a-returned-shipment-leaves-the-order-waiting) | Staff mark a delivery failed without a reason; a returned shipment leaves the order waiting | Bug | S4 | Manager | M-20 | Fixed in 70cfd47 (repro tests; merged-tree full e2e 2026-12-22) |
 | [UAT-107](#uat-107-relatedproductsfirst-100-is-refused-without-a-reason) | `relatedProducts(first: 100)` is refused without a reason | API | S4 | Guest, Manager | M-35 | Open |
 | [UAT-108](#uat-108-zone-towns-are-shown-to-staff-lower-cased) | Zone towns are shown to staff lower-cased | Gap | S4 | Manager | M-29 | Open |
 | [UAT-109](#uat-109-the-staff-order-view-shows-refunds-without-method-or-note) | The staff order view shows refunds without method or note | Gap | S4 | Manager, Support | M-24 | Open |
 | [UAT-110](#uat-110-a-product-created-below-its-low-stock-threshold-never-raises-an-alert) | A product created below its low-stock threshold never raises an alert | Bug | S4 | Inventory clerk, Manager | M-15 | Open |
-| [UAT-111](#uat-111-the-inventory-clerk-cannot-read-the-stock-take-variance-report) | The Inventory clerk cannot read the stock-take variance report | Gap | S4 | Inventory clerk | M-15 | Open |
+| [UAT-111](#uat-111-the-inventory-clerk-cannot-read-the-stock-take-variance-report) | The Inventory clerk cannot read the stock-take variance report | Gap | S4 | Inventory clerk | M-15 | Fixed in 3783fdb (D3: stays with Owner and Manager, documented in the roles table and permission catalogue; 2026-12-22) |
 | [UAT-112](#uat-112-an-empty-cart-checkout-quote-shows-the-users-internal-id) | An empty-cart checkout quote shows the user's internal id | Security | S4 | Customer | M-35 | Open |
 | [UAT-113](#uat-113-cart-and-checkout-take-about-1-s-under-concurrent-load) | Cart and checkout take about 1 s under concurrent load | Performance | S4 | Customer | M-33 | Open |
 | [UAT-114](#uat-114-a-guest-without-an-email-cannot-pay-online) | A guest without an email cannot pay online | Bug | S2 | Guest | G-09 | Fixed in e2750b5 (repro tests; merged-tree full e2e 1325/1325, 2026-12-21) |
 | [UAT-115](#uat-115-the-verification-email-has-no-link-only-a-raw-token) | The verification email has no link, only a raw token | Gap | S3 | Customer | C-02 | Fixed in bccb2ed (repro tests; merged-tree full e2e 2026-12-22) |
 | [UAT-116](#uat-116-per-ip-limits-on-guest-checkout-and-account-emails-are-too-tight-for-a-shared-network) | Per-IP limits on guest checkout and account emails are too tight for a shared network | Gap | S3 | Guest, Customer | G-16, C-02, C-04 | Fixed in e3b5acf (repro tests; merged-tree full e2e 2026-12-22) |
-| [UAT-117](#uat-117-a-manager-can-multiply-the-cash-value-of-every-customers-points) | A Manager can multiply the cash value of every customer's points | Security | S3 | Manager, Owner | O-09 | Open |
-| [UAT-118](#uat-118-nobody-can-reset-a-staff-members-two-factor-after-a-lost-phone) | Nobody can reset a staff member's two-factor after a lost phone | Dead end | S3 | Owner, Manager | O-05 | Open |
+| [UAT-117](#uat-117-a-manager-can-multiply-the-cash-value-of-every-customers-points) | A Manager can multiply the cash value of every customer's points | Security | S3 | Manager, Owner | O-09 | Fixed in 3783fdb (repro tests; merged-tree full e2e 2026-12-22) |
+| [UAT-118](#uat-118-nobody-can-reset-a-staff-members-two-factor-after-a-lost-phone) | Nobody can reset a staff member's two-factor after a lost phone | Dead end | S3 | Owner, Manager | O-05 | Fixed in a5d82fd (repro tests; merged-tree full e2e 2026-12-22) |
 | [UAT-119](#uat-119-paystack-keys-are-saved-without-checking-them-and-the-callback-may-be-any-http-url) | Paystack keys are saved without checking them, and the callback may be any http URL | Gap | S3 | Owner | O-07 | Fixed in 38b1e93 (repro tests; merged-tree full e2e 2026-12-22) |
 | [UAT-120](#uat-120-the-audit-trail-has-no-sign-ins-and-is-hard-to-search) | The audit trail has no sign-ins and is hard to search | Gap | S4 | Owner | O-13 | Open |
 | [UAT-121](#uat-121-saves-that-change-nothing-are-recorded-in-the-audit-trail) | Saves that change nothing are recorded in the audit trail | Bug | S4 | Owner | O-13 | Open |
-| [UAT-122](#uat-122-two-staff-roles-can-have-the-same-name) | Two staff roles can have the same name | Bug | S4 | Owner | O-03 | Open |
-| [UAT-123](#uat-123-owner-only-permissions-can-go-in-a-custom-role-without-two-factor) | "Owner only" permissions can go in a custom role without two-factor | Security | S4 | Owner | O-03 | Open |
+| [UAT-122](#uat-122-two-staff-roles-can-have-the-same-name) | Two staff roles can have the same name | Bug | S4 | Owner | O-03 | Fixed in 3783fdb (repro tests; merged-tree full e2e 2026-12-22) |
+| [UAT-123](#uat-123-owner-only-permissions-can-go-in-a-custom-role-without-two-factor) | "Owner only" permissions can go in a custom role without two-factor | Security | S4 | Owner | O-03 | Fixed in 3783fdb (repro tests; merged-tree full e2e 2026-12-22) |
 | [UAT-124](#uat-124-old-failed-jobs-cannot-be-cleared-and-the-owner-is-not-told-about-new-ones) | Old failed jobs cannot be cleared, and the Owner is not told about new ones | Gap | S4 | Owner | O-12 | Open |
 | [UAT-125](#uat-125-the-stores-support-phone-refuses-the-local-ghana-form) | The store's support phone refuses the local Ghana form | API | S4 | Owner | O-02 | Open |
 | [UAT-126](#uat-126-starting-a-real-store-is-not-documented-end-to-end) | Starting a real store is not documented end to end | Docs | S4 | Owner | O-01 | Open |
@@ -934,7 +934,7 @@ Next free ID: **UAT-136**. Add a row to the index and a section below, in the sa
 - **Actual:** no staff feed entry or email; `orders` cannot filter by shipment status, so staff find FAILED_DELIVERY shipments only by opening each IN_FULFILMENT order. The rider can also start again at once without anyone arranging it.
 
 ### UAT-098 Riders keep every past customer's address and phone, and cannot see the cash they hold
-- **Journey:** R-01 · **Persona:** Rider · **Type:** Security · **Severity:** S3 · **Status:** Open (round 2, C12)
+- **Journey:** R-01 · **Persona:** Rider · **Type:** Security · **Severity:** S3 · **Status:** Fixed in a37d9f6 (repro tests; merged-tree full e2e 2026-12-22)
 - **Steps:** rider1 `myDeliveries(status: [DELIVERED], first: 100)`; then look for the cash they collected and not handed in.
 - **Expected:** recipients of open and today's deliveries only; past ones without phone and address (data minimisation, Data Protection Act 2012). A rider can see their own unremitted cash to check it against the cashier.
 - **Actual:** 28 delivered shipments back to 2026-09-18 with recipient phone and street (`90044da1-…`). After delivery `amountToCollect` is null and riders have no read of their collections (`unremittedCashCollections` needs `cod.cash.manage`, `3346cb10-…`).
@@ -968,13 +968,13 @@ Next free ID: **UAT-136**. Add a row to the index and a section below, in the sa
 - **Suggested direction:** fix the local env, or document that placeholder values break uploads (or treat placeholder values as unset outside production).
 
 ### UAT-104 The Inventory clerk cannot create any product
-- **Journey:** M-03 · **Persona:** Inventory clerk · **Type:** Gap · **Severity:** S4 · **Status:** Open (round 2, C12)
+- **Journey:** M-03 · **Persona:** Inventory clerk · **Type:** Gap · **Severity:** S4 · **Status:** Fixed in 3783fdb (D3: stays with Owner and Manager, documented in the roles table and permission catalogue; 2026-12-22)
 - **Steps:** as clerk `createProduct`, with or without a price (even `basePrice` 0).
 - **Expected:** a decision: either the clerk can create a draft without a price, or catalogue entry is Manager only and documented so.
 - **Actual:** `MISSING_PERMISSION` `catalog.price.write` (`557f6246`), because every product needs a priced default variant (a side effect of the UAT-052 fix).
 
 ### UAT-105 The Inventory clerk cannot receive or inspect returns
-- **Journey:** M-24 · **Persona:** Inventory clerk · **Type:** Gap · **Severity:** S4 · **Status:** Open (round 2, C12)
+- **Journey:** M-24 · **Persona:** Inventory clerk · **Type:** Gap · **Severity:** S4 · **Status:** Fixed in 3783fdb (repro tests; merged-tree full e2e 2026-12-22)
 - **Steps:** as clerk `receiveReturn` on an APPROVED return.
 - **Expected:** the person booking goods into the stockroom can book returned units in.
 - **Actual:** `MISSING_PERMISSION` `return.manage`; only Owner, Manager and Support can.
@@ -1004,7 +1004,7 @@ Next free ID: **UAT-136**. Add a row to the index and a section below, in the sa
 - **Actual:** it is in `lowStock` with `alertPending: false`, and no digest entry is ever made (only a crossing records `inventory.low_stock.v1`).
 
 ### UAT-111 The Inventory clerk cannot read the stock-take variance report
-- **Journey:** M-15 · **Persona:** Inventory clerk · **Type:** Gap · **Severity:** S4 · **Status:** Open (round 2, C12)
+- **Journey:** M-15 · **Persona:** Inventory clerk · **Type:** Gap · **Severity:** S4 · **Status:** Fixed in 3783fdb (D3: stays with Owner and Manager, documented in the roles table and permission catalogue; 2026-12-22)
 - **Actual:** `stockTakeVarianceReport` needs `inventory.stocktake.approve`; the clerk who counted cannot see what they submit. Expected quantities are hidden from counters on purpose (P4-B.1), so this may be intended: confirm and document.
 
 ### UAT-112 An empty-cart checkout quote shows the user's internal id
@@ -1038,14 +1038,14 @@ Next free ID: **UAT-136**. Add a row to the index and a section below, in the sa
 - **Evidence:** `788547b8-0335-43df-987d-980a4f76668b`, `13b5da20-31fa-4f6d-ad03-bf3e255ca998`.
 
 ### UAT-117 A Manager can multiply the cash value of every customer's points
-- **Journey:** O-09 · **Persona:** Manager, Owner · **Type:** Security · **Severity:** S3 · **Status:** Open (round 2, C12)
+- **Journey:** O-09 · **Persona:** Manager, Owner · **Type:** Security · **Severity:** S3 · **Status:** Fixed in 3783fdb (repro tests; merged-tree full e2e 2026-12-22)
 - **Steps:** as Manager with step-up, `updateLoyaltySettings` (`b554dd8d-45aa-401b-9076-950325c87823`: allowed; a no-op value was sent).
 - **Expected:** the rates that turn points into money (earn rate, redeem value, maximum share of an order) are an Owner decision, like payment settings and store features, or capped near the current values.
 - **Actual:** `loyalty.manage` (Owner and Manager) allows earn 0-100 points per cedi and redeem 1-10,000 points per cedi with up to 100 % of the goods. Setting redeem to 1 makes every outstanding point worth GHS 1 instead of GHS 0.01 for all customers at once (a demo customer's 22,663 points go from GHS 226.63 to GHS 22,663). Audited and stepped up, but nothing stops it. `adjustLoyaltyPoints` has the same holders.
 - **Evidence:** bounds in `src/loyalty/loyalty.entities.ts`; `staffRoles`.
 
 ### UAT-118 Nobody can reset a staff member's two-factor after a lost phone
-- **Journey:** O-05 · **Persona:** Owner, Manager · **Type:** Dead end · **Severity:** S3 · **Status:** Open (round 2, C12)
+- **Journey:** O-05 · **Persona:** Owner, Manager · **Type:** Dead end · **Severity:** S3 · **Status:** Fixed in a5d82fd (repro tests; merged-tree full e2e 2026-12-22)
 - **Steps:** look for an operation to reset another user's authenticator or issue new recovery codes.
 - **Expected:** the Owner (step-up, audited) resets a staff member's two-factor so they enrol again at next sign-in; a user regenerates their own recovery codes.
 - **Actual:** only `startMfaEnrollment`, `confirmMfaEnrollment`, `completeMfaSignIn` and `stepUp` exist. A Manager who loses phone and recovery codes can never use a staff operation again; the Owner's only way out is a new account. An Owner in the same position needs the database.
@@ -1069,13 +1069,13 @@ Next free ID: **UAT-136**. Add a row to the index and a section below, in the sa
 - **Actual:** 12 of 1,690 entries are `{"changes":{}}` (Variant, Promotion, ShippingZone, Store UPDATE).
 
 ### UAT-122 Two staff roles can have the same name
-- **Journey:** O-03 · **Persona:** Owner · **Type:** Bug · **Severity:** S4 · **Status:** Open (round 2, C12)
+- **Journey:** O-03 · **Persona:** Owner · **Type:** Bug · **Severity:** S4 · **Status:** Fixed in 3783fdb (repro tests; merged-tree full e2e 2026-12-22)
 - **Steps:** `createStaffRole` with a new key and the name of an existing role.
 - **Expected:** `ALREADY_EXISTS`, as for locations and suppliers (names compared ignoring case).
 - **Actual:** accepted (`0186fa72-c956-43dd-92e9-e9fe4fd09f4d`); two roles of the same name in the role picker.
 
 ### UAT-123 "Owner only" permissions can go in a custom role without two-factor
-- **Journey:** O-03 · **Persona:** Owner · **Type:** Security · **Severity:** S4 · **Status:** Open (round 2, C12)
+- **Journey:** O-03 · **Persona:** Owner · **Type:** Security · **Severity:** S4 · **Status:** Fixed in 3783fdb (repro tests; merged-tree full e2e 2026-12-22)
 - **Steps:** Owner creates a role with `audit.view` and `mfaRequired: false`, assigns it to a new account that never enrolled two-factor.
 - **Expected:** the catalogue's "(Owner only)" permissions (`audit.view`, `store.features.manage`, `payment.settings.manage`, `store.settings.manage`, `staff.manage`, `jobs.manage`, `customer.data.export`) either cannot be granted, or a role holding one must require two-factor.
 - **Actual:** accepted; the account read the whole audit log with a password only (`42005c71-623b-4645-bd9f-06ce4253ffa1`). Step-up operations still need enrolment, but `auditLog`, `updateStoreSettings`, `failedJobs` and `devOutbox` do not. The descriptions say "Owner only", the docs say "can be put in a custom role".
