@@ -9,5 +9,6 @@ import { CashService } from './cash.service';
 @Module({
   imports: [CommonsModule, OutboxModule, StoreModule],
   providers: [CashRepository, CashService, CashResolver],
+  exports: [CashService],
 })
 export class CashModule {}

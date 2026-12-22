@@ -339,5 +339,79 @@ describe('Riders (P5-C.1, e2e)', () => {
 
     const counter = await codOrder(FulfillmentType.PICKUP);
     expect((await recordCod(counter, cashier.id)).errors).toBeUndefined();
+
+    // P11-O.3 (UAT-098): a rider reads the cash they hold, and only their own.
+    const cashQuery = `{ myCashCollections { collections { orderId riderId amount { amount } remittanceId }
+      refundPayouts { id } collectedTotal { amount } paidOutTotal { amount } expectedAmount { amount } } }`;
+    const held = await gql(cashQuery, riderA.token);
+    expect(held.errors).toBeUndefined();
+    expect(held.data!.myCashCollections).toEqual({
+      collections: [{ orderId: delivery, riderId: riderA.id, amount: { amount: '30.00' }, remittanceId: null }],
+      refundPayouts: [],
+      collectedTotal: { amount: '30.00' },
+      paidOutTotal: { amount: '0.00' },
+      expectedAmount: { amount: '30.00' },
+    });
+    expect((await gql(cashQuery, riderB.token)).data!.myCashCollections.collections).toEqual([]);
+    expect(codeOf(await gql(cashQuery, cashier.token))).toBe('FORBIDDEN');
+    expect(codeOf(await gql(cashQuery, userToken))).toBe('FORBIDDEN');
+  });
+
+  it('shows the recipient in full only while a delivery is open or closed today; older ones first name and area (P11-O.3)', async () => {
+    const yesterday = new Date(Date.now() - 24 * 60 * 60 * 1000);
+    const closeAs = async (shipmentId: string, at: Date) => {
+      await prisma.shipment.update({ where: { id: shipmentId }, data: { status: 'DELIVERED', deliveredAt: at } });
+      await prisma.shipmentStatusEvent.create({
+        data: { shipmentId, from: 'OUT_FOR_DELIVERY', to: 'DELIVERED', createdAt: at },
+      });
+    };
+    const old = await shipmentFor();
+    const recent = await shipmentFor();
+    const open = await shipmentFor();
+    for (const { shipmentId } of [old, recent, open]) await assign(shipmentId, riderB.id);
+    await closeAs(old.shipmentId, yesterday);
+    await closeAs(recent.shipmentId, new Date());
+
+    const list = await gql(
+      `{ myDeliveries(status: [DELIVERED, PENDING]) { ${DELIVERY_FIELDS} recipientDetailsHidden } }`,
+      riderB.token,
+    );
+    expect(list.errors).toBeUndefined();
+    const byId = (id: string) =>
+      list.data!.myDeliveries.find((d: { shipmentId: string }) => d.shipmentId === id) as Record<string, unknown>;
+    expect(byId(old.shipmentId)).toMatchObject({
+      recipientName: 'Ama',
+      recipientPhone: null,
+      recipientDetailsHidden: true,
+      address: {
+        street: null,
+        area: 'Osu',
+        city: 'Accra',
+        region: 'GREATER_ACCRA',
+        landmark: null,
+        ghanaPostGps: null,
+        latitude: null,
+        longitude: null,
+      },
+      items: [{ productName: 'Seed product', sku: 'SEED-1', quantity: 2 }],
+    });
+    for (const { shipmentId } of [recent, open]) {
+      expect(byId(shipmentId)).toMatchObject({
+        recipientName: 'Ama Mensah',
+        recipientPhone: '+233201112222',
+        recipientDetailsHidden: false,
+        address: { street: '12 Oxford St', ghanaPostGps: 'GA-123-4567' },
+      });
+    }
+
+    const single = await gql(
+      `{ myDelivery(shipmentId: "${old.shipmentId}") { recipientPhone recipientDetailsHidden address { street } } }`,
+      riderB.token,
+    );
+    expect(single.data!.myDelivery).toEqual({
+      recipientPhone: null,
+      recipientDetailsHidden: true,
+      address: { street: null },
+    });
   });
 });

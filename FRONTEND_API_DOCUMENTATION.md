@@ -2242,18 +2242,25 @@ A **rider** is an active staff member whose role lists `delivery.ride`: the syst
 ##### `myDeliveries` / `myDelivery` (permission `delivery.ride`)
 - `myDeliveries(status: [ShipmentStatus!], date: String, first: Int = 50)` → `[RiderDelivery!]!`: the shipments assigned to the signed-in rider, oldest assignment first; `status` omitted = the open ones (not delivered, returned or cancelled); `date` (`YYYY-MM-DD`, UTC) = assigned, dispatched or delivered that day; `first` 1-100.
 - `myDelivery(shipmentId: ID!)` → `RiderDelivery!`; `NOT_FOUND` when the shipment is not assigned to the caller (the same answer as for an unknown id).
+- **Data minimisation (P11-O.3):** a delivery that is open, or was delivered, returned or cancelled today (UTC day, = Ghana time), shows the recipient in full. One closed before today shows only the recipient's first name and the address's `area`, `city` and `region`: `recipientPhone`, `street`, `landmark`, `ghanaPostGps`, `latitude` and `longitude` are null and `recipientDetailsHidden` is true. Same for every `RiderDelivery` answer (`myDeliveries`, `myDelivery`, the rider mutations).
 
 ```typescript
 RiderDelivery {
   shipmentId: ID; status: ShipmentStatus; orderNumber: Int;
-  recipientName?: string;
-  recipientPhone: string;           // the delivery address phone, else the order contact phone
+  recipientName?: string;           // first name only when recipientDetailsHidden
+  recipientPhone?: string;          // the delivery address phone, else the order contact phone; null when recipientDetailsHidden
+  recipientDetailsHidden: boolean;  // closed before today: personal details left out
   address?: { street, area, city, region, landmark, ghanaPostGps, latitude, longitude };
   items: [{ productName: string; sku?: string; quantity: Int }];
   amountToCollect?: Money;          // cash on delivery not yet paid: the order total; else null
   assignedAt: DateTime; dispatchedAt?: DateTime; deliveredAt?: DateTime;
 }
 ```
+
+##### `myCashCollections` (permission `delivery.ride`, P11-O.3)
+- `myCashCollections` → `UnremittedCash!`: the cash the signed-in rider holds for the store, the same answer as staff get from `unremittedCash(riderId)` for them: `{ collections, refundPayouts, collectedTotal, paidOutTotal, expectedAmount }` (collections not handed in yet and cash refunds they paid out not yet netted, oldest first; `expectedAmount` = what handing all of it in should bring). Lets a rider check the figure before handing cash to the cashier.
+
+**Breaking change (P11-O.3, UAT-098)** `[breaking-api]`: `RiderDelivery.recipientPhone` is nullable (null on deliveries closed before today, with the other personal details); new `RiderDelivery.recipientDetailsHidden` and query `myCashCollections`.
 
 ##### `startMyDelivery` / `failMyDelivery` (permission `delivery.ride`)
 - `startMyDelivery(shipmentId: ID!)` → `RiderDelivery!`: `PACKED` (or `FAILED_DELIVERY`, to try again) → `OUT_FOR_DELIVERY`, exactly as staff dispatch does (stock, serials, events, the customer's SMS).
@@ -4407,7 +4414,7 @@ A Pharmacist role comes with its vertical. The Owner can create **custom roles**
 | `order.manage` | `adminCancelOrder`, `deleteOrder`, `clearOrderReviewFlags` (P3-E.1) |
 | `order.fulfil` | `createShipment`, `cancelShipment`, `updateShipmentStatus`, `updateShipping`, `assignShipmentItemSerials`, `unassignShipmentItemSerials`, `riders`, `assignShipmentRider`, `unassignShipmentRider`, `completeDelivery`, `POST /delivery/shipments/:shipmentId/photo` (P1-O.2, P5-B.1, P5-C.1/C.2; held by Owner, Manager, Inventory clerk and Cashier) |
 | `order.counter_sale` | `counterSaleQuote`, `recordCounterSale` (P10-W.1), `returnCounterSale`, `voidCounterSale` (P11-O.1) (held by Owner, Manager and Cashier) |
-| `delivery.ride` | `myDeliveries`, `myDelivery`, `startMyDelivery`, `failMyDelivery`, `completeMyDelivery`, `POST /delivery/my-shipments/:shipmentId/photo` (P5-C.1/C.2; held by the Rider role; the Owner holds it but is never assigned deliveries) |
+| `delivery.ride` | `myDeliveries`, `myDelivery`, `myCashCollections`, `startMyDelivery`, `failMyDelivery`, `completeMyDelivery`, `POST /delivery/my-shipments/:shipmentId/photo` (P5-C.1/C.2; held by the Rider role; the Owner holds it but is never assigned deliveries) |
 | `delivery.override` | `completeDelivery` with `overrideReason` (P5-C.2; held by Owner and Manager). `completeDelivery` itself and `POST /delivery/shipments/:shipmentId/photo` need `order.fulfil` |
 | `order.refund` | `refundReturn`, `processPendingRefund`, `refundOrder`, `settleRefund` (P10-P.2) |
 | `return.manage` | `returns`, `returnRequest`, `approveReturn`, `rejectReturn`, `receiveReturn`, `inspectReturn` (with `inventory.adjust`), `exchangeReturn`, `acceptReturnOutsidePolicy` (with `return.override`) (P6-R.1; held by Owner, Manager and Support) |

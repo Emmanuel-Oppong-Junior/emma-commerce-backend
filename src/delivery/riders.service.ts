@@ -81,14 +81,15 @@ export class RidersService {
     const day = query.date ? dayRange(query.date) : null;
     const statuses = query.status?.length ? query.status : OPEN_DELIVERY_STATUSES;
     const rows = await this.repository.findDeliveries(riderId, statuses, day, query.first);
-    return rows.map(toRiderDelivery);
+    const now = new Date();
+    return rows.map((row) => toRiderDelivery(row, now));
   }
 
   /** NOT_FOUND unless the shipment is assigned to the rider, so riders learn nothing about other shipments. */
   async myDelivery(riderId: string, shipmentId: string): Promise<RiderDelivery> {
     const row = await this.repository.findDelivery(riderId, shipmentId);
     if (!row) throw new NotFoundException(`Shipment "${shipmentId}" not found`);
-    return toRiderDelivery(row);
+    return toRiderDelivery(row, new Date());
   }
 
   async startDelivery(riderId: string, shipmentId: string): Promise<RiderDelivery> {

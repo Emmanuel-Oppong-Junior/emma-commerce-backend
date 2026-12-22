@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { CommonsModule } from '../commons/commons.module';
 import { OrderModule } from '../order/order.module';
+import { CashModule } from '../payment/cash/cash.module';
 import { PaymentModule } from '../payment/payment.module';
 import { DeliveryCodeModule } from './code/delivery-code.module';
 import { DeliveryPhotoController } from './proof/delivery-photo.controller';
@@ -17,7 +18,7 @@ import { RidersService } from './riders.service';
 
 /** Riders and their deliveries (P5-C.1), proof of delivery (P5-C.2). */
 @Module({
-  imports: [CommonsModule, OrderModule, PaymentModule, DeliveryCodeModule],
+  imports: [CommonsModule, OrderModule, PaymentModule, CashModule, DeliveryCodeModule],
   controllers: [DeliveryPhotoController],
   providers: [
     RidersRepository,

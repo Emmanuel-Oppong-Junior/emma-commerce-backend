@@ -6854,12 +6854,17 @@ type Query {
   ): MarginReport!
 
   """
+  The cash the signed-in rider holds for the store: their collections not handed in yet, the cash refunds they paid out and not yet netted, and what handing all of it in should bring (P11-O.3)
+  """
+  myCashCollections: UnremittedCash!
+
+  """
   Everything the store holds about you, as one JSON document (Data Protection Act 2012, right of access): profile, addresses, orders with lines and payments/refunds, returns, reviews, questions, loyalty ledger, referrals, notification preferences and consent history, cart, saved items, wishlist, recently viewed. At most 5 per hour.
   """
   myDataExport: JSONObject!
 
   """
-  Shipments assigned to the signed-in rider: open ones by default, oldest assignment first
+  Shipments assigned to the signed-in rider: open ones by default, oldest assignment first. Deliveries closed before today (UTC) show only the first name and locality (recipientDetailsHidden)
   """
   myDeliveries(
     """
@@ -8558,12 +8563,19 @@ type RiderDelivery {
   dispatchedAt: DateTime
   items: [RiderDeliveryItem!]!
   orderNumber: Int!
+
+  """
+  True for a delivery delivered, returned or cancelled before today (UTC): only the first name and the area, city and region are shown, no phone, street, landmark, GhanaPostGPS or coordinates (data minimisation)
+  """
+  recipientDetailsHidden: Boolean!
+
+  """First name only when recipientDetailsHidden"""
   recipientName: String
 
   """
-  The phone to call: the delivery address phone, else the order contact phone
+  The phone to call: the delivery address phone, else the order contact phone; null when recipientDetailsHidden
   """
-  recipientPhone: String!
+  recipientPhone: String
   shipmentId: ID!
   status: ShipmentStatus!
 }

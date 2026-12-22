@@ -5,6 +5,8 @@ import { ActiveUser } from '../iam/authentication/decorators/active-user.decorat
 import { RequirePermission } from '../iam/authorization/policy.decorators';
 import { staffWith } from '../iam/authorization/staff-permission.field-middleware';
 import { Shipment } from '../order/entities/shipment.entity';
+import { UnremittedCash } from '../payment/cash/cash.entities';
+import { CashService } from '../payment/cash/cash.service';
 import {
   AssignShipmentRiderInput,
   FailMyDeliveryInput,
@@ -74,11 +76,26 @@ export class RidersResolver {
 /** The signed-in rider's own deliveries: small payloads for a phone, nothing beyond what the delivery needs. */
 @Resolver(() => RiderDelivery)
 export class MyDeliveriesResolver {
-  constructor(private readonly ridersService: RidersService) {}
+  constructor(
+    private readonly ridersService: RidersService,
+    private readonly cashService: CashService,
+  ) {}
+
+  @RequirePermission('delivery.ride')
+  @Query(() => UnremittedCash, {
+    description:
+      'The cash the signed-in rider holds for the store: their collections not handed in yet, the cash refunds they ' +
+      'paid out and not yet netted, and what handing all of it in should bring (P11-O.3)',
+  })
+  myCashCollections(@ActiveUser('id') riderId: string) {
+    return this.cashService.findUnremittedCash(riderId);
+  }
 
   @RequirePermission('delivery.ride')
   @Query(() => [RiderDelivery], {
-    description: 'Shipments assigned to the signed-in rider: open ones by default, oldest assignment first',
+    description:
+      'Shipments assigned to the signed-in rider: open ones by default, oldest assignment first. Deliveries closed ' +
+      'before today (UTC) show only the first name and locality (recipientDetailsHidden)',
   })
   myDeliveries(@ActiveUser('id') riderId: string, @Args() args: MyDeliveriesArgs) {
     return this.ridersService.myDeliveries(riderId, args);

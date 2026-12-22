@@ -70,11 +70,22 @@ export class RiderDelivery {
   @Field(() => Int)
   orderNumber: number;
 
-  @Field(() => String, { nullable: true })
+  @Field(() => String, { nullable: true, description: 'First name only when recipientDetailsHidden' })
   recipientName: string | null;
 
-  @Field(() => String, { description: 'The phone to call: the delivery address phone, else the order contact phone' })
-  recipientPhone: string;
+  @Field(() => String, {
+    nullable: true,
+    description:
+      'The phone to call: the delivery address phone, else the order contact phone; null when recipientDetailsHidden',
+  })
+  recipientPhone: string | null;
+
+  @Field({
+    description:
+      'True for a delivery delivered, returned or cancelled before today (UTC): only the first name and the area, ' +
+      'city and region are shown, no phone, street, landmark, GhanaPostGPS or coordinates (data minimisation)',
+  })
+  recipientDetailsHidden: boolean;
 
   @Field(() => RiderDeliveryAddress, { nullable: true })
   address: RiderDeliveryAddress | null;

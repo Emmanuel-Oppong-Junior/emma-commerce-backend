@@ -312,6 +312,7 @@ Query inventoryValuation                 permission: report.view + inventory.cos
 Query lowStock                           permission: inventory.view
 Query loyaltySettings                    public
 Query marginReport                       permission: report.view + inventory.cost.view
+Query myCashCollections                  permission: delivery.ride
 Query myDataExport                       authenticated
 Query myDeliveries                       permission: delivery.ride
 Query myDelivery                         permission: delivery.ride
