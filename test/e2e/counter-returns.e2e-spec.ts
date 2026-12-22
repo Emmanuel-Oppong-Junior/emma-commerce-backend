@@ -159,7 +159,7 @@ describe('Counter sale returns, voids, serials and credit notes (P11-O.1, e2e)',
     expect(refund.amount.toFixed(2)).toBe('230.00');
     expect(refund.cashPayout?.paidOutById).toBe(cashier.id);
     const audit = await prisma.auditLog.findFirstOrThrow({
-      where: { entity: 'ReturnRequest', entityId: body.data!.returnCounterSale.id },
+      where: { entity: 'ReturnRequest', entityId: body.data!.returnCounterSale.id, action: 'CREATE' },
     });
     expect(audit).toMatchObject({
       action: 'CREATE',
@@ -215,7 +215,7 @@ describe('Counter sale returns, voids, serials and credit notes (P11-O.1, e2e)',
     });
     expect(await onHand('cr_phone')).toBe(before + 2);
     const audit = await prisma.auditLog.findFirstOrThrow({
-      where: { entity: 'ReturnRequest', entityId: voided.data!.voidCounterSale.id },
+      where: { entity: 'ReturnRequest', entityId: voided.data!.voidCounterSale.id, action: 'CREATE' },
     });
     expect(audit).toMatchObject({
       action: 'CREATE',
