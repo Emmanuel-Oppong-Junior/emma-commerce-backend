@@ -1,8 +1,26 @@
-import { Field, ID, Int, ObjectType } from '@nestjs/graphql';
+import { Field, ID, Int, ObjectType, registerEnumType } from '@nestjs/graphql';
 import { ShipmentStatus } from '../../generated/prisma/client';
 import { ShipmentStatusEnum } from '../enums/order.enum';
 import { ShipmentStatusEvent } from './order-status-event.entity';
 import { staffWith } from '../../iam/authorization/staff-permission.field-middleware';
+import { ShipmentNextAction } from '../shipment-next-steps';
+
+registerEnumType(ShipmentNextAction, {
+  name: 'ShipmentNextAction',
+  description: 'What staff can do with a shipment waiting for them (P11-O.2)',
+});
+
+@ObjectType({ description: 'A step staff can take next on a shipment after a failed delivery or a return (P11-O.2)' })
+export class ShipmentNextStep {
+  @Field(() => ShipmentNextAction)
+  action: ShipmentNextAction;
+
+  @Field({ description: 'The operation that takes it, e.g. createShipment' })
+  operation: string;
+
+  @Field()
+  description: string;
+}
 
 @ObjectType({ description: 'Units of one order line in a shipment' })
 export class ShipmentItem {

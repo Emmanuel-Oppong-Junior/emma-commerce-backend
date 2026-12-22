@@ -6983,6 +6983,11 @@ type Query {
 
     """Placed before"""
     placedTo: DateTime
+
+    """
+    Orders with at least one shipment in this status, e.g. FAILED_DELIVERY: the customers to call back
+    """
+    shipmentStatus: ShipmentStatus
     status: OrderStatus
   ): [Order!]!
 
@@ -8909,6 +8914,11 @@ type Shipment {
 
   """The order lines and units in this shipment"""
   items: [ShipmentItem!]!
+
+  """
+  Staff (order.view): what to do next with a shipment after a failed delivery (send again or mark returned) or once returned (ship again, refund the units, cancel the order); empty for other shipments (P11-O.2)
+  """
+  nextSteps: [ShipmentNextStep!]
   orderId: ID!
 
   """
@@ -8943,6 +8953,26 @@ input ShipmentItemSerialsInput {
 
   """The shipment line (ShipmentItem) the units were picked for"""
   shipmentItemId: ID!
+}
+
+"""What staff can do with a shipment waiting for them (P11-O.2)"""
+enum ShipmentNextAction {
+  CANCEL_ORDER
+  MARK_RETURNED
+  REFUND_UNITS
+  SEND_AGAIN
+  SHIP_AGAIN
+}
+
+"""
+A step staff can take next on a shipment after a failed delivery or a return (P11-O.2)
+"""
+type ShipmentNextStep {
+  action: ShipmentNextAction!
+  description: String!
+
+  """The operation that takes it, e.g. createShipment"""
+  operation: String!
 }
 
 enum ShipmentStatus {
@@ -10512,7 +10542,9 @@ input UpdateReviewInput {
 }
 
 input UpdateShipmentStatusInput {
-  """Shown in the history and audit log, e.g. why a delivery failed"""
+  """
+  Shown in the history and audit log; required for FAILED_DELIVERY (BAD_REQUEST FAILED_DELIVERY_REASON_REQUIRED)
+  """
   reason: String
 
   """The shipment that moves"""

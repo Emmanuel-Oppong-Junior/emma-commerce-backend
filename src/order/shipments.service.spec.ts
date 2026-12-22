@@ -169,6 +169,22 @@ describe('ShipmentsService', () => {
       });
     });
 
+    it.each([undefined, '   '])(
+      'refuses a failed delivery without a reason (%p), as riders must give one (UAT-106)',
+      async (reason) => {
+        ordersRepository.lockForFulfilment.mockResolvedValue({ ...confirmed, status: OrderStatus.IN_FULFILMENT });
+        shipmentsRepository.findShipment.mockResolvedValue(shipment('OUT_FOR_DELIVERY'));
+
+        const refused = service.updateShipmentStatus('ship1', 'FAILED_DELIVERY' as never, 'admin1', reason);
+
+        await expect(refused).rejects.toThrow(BadRequestException);
+        await expect(refused).rejects.toMatchObject({
+          response: { extensions: { reason: 'FAILED_DELIVERY_REASON_REQUIRED' } },
+        });
+        expect(ordersRepository.transitionShipment).not.toHaveBeenCalled();
+      },
+    );
+
     it('checks no completion while the shipment is still open', async () => {
       await service.updateShipmentStatus('ship1', 'PICKING' as never, 'admin1');
 

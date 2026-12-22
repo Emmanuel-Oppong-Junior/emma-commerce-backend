@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { NotificationChannel, Prisma } from '../generated/prisma/client';
+import { NotificationChannel, Prisma, ShipmentStatus } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { LoggerService } from '../commons/logger.service';
 import { OWNER_ROLE_KEY, Permission } from '../iam/authorization/permissions';
@@ -10,11 +10,13 @@ import { TemplateData, TemplateKey } from './templates/templates';
 
 /** Who is alerted about disputes and cash shortfalls (P10-K.3): Owner and Manager by default. */
 export const PAYMENT_ALERTS_PERMISSION: Permission = 'payment.alerts';
+/** Who is told about failed deliveries (P11-O.2): whoever fulfils orders. */
+export const DELIVERY_ALERTS_PERMISSION: Permission = 'order.fulfil';
 const CONTEXT = 'StaffAlerts';
 
 /**
- * Payment alerts for staff (P10-K.3): a dispute opened, a rider's cash remittance short. Each active staff member
- * holding payment.alerts gets an email and a feed entry, keyed on the event job and the recipient, so a job that runs
+ * Alerts for staff: a dispute opened and a rider's cash remittance short (P10-K.3) to those holding payment.alerts, a
+ * failed delivery (P11-O.2) to those holding order.fulfil. Each active recipient gets an email and a feed entry, keyed on the event job and the recipient, so a job that runs
  * again sends nothing more. Logs carry ids only.
  */
 @Injectable()
@@ -87,15 +89,51 @@ export class StaffAlerts {
     );
   }
 
+  /** A failed delivery attempt, with the reason and rider of its latest FAILED_DELIVERY step. */
+  async deliveryFailed(
+    { orderId, shipmentId }: DomainEventJobData<'shipment.status_changed.v1'>['payload'],
+    jobId: string,
+  ): Promise<void> {
+    const shipment = await this.prisma.shipment.findUnique({
+      where: { id: shipmentId },
+      select: {
+        order: { select: { orderNumber: true } },
+        rider: { select: { name: true } },
+        events: {
+          where: { to: ShipmentStatus.FAILED_DELIVERY },
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+          take: 1,
+          select: { reason: true },
+        },
+      },
+    });
+    if (!shipment) {
+      this.logger.warn(`No failed-delivery alert: shipment not found | orderId: ${orderId}`, CONTEXT);
+      return;
+    }
+    await this.alert(
+      jobId,
+      'staff.delivery_failed',
+      { type: 'Order', id: orderId },
+      {
+        orderNumber: shipment.order.orderNumber,
+        reason: shipment.events[0]?.reason ?? null,
+        riderName: shipment.rider?.name ?? null,
+      },
+      DELIVERY_ALERTS_PERMISSION,
+    );
+  }
+
   private async alert<K extends TemplateKey>(
     jobId: string,
     template: K,
     ref: NotificationRef,
     data: TemplateData[K],
+    permission: Permission = PAYMENT_ALERTS_PERMISSION,
   ): Promise<void> {
-    const recipients = await this.recipients();
+    const recipients = await this.recipients(permission);
     if (recipients.length === 0) {
-      this.logger.warn(`No staff alert sent: nobody holds ${PAYMENT_ALERTS_PERMISSION} | jobId: ${jobId}`, CONTEXT);
+      this.logger.warn(`No staff alert sent: nobody holds ${permission} | jobId: ${jobId}`, CONTEXT);
       return;
     }
     for (const recipient of recipients) {
@@ -121,10 +159,10 @@ export class StaffAlerts {
     }
   }
 
-  /** Active users whose staff role holds payment.alerts (the Owner holds every permission). */
-  private recipients(): Promise<{ id: string; email: string }[]> {
+  /** Active users whose staff role holds `permission` (the Owner holds every permission). */
+  private recipients(permission: Permission): Promise<{ id: string; email: string }[]> {
     const holdsAlerts: Prisma.StaffRoleWhereInput = {
-      OR: [{ key: OWNER_ROLE_KEY }, { permissions: { has: PAYMENT_ALERTS_PERMISSION } }],
+      OR: [{ key: OWNER_ROLE_KEY }, { permissions: { has: permission } }],
     };
     return this.prisma.user.findMany({
       where: { isActive: true, storeMemberships: { some: { role: holdsAlerts } } },

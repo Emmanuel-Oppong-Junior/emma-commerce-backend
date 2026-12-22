@@ -172,7 +172,7 @@ describe('Stock ledger: reservations and movements (P1-N.2, e2e)', () => {
     const move = async (status: string) =>
       gqlRequest(
         app,
-        `mutation { updateShipmentStatus(input: { shipmentId: "${await shipmentOf(prisma, order.id)}", status: ${status} }) { status } }`,
+        `mutation { updateShipmentStatus(input: { shipmentId: "${await shipmentOf(prisma, order.id)}", status: ${status}${status === 'FAILED_DELIVERY' ? ', reason: "Nobody home"' : ''} }) { status } }`,
         undefined,
         adminToken,
       ).expect(200);

@@ -1941,6 +1941,7 @@ PAYMENT_REVIEW  — Money arrived after the order was cancelled or expired; it i
   - `name: String` (3-100 characters): part of the order's `contactName` or the customer's account name, ignoring case
   - `placedFrom: DateTime` (inclusive), `placedTo: DateTime` (exclusive)
   - `fulfillmentType: FulfillmentType`, `paymentMethod: OrderPaymentMethod`
+  - `shipmentStatus: ShipmentStatus` (P11-O.2): orders with at least one shipment in that status, e.g. `FAILED_DELIVERY` for the customers to call back
 - **Description**: Staff order search, newest first (ties by id), one page at a time. A page shorter than `first` is the last one. Errors: `first` outside 1-100 is `BAD_USER_INPUT`; `placedFrom` not before `placedTo`, a `name` under 3 characters or a blank `phone`/`email` is `BAD_REQUEST`.
 - **Response**: `[Order!]!`
 
@@ -2174,7 +2175,9 @@ Every change runs with the order row locked (two concurrent creates cannot over-
 - **Type**: Mutation
 - **Args**: `input: UpdateShipmentStatusInput!` — `{ shipmentId: ID!, status: ShipmentStatus!, reason?: String (max 500) }`
 - **Response**: `Order!`
-- **Description**: Moves one shipment to its next fulfilment step. Only shipments of `CONFIRMED` or `IN_FULFILMENT` orders (an unpaid online order cannot be fulfilled) → otherwise `CONFLICT`. Unknown shipment → `NOT_FOUND`. `CANCELLED` here → `BAD_REQUEST` (use `cancelShipment`).
+- **Description**: Moves one shipment to its next fulfilment step. Only shipments of `CONFIRMED` or `IN_FULFILMENT` orders (an unpaid online order cannot be fulfilled) → otherwise `CONFLICT`. Unknown shipment → `NOT_FOUND`. `CANCELLED` here → `BAD_REQUEST` (use `cancelShipment`). `FAILED_DELIVERY` needs a `reason` (P11-O.2, as riders give one): without one (or blank) → `BAD_REQUEST` `FAILED_DELIVERY_REASON_REQUIRED`.
+
+**Failed deliveries and returned shipments (P11-O.2):** every failed attempt (rider or staff) also emails and adds a feed entry (template `staff.delivery_failed`: order number, rider, reason) to every active staff member holding `order.fulfil`, so someone calls the customer back; find them with `orders(shipmentStatus: FAILED_DELIVERY)`. `Shipment.nextSteps: [ShipmentNextStep!]` (staff with `order.view`; nullable, `FORBIDDEN` for others: do not select it as a customer) lists what to do next, each `{ action: ShipmentNextAction, operation: String, description: String }`: after `FAILED_DELIVERY` `SEND_AGAIN` (`updateShipmentStatus(OUT_FOR_DELIVERY)` / `(READY_FOR_PICKUP)`) and `MARK_RETURNED`; once `RETURNED` `SHIP_AGAIN` (`createShipment`), `REFUND_UNITS` (`refundOrder`, paid orders only) and `CANCEL_ORDER` (`adminCancelOrder`, while no other shipment left the shop); empty for any other shipment or a closed order.
 
 **Shipment steps** (`src/order/shipment-status.ts`): `PENDING → PICKING → PACKED → READY_FOR_PICKUP | OUT_FOR_DELIVERY → DELIVERED | FAILED_DELIVERY`; `FAILED_DELIVERY → OUT_FOR_DELIVERY | READY_FOR_PICKUP` (retry) `| RETURNED`; `PENDING | PICKING | PACKED → CANCELLED` (`cancelShipment`). Steps before dispatch may be skipped forward (e.g. `PENDING → PACKED`). A `PICKUP` order is dispatched to `READY_FOR_PICKUP`, a `DELIVERY` order to `OUT_FOR_DELIVERY`; any other step → `CONFLICT`.
 

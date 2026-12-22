@@ -428,12 +428,17 @@ export class NotificationSender {
     await this.smsGuestOrder(order, jobId, 'order.cancelled', cancelled);
   }
 
-  /** A failed delivery attempt (UAT-047): SMS, email and feed. Pickups never "fail delivery" to the customer. */
+  /**
+   * A failed delivery attempt (UAT-047): SMS, email and feed to the customer; staff holding order.fulfil are alerted
+   * to call them back (P11-O.2). Pickups never "fail delivery" to the customer.
+   */
   private async sendDeliveryFailed(
-    { orderId, shipmentId, status }: DomainEventJobData<'shipment.status_changed.v1'>['payload'],
+    payload: DomainEventJobData<'shipment.status_changed.v1'>['payload'],
     jobId: string,
     jobName: string,
   ): Promise<void> {
+    const { orderId, shipmentId, status } = payload;
+    await this.staffAlerts.deliveryFailed(payload, jobId);
     const order = await this.findOrder(orderId, jobName);
     if (!order) return;
     if (order.fulfillmentType !== FulfillmentType.DELIVERY) {

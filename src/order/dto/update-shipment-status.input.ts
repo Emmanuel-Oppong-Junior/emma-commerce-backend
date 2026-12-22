@@ -12,7 +12,11 @@ export class UpdateShipmentStatusInput {
   @IsEnum(ShipmentStatusEnum)
   status: ShipmentStatusEnum;
 
-  @Field({ nullable: true, description: 'Shown in the history and audit log, e.g. why a delivery failed' })
+  @Field({
+    nullable: true,
+    description:
+      'Shown in the history and audit log; required for FAILED_DELIVERY (BAD_REQUEST FAILED_DELIVERY_REASON_REQUIRED)',
+  })
   @IsOptional()
   @IsString()
   @MaxLength(500)

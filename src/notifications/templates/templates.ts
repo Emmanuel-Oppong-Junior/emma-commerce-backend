@@ -131,6 +131,8 @@ export interface TemplateData {
     evidenceDueOn: string | null;
   };
   'staff.remittance_short': { riderName: string; shortBy: string; currency: string; receivedOn: string };
+  /** P11-O.2: a delivery attempt failed; staff call the customer to arrange another. */
+  'staff.delivery_failed': { orderNumber: number; reason: string | null; riderName: string | null };
   /** Marketing (P6-G.2): only with the customer's consent for the channel. */
   'cart.abandoned': {
     items: { productName: string; variantLabel: string; quantity: number }[];
@@ -822,6 +824,27 @@ const NOTIFICATION_TEMPLATES: { [K in TemplateKey]: TemplateDefinition<TemplateD
         inApp: ({ riderName, shortBy, currency }) => ({
           title: 'Cash remittance short',
           body: clip(`${riderName} handed in ${formatMoney(shortBy, currency)} less than collected.`, 300),
+        }),
+      },
+    },
+  },
+  'staff.delivery_failed': {
+    version: 1,
+    category: NotificationCategory.TRANSACTIONAL,
+    locales: {
+      en: {
+        email: ({ orderNumber, reason, riderName }) =>
+          plainEmail(`Delivery failed: order ${order(orderNumber)}`, 'Delivery failed', [
+            `The delivery of order ${order(orderNumber)}${riderName ? ` by ${clip(riderName, 40)}` : ''} failed${reason ? `: ${clip(reason, 300)}` : '.'}`,
+            'The customer was told the shop will contact them. Call them to arrange another delivery, then send the ' +
+              'shipment out again, or mark it returned and ship again or refund the units.',
+          ]),
+        inApp: ({ orderNumber, reason }) => ({
+          title: 'Delivery failed',
+          body: clip(
+            `Order ${order(orderNumber)}${reason ? `: ${reason}` : ''}. Call the customer to arrange another delivery.`,
+            300,
+          ),
         }),
       },
     },

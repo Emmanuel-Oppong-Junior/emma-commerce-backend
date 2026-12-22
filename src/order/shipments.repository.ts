@@ -27,6 +27,19 @@ export class ShipmentsRepository {
     return shipment?.riderId ?? null;
   }
 
+  /** What decides a shipment's next steps (P11-O.2): the order's status, payment and every shipment's status. */
+  async findNextStepFacts(orderId: string) {
+    return this.prisma.order.findUnique({
+      where: { id: orderId },
+      select: {
+        status: true,
+        fulfillmentType: true,
+        paymentIntent: { select: { status: true } },
+        shipments: { select: { status: true } },
+      },
+    });
+  }
+
   async exists(shipmentId: string): Promise<boolean> {
     return (await this.prisma.shipment.count({ where: { id: shipmentId } })) > 0;
   }

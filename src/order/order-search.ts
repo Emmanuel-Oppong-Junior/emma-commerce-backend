@@ -1,4 +1,4 @@
-import { FulfillmentType, OrderStatus, PaymentMethod, Prisma } from '../generated/prisma/client';
+import { FulfillmentType, OrderStatus, PaymentMethod, Prisma, ShipmentStatus } from '../generated/prisma/client';
 import { normaliseGhanaPhone } from '../commons/phone/ghana-phone';
 
 /** The staff order search (P10-O.2): every criterion given must match. */
@@ -17,6 +17,8 @@ export interface OrderSearch {
   placedTo?: Date;
   fulfillmentType?: FulfillmentType;
   paymentMethod?: PaymentMethod;
+  /** At least one of the order's shipments is in this status (P11-O.2), e.g. FAILED_DELIVERY to call customers back. */
+  shipmentStatus?: ShipmentStatus;
 }
 
 export const MIN_NAME_SEARCH_LENGTH = 3;
@@ -56,6 +58,7 @@ export function orderSearchWhere(search: OrderSearch): Prisma.OrderWhereInput {
   if (search.orderNumber !== undefined) conditions.push({ orderNumber: search.orderNumber });
   if (search.fulfillmentType) conditions.push({ fulfillmentType: search.fulfillmentType });
   if (search.paymentMethod) conditions.push({ paymentMethod: search.paymentMethod });
+  if (search.shipmentStatus) conditions.push({ shipments: { some: { status: search.shipmentStatus } } });
   if (search.placedFrom || search.placedTo) {
     conditions.push({ createdAt: { gte: search.placedFrom, lt: search.placedTo } });
   }

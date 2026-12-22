@@ -131,7 +131,7 @@ describe('Serial units (P4-D.1, e2e)', () => {
 
   const ship = async (orderId: string, status: string) =>
     gql(
-      `mutation { updateShipmentStatus(input: { shipmentId: "${await shipmentOf(prisma, orderId)}", status: ${status} }) { status } }`,
+      `mutation { updateShipmentStatus(input: { shipmentId: "${await shipmentOf(prisma, orderId)}", status: ${status}${status === 'FAILED_DELIVERY' ? ', reason: "Nobody home"' : ''} }) { status } }`,
     );
 
   /** The order line's item in its order's shipment (serials are assigned per shipment line since P5-B.1). */
@@ -416,7 +416,9 @@ describe('Serial units (P4-D.1, e2e)', () => {
       const first = await create();
       const second = await create();
       const step = (shipmentId: string, status: string) =>
-        gql(`mutation { updateShipmentStatus(input: { shipmentId: "${shipmentId}", status: ${status} }) { status } }`);
+        gql(
+          `mutation { updateShipmentStatus(input: { shipmentId: "${shipmentId}", status: ${status}${status === 'FAILED_DELIVERY' ? ', reason: "Nobody home"' : ''} }) { status } }`,
+        );
       const assignTo = (shipmentItemId: string, list: string[]) =>
         gql(
           'mutation($input: ShipmentItemSerialsInput!) { assignShipmentItemSerials(input: $input) { id } }',
