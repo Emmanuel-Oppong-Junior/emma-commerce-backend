@@ -33,9 +33,20 @@ export enum PaymentIntentStatusEnum {
   REFUNDED = 'REFUNDED',
   FAILED = 'FAILED',
   CANCELLED = 'CANCELLED',
+  AWAITING_REFUND = 'AWAITING_REFUND',
 }
 
-registerEnumType(PaymentIntentStatusEnum, { name: 'OrderPaymentStatus' });
+registerEnumType(PaymentIntentStatusEnum, {
+  name: 'OrderPaymentStatus',
+  valuesMap: {
+    CANCELLED: { description: 'The order closed before it was paid; nothing was charged' },
+    AWAITING_REFUND: {
+      description:
+        'A payment arrived after the order was cancelled or expired: the money was taken and is being refunded ' +
+        '(REFUNDED once it is sent)',
+    },
+  },
+});
 
 export enum OrderPaymentMethodEnum {
   ONLINE = 'ONLINE',

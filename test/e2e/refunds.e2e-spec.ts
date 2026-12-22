@@ -355,6 +355,39 @@ describe('Refunds (e2e)', () => {
     expect(audit.map((row) => row.action).sort()).toEqual(['REFUND', 'STATUS_CHANGE']);
   });
 
+  it('tells the customer of a payment that arrived after cancellation and shows it awaiting refund, then refunded (UAT-135)', async () => {
+    const orderId = await createOrder(OrderStatus.PLACED);
+    const { reference } = await seedPaymentAttempt(prisma, { orderId, status: PaymentStatus.PENDING });
+    await gql(`mutation { cancelOrder(orderId: "${orderId}") { id } }`, userToken);
+    await gql(`mutation { verifyPayment(verifyPaymentInput: { reference: "${reference}" }) { id } }`, userToken);
+    const customerView = async () =>
+      (await gql(`query { order(orderId: "${orderId}") { status paymentStatus refunds { status } } }`, userToken)).data
+        ?.order;
+
+    const late = await prisma.outboxEvent.findMany({
+      where: { type: 'payment.received_after_close.v1', aggregateId: orderId },
+    });
+    expect(late).toHaveLength(1);
+    expect(late[0].payload).toMatchObject({ orderId, amount: '100.00', closedAs: 'CANCELLED' });
+    expect(await customerView()).toEqual({
+      status: 'PAYMENT_REVIEW',
+      paymentStatus: 'AWAITING_REFUND',
+      refunds: [{ status: 'PENDING' }],
+    });
+
+    const [autoRefund] = await refundsOf(orderId);
+    await processPendingRefund(autoRefund.id);
+    const [{ providerRef }] = await refundsOf(orderId);
+    await paystackReports(providerRef!, 'processed', reference, 10000);
+
+    expect(await customerView()).toEqual({
+      status: 'CANCELLED',
+      paymentStatus: 'REFUNDED',
+      refunds: [{ status: 'REFUNDED' }],
+    });
+    expect(await refundSentEvents(orderId)).toBe(1);
+  });
+
   it('lets only admins send pending refunds and list refunds', async () => {
     const asUser = await processPendingRefund('any-refund', userToken);
     const listed = await gql('query { refunds(status: PROCESSED) { id status providerRef } }');

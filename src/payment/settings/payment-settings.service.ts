@@ -10,7 +10,14 @@ import {
   onlineProviderFor,
   PaymentMethodSettings,
 } from './payment-methods';
-import { assertPublicKeyMatches, envPaystackModeOf, lastFour, paystackModeOf } from './paystack-keys';
+import {
+  assertCallbackUrlAllowed,
+  assertPublicKeyMatches,
+  envPaystackModeOf,
+  lastFour,
+  paystackModeOf,
+} from './paystack-keys';
+import { badRequest } from '../../commons/refusals';
 import {
   openProviderSecret,
   parsePaymentConfigKey,
@@ -56,6 +63,9 @@ export interface PaystackConfigInput {
   callbackUrl?: string | null;
 }
 
+/** Tries a secret key with the provider before it is saved (the Paystack adapter's checkCredentials). */
+export type CredentialsCheck = (secretKey: string) => Promise<'ACCEPTED' | 'REJECTED'>;
+
 export const PAYSTACK_NOT_CONFIGURED =
   'Online payment is unavailable: Paystack is not configured (setPaystackConfig, or PAYSTACK_SECRET_KEY as a fallback)';
 
@@ -88,6 +98,7 @@ export class PaymentSettingsService {
   /** PAYSTACK_CALLBACK_URL, else the storefront's callback page: the callback when the store config names none. */
   private readonly defaultCallbackUrl: string;
   private readonly envCallbackUrl: string | null;
+  private readonly production: boolean;
 
   constructor(
     private readonly repository: PaymentSettingsRepository,
@@ -95,6 +106,7 @@ export class PaymentSettingsService {
     configService: ConfigService,
   ) {
     this.key = parsePaymentConfigKey(configService.getOrThrow<string>('PAYMENT_CONFIG_ENCRYPTION_KEY'));
+    this.production = configService.get<string>('NODE_ENV') === 'production';
     this.envCallbackUrl = configService.get<string>('PAYSTACK_CALLBACK_URL') ?? null;
     this.defaultCallbackUrl =
       this.envCallbackUrl ?? storefrontCallbackUrl(configService.getOrThrow<string>('FRONTEND_URL'));
@@ -139,10 +151,24 @@ export class PaymentSettingsService {
     return this.viewOf(await this.repository.find());
   }
 
-  /** Replaces the store's Paystack config. The secret is encrypted before it is written and never audited or logged. */
-  async setPaystackConfig(input: PaystackConfigInput, actorId: string): Promise<PaymentSettingsView> {
+  /**
+   * Replaces the store's Paystack config once Paystack accepted the secret key (UAT-119). The secret is encrypted
+   * before it is written and never audited or logged.
+   */
+  async setPaystackConfig(
+    input: PaystackConfigInput,
+    actorId: string,
+    checkCredentials: CredentialsCheck,
+  ): Promise<PaymentSettingsView> {
     const mode = paystackModeOf(input.secretKey);
     if (input.publicKey) assertPublicKeyMatches(input.publicKey, mode);
+    if (input.callbackUrl) assertCallbackUrlAllowed(input.callbackUrl, this.production);
+    if ((await checkCredentials(input.secretKey)) === 'REJECTED') {
+      throw badRequest(
+        'PAYSTACK_KEY_REJECTED',
+        `Paystack rejected the ${mode.toLowerCase()} secret key ending ${lastFour(input.secretKey)}; nothing was saved`,
+      );
+    }
     await this.auditService.record(
       async (tx) => {
         const store = await this.repository.find(tx);

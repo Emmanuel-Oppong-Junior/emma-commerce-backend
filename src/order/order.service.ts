@@ -1,3 +1,4 @@
+import { orderPaymentStatus } from './order-payment-status';
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { Decimal } from '@prisma/client/runtime/client';
 import { assertTransition, CUSTOMER_CANCELLABLE, DELETABLE_STATUSES, STAFF_CANCELLABLE } from './order-status';
@@ -631,7 +632,8 @@ export class OrdersService {
   }
 
   async getPaymentStatus(orderId: string) {
-    return this.ordersRepository.findPaymentStatus(orderId);
+    const facts = await this.ordersRepository.findPaymentFacts(orderId);
+    return facts && orderPaymentStatus(facts);
   }
 
   /** Staff order search (P10-O.2): BAD_REQUEST for a search orderSearchProblem refuses. */

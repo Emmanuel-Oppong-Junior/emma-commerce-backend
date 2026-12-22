@@ -3019,7 +3019,9 @@ type GuestOrder {
   orderNumber: Int!
   paymentMethod: OrderPaymentMethod!
 
-  """The order payment's status"""
+  """
+  The order payment's status; AWAITING_REFUND for a payment that arrived after the order closed
+  """
   paymentStatus: OrderPaymentStatus
 
   """The pickup point as ordered"""
@@ -4373,7 +4375,7 @@ type Mutation {
   setDefaultAddress(addressId: String!): Address!
 
   """
-  Store the Paystack keys for this store, encrypted, replacing any earlier ones; they take precedence over PAYSTACK_SECRET_KEY and sign-check webhooks from then on. Owner, recent step-up, audited without the secret
+  Store the Paystack keys for this store, encrypted, replacing any earlier ones; they take precedence over PAYSTACK_SECRET_KEY and sign-check webhooks from then on. The secret key is tried against Paystack first: BAD_REQUEST PAYSTACK_KEY_REJECTED when Paystack refuses it, 502/504 when Paystack cannot be reached (nothing saved); callbackUrl must be https in production (CALLBACK_URL_NOT_HTTPS). Owner, recent step-up, audited without the secret
   """
   setPaystackConfig(input: SetPaystackConfigInput!): PaymentSettings!
 
@@ -4842,6 +4844,10 @@ type Order {
 
   """Payment method chosen at order creation"""
   paymentMethod: OrderPaymentMethod!
+
+  """
+  The order payment's status; AWAITING_REFUND for a payment that arrived after the order closed
+  """
   paymentStatus: OrderPaymentStatus
 
   """Set when fulfillmentType is PICKUP"""
@@ -5067,6 +5073,12 @@ enum OrderPaymentMethod {
 }
 
 enum OrderPaymentStatus {
+  """
+  A payment arrived after the order was cancelled or expired: the money was taken and is being refunded (REFUNDED once it is sent)
+  """
+  AWAITING_REFUND
+
+  """The order closed before it was paid; nothing was charged"""
   CANCELLED
   CAPTURED
   FAILED

@@ -39,6 +39,17 @@ export interface DomainEventPayloads {
    * cancellation); staff who refund (order.refund) are emailed to send it (P10-P.3).
    */
   'refund.awaiting_staff.v1': { orderId: string; refundId: string };
+  /**
+   * A payment arrived after its order was cancelled or expired (UAT-135): taken, not accepted, and refunded in full
+   * once staff send the refund. The customer is told now; refund.succeeded.v1 tells them when it is sent.
+   */
+  'payment.received_after_close.v1': {
+    orderId: string;
+    paymentId: string;
+    refundId: string;
+    amount: string;
+    closedAs: 'CANCELLED' | 'EXPIRED';
+  };
   /** A chargeback or dispute was opened on a payment (from the provider webhook or by staff); staff are alerted. */
   'payment.dispute_opened.v1': { disputeId: string; paymentId: string; orderId: string; source: DisputeSource };
   /** A rider's cash remittance did not match its collections (P3-B.3); staff are alerted when it is SHORT. */
@@ -88,6 +99,7 @@ export const DOMAIN_EVENT_QUEUES: Record<DomainEventType, JobQueue> = {
   'payment.succeeded.v1': JobQueue.NOTIFICATIONS,
   'refund.succeeded.v1': JobQueue.NOTIFICATIONS,
   'refund.awaiting_staff.v1': JobQueue.NOTIFICATIONS,
+  'payment.received_after_close.v1': JobQueue.NOTIFICATIONS,
   'payment.dispute_opened.v1': JobQueue.NOTIFICATIONS,
   'cod.remittance_discrepancy.v1': JobQueue.NOTIFICATIONS,
   'product_question.answered.v1': JobQueue.NOTIFICATIONS,

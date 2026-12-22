@@ -1,3 +1,4 @@
+import { OrderPaymentFacts } from './order-payment-status';
 import { Injectable } from '@nestjs/common';
 import {
   Address,
@@ -424,9 +425,18 @@ export class OrdersRepository {
     });
   }
 
-  async findPaymentStatus(orderId: string): Promise<PaymentIntentStatus | null> {
-    const intent = await this.prisma.paymentIntent.findUnique({ where: { orderId }, select: { status: true } });
-    return intent?.status ?? null;
+  /** What the order's shown payment status is derived from (orderPaymentStatus); null when the order is gone. */
+  async findPaymentFacts(orderId: string): Promise<OrderPaymentFacts | null> {
+    const order = await this.prisma.order.findUnique({
+      where: { id: orderId },
+      select: {
+        status: true,
+        paymentIntent: { select: { status: true } },
+        statusEvents: { where: { from: OrderStatus.PAYMENT_REVIEW }, select: { from: true } },
+      },
+    });
+    if (!order) return null;
+    return { status: order.status, intentStatus: order.paymentIntent?.status ?? null, events: order.statusEvents };
   }
 
   /** Cancels the order's payment intent if it is still open (pending or failed); a captured one is left alone. */

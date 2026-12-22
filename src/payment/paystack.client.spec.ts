@@ -244,6 +244,31 @@ describe('PaystackClient', () => {
     });
   });
 
+  describe('checkSecretKey (UAT-119)', () => {
+    it('tries the given key, not the stored one, with a one-item transaction list', async () => {
+      paymentSettings.requirePaystackCredentials.mockClear();
+      fetchMock.mockResolvedValue(jsonResponse(200, { status: true, data: [], meta: { pageCount: 0 } }));
+
+      await expect(client.checkSecretKey('sk_test_new_key')).resolves.toBe('ACCEPTED');
+      const [url, init] = fetchMock.mock.calls[0];
+      expect(url).toBe('https://api.paystack.co/transaction?perPage=1&page=1');
+      expect(init).toMatchObject({ method: 'GET', headers: { Authorization: 'Bearer sk_test_new_key' } });
+      expect(paymentSettings.requirePaystackCredentials).not.toHaveBeenCalled();
+    });
+
+    it.each([401, 403])('reports a key Paystack answers %i to as rejected', async (status) => {
+      fetchMock.mockResolvedValue(jsonResponse(status, { status: false, message: 'Invalid key' }));
+
+      await expect(client.checkSecretKey('sk_test_typo')).resolves.toBe('REJECTED');
+    });
+
+    it('throws when Paystack cannot answer, so an unchecked key is never saved', async () => {
+      fetchMock.mockRejectedValue(new DOMException('The operation timed out.', 'TimeoutError'));
+
+      await expect(client.checkSecretKey('sk_test_new_key')).rejects.toThrow(GatewayTimeoutException);
+    });
+  });
+
   it('calls nothing and answers 503 while neither the store nor the environment has a Paystack secret key', async () => {
     const unconfigured = {
       requirePaystackCredentials: jest.fn(async () => {
