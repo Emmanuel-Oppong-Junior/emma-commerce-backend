@@ -6,6 +6,11 @@ import { OWNER_ROLE_KEY } from '../../iam/authorization/permissions';
 // Every change that can drop an Owner takes this lock first, so two such changes never both pass the last-Owner check.
 export const OWNERS_LOCK = 'store.owners';
 
+/** The key that makes role names unique ignoring case and spacing. */
+export function roleNameKey(name: string): string {
+  return name.trim().replace(/\s+/g, ' ').toLowerCase();
+}
+
 @Injectable()
 export class StaffRepository {
   constructor(private readonly prisma: PrismaService) {}
@@ -76,5 +81,24 @@ export class StaffRepository {
   // A membership assigned meanwhile makes the foreign key (Restrict) refuse the delete: CONFLICT, never a lost role.
   deleteRole(tx: Prisma.TransactionClient, id: string): Promise<StaffRole> {
     return tx.staffRole.delete({ where: { id } });
+  }
+
+  /** Serialises role naming, so two requests cannot both take a free name. */
+  async lockRoleNames(tx: Prisma.TransactionClient): Promise<void> {
+    await tx.$queryRaw`SELECT 1 AS locked FROM pg_advisory_xact_lock(hashtext('staff-role-names'))`;
+  }
+
+  /** Another role whose name equals this one ignoring case and spacing. */
+  async findRoleNamed(
+    tx: Prisma.TransactionClient,
+    name: string,
+    exceptId?: string,
+  ): Promise<{ id: string; name: string } | null> {
+    const rows = await tx.$queryRaw<{ id: string; name: string }[]>`
+      SELECT id, name FROM "StaffRole"
+      WHERE lower(btrim(regexp_replace(name, '[[:space:]]+', ' ', 'g'))) = ${roleNameKey(name)}
+        AND id <> ${exceptId ?? ''}
+      LIMIT 1`;
+    return rows[0] ?? null;
   }
 }

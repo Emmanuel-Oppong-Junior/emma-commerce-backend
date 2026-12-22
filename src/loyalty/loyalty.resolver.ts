@@ -50,11 +50,12 @@ export class LoyaltyResolver {
     return this.loyalty.adjust(input, actorId);
   }
 
-  @RequirePermission('loyalty.manage')
+  @RequirePermission('loyalty.settings.manage')
   @RequireStepUp()
   @Mutation(() => LoyaltySettingsEntity, {
     description:
-      'Change the loyalty programme settings; fields left out keep theirs. Owner or Manager, recent step-up, audited',
+      'Change the loyalty programme settings; fields left out keep theirs. loyalty.settings.manage (Owner only: the rates ' +
+      'decide what every outstanding point is worth), recent step-up, audited',
   })
   updateLoyaltySettings(@ActiveUser('id') actorId: string, @Args('input') input: UpdateLoyaltySettingsInput) {
     return this.loyalty.updateSettings(input, actorId);

@@ -28,7 +28,9 @@ export const PERMISSION_CATALOGUE = {
     'Work as a rider: see the shipments assigned to you, take them out for delivery, record failed deliveries',
   'delivery.override': "Confirm a rider's delivery without the customer's delivery code, giving a reason",
   'order.refund': 'Send refunds, including the refunds of returns',
-  'return.manage': 'Read, approve, reject, receive and exchange returns (inspecting them also needs inventory.adjust)',
+  'return.receive':
+    'Read returns, record the goods of approved returns arriving back and inspect them (inspecting also needs inventory.adjust)',
+  'return.manage': 'Approve, reject and exchange returns (reading them needs return.receive)',
   'return.override': 'Accept a return outside its return window or of a non-returnable product type, with a reason',
   'payment.view': 'Read payments and refunds of every customer',
   'payment.record': 'Record cash collected for cash-on-delivery orders',
@@ -39,7 +41,9 @@ export const PERMISSION_CATALOGUE = {
   'payment.settings.manage': 'Set the payment provider keys and switch payment methods on or off (Owner only)',
   'promotion.manage': 'Manage promotions, coupon codes and their redemptions',
   'customer.group.manage': 'Manage customer groups and their members',
-  'loyalty.manage': "Adjust customers' loyalty points and change the loyalty programme settings",
+  'loyalty.manage': "Adjust customers' loyalty points",
+  'loyalty.settings.manage':
+    'Change the loyalty programme settings: earn rate, redeem value, limits and expiry (Owner only)',
   'pricelist.manage': 'Manage B2B price lists and their entries (what members of customer groups pay)',
   'tax.manage': 'Manage tax rates',
   'shipping.manage': 'Manage shipping zones and pickup locations',
@@ -50,14 +54,15 @@ export const PERMISSION_CATALOGUE = {
   'support.message': "Read customers' support conversations, reply to them, close and reopen them",
   'user.view': 'Read customer accounts and their addresses',
   'user.manage': 'Edit, archive, restore, close and delete customer accounts',
-  'customer.data.export': 'Export every customer address at once',
+  'customer.data.export': 'Export every customer address at once (Owner only)',
   'staff.view': 'Read staff roles, permissions and memberships',
-  'staff.manage': 'Create accounts, assign and remove staff roles, manage custom roles and staff accounts',
+  'staff.manage':
+    "Create accounts, assign and remove staff roles, manage custom roles and staff accounts, reset a staff member's two-factor (Owner only)",
   'report.view': 'Read sales reports and the dashboard',
-  'store.settings.manage': 'Change the store settings',
+  'store.settings.manage': 'Change the store settings (Owner only)',
   'store.features.manage':
     'Switch store-level features such as guest checkout, loyalty or reviews on and off (Owner only)',
-  'jobs.manage': 'Read and retry failed background jobs',
+  'jobs.manage': 'Read and retry failed background jobs (Owner only)',
   'audit.view': 'Read the audit log: who changed what and when, with the details recorded (Owner only)',
 } as const;
 
@@ -68,6 +73,21 @@ export const ALL_PERMISSIONS = Object.keys(PERMISSION_CATALOGUE) as Permission[]
 export function isPermission(value: string): value is Permission {
   return Object.prototype.hasOwnProperty.call(PERMISSION_CATALOGUE, value);
 }
+
+/**
+ * Marked "(Owner only)" in the catalogue: no other system role holds them, and a custom role holding one must require
+ * two-factor authentication (UAT-123).
+ */
+export const OWNER_ONLY_PERMISSIONS: readonly Permission[] = [
+  'payment.settings.manage',
+  'loyalty.settings.manage',
+  'customer.data.export',
+  'staff.manage',
+  'store.settings.manage',
+  'store.features.manage',
+  'jobs.manage',
+  'audit.view',
+];
 
 export const OWNER_ROLE_KEY = 'OWNER';
 export const MANAGER_ROLE_KEY = 'MANAGER';

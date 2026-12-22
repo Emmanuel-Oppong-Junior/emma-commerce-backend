@@ -4180,7 +4180,7 @@ type Mutation {
   hideReview(input: ModerateContentInput!): Review!
 
   """
-  Decide per line how many received units go back into stock (at the order's location) and how many are written off (staff)
+  Decide per line how many received units go back into stock (at the order's location) and how many are written off (return.receive and inventory.adjust)
   """
   inspectReturn(input: InspectReturnInput!): ReturnRequest!
 
@@ -4227,7 +4227,7 @@ type Mutation {
   receivePurchaseOrder(id: ID!, input: ReceivePurchaseOrderInput!): PurchaseOrder!
 
   """
-  Record the goods of an approved return arriving back: units received per line (staff)
+  Record the goods of an approved return arriving back: units received per line (return.receive)
   """
   receiveReturn(input: ReceiveReturnInput!): ReturnRequest!
 
@@ -4648,7 +4648,7 @@ type Mutation {
   updateHomepageSection(id: ID!, input: UpdateHomepageSectionInput!): HomepageSection!
 
   """
-  Change the loyalty programme settings; fields left out keep theirs. Owner or Manager, recent step-up, audited
+  Change the loyalty programme settings; fields left out keep theirs. loyalty.settings.manage (Owner only: the rates decide what every outstanding point is worth), recent step-up, audited
   """
   updateLoyaltySettings(input: UpdateLoyaltySettingsInput!): LoyaltySettingsEntity!
 

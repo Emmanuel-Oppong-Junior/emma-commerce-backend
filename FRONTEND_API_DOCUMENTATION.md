@@ -2900,7 +2900,7 @@ Every signed-in customer collects points automatically; guests never do (not eve
 | `loyaltySettings` | public | `{ enabled earnPointsPerCedi redeemPointsPerCedi minimumRedeemPoints maxRedeemPercent pointsExpiryMonths referrerRewardPoints newCustomerRewardPoints }` (the last two: P6-L.2) |
 | `customerLoyalty(userId, first, after)` | `user.view` | the customer's `LoyaltySummary`; `NOT_FOUND` for an unknown user |
 | `adjustLoyaltyPoints(input: { userId, points, reason })` | `loyalty.manage` (Owner, Manager) + step-up | `points` non-zero, -1000000..1000000; `reason` 3-500 chars, **shown to the customer**. Added points expire like earned ones (and pay off points owed first); taking more than the balance is `CONFLICT` `INSUFFICIENT_POINTS`; staff accounts are `BAD_REQUEST`. Audited |
-| `updateLoyaltySettings(input)` | `loyalty.manage` + step-up | any of `earnPointsPerCedi` 0-100, `redeemPointsPerCedi` 1-10000, `minimumRedeemPoints` 1-1000000, `maxRedeemPercent` 1-100, `pointsExpiryMonths` 1-120 (for points credited from then on), `referrerRewardPoints` / `newCustomerRewardPoints` 0-100000. Audited |
+| `updateLoyaltySettings(input)` | `loyalty.settings.manage` (Owner only, P11-S.4) + step-up | any of `earnPointsPerCedi` 0-100, `redeemPointsPerCedi` 1-10000, `minimumRedeemPoints` 1-1000000, `maxRedeemPercent` 1-100, `pointsExpiryMonths` 1-120 (for points credited from then on), `referrerRewardPoints` / `newCustomerRewardPoints` 0-100000. Audited |
 
 ```graphql
 type LoyaltyTransactionEntity {
@@ -3395,7 +3395,7 @@ interface ReturnLine {
 #### `myReturns` (customer)
 - **Type**: Query · **Args**: `first: Int = 20` (1-100), `after: ID` (last id of the previous page) · **Response**: `CustomerReturnPage { nodes: [CustomerReturn!]!, totalCount: Int!, hasNextPage: Boolean! }`, newest first.
 
-#### `returns` / `returnRequest` (`return.manage`)
+#### `returns` / `returnRequest` (`return.receive`)
 - `returns(status?, orderId?, createdFrom?, createdTo?, first = 20, after?)`: `ReturnRequestPage`, newest first. `returnRequest(id: ID!)`: one `ReturnRequest`.
 
 ```typescript
@@ -3428,10 +3428,10 @@ interface ReturnRequest {
 - `rejectReturn(input: { returnRequestId, reason, staffNote? })`: `REQUESTED` or `APPROVED` (goods never arrived) → `REJECTED`; `reason` is shown to the customer.
 - Two staff acting at once: one wins, the other gets `CONFLICT`. Wrong status: `CONFLICT`.
 
-#### `receiveReturn` (`return.manage`)
+#### `receiveReturn` (`return.receive`)
 - `input: { returnRequestId, lines: [{ returnLineId, receivedQuantity }], staffNote? }`: `APPROVED → RECEIVED`. List every line once with 0 to its quantity; at least one unit must have arrived (else reject the return). Units that never arrived are not refunded and become returnable again.
 
-#### `inspectReturn` (`return.manage` + `inventory.adjust`)
+#### `inspectReturn` (`return.receive` + `inventory.adjust`)
 - `input: { returnRequestId, lines: [{ returnLineId, restockQuantity, writeOffQuantity, lot?, serials? }], staffNote? }`: `RECEIVED → INSPECTED`. Every line with units received, once; `restockQuantity + writeOffQuantity = receivedQuantity`.
 - Restocked units go back into sellable stock at the location the order was fulfilled from (`RETURN_RESTOCK` movement referring to the return): a lot-tracked variant into the existing lot named in `lot` or, by default, the lots the order's sale drew from; a serial-tracked variant needs one serial per restocked unit, each a unit sold on this order (`CONFLICT` + `SERIAL_NOT_AVAILABLE` otherwise). Written-off units add no stock (they left stock when sold).
 
@@ -4362,11 +4362,11 @@ Authorization is permission-based (ADR-0013). **Permissions** are fixed in code;
 
 | Role (key) | Permissions | Two-factor required |
 |---|---|---|
-| Owner (`OWNER`) | Every permission (54 today), including any added later | Yes |
-| Manager (`MANAGER`) | 46: every permission except `staff.manage`, `store.settings.manage`, `store.features.manage`, `payment.settings.manage`, `customer.data.export`, `jobs.manage`, `audit.view` and `delivery.ride` | Yes |
-| Inventory clerk (`INVENTORY_CLERK`) | 14: `catalog.product.read`, `catalog.product.write`, `catalog.taxonomy.write`, `catalog.media.upload`, `catalog.export`, `inventory.view`, `inventory.adjust`, `inventory.import`, `inventory.transfer`, `inventory.alerts`, `purchasing.view`, `purchasing.receive`, `order.view`, `order.fulfil` (no `catalog.price.write`: it cannot set prices) | No (may opt in) |
+| Owner (`OWNER`) | Every permission (56 today), including any added later | Yes |
+| Manager (`MANAGER`) | 47: every permission except the Owner-only ones (`staff.manage`, `store.settings.manage`, `store.features.manage`, `payment.settings.manage`, `loyalty.settings.manage`, `customer.data.export`, `jobs.manage`, `audit.view`) and `delivery.ride` | Yes |
+| Inventory clerk (`INVENTORY_CLERK`) | 15: `catalog.product.read`, `catalog.product.write`, `catalog.taxonomy.write`, `catalog.media.upload`, `catalog.export`, `inventory.view`, `inventory.adjust`, `inventory.import`, `inventory.transfer`, `inventory.alerts`, `purchasing.view`, `purchasing.receive`, `return.receive`, `order.view`, `order.fulfil`. No `catalog.price.write`: it cannot set prices, so it edits products but cannot create one (every product has a priced default variant; catalogue entry is the Manager's, P11-S.4, UAT-104). No `inventory.stocktake.approve`: it counts blind and does not see the variance report (UAT-111) | No (may opt in) |
 | Cashier (`CASHIER`) | 7: `catalog.product.read`, `order.view`, `order.fulfil`, `order.counter_sale`, `payment.view`, `payment.record`, `cod.cash.manage` | No (may opt in) |
-| Support (`SUPPORT`) | 7: `order.view`, `return.manage`, `payment.view`, `user.view`, `review.moderate`, `support.message`, `content.view` | No (may opt in) |
+| Support (`SUPPORT`) | 8: `order.view`, `return.receive`, `return.manage`, `payment.view`, `user.view`, `review.moderate`, `support.message`, `content.view` | No (may opt in) |
 | Rider (`RIDER`) | 1: `delivery.ride` (P5-C.1: their own assigned deliveries only) | No (may opt in) |
 
 A Pharmacist role comes with its vertical. The Owner can create **custom roles** from the catalogue (`createStaffRole`).
@@ -4377,9 +4377,13 @@ A Pharmacist role comes with its vertical. The Owner can create **custom roles**
 - Only an Owner can assign the Owner role or change, demote, archive or delete an Owner.
 - The last active Owner cannot be removed, demoted, archived or deleted (`FORBIDDEN`, "The store must keep at least one active Owner").
 - Changes apply on the affected user's next request; no sign-out is needed.
+- **Owner-only permissions** (P11-S.4, UAT-123): `staff.manage`, `store.settings.manage`, `store.features.manage`, `payment.settings.manage`, `loyalty.settings.manage`, `customer.data.export`, `jobs.manage` and `audit.view` may go in a custom role only with `mfaRequired: true` (`BAD_REQUEST` + `OWNER_ONLY_PERMISSION_NEEDS_MFA` + `permissions`, on create, and on update when adding one or turning two-factor off). Existing custom roles holding one were switched to `mfaRequired` by the migration.
+- Role names are unique ignoring case and spacing (`CONFLICT` + `ALREADY_EXISTS` + `fields: ["name"]`; P11-S.4, UAT-122).
 - Role and permission changes are step-up actions (see [2.25](#225-two-factor-authentication-and-step-up)), and holders of `mfaRequired` roles must enrol two-factor authentication before any staff operation.
 
 **Permission catalogue** (also returned by `staffPermissions`):
+
+> **Breaking changes (P11-S.4)** `[breaking-api]` (behaviour only, no schema change): `updateLoyaltySettings` needs the new Owner-only `loyalty.settings.manage` (Managers keep `adjustLoyaltyPoints`); `returns`, `returnRequest`, `receiveReturn` and `inspectReturn` need the new `return.receive` instead of `return.manage` (every role holding `return.manage` was given it, and so was the Inventory clerk); a custom role with an Owner-only permission must require two-factor; role names must be unique ignoring case and spacing.
 
 > **Breaking change (P10-S.3)** `[breaking-api]`: `createProduct` and `createVariant` need `catalog.price.write` as well as `catalog.product.write`, and so do `updateVariant` with `basePrice` and `updateProduct` with `isTaxable`. The Inventory clerk and custom roles without it can no longer set prices.
 
@@ -4394,10 +4398,10 @@ A Pharmacist role comes with its vertical. The Owner can create **custom roles**
 | `catalog.export` | `GET /exports/products`, `GET /exports/stock` (P8-I; held by Owner, Manager and Inventory clerk) |
 | `inventory.import` | `POST /imports/stock`, `GET /imports/stock/template`, `GET /imports/stock/:id/report`, `stockImportJobs`, `stockImportJob`, `applyStockImport`, `cancelStockImport` (P8-I; held by Owner, Manager and Inventory clerk) |
 | `inventory.view` | `lowStock`, `stockMovements`, `stockLocations`, `stockLocation`, `stockTransfers`, `stockTransfer`, `stockInTransit`, `stockTakes`, `stockTake`, `stockTakeLines` (without expected quantities), `expiringStock`, `variantLots`; the `Variant.onHand`, `Variant.reserved`, `Variant.stockLevels` and (P10-C.3) `Variant.lowStockThreshold` and `Product.totalStock` fields; `ShippingZone.fulfilmentLocations`, `PickupLocation.fulfilmentLocations`; `serialUnits` (P4-D.1) |
-| `inventory.adjust` | `restockVariant`, `adjustVariantStock`, `openStockTake`, `recordStockTakeCounts`, `submitStockTake`; `inspectReturn` (with `return.manage`) |
+| `inventory.adjust` | `restockVariant`, `adjustVariantStock`, `openStockTake`, `recordStockTakeCounts`, `submitStockTake`; `inspectReturn` (with `return.receive`) |
 | `inventory.alerts` | No operation: holders receive the low-stock digest email (P4-B.2; held by Owner, Manager and Inventory clerk) |
 | `inventory.location.manage` | `createStockLocation`, `updateStockLocation`, `deleteStockLocation`, `setShippingZoneFulfilmentLocations`, `setPickupLocationFulfilmentLocations` (P4-A.1; held by Owner and Manager) |
-| `inventory.stocktake.approve` | `approveStockTake`, `cancelStockTake`, `stockTakeVarianceReport`; the `StockTakeLine.expectedAtOpen`, `expectedQuantity` and `variance` fields (P4-B.1; held by Owner and Manager) |
+| `inventory.stocktake.approve` | `approveStockTake`, `cancelStockTake`, `stockTakeVarianceReport`; the `StockTakeLine.expectedAtOpen`, `expectedQuantity` and `variance` fields (P4-B.1; held by Owner and Manager, not the Inventory clerk: counts are blind, so the counter never sees what the shelf should hold; P11-S.4, UAT-111) |
 | `inventory.transfer` | `createStockTransfer`, `dispatchStockTransfer`, `receiveStockTransfer`, `cancelStockTransfer` (P4-A.2; held by Owner, Manager and Inventory clerk) |
 | `inventory.cost.view` | `variantCostHistory`, `setVariantCost` (with `purchasing.manage`); every cost field: `Variant.costPrice`, `StockMovement.unitCost`, purchase-order `unitCost`/`lineCost`/`cost`/`totalCost`/`receivedCost`, cost values in `expiringStock` and `stockTakeVarianceReport` (P4-E.1; held by Owner and Manager). Without it a selected cost field is `null` in `data` and adds one `FORBIDDEN` error per field (per object); the rest of the response resolves. With `report.view`: `marginReport`, `inventoryValuation` |
 | `purchasing.view` | `suppliers`, `supplier`, `purchaseOrders`, `purchaseOrder` (P4-E.1; held by Owner, Manager and Inventory clerk) |
@@ -4410,7 +4414,8 @@ A Pharmacist role comes with its vertical. The Owner can create **custom roles**
 | `delivery.ride` | `myDeliveries`, `myDelivery`, `startMyDelivery`, `failMyDelivery`, `completeMyDelivery`, `POST /delivery/my-shipments/:shipmentId/photo` (P5-C.1/C.2; held by the Rider role; the Owner holds it but is never assigned deliveries) |
 | `delivery.override` | `completeDelivery` with `overrideReason` (P5-C.2; held by Owner and Manager). `completeDelivery` itself and `POST /delivery/shipments/:shipmentId/photo` need `order.fulfil` |
 | `order.refund` | `refundReturn`, `processPendingRefund`, `refundOrder`, `settleRefund` (P10-P.2) |
-| `return.manage` | `returns`, `returnRequest`, `approveReturn`, `rejectReturn`, `receiveReturn`, `inspectReturn` (with `inventory.adjust`), `exchangeReturn`, `acceptReturnOutsidePolicy` (with `return.override`) (P6-R.1; held by Owner, Manager and Support) |
+| `return.receive` | `returns`, `returnRequest`, `receiveReturn`, `inspectReturn` (with `inventory.adjust`) (P11-S.4, UAT-105; held by Owner, Manager, Support and Inventory clerk) |
+| `return.manage` | `approveReturn`, `rejectReturn`, `exchangeReturn`, `acceptReturnOutsidePolicy` (with `return.override`) (P6-R.1; held by Owner, Manager and Support). Reading returns needs `return.receive`: give both |
 | `return.override` | `acceptReturnOutsidePolicy` (P6-R.1; held by Owner and Manager) |
 | `payment.view` | `payments`, `getUserPayment`, `orderPayments` and `refundQueue` (P10-P.3/P.4), `refunds`, any customer's `payment`, `disputes`, `dispute` (P3-E.2) |
 | `payment.record` | `recordCodPayment` |
@@ -4421,7 +4426,8 @@ A Pharmacist role comes with its vertical. The Owner can create **custom roles**
 | `payment.settings.manage` | `paymentSettings`, `codRiskSettings`, `codBlacklist`, `velocityLimits`; with step-up `setPaystackConfig`, `removePaystackConfig`, `updatePaymentMethods`, `updateCodRiskSettings`, `addCodBlacklistEntry`, `removeCodBlacklistEntry`, `setShippingZoneCashOnDelivery`, `updateVelocityLimits` (P3-A.2, P3-B.2, P3-E.1; Owner only) |
 | `promotion.manage` | `promotions`, `promotion`, `createPromotion`, `updatePromotion`, `deletePromotion`, `createCouponCode`, `updateCouponCode`, `deleteCouponCode`, `redemptions` (P2-B.1) |
 | `customer.group.manage` | `customerGroups`, `customerGroup` (with `members`), `createCustomerGroup`, `updateCustomerGroup`, `deleteCustomerGroup`, `addCustomerGroupMembers`, `removeCustomerGroupMembers` (P2-B.3; held by Owner and Manager) |
-| `loyalty.manage` | with step-up `adjustLoyaltyPoints`, `updateLoyaltySettings` (P6-L.1; held by Owner and Manager) |
+| `loyalty.manage` | with step-up `adjustLoyaltyPoints` (P6-L.1; held by Owner and Manager) |
+| `loyalty.settings.manage` | with step-up `updateLoyaltySettings`: the rates that decide what every outstanding point is worth (P11-S.4, UAT-117; Owner only) |
 | `pricelist.manage` | `priceLists`, `priceList` (with `entries`), and with step-up `createPriceList`, `updatePriceList`, `deletePriceList`, `setPriceListEntries`, `removePriceListEntries` (P2-W.1; held by Owner and Manager) |
 | `tax.manage` | `taxes`, `tax`, `createTax`, `updateTax`, `deleteTax` |
 | `shipping.manage` | admin shipping zone, rate rule (with step-up), delivery slot and closure, and pickup location queries and mutations (`shippingZones`, `shippingZone`, `pickupLocations`, ...); switching cash on delivery per zone (`setShippingZoneCashOnDelivery`) needs `payment.settings.manage` instead |
@@ -4433,11 +4439,11 @@ A Pharmacist role comes with its vertical. The Owner can create **custom roles**
 | `user.manage` | `updateUser`, `removeUser`, `archiveUser`, `deArchiveUser` (customer accounts; staff accounts also need `staff.manage`), `recordCustomerConsent`, `closeCustomerAccount` (also step-up) |
 | `customer.data.export` | `addresses` without `userId` (every customer address; with `user.view` and step-up), `GET /exports/orders/with-customers` (with `order.view` and step-up) (Owner only) |
 | `staff.view` | `staffRoles`, `staffPermissions`, `staffMembers` |
-| `staff.manage` | `createUser`, `assignStaffRole`, `removeStaffRole`, `createStaffRole`, `updateStaffRole`, `deleteStaffRole` (P10-A.1), `resetStaffMfa` (P11-S.3), managing staff accounts |
+| `staff.manage` | (Owner only) `createUser`, `assignStaffRole`, `removeStaffRole`, `createStaffRole`, `updateStaffRole`, `deleteStaffRole` (P10-A.1), `resetStaffMfa` (P11-S.3), managing staff accounts |
 | `report.view` | `salesReport`, `topProducts`, `topCategories`, `conversionReport`, `cohortReport`, `promotionPerformance`, `dashboardSummary`; with `inventory.cost.view`: `marginReport`, `inventoryValuation`; with `jobs.manage`: `rebuildAnalytics` |
-| `store.settings.manage` | `updateStoreSettings`, `POST /store/logo` (P10-A.2) |
+| `store.settings.manage` | `updateStoreSettings`, `POST /store/logo` (P10-A.2; Owner only) |
 | `store.features.manage` | `setStoreFeature` (with step-up; P8-F, Owner only) |
-| `jobs.manage` | `failedJobs`, `retryFailedJob`, `devOutbox` (development and test only); with `report.view`: `rebuildAnalytics` |
+| `jobs.manage` | `failedJobs`, `retryFailedJob`, `devOutbox` (development and test only); with `report.view`: `rebuildAnalytics` (Owner only) |
 | `audit.view` | `auditLog` (P10-A.1; Owner only, can be given to a custom role) |
 
 Every other operation is public or open to any signed-in user, as its section says.
@@ -4485,14 +4491,14 @@ Every other operation is public or open to any signed-in user, as its section sa
 ```typescript
 {
   key: string;             // Required. ^[A-Z][A-Z0-9_]{1,39}$, unique
-  name: string;            // Required. 2-60 chars
+  name: string;            // Required. 2-60 chars, unique ignoring case and spacing
   permissions: string[];   // Required, non-empty, unique; each from staffPermissions and held by you
-  mfaRequired?: boolean;   // Default false
+  mfaRequired?: boolean;   // Default false; must be true with an Owner-only permission
 }
 ```
 
 - **Side effects**: audit entry (entity `StaffRole`, action `CREATE`).
-- **Possible Errors**: `BAD_REQUEST` ("Unknown permissions: …"), `CONFLICT` (key taken), `FORBIDDEN` (a permission you do not hold), `BAD_USER_INPUT`.
+- **Possible Errors**: `BAD_REQUEST` ("Unknown permissions: …"; `OWNER_ONLY_PERMISSION_NEEDS_MFA`), `CONFLICT` `ALREADY_EXISTS` (key or name taken: `fields`), `FORBIDDEN` (a permission you do not hold), `BAD_USER_INPUT`.
 
 #### `updateStaffRole` (`staff.manage`; step-up)
 - **Type**: Mutation
@@ -4500,7 +4506,7 @@ Every other operation is public or open to any signed-in user, as its section sa
 - **Response**: `StaffRole!`
 - **Description**: Changes a custom role; holders get the new permissions on their next request. You must hold every permission of the role before and after the change.
 - **Side effects**: audit entry (entity `StaffRole`, action `UPDATE`, before and after).
-- **Possible Errors**: `NOT_FOUND`, `FORBIDDEN` ("System roles cannot be changed", or a permission you do not hold), `BAD_REQUEST` (unknown permission).
+- **Possible Errors**: `NOT_FOUND`, `FORBIDDEN` ("System roles cannot be changed", or a permission you do not hold), `BAD_REQUEST` (unknown permission; `OWNER_ONLY_PERMISSION_NEEDS_MFA`), `CONFLICT` `ALREADY_EXISTS` (the new name is another role's).
 
 #### `deleteStaffRole` (`staff.manage`, step-up; P10-A.1)
 - **Type**: Mutation

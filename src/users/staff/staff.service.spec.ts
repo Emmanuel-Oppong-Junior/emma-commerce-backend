@@ -38,6 +38,8 @@ describe('StaffService', () => {
     updateRole: jest.fn(),
     countRoleMembers: jest.fn(),
     deleteRole: jest.fn(),
+    lockRoleNames: jest.fn(),
+    findRoleNamed: jest.fn(),
   };
   let audit: ReturnType<typeof createAuditServiceMock>;
   let service: StaffService;
@@ -52,6 +54,7 @@ describe('StaffService', () => {
     repository.findRoleByKey.mockImplementation(async (key: string) => roles[key] ?? null);
     repository.findMembership.mockResolvedValue(null);
     repository.lockOwnersAndCountOthers.mockResolvedValue(1);
+    repository.findRoleNamed.mockResolvedValue(null);
     repository.assignRole.mockImplementation(async (_tx, userId: string, assigned) => ({
       userId,
       role: assigned,
@@ -261,6 +264,68 @@ describe('StaffService', () => {
         service.updateRole(actor, 'STOCK_TAKER', { permissions: ['inventory.view', 'order.refund'] }),
       ).rejects.toThrow(ForbiddenException);
       expect(repository.updateRole).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('Owner-only permissions in custom roles (UAT-123)', () => {
+    const owner = { id: 'o', access: OWNER_ACCESS };
+
+    it('refuses a role holding an Owner-only permission unless it requires two-factor', async () => {
+      repository.findRoleByKey.mockResolvedValue(null);
+      repository.createRole.mockImplementation(async (_tx, data) => ({ ...CUSTOM, ...data }));
+      const input = { key: 'AUDITOR', name: 'Auditor', permissions: ['order.view', 'audit.view', 'jobs.manage'] };
+
+      await expect(service.createRole(owner, input)).rejects.toMatchObject({
+        response: {
+          extensions: { reason: 'OWNER_ONLY_PERMISSION_NEEDS_MFA', permissions: ['audit.view', 'jobs.manage'] },
+        },
+      });
+      expect(repository.createRole).not.toHaveBeenCalled();
+      await service.createRole(owner, { ...input, mfaRequired: true });
+      expect(repository.createRole).toHaveBeenCalledTimes(1);
+    });
+
+    it('refuses adding one to a role without two-factor, and turning two-factor off on a role holding one', async () => {
+      const auditor = role('AUDITOR', ['audit.view'], { isSystem: false, mfaRequired: true });
+      roles.AUDITOR = auditor;
+
+      await expect(
+        service.updateRole(owner, 'STOCK_TAKER', { permissions: ['inventory.view', 'loyalty.settings.manage'] }),
+      ).rejects.toMatchObject({ response: { extensions: { reason: 'OWNER_ONLY_PERMISSION_NEEDS_MFA' } } });
+      await expect(service.updateRole(owner, 'AUDITOR', { mfaRequired: false })).rejects.toMatchObject({
+        response: { extensions: { reason: 'OWNER_ONLY_PERMISSION_NEEDS_MFA' } },
+      });
+      expect(repository.updateRole).not.toHaveBeenCalled();
+      delete roles.AUDITOR;
+    });
+  });
+
+  describe('role names (UAT-122)', () => {
+    const owner = { id: 'o', access: OWNER_ACCESS };
+
+    it('refuses a new role named like another, ignoring case and spacing, under the names lock', async () => {
+      repository.findRoleByKey.mockResolvedValue(null);
+      repository.findRoleNamed.mockResolvedValue({ id: CASHIER.id, name: 'Cashier' });
+
+      await expect(
+        service.createRole(owner, { key: 'TILL', name: '  cASHIER ', permissions: ['order.view'] }),
+      ).rejects.toMatchObject({
+        response: { extensions: { reason: 'ALREADY_EXISTS', fields: ['name'] } },
+      });
+      expect(repository.lockRoleNames).toHaveBeenCalledWith(AUDIT_TX);
+      expect(repository.findRoleNamed).toHaveBeenCalledWith(AUDIT_TX, '  cASHIER ', undefined);
+      expect(repository.createRole).not.toHaveBeenCalled();
+    });
+
+    it('refuses renaming a role to the name of another, but not to its own', async () => {
+      repository.updateRole.mockImplementation(async (_tx, _id, data) => ({ ...CUSTOM, ...withoutUndefined(data) }));
+      repository.findRoleNamed.mockResolvedValueOnce({ id: CASHIER.id, name: 'Cashier' });
+
+      await expect(service.updateRole(owner, 'STOCK_TAKER', { name: 'cashier' })).rejects.toMatchObject({
+        response: { extensions: { reason: 'ALREADY_EXISTS' } },
+      });
+      await service.updateRole(owner, 'STOCK_TAKER', { name: 'Stock Taker' });
+      expect(repository.findRoleNamed).toHaveBeenLastCalledWith(AUDIT_TX, 'Stock Taker', CUSTOM.id);
     });
   });
 

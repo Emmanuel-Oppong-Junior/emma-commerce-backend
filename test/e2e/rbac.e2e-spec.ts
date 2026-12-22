@@ -140,7 +140,7 @@ describe('Permission-based RBAC (e2e)', () => {
 
     it('stops a staff manager from granting Owner or a role with permissions they lack (no escalation)', async () => {
       const created = await gql(
-        `mutation { createStaffRole(input: { key: "STAFF_ADMIN", name: "Staff admin",
+        `mutation { createStaffRole(input: { key: "STAFF_ADMIN", name: "Staff admin", mfaRequired: true,
           permissions: ["staff.manage", "staff.view", "order.view", "payment.view", "payment.record", "catalog.product.read", "order.fulfil", "cod.cash.manage", "order.counter_sale"] }) { key } }`,
         ownerToken,
       );
@@ -313,6 +313,69 @@ describe('Permission-based RBAC (e2e)', () => {
       expect(variant.basePrice?.toFixed(2)).toBe('999.99');
       const clerkRole = await prisma.staffRole.findUniqueOrThrow({ where: { key: 'INVENTORY_CLERK' } });
       expect(clerkRole.permissions).not.toContain('catalog.price.write');
+    });
+  });
+
+  describe('who may do what (UAT-123, UAT-122, UAT-105)', () => {
+    it('refuses an Owner-only permission in a custom role without two-factor, and a name taken ignoring case', async () => {
+      const noMfa = await gql(
+        'mutation { createStaffRole(input: { key: "AUDITOR", name: "Auditor", permissions: ["audit.view"] }) { key } }',
+        ownerToken,
+      );
+      const withMfa = await gql(
+        'mutation { createStaffRole(input: { key: "AUDITOR", name: "Auditor", permissions: ["audit.view"], mfaRequired: true }) { key mfaRequired } }',
+        ownerToken,
+      );
+      const mfaOff = await gql(
+        'mutation { updateStaffRole(key: "AUDITOR", input: { mfaRequired: false }) { key } }',
+        ownerToken,
+      );
+      const sameName = await gql(
+        'mutation { createStaffRole(input: { key: "TILL", name: " cashier ", permissions: ["order.view"] }) { key } }',
+        ownerToken,
+      );
+      const renamed = await gql(
+        'mutation { updateStaffRole(key: "AUDITOR", input: { name: "AUDITOR" }) { name } }',
+        ownerToken,
+      );
+
+      expect(noMfa.body.errors[0].extensions).toMatchObject({
+        code: 'BAD_REQUEST',
+        reason: 'OWNER_ONLY_PERMISSION_NEEDS_MFA',
+        permissions: ['audit.view'],
+      });
+      expect(withMfa.body.data.createStaffRole).toEqual({ key: 'AUDITOR', mfaRequired: true });
+      expect(mfaOff.body.errors[0].extensions.reason).toBe('OWNER_ONLY_PERMISSION_NEEDS_MFA');
+      expect(sameName.body.errors[0].extensions).toMatchObject({
+        code: 'CONFLICT',
+        reason: 'ALREADY_EXISTS',
+        fields: ['name'],
+      });
+      expect(renamed.body.data.updateStaffRole).toEqual({ name: 'AUDITOR' });
+    });
+
+    it('lets the Inventory clerk read and receive returns, but not approve them', async () => {
+      const clerk = await newCustomer('clerk-returns@example.com');
+      expect((await assign(clerk.id, 'INVENTORY_CLERK', ownerToken)).body.errors).toBeUndefined();
+
+      const list = await gql('{ returns { nodes { id } } }', clerk.token);
+      const receive = await gql(
+        'mutation { receiveReturn(input: { returnRequestId: "missing-return", lines: [] }) { id } }',
+        clerk.token,
+      );
+      const inspect = await gql(
+        'mutation { inspectReturn(input: { returnRequestId: "missing-return", lines: [] }) { id } }',
+        clerk.token,
+      );
+      const approve = await gql(
+        'mutation { approveReturn(input: { returnRequestId: "missing-return" }) { id } }',
+        clerk.token,
+      );
+
+      expect(list.body.errors).toBeUndefined();
+      expect(receive.body.errors[0].extensions.code).not.toBe('FORBIDDEN');
+      expect(inspect.body.errors[0].extensions.code).not.toBe('FORBIDDEN');
+      expect(approve.body.errors[0].extensions).toMatchObject({ code: 'FORBIDDEN', permissions: ['return.manage'] });
     });
   });
 

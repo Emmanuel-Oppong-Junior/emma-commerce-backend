@@ -1,6 +1,6 @@
-import { forbidden, Refusal } from '../../commons/refusals';
+import { badRequest, forbidden, Refusal } from '../../commons/refusals';
 import { Role } from '../../generated/prisma/client';
-import { OWNER_ROLE_KEY } from './permissions';
+import { OWNER_ONLY_PERMISSIONS, OWNER_ROLE_KEY } from './permissions';
 import { effectivePermissions, StaffAccess, StaffRoleGrant } from './staff-access';
 
 /** Only an Owner may act on an Owner account or grant the Owner role. */
@@ -58,6 +58,19 @@ export function assertHoldsPermissions(actor: StaffAccess, permissions: readonly
     throw forbidden(Refusal.MISSING_PERMISSION, `You cannot ${action}: you do not hold ${missing.join(', ')}`, {
       permissions: missing,
     });
+  }
+}
+
+/** A custom role holding an Owner-only permission must require two-factor authentication (UAT-123). */
+export function assertOwnerOnlyPermissionsNeedMfa(role: Pick<StaffRoleGrant, 'permissions' | 'mfaRequired'>): void {
+  if (role.mfaRequired) return;
+  const ownerOnly = role.permissions.filter((permission) => OWNER_ONLY_PERMISSIONS.includes(permission as never));
+  if (ownerOnly.length > 0) {
+    throw badRequest(
+      'OWNER_ONLY_PERMISSION_NEEDS_MFA',
+      `A role holding ${ownerOnly.join(', ')} must require two-factor authentication (mfaRequired: true)`,
+      { permissions: ownerOnly },
+    );
   }
 }
 
