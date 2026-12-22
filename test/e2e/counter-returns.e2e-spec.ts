@@ -158,6 +158,14 @@ describe('Counter sale returns, voids, serials and credit notes (P11-O.1, e2e)',
     expect(refund).toMatchObject({ status: 'PROCESSED', method: 'CASH', creditNoteNumber: expect.any(Number) });
     expect(refund.amount.toFixed(2)).toBe('230.00');
     expect(refund.cashPayout?.paidOutById).toBe(cashier.id);
+    const audit = await prisma.auditLog.findFirstOrThrow({
+      where: { entity: 'ReturnRequest', entityId: body.data!.returnCounterSale.id },
+    });
+    expect(audit).toMatchObject({
+      action: 'CREATE',
+      userId: cashier.id,
+      details: expect.objectContaining({ counterSale: true }),
+    });
 
     const notes = await gql(
       `{ viewOrder(id: "${orderId}") { receipt { invoiceNumber storeAddress } creditNotes {
@@ -206,6 +214,14 @@ describe('Counter sale returns, voids, serials and credit notes (P11-O.1, e2e)',
       lines: [{ quantity: 2, restockQuantity: 2, writeOffQuantity: 0 }],
     });
     expect(await onHand('cr_phone')).toBe(before + 2);
+    const audit = await prisma.auditLog.findFirstOrThrow({
+      where: { entity: 'ReturnRequest', entityId: voided.data!.voidCounterSale.id },
+    });
+    expect(audit).toMatchObject({
+      action: 'CREATE',
+      userId: cashier.id,
+      details: expect.objectContaining({ counterSale: true }),
+    });
     const units = await prisma.serialUnit.findMany({ where: { serial: { in: serials.slice(0, 2) } } });
     expect(units.map((unit) => [unit.status, unit.locationId])).toEqual([
       ['IN_STOCK', shopId],
