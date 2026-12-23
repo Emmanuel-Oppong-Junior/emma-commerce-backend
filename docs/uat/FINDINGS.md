@@ -10,7 +10,7 @@ Everything found while testing the store as its users would (console phase C11, 
 
 **Verdict.** The everyday store works end to end for every persona, including the gaps round 1 found (order search, walk-in sales, support, audit log, account closure). Before real customers: fix the four S2 items below, which take money twice or lose track of it. The S3 items are mostly missing everyday tools and hardening.
 
-**Open findings: 3** (of UAT-086 to UAT-135; S2 0 · S3 1 · S4 2; fixed in Phase 11: 10 in wave 1, 12 in wave 2, 8 in wave 3, 17 in wave 4). Open: UAT-099 (wave 5, P11-E.1), UAT-133 (decision needed), UAT-113 (watch item: re-run the load test on a dedicated host).
+**Open findings: 2** (of UAT-086 to UAT-135; S2 0 · S3 0 · S4 2; fixed in Phase 11: 10 in wave 1, 12 in wave 2, 8 in wave 3, 17 in wave 4, 1 in wave 5). Open: UAT-133 (decision needed), UAT-113 (watch item: re-run the load test on a dedicated host).
 
 ### Round 2 fix order
 
@@ -232,7 +232,7 @@ Next free ID: **UAT-136**. Add a row to the index and a section below, in the sa
 | [UAT-096](#uat-096-counter-sale-refusals-speak-in-shipment-terms-and-the-vat-split-is-one-pesewa-off) | Counter-sale refusals speak in shipment terms, and the VAT split is one pesewa off | API | S4 | Cashier | CA-10 | Fixed in 526f91f (repro tests; merged-tree full e2e 1370/1370, 2026-12-23) |
 | [UAT-097](#uat-097-nobody-on-the-staff-side-is-told-about-a-failed-delivery) | Nobody on the staff side is told about a failed delivery | Gap | S3 | Manager, Support | R-03 | Fixed in 70cfd47 (repro tests; merged-tree full e2e 2026-12-22) |
 | [UAT-098](#uat-098-riders-keep-every-past-customers-address-and-phone-and-cannot-see-the-cash-they-hold) | Riders keep every past customer's address and phone, and cannot see the cash they hold | Security | S3 | Rider | R-01 | Fixed in a37d9f6 (repro tests; merged-tree full e2e 2026-12-22) |
-| [UAT-099](#uat-099-field-level-refusals-carry-the-reason-only-inside-originalerror) | Field-level refusals carry the reason only inside `originalError` | API | S3 | All | CA-09, C-21, X-09 | Open |
+| [UAT-099](#uat-099-field-level-refusals-carry-the-reason-only-inside-originalerror) | Field-level refusals carry the reason only inside `originalError` | API | S3 | All | CA-09, C-21, X-09 | Fixed in 4a87612 (field refusal extensions restored in `formatError`, P11-C.2); production-mode tests 85fff28 (repro tests; e2e partial-refunds + stock-ledger 40/40, 2026-12-23) |
 | [UAT-100](#uat-100-receipts-show-no-store-address-and-no-credit-note-after-a-refund) | Receipts show no store address and no credit note after a refund | Gap | S4 | Cashier, Customer | CA-10 | Fixed in 95b177a (repro tests; merged-tree full e2e 2026-12-22) |
 | [UAT-101](#uat-101-a-counter-pickup-is-announced-as-delivered) | A counter pickup is announced as "delivered" | Gap | S4 | Customer, Cashier | CA-03 | Fixed in bccb2ed (repro tests; merged-tree full e2e 2026-12-22) |
 | [UAT-102](#uat-102-customer-emails-are-signed-emma-commerce-not-the-store) | Customer emails are signed "Emma Commerce", not the store | Gap | S4 | Customer | S-04, CA-10 | Fixed in bccb2ed (repro tests; merged-tree full e2e 2026-12-22) |
@@ -940,7 +940,7 @@ Next free ID: **UAT-136**. Add a row to the index and a section below, in the sa
 - **Actual:** 28 delivered shipments back to 2026-09-18 with recipient phone and street (`90044da1-…`). After delivery `amountToCollect` is null and riders have no read of their collections (`unremittedCashCollections` needs `cod.cash.manage`, `3346cb10-…`).
 
 ### UAT-099 Field-level refusals carry the reason only inside `originalError`
-- **Journey:** CA-09, C-21, X-09 · **Persona:** All · **Type:** API · **Severity:** S3 · **Status:** Open (round 2, C12)
+- **Journey:** CA-09, C-21, X-09 · **Persona:** All · **Type:** API · **Severity:** S3 · **Status:** Fixed in 4a87612 (field refusal extensions restored in `formatError`, P11-C.2); production-mode tests 85fff28 (repro tests; e2e partial-refunds + stock-ledger 40/40, 2026-12-23)
 - **Steps:** anonymous `productBySlug { trackSerials }`; customer `order { timeline { reason } }` or `receipt { cashierName }`.
 - **Expected:** like every other refusal since P10-E.2: `extensions.reason: MISSING_PERMISSION` and `permissions`.
 - **Actual:** `extensions: { code: FORBIDDEN, originalError: { message, extensions: { permissions, reason } } }` (`dd6e626a-…`, `4ea2e4e7-…`; also `eacf8b00-1052-426e-91b4-7cd0d41be539`, `0e1f6f40-74ec-4118-ab66-76ac11b28781` for `Product.totalStock`). `originalError` is only there because development includes it, so in production the reason and permissions are gone. `refusal-contract.spec.ts` does not cover field middleware.

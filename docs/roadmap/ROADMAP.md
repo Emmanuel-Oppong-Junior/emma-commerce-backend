@@ -33,7 +33,7 @@ Legend: `- [x]` done (commit in brackets) · `- [ ] 🔄` in progress · `- [ ]`
 | 8 — Admin, analytics & content | 4 / 4 | ✅ complete |
 | 9 — Scale & hardening | 3 / 5 | ✅ done except T, M (parked on their triggers) |
 | 10 — UAT fixes | 33 / 33 | ✅ complete (2026-12-18) |
-| 11 — UAT round 2 fixes | 23 / 24 | 🔄 in progress (waves 1-4 done 2026-12-23; wave 5 P11-E.1 left) |
+| 11 — UAT round 2 fixes | 24 / 24 | ✅ complete 2026-12-23 |
 | **All** | **178 / 211** | |
 
 ---
@@ -593,7 +593,7 @@ A first real client can go live when **Phase 0 + Phase 1 + the 🟥 parts of Pha
 ### P10-D — Docs ✅ complete
 - [x] **P10-D.1** (f372491) Wave 5 · S · `FRONTEND_API_DOCUMENTATION.md` drift (UAT-006)
 
-## Phase 11 — UAT round 2 fixes (from `docs/uat/FINDINGS.md`)
+## Phase 11 — UAT round 2 fixes (from `docs/uat/FINDINGS.md`) ✅ complete
 > Added 2026-12-19 (Emmanuel: "Plan Phase 11") after the C12 round 2 user acceptance test: 50 open findings, UAT-086 to UAT-135 (S2 4 · S3 16 · S4 30). Same rules as Phase 10: every finding sits in exactly one task; a repro test that fails before the fix, then the fix; mark each finding `Fixed in <commit>` in `FINDINGS.md` (index row and section) when its task merges. Epics are lanes by module, so tasks of different epics run in parallel; tasks inside an epic are → unless marked ∥. Tasks marked **Decision Dn** start only once Emmanuel has answered Dn (`STATUS.md` → Waiting on Emmanuel; each has a proposed default).
 >
 > **Waves:** 1 the four S2 money items, the security items and the seed/testability fix · 2 everyday staff and customer tools (S3) · 3 the tasks waiting on a decision · 4 S4 polish · 5 the error-contract pass, last because it touches every module.
@@ -638,9 +638,9 @@ A first real client can go live when **Phase 0 + Phase 1 + the 🟥 parts of Pha
 - [x] **P11-K.2** Wave 2 · S · Limits a shared network can live with: guest checkout counted per cart or phone where there is one, per-IP limits raised for verification and reset emails, every limit in the documentation's table (UAT-116) (e3b5acf)
 - [x] **P11-K.3** Wave 4 · S · `closeMyAccount` input and password required in the schema `[breaking-api]` (UAT-089) (f0a4cc6)
 
-### P11-E — Error contract
+### P11-E — Error contract ✅ complete
 > Last: touches every module · 🟧
-- [ ] **P11-E.1** Wave 5 · S · Field-level refusals carry `reason` and `permissions` at the top level of `extensions` in production; `refusal-contract.spec.ts` covers field middleware (UAT-099)
+- [x] **P11-E.1** Wave 5 · S · Field-level refusals carry `reason` and `permissions` at the top level of `extensions` in production; `refusal-contract.spec.ts` covers field middleware (UAT-099) (85fff28)
 
 ### P11-T — Testability & seed ✅ complete
 > Lane: `prisma/seeders/`, `src/commons/` Cloudinary config, `.env.example` · 🟧
