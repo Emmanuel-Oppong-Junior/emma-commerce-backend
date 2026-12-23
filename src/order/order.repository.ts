@@ -24,6 +24,7 @@ import { NamedQuote, NamedQuoteLine } from './promotion-names';
 import { TransitionContext, transitionOrder } from './order-transition';
 import { isDispatch, PRE_DISPATCH_STATUSES } from './shipment-status';
 import { intentAllowedFrom } from '../payment/payment-intent-status';
+import { PLACEMENT_TRANSACTION } from './placement-transaction';
 
 type OrderWithItems = Order & { items: OrderItem[] };
 
@@ -544,6 +545,10 @@ export class OrdersRepository {
 
   async runTransaction<T>(fn: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
     return this.prisma.$transaction(fn);
+  }
+
+  async runPlacementTransaction<T>(fn: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
+    return this.prisma.$transaction(fn, PLACEMENT_TRANSACTION);
   }
 
   async hasCapturedPayment(orderId: string, db: Prisma.TransactionClient = this.prisma): Promise<boolean> {

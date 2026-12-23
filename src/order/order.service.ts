@@ -67,6 +67,7 @@ import { featureDisabled } from '../store-features/require-feature';
 import { badRequest, conflict, Refusal } from '../commons/refusals';
 import { OrderSearch, orderSearchProblem, orderSearchWhere } from './order-search';
 import { withPromotionNames } from './promotion-names';
+import { placeOrBusy } from './placement-transaction';
 
 export const ORDER_EXPIRY_LOCK_KEY = 70_412_001;
 /** An unpaid online order, and the stock reserved for it, expires after this long without payment activity. */
@@ -472,35 +473,37 @@ export class OrdersService {
     });
     const softHits = await this.velocity.screenOrRefuse(VelocityCheckpoint.ORDER_PLACEMENT, subjects);
     const key = params.idempotencyKey ? placementKey(buyer, params.idempotencyKey) : undefined;
-    const placement = await this.ordersRepository.runTransaction(async (tx) => {
-      await ('userId' in buyer
-        ? this.ordersRepository.lockCart(tx, buyer.userId)
-        : this.ordersRepository.lockGuestCart(tx, buyer.guestCartId));
-      // Placements of one cart queue on its row lock, so a repeat sees the order the first one committed.
-      const placed = key ? await this.ordersRepository.findByPlacementKey(key, tx) : null;
-      if (placed) return { order: placed, repeated: true };
-      const checkout = await this.priceCheckout(buyer, params, tx);
-      if ('guestCartId' in buyer) assertGuestPhoneVerified(checkout.cart, params.contactPhone);
-      if (checkout.delivery?.slotRequired && !checkout.delivery.quote.slot) {
-        throw new BadRequestException({
-          message: 'Choose a delivery slot (checkoutQuote.deliverySlots) for STANDARD delivery to this address',
-          extensions: { reason: DELIVERY_SLOT_REQUIRED },
-        });
-      }
-      if (checkout.snapshot.quoteHash !== params.quoteHash) throw quoteChanged();
-      const codPhone =
-        userId && params.paymentMethod === PaymentMethod.CASH_ON_DELIVERY
-          ? await this.codRisk.assertCodAllowed(tx, userId, {
-              grandTotal: checkout.snapshot.grandTotal,
-              shippingZoneId: checkout.fulfilment.shippingZoneId,
-              address: checkout.fulfilment.deliveryAddress,
-              contactPhone: params.contactPhone,
-            })
-          : undefined;
-      const order = await this.placeOrder(tx, checkout, params, codPhone, key);
-      await this.velocity.flagOrder(order.id, softHits, tx);
-      return { order, repeated: false };
-    });
+    const placement = await placeOrBusy(() =>
+      this.ordersRepository.runPlacementTransaction(async (tx) => {
+        await ('userId' in buyer
+          ? this.ordersRepository.lockCart(tx, buyer.userId)
+          : this.ordersRepository.lockGuestCart(tx, buyer.guestCartId));
+        // Placements of one cart queue on its row lock, so a repeat sees the order the first one committed.
+        const placed = key ? await this.ordersRepository.findByPlacementKey(key, tx) : null;
+        if (placed) return { order: placed, repeated: true };
+        const checkout = await this.priceCheckout(buyer, params, tx);
+        if ('guestCartId' in buyer) assertGuestPhoneVerified(checkout.cart, params.contactPhone);
+        if (checkout.delivery?.slotRequired && !checkout.delivery.quote.slot) {
+          throw new BadRequestException({
+            message: 'Choose a delivery slot (checkoutQuote.deliverySlots) for STANDARD delivery to this address',
+            extensions: { reason: DELIVERY_SLOT_REQUIRED },
+          });
+        }
+        if (checkout.snapshot.quoteHash !== params.quoteHash) throw quoteChanged();
+        const codPhone =
+          userId && params.paymentMethod === PaymentMethod.CASH_ON_DELIVERY
+            ? await this.codRisk.assertCodAllowed(tx, userId, {
+                grandTotal: checkout.snapshot.grandTotal,
+                shippingZoneId: checkout.fulfilment.shippingZoneId,
+                address: checkout.fulfilment.deliveryAddress,
+                contactPhone: params.contactPhone,
+              })
+            : undefined;
+        const order = await this.placeOrder(tx, checkout, params, codPhone, key);
+        await this.velocity.flagOrder(order.id, softHits, tx);
+        return { order, repeated: false };
+      }),
+    );
     if (!placement.repeated) await this.velocity.record(VelocityEvent.ORDER_PLACED, subjects);
     return placement.order;
   }

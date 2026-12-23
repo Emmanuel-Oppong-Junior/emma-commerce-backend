@@ -150,6 +150,7 @@ describe('Discounts (audit repro: DISC-01, DISC-02)', () => {
       findVariant: jest.fn().mockResolvedValue(variant),
       findExpiredLotUnits: jest.fn().mockResolvedValue([]),
       runTransaction: jest.fn((work: (tx: unknown) => unknown) => work({})),
+      runPlacementTransaction: jest.fn((work: (tx: unknown) => unknown) => work({})),
       lockSellableVariant: jest.fn().mockResolvedValue(true),
       lockCart: jest.fn(),
       lockVariants: jest.fn(),

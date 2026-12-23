@@ -461,6 +461,17 @@ describe('OrdersRepository', () => {
     });
   });
 
+  describe('runPlacementTransaction', () => {
+    it('gives placements 10 s to start and 15 s to finish, so buyers queued on one product wait their turn', async () => {
+      const fn = jest.fn().mockResolvedValue('result');
+      mockPrisma.$transaction.mockImplementation((cb: any) => cb({}));
+
+      await repository.runPlacementTransaction(fn);
+
+      expect(mockPrisma.$transaction).toHaveBeenCalledWith(fn, { maxWait: 10_000, timeout: 15_000 });
+    });
+  });
+
   describe('runWithAdvisoryLock', () => {
     const tx = { $queryRaw: jest.fn() };
 

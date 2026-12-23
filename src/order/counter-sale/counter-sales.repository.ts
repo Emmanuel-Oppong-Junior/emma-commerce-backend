@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { PaymentIntentStatus, PaymentProvider, PaymentStatus, Prisma } from '../../generated/prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { intentAllowedFrom } from '../../payment/payment-intent-status';
+import { PLACEMENT_TRANSACTION } from '../placement-transaction';
 import { CounterPayment, CounterPaymentMethod, mobileMoneyAttemptReference } from './counter-sale-rules';
 
 type Tx = Prisma.TransactionClient;
@@ -17,8 +18,8 @@ export interface CapturedCounterPayment {
 export class CounterSalesRepository {
   constructor(private readonly prisma: PrismaService) {}
 
-  runTransaction<T>(work: (tx: Tx) => Promise<T>): Promise<T> {
-    return this.prisma.$transaction(work);
+  runPlacementTransaction<T>(work: (tx: Tx) => Promise<T>): Promise<T> {
+    return this.prisma.$transaction(work, PLACEMENT_TRANSACTION);
   }
 
   /** Serialises the sales recorded under one (cashier-scoped) idempotency key until the transaction ends. */

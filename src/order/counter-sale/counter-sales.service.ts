@@ -20,6 +20,7 @@ import {
   MOBILE_MONEY_REFERENCE_USED,
 } from './counter-sale-rules';
 import { CounterSalesRepository } from './counter-sales.repository';
+import { placeOrBusy } from '../placement-transaction';
 
 type Tx = Prisma.TransactionClient;
 type OrderWithItems = Order & { items: OrderItem[] };
@@ -88,57 +89,59 @@ export class CounterSalesService {
     const buyerProblem = counterSaleBuyerProblem(params);
     if (buyerProblem) throw badRequest('INVALID_COUNTER_SALE', buyerProblem);
     const key = params.idempotencyKey ? counterSaleKey(cashierId, params.idempotencyKey) : undefined;
-    const orderId = await this.repository.runTransaction(async (tx) => {
-      if (key) {
-        // Repeats of one key queue on this lock, so the second sees the sale the first committed.
-        await this.repository.lockSaleKey(tx, key);
-        const recorded = await this.ordersRepository.findByPlacementKey(key, tx);
-        if (recorded) return recorded.id;
-      }
-      const sale = await this.orders.priceSale(this.pricingOf(params), tx);
-      if (sale.snapshot.quoteHash !== params.quoteHash) throw quoteChanged();
-      const payment = counterPayment(
-        {
-          method: params.paymentMethod,
-          amountTendered: params.amountTendered,
-          mobileMoneyReference: params.mobileMoneyReference,
-        },
-        sale.snapshot.grandTotal,
-      );
-      if (
-        payment.method === CounterPaymentMethod.MOBILE_MONEY &&
-        (await this.repository.mobileMoneyReferenceTaken(tx, payment.reference))
-      ) {
-        throw new ConflictException({
-          message: 'That mobile money transaction is already recorded for another sale',
-          extensions: { reason: MOBILE_MONEY_REFERENCE_USED },
+    const orderId = await placeOrBusy(() =>
+      this.repository.runPlacementTransaction(async (tx) => {
+        if (key) {
+          // Repeats of one key queue on this lock, so the second sees the sale the first committed.
+          await this.repository.lockSaleKey(tx, key);
+          const recorded = await this.ordersRepository.findByPlacementKey(key, tx);
+          if (recorded) return recorded.id;
+        }
+        const sale = await this.orders.priceSale(this.pricingOf(params), tx);
+        if (sale.snapshot.quoteHash !== params.quoteHash) throw quoteChanged();
+        const payment = counterPayment(
+          {
+            method: params.paymentMethod,
+            amountTendered: params.amountTendered,
+            mobileMoneyReference: params.mobileMoneyReference,
+          },
+          sale.snapshot.grandTotal,
+        );
+        if (
+          payment.method === CounterPaymentMethod.MOBILE_MONEY &&
+          (await this.repository.mobileMoneyReferenceTaken(tx, payment.reference))
+        ) {
+          throw new ConflictException({
+            message: 'That mobile money transaction is already recorded for another sale',
+            extensions: { reason: MOBILE_MONEY_REFERENCE_USED },
+          });
+        }
+        const order = await this.orders.placeSale(tx, sale, {
+          placedById: cashierId,
+          placementKey: key,
+          contactName: sale.customer ? (sale.customer.name ?? null) : (params.walkInName?.trim() ?? null),
+          contactPhone: sale.customer ? (sale.customer.phoneNumber ?? null) : (params.walkInPhone ?? null),
         });
-      }
-      const order = await this.orders.placeSale(tx, sale, {
-        placedById: cashierId,
-        placementKey: key,
-        contactName: sale.customer ? (sale.customer.name ?? null) : (params.walkInName?.trim() ?? null),
-        contactPhone: sale.customer ? (sale.customer.phoneNumber ?? null) : (params.walkInPhone ?? null),
-      });
-      await this.move(tx, order.id, OrderStatus.PLACED, OrderStatus.CONFIRMED, cashierId, 'Paid at the counter');
-      const now = new Date();
-      const captured = await this.repository.capturePayment(
-        tx,
-        { orderId: order.id, amount: order.grandTotal, currency: order.currency, cashierId, at: now },
-        payment,
-      );
-      await this.stockLedger.consumeOrder(tx, order.id, cashierId);
-      await this.handOver(tx, order, params.lines, cashierId);
-      await this.move(tx, order.id, OrderStatus.IN_FULFILMENT, OrderStatus.COMPLETED, cashierId, HANDOVER_REASON);
-      await this.loyalty.settleOrder(tx, order.id, now, true);
-      await this.outbox.record(tx, {
-        type: 'order.status_changed.v2',
-        aggregateId: order.id,
-        payload: { orderId: order.id, from: OrderStatus.IN_FULFILMENT, to: OrderStatus.COMPLETED },
-      });
-      await this.audit(tx, order, payment, captured, cashierId);
-      return order.id;
-    });
+        await this.move(tx, order.id, OrderStatus.PLACED, OrderStatus.CONFIRMED, cashierId, 'Paid at the counter');
+        const now = new Date();
+        const captured = await this.repository.capturePayment(
+          tx,
+          { orderId: order.id, amount: order.grandTotal, currency: order.currency, cashierId, at: now },
+          payment,
+        );
+        await this.stockLedger.consumeOrder(tx, order.id, cashierId);
+        await this.handOver(tx, order, params.lines, cashierId);
+        await this.move(tx, order.id, OrderStatus.IN_FULFILMENT, OrderStatus.COMPLETED, cashierId, HANDOVER_REASON);
+        await this.loyalty.settleOrder(tx, order.id, now, true);
+        await this.outbox.record(tx, {
+          type: 'order.status_changed.v2',
+          aggregateId: order.id,
+          payload: { orderId: order.id, from: OrderStatus.IN_FULFILMENT, to: OrderStatus.COMPLETED },
+        });
+        await this.audit(tx, order, payment, captured, cashierId);
+        return order.id;
+      }),
+    );
     return (await this.ordersRepository.findById(orderId))!;
   }
 

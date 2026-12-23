@@ -1,8 +1,14 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { PaymentSettingsService } from '../payment/settings/payment-settings.service';
 import { CartService } from '../cart/cart.service';
-import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
-import { OrderStatus } from '../generated/prisma/client';
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  NotFoundException,
+  ServiceUnavailableException,
+} from '@nestjs/common';
+import { OrderStatus, Prisma } from '../generated/prisma/client';
 import { CreateOrderParams, ORDER_EXPIRY_LOCK_KEY, OrdersService } from './order.service';
 import { LoyaltyLedger } from '../loyalty/loyalty-ledger.service';
 import { SerialUnitsService } from '../inventory/serials/serial-units.service';
@@ -138,6 +144,7 @@ const mockOrdersRepository = {
   findExpiredLotUnits: jest.fn(),
   clearCartItems: jest.fn(),
   runTransaction: jest.fn(),
+  runPlacementTransaction: jest.fn(),
   runWithAdvisoryLock: jest.fn(),
 };
 
@@ -331,6 +338,7 @@ describe('OrdersService', () => {
       const stubTx = {};
       return callback(stubTx as any);
     });
+    mockOrdersRepository.runPlacementTransaction.mockImplementation(async (callback) => callback({} as any));
     mockOrdersRepository.runWithAdvisoryLock.mockImplementation((_key, _maxMs, fn: () => Promise<unknown>) => fn());
     // Default stock operations succeed: the variant is on sale and the reservation is made
     mockOrdersRepository.lockSellableVariant.mockResolvedValue(true);
@@ -386,6 +394,46 @@ describe('OrdersService', () => {
       });
     });
 
+    describe('a busy database (P2028)', () => {
+      beforeEach(() => {
+        mockCartService.getCartOrThrow.mockResolvedValue(mockCart);
+        mockOrdersRepository.findAddressForUser.mockResolvedValue(mockAddress);
+        mockOrdersRepository.findUserById.mockResolvedValue(mockUser);
+        mockOrdersRepository.findVariant.mockResolvedValue(mockVariant);
+      });
+
+      it('answers 503 ORDER_PLACEMENT_BUSY when the placement transaction cannot start or times out', async () => {
+        const { quoteHash } = await ordersService.checkoutQuote(mockUserId, deliveryParams);
+        mockOrdersRepository.runPlacementTransaction.mockRejectedValueOnce(
+          new Prisma.PrismaClientKnownRequestError('Unable to start a transaction in the given time.', {
+            code: 'P2028',
+            clientVersion: '7',
+          }),
+        );
+
+        const placing = ordersService.createOrderFromCart(mockUserId, { ...deliveryParams, quoteHash });
+
+        await expect(placing).rejects.toThrow(ServiceUnavailableException);
+        await expect(placing).rejects.toMatchObject({
+          response: { extensions: { reason: 'ORDER_PLACEMENT_BUSY' } },
+        });
+        expect(mockVelocity.record).not.toHaveBeenCalled();
+      });
+
+      it('passes other database errors on unchanged', async () => {
+        const { quoteHash } = await ordersService.checkoutQuote(mockUserId, deliveryParams);
+        const uniqueViolation = new Prisma.PrismaClientKnownRequestError('Unique constraint failed', {
+          code: 'P2002',
+          clientVersion: '7',
+        });
+        mockOrdersRepository.runPlacementTransaction.mockRejectedValueOnce(uniqueViolation);
+
+        await expect(ordersService.createOrderFromCart(mockUserId, { ...deliveryParams, quoteHash })).rejects.toBe(
+          uniqueViolation,
+        );
+      });
+    });
+
     describe('idempotency key (P10-O.3)', () => {
       beforeEach(() => {
         mockCartService.getCartOrThrow.mockResolvedValue(mockCart);
@@ -396,7 +444,7 @@ describe('OrdersService', () => {
 
       it("stores the key scoped to the customer and looks it up after locking the customer's cart", async () => {
         const tx = { id: 'tx' };
-        mockOrdersRepository.runTransaction.mockImplementation(async (callback) => callback(tx as any));
+        mockOrdersRepository.runPlacementTransaction.mockImplementation(async (callback) => callback(tx as any));
         mockOrdersRepository.findByPlacementKey.mockResolvedValue(null);
         const { quoteHash } = await ordersService.checkoutQuote(mockUserId, deliveryParams);
 
@@ -538,7 +586,7 @@ describe('OrdersService', () => {
 
       it('checks the gates in the order transaction and records the verified phone on a COD order', async () => {
         const stubTx = { id: 'tx' };
-        mockOrdersRepository.runTransaction.mockImplementation(async (callback) => callback(stubTx as any));
+        mockOrdersRepository.runPlacementTransaction.mockImplementation(async (callback) => callback(stubTx as any));
 
         await placeOrder({ ...deliveryParams, paymentMethod: PaymentMethod.CASH_ON_DELIVERY });
 
@@ -571,7 +619,7 @@ describe('OrdersService', () => {
 
     it('records order.placed.v1 in the order transaction, after the order row is written', async () => {
       const stubTx = { id: 'tx' };
-      mockOrdersRepository.runTransaction.mockImplementation(async (callback) => callback(stubTx as any));
+      mockOrdersRepository.runPlacementTransaction.mockImplementation(async (callback) => callback(stubTx as any));
       mockCartService.getCartOrThrow.mockResolvedValue(mockCart);
       mockOrdersRepository.findAddressForUser.mockResolvedValue(mockAddress);
       mockOrdersRepository.findUserById.mockResolvedValue(mockUser);
@@ -1426,7 +1474,7 @@ describe('OrdersService', () => {
 
     it('locks the cart, then the variants in the order transaction, before reading their prices', async () => {
       const tx = { id: 'tx' };
-      mockOrdersRepository.runTransaction.mockImplementation(async (callback) => callback(tx as any));
+      mockOrdersRepository.runPlacementTransaction.mockImplementation(async (callback) => callback(tx as any));
       const quote = await ordersService.checkoutQuote(mockUserId, deliveryParams);
 
       await ordersService.createOrderFromCart(mockUserId, { ...deliveryParams, quoteHash: quote.quoteHash });
