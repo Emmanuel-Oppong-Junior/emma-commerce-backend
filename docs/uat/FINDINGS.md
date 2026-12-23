@@ -10,7 +10,7 @@ Everything found while testing the store as its users would (console phase C11, 
 
 **Verdict.** The everyday store works end to end for every persona, including the gaps round 1 found (order search, walk-in sales, support, audit log, account closure). Before real customers: fix the four S2 items below, which take money twice or lose track of it. The S3 items are mostly missing everyday tools and hardening.
 
-**Open findings: 2** (of UAT-086 to UAT-135; S2 0 · S3 0 · S4 2; fixed in Phase 11: 10 in wave 1, 12 in wave 2, 8 in wave 3, 17 in wave 4, 1 in wave 5). Open: UAT-133 (decision needed), UAT-113 (watch item: re-run the load test on a dedicated host).
+**Open findings: 1** (of UAT-086 to UAT-135; S4 1; fixed in Phase 11: 10 in wave 1, 12 in wave 2, 8 in wave 3, 17 in wave 4, 1 in wave 5, then UAT-133). Open: UAT-113 (watch item: re-run the load test on a dedicated host).
 
 ### Round 2 fix order
 
@@ -266,7 +266,7 @@ Next free ID: **UAT-136**. Add a row to the index and a section below, in the sa
 | [UAT-130](#uat-130-anyone-can-lock-any-account-staff-included-out-of-sign-in) | Anyone can lock any account, staff included, out of sign-in | Security | S3 | All | X-03 | Fixed in 64b99ac (repro tests; merged-tree full e2e 1325/1325, 2026-12-21) |
 | [UAT-131](#uat-131-no-notice-when-an-accounts-password-or-second-factor-is-locked) | No notice when an account's password or second factor is locked | Gap | S4 | Customer, staff | X-10 | Fixed in 64b99ac (repro tests; merged-tree full e2e 1325/1325, 2026-12-21) |
 | [UAT-132](#uat-132-refreshtoken-timed-out-and-answered-500-under-light-load) | `refreshToken` timed out and answered 500 under light load | Performance | S4 | All | X-08 | Fixed in 64b99ac (repro tests; merged-tree full e2e 1325/1325, 2026-12-21) |
-| [UAT-133](#uat-133-password-operations-take-1-3-seconds) | Password operations take 1-3 seconds | Performance | S4 | All | X-08 | Open: decision needed (P11-A.3 proposal: keep bcrypt cost 12, set `UV_THREADPOOL_SIZE` to the vCPU count, `changePassword` 2 hashes instead of 3; recorded in a03527d) |
+| [UAT-133](#uat-133-password-operations-take-1-3-seconds) | Password operations take 1-3 seconds | Performance | S4 | All | X-08 | Fixed in 1e03652 (cost 12 kept; `changePassword` 2 bcrypt operations; threadpool sized to the CPUs: 8 parallel hashes 910 → 582 ms on 16 CPUs; unit tests; e2e auth + user-account 44/44, 2026-12-23) |
 | [UAT-134](#uat-134-every-expected-refusal-is-logged-twice-at-error-level) | Every expected refusal is logged twice at error level | Gap | S4 | Operations | X-09 | Fixed in a03527d (repro tests; merged-tree full e2e 1370/1370, 2026-12-23) |
 | [UAT-135](#uat-135-a-customer-whose-payment-arrives-after-cancellation-is-not-told-it-will-be-refunded) | A customer whose payment arrives after cancellation is not told it will be refunded | Gap | S3 | Customer | C-18, X-07 | Fixed in 86d9e56 (repro tests; merged-tree full e2e 2026-12-22) |
 
@@ -1132,7 +1132,7 @@ Next free ID: **UAT-136**. Add a row to the index and a section below, in the sa
 - **Actual:** request `c4e26432-6eb3-4ad6-9ace-28988c225afc` took 7.4 s and failed with Prisma P2028 (interactive transaction limit 5 s) as `INTERNAL_SERVER_ERROR`, while two testers ran. Not reproduced; P2028 appears 7 times in the day's log. A client sees a sign-out for a transient stall; a retryable `SERVICE_UNAVAILABLE` would be better.
 
 ### UAT-133 Password operations take 1-3 seconds
-- **Journey:** X-08 · **Persona:** All · **Type:** Performance · **Severity:** S4 · **Status:** Open: decision needed (P11-A.3 proposal: keep bcrypt cost 12, set `UV_THREADPOOL_SIZE` to the vCPU count, `changePassword` 2 hashes instead of 3; recorded in a03527d)
+- **Journey:** X-08 · **Persona:** All · **Type:** Performance · **Severity:** S4 · **Status:** Fixed in 1e03652 (cost 12 kept; `changePassword` 2 bcrypt operations; threadpool sized to the CPUs: 8 parallel hashes 910 → 582 ms on 16 CPUs; unit tests; e2e auth + user-account 44/44, 2026-12-23)
 - **Actual:** idle machine, 20 samples: `signIn` p50 745 / p90 1,155 ms; `changeUserPassword` p50 1,967 / p90 3,237 ms (three bcrypt operations at cost 12). Acceptable for security, but each sign-in holds a CPU for ~0.7 s, which caps sign-in throughput per instance and amplifies UAT-130 floods. Everything else measured is 20-200 ms.
 
 ### UAT-134 Every expected refusal is logged twice at error level
