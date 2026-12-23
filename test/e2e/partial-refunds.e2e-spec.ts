@@ -176,7 +176,7 @@ describe('Partial refunds (e2e)', () => {
         data: {
           intentId: intent.id,
           provider: PaymentProvider.CASH_ON_DELIVERY,
-          channel: PaymentProvider.CASH_ON_DELIVERY,
+          channel: 'CASH',
           amount: '392.50',
           status: PaymentStatus.CAPTURED,
         },

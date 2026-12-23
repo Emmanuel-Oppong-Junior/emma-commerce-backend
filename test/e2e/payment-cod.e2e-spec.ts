@@ -47,7 +47,7 @@ describe('Cash-on-delivery collection (e2e)', () => {
   const recordCod = (orderId: string) =>
     gqlRequest(
       app,
-      `mutation { recordCodPayment(input: { orderId: "${orderId}", riderId: "${RIDER_ID}", amount: "250.50" }) { id status amount { amount currency } currency paymentMethod } }`,
+      `mutation { recordCodPayment(input: { orderId: "${orderId}", riderId: "${RIDER_ID}", amount: "250.50" }) { id status amount { amount currency } currency provider paymentMethod } }`,
       undefined,
       adminToken,
     ).expect(200);
@@ -85,7 +85,8 @@ describe('Cash-on-delivery collection (e2e)', () => {
       status: 'CAPTURED',
       amount: ghs('250.50'),
       currency: 'GHS',
-      paymentMethod: 'CASH_ON_DELIVERY',
+      provider: 'CASH_ON_DELIVERY',
+      paymentMethod: 'CASH',
     });
     const ledger = await ledgerOf(orderId);
     expect(ledger.status).toBe(OrderStatus.COMPLETED);

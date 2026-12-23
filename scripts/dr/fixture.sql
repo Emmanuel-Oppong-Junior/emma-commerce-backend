@@ -90,7 +90,7 @@ BEGIN
   INSERT INTO "PaymentAttempt" ("id", "intentId", "provider", "reference", "amount", "channel", "updatedAt")
   VALUES (pg_temp.id('pa'), intent, CASE WHEN method = 'ONLINE' THEN 'PAYSTACK' ELSE 'CASH_ON_DELIVERY' END::"PaymentProvider",
           CASE WHEN method = 'ONLINE' THEN 'DRILL-' || number END, unit * qty + 20,
-          CASE WHEN method = 'ONLINE' THEN 'card' ELSE 'cash' END, now());
+          CASE WHEN method = 'ONLINE' THEN 'CARD' ELSE 'CASH' END::"PaymentChannel", now());
   PERFORM pg_temp.outbox('order.placed.v1', ord, true);
   RETURN ord;
 END $$;

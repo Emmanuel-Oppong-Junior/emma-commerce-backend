@@ -1,6 +1,12 @@
 import { NotFoundException } from '@nestjs/common';
 import { badRequest, conflict, Refusal } from '../commons/refusals';
-import { OrderStatus, PaymentIntentStatus, PaymentMethod, PaymentStatus } from '../generated/prisma/client';
+import {
+  OrderStatus,
+  PaymentChannel,
+  PaymentIntentStatus,
+  PaymentMethod,
+  PaymentStatus,
+} from '../generated/prisma/client';
 import { Decimal } from '@prisma/client/runtime/client';
 import { PAID_INTENT_STATUSES } from './payment-intent-status';
 
@@ -83,7 +89,7 @@ export interface InitializedPayment {
   reference: string | null;
   authorizationUrl: string;
   status: PaymentStatus;
-  paymentMethod: string;
+  paymentMethod: PaymentChannel | null;
   amount: { amount: string; currency: string };
   createdAt: Date;
 }
@@ -94,7 +100,7 @@ export function toInitializedPayment(
     orderId: string;
     transactionId: string | null;
     status: PaymentStatus;
-    paymentMethod: string;
+    paymentMethod: PaymentChannel | null;
     amount: Decimal;
     currency: string;
     createdAt: Date;

@@ -1264,7 +1264,7 @@ interface OrderSpec {
   customer: string;
   lines: OrderLineSpec[];
   method?: PaymentMethod;
-  channel?: 'card' | 'mobile_money';
+  channel?: 'CARD' | 'MOBILE_MONEY';
   pickup?: string;
   express?: boolean;
   at: Date;
@@ -1456,7 +1456,7 @@ async function placeOrder(spec: OrderSpec): Promise<PlacedOrder> {
       provider: online ? 'PAYSTACK' : 'CASH_ON_DELIVERY',
       reference: online ? `DEMO-${number}` : null,
       amount: quote.grandTotal,
-      channel: online ? (spec.channel ?? 'mobile_money') : 'cash',
+      channel: online ? (spec.channel ?? 'MOBILE_MONEY') : 'CASH',
       createdAt: at,
       updatedAt: at,
     },
@@ -1865,7 +1865,7 @@ async function seedScenarioOrders() {
         customer: customerKey,
         lines,
         method: cod ? 'CASH_ON_DELIVERY' : 'ONLINE',
-        channel: random() < 0.6 ? 'mobile_money' : 'card',
+        channel: random() < 0.6 ? 'MOBILE_MONEY' : 'CARD',
         at,
       });
       if (cod) await deliverCod(order, plusMinutes(at, 30), random() < 0.5 ? rider1 : rider2);
@@ -1890,7 +1890,7 @@ async function seedScenarioOrders() {
       { variant: variant('hp-250-g9'), quantity: 1 },
       { variant: variant('logitech-m185'), quantity: 1 },
     ],
-    channel: 'card',
+    channel: 'CARD',
     at: daysAgo(1, 9),
   });
   await payOnline(o, plusMinutes(o.at, 4));

@@ -1,4 +1,10 @@
-import { OrderAdjustmentTarget, OrderAdjustmentType, PaymentProvider, Prisma } from '../../generated/prisma/client';
+import {
+  OrderAdjustmentTarget,
+  OrderAdjustmentType,
+  PaymentChannel,
+  PaymentProvider,
+  Prisma,
+} from '../../generated/prisma/client';
 
 type Decimal = Prisma.Decimal;
 
@@ -8,7 +14,7 @@ export enum ReceiptPaymentMethod {
   MOBILE_MONEY = 'MOBILE_MONEY',
   CARD = 'CARD',
   CASH_ON_DELIVERY = 'CASH_ON_DELIVERY',
-  /** An online payment whose channel is not recorded (older attempts). */
+  /** An online payment whose channel could not be mapped (older attempts, P11-P.6). */
   ONLINE = 'ONLINE',
 }
 
@@ -70,7 +76,7 @@ export interface ReceiptFacts {
   };
   payment: {
     provider: PaymentProvider;
-    channel: string;
+    channel: PaymentChannel | null;
     reference: string | null;
     paidAt: Date;
     /** Cash at the counter: what the customer handed over. */
@@ -149,9 +155,9 @@ const ZERO = new Prisma.Decimal(0);
 
 function paymentMethodOf(payment: ReceiptFacts['payment']): ReceiptPaymentMethod {
   if (payment.provider === PaymentProvider.CASH_ON_DELIVERY) return ReceiptPaymentMethod.CASH_ON_DELIVERY;
-  if (payment.channel === 'CASH') return ReceiptPaymentMethod.CASH;
-  if (payment.channel === 'MOBILE_MONEY') return ReceiptPaymentMethod.MOBILE_MONEY;
-  if (payment.channel === 'CARD') return ReceiptPaymentMethod.CARD;
+  if (payment.channel === PaymentChannel.CASH) return ReceiptPaymentMethod.CASH;
+  if (payment.channel === PaymentChannel.MOBILE_MONEY) return ReceiptPaymentMethod.MOBILE_MONEY;
+  if (payment.channel === PaymentChannel.CARD) return ReceiptPaymentMethod.CARD;
   return ReceiptPaymentMethod.ONLINE;
 }
 

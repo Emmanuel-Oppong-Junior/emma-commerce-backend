@@ -6,6 +6,7 @@ import {
   Order,
   OrderStatus,
   PaymentAttempt,
+  PaymentChannel,
   PaymentIntentStatus,
   PaymentProvider,
   PaymentReviewReason,
@@ -41,7 +42,8 @@ export interface PaymentRecord {
   provider: PaymentProvider;
   amount: Prisma.Decimal;
   currency: string;
-  paymentMethod: string;
+  /** Null only for an older attempt whose channel could not be mapped (P11-P.6). */
+  paymentMethod: PaymentChannel | null;
   status: PaymentStatus;
   /** The provider's last reported status, and why the attempt is under review: they decide whether it is final. */
   rawStatus: string | null;
@@ -57,7 +59,7 @@ export interface PaymentRecord {
 export interface AttemptRequest {
   orderId: string;
   provider: PaymentProvider;
-  channel: string;
+  channel: PaymentChannel;
   reference: string;
   idempotencyKey?: string;
 }
@@ -271,7 +273,7 @@ export class PaymentRepository {
           provider: PaymentProvider.CASH_ON_DELIVERY,
           amount,
           currency,
-          channel: PaymentProvider.CASH_ON_DELIVERY,
+          channel: PaymentChannel.CASH,
           status: PaymentStatus.CAPTURED,
         },
       });

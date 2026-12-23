@@ -2435,7 +2435,8 @@ A customer brings goods of a counter sale back to the counter. `ReturnCounterSal
   order: Order;
   amount: Money;
   currency: string;          // "GHS"
-  paymentMethod: string;     // The attempt's channel, free text: "CARD" | "MOBILE_MONEY" (online, chosen at initialize), "CASH_ON_DELIVERY" (recordCodPayment), "CASH" | "MOBILE_MONEY" (counter sale, provider IN_STORE); older attempts and the demo data (`seed:demo`) hold lower-case labels: "card", "mobile_money", "cash" (a demo cash-on-delivery collection). Show it as text, never switch on it. Not the order's Order.paymentMethod (ONLINE | CASH_ON_DELIVERY | IN_STORE)
+  provider: PaymentProvider; // P11-P.6: who handled it: PAYSTACK (online), CASH_ON_DELIVERY (recordCodPayment / proof of delivery), IN_STORE (counter sale)
+  paymentMethod?: PaymentChannel; // P11-P.6: how the money moved: CARD | MOBILE_MONEY (Paystack, chosen at initialize), CASH (cash on delivery, or at the counter), MOBILE_MONEY (counter sale to the shop's merchant number). Null only for an older attempt whose free-text method could not be mapped. Not the order's Order.paymentMethod (ONLINE | CASH_ON_DELIVERY | IN_STORE)
   status: PaymentStatus;     // PENDING | CAPTURED | FAILED | CANCELLED
   transactionId?: string;    // Paystack reference of this attempt
   paymentDetails?: JSON;     // Sanitised provider data: { reference, access_code } after initialize; { reference, status, amount, currency, channel, paid_at, gateway_response } after verification
@@ -2445,6 +2446,8 @@ A customer brings goods of a counter sale back to the counter. `ReturnCounterSal
   updatedAt: DateTime;
 }
 ```
+
+**Breaking change (P11-P.6, UAT-087)** `[breaking-api]`: `Payment.paymentMethod` is the nullable enum `PaymentChannel` (`CARD`, `MOBILE_MONEY`, `CASH`) instead of free text: a cash-on-delivery attempt reads `CASH` (was `"CASH_ON_DELIVERY"`) with `provider: CASH_ON_DELIVERY`; the demo data's lower-case labels are gone. New: `Payment.provider`. The `paymentMethod` of `POST /payment/initialize` (and the guest twin) has the same values (`CARD`, `MOBILE_MONEY`).
 
 `status` stays `CAPTURED` after a refund (it is the attempt's capture); show `refundedAmount` / `refunds` (or `Order.paymentStatus`: `PARTIALLY_REFUNDED`, `REFUNDED`) to tell the customer the money went back (UAT-023).
 
@@ -2475,7 +2478,7 @@ A customer brings goods of a counter sale back to the counter. `ReturnCounterSal
 #### `orderPayments` (staff: `payment.view`)
 - **Type**: Query
 - **Args**: `orderId: ID!`
-- **Response**: `[Payment!]!`, every attempt of the order, oldest first: pending, declined, cancelled, flagged (review) and cash-on-delivery attempts. Works for guest orders too (they have no user to list by). An unknown order gives `[]`. (P10-P.4, UAT-004)
+- **Response**: `[Payment!]!`, every attempt of the order, oldest first: pending, declined, cancelled, flagged (review) and cash-on-delivery attempts. Works for guest orders too (they have no user to list by). An order without attempts gives `[]`; an unknown order is `NOT_FOUND` + `reason: ORDER_NOT_FOUND` (P11-P.6, UAT-088 `[breaking-api]`: was `[]`). (P10-P.4, UAT-004)
 
 ---
 

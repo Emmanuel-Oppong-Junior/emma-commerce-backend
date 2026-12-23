@@ -5452,7 +5452,16 @@ type Payment {
 
   """Transaction audit data from the payment provider"""
   paymentDetails: JSON
-  paymentMethod: String!
+
+  """
+  How the money moved; null only for an older payment whose method was recorded as unrecognised text
+  """
+  paymentMethod: PaymentChannel
+
+  """
+  Who handled the payment: PAYSTACK online, CASH_ON_DELIVERY, or IN_STORE at the counter
+  """
+  provider: PaymentProvider!
 
   """
   What the refunds of this payment have sent back so far (PROCESSED ones); 0.00 when none
@@ -5464,6 +5473,15 @@ type Payment {
   status: PaymentStatus!
   transactionId: String
   updatedAt: DateTime!
+}
+
+"""
+How the money moved: CARD or MOBILE_MONEY online, CASH on delivery or at the counter, MOBILE_MONEY at the counter
+"""
+enum PaymentChannel {
+  CARD
+  CASH
+  MOBILE_MONEY
 }
 
 """

@@ -147,7 +147,7 @@ describe('PaymentRepository', () => {
     const request = {
       orderId: 'order1',
       provider: 'PAYSTACK' as const,
-      channel: 'CARD',
+      channel: 'CARD' as const,
       reference: 'txn_123',
       idempotencyKey: 'key-1',
     };
@@ -259,7 +259,7 @@ describe('PaymentRepository', () => {
     const completed = {
       ...mockAttempt,
       provider: 'CASH_ON_DELIVERY',
-      channel: 'CASH_ON_DELIVERY',
+      channel: 'CASH',
       status: 'CAPTURED',
     };
     const allowAll = jest.fn();
@@ -324,7 +324,7 @@ describe('PaymentRepository', () => {
           provider: 'CASH_ON_DELIVERY',
           amount,
           currency: 'GHS',
-          channel: 'CASH_ON_DELIVERY',
+          channel: 'CASH',
           status: 'CAPTURED',
         },
       });

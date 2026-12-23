@@ -224,6 +224,24 @@ describe('Refund and payment visibility (e2e)', () => {
       ]);
     });
 
+    it('answers an unknown order NOT_FOUND, an order without attempts an empty list (UAT-088)', async () => {
+      const res = await gql(ORDER_PAYMENTS('no-such-order'));
+
+      expect(res.data).toBeNull();
+      expect(res.errors?.[0].extensions).toMatchObject({ code: 'NOT_FOUND', reason: 'ORDER_NOT_FOUND' });
+      expect((await gql(ORDER_PAYMENTS(await createOrder()))).data!.orderPayments).toEqual([]);
+    });
+
+    it('names the provider and the channel as enums (UAT-087)', async () => {
+      const orderId = await createOrder();
+      await seedPaymentAttempt(prisma, { orderId, status: PaymentStatus.CAPTURED, reference: 'enum-1' });
+
+      const res = await gql(`query { orderPayments(orderId: "${orderId}") { provider paymentMethod } }`);
+
+      expect(res.errors).toBeUndefined();
+      expect(res.data!.orderPayments).toEqual([{ provider: 'PAYSTACK', paymentMethod: 'CARD' }]);
+    });
+
     it('is staff only', async () => {
       const orderId = await createOrder();
 

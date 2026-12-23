@@ -163,7 +163,7 @@ describe('Analytics revenue (e2e)', () => {
       data: {
         intentId: codIntent.id,
         provider: PaymentProvider.CASH_ON_DELIVERY,
-        channel: PaymentProvider.CASH_ON_DELIVERY,
+        channel: 'CASH',
         amount: 65,
         status: PaymentStatus.CAPTURED,
       },
@@ -221,7 +221,7 @@ describe('Analytics revenue (e2e)', () => {
         intentId: lateIntent.id,
         provider: PaymentProvider.PAYSTACK,
         reference: 'ref-analytics-late',
-        channel: 'card',
+        channel: 'CARD',
         amount: 100,
         status: PaymentStatus.CAPTURED,
         reviewReason: PaymentReviewReason.ORDER_NOT_PAYABLE,

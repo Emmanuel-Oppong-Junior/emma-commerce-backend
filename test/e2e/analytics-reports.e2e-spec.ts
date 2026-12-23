@@ -272,7 +272,7 @@ describe('Analytics reports (P8-A, e2e)', () => {
       data: {
         intentId: codIntent.id,
         provider: PaymentProvider.CASH_ON_DELIVERY,
-        channel: PaymentProvider.CASH_ON_DELIVERY,
+        channel: 'CASH',
         amount: 60,
         status: PaymentStatus.CAPTURED,
       },

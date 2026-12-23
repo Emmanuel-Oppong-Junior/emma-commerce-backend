@@ -128,8 +128,8 @@ describe('buildReceipt', () => {
       buildReceipt(facts({ payment: { ...facts().payment, ...payment } }));
 
     expect(of({ ...paystack, channel: 'CARD' })).toMatchObject({ paymentMethod: 'CARD', paymentReference: 'ps_ref_1' });
-    expect(of({ ...paystack, channel: 'card' }).paymentMethod).toBe(ReceiptPaymentMethod.ONLINE);
-    expect(of({ provider: PaymentProvider.CASH_ON_DELIVERY, channel: 'CASH_ON_DELIVERY' }).paymentMethod).toBe(
+    expect(of({ ...paystack, channel: null }).paymentMethod).toBe(ReceiptPaymentMethod.ONLINE);
+    expect(of({ provider: PaymentProvider.CASH_ON_DELIVERY, channel: 'CASH' }).paymentMethod).toBe(
       ReceiptPaymentMethod.CASH_ON_DELIVERY,
     );
   });
