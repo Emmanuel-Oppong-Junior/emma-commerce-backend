@@ -43,7 +43,8 @@ export class CounterSalesResolver {
       'Records a walk-in sale paid at the counter in cash or mobile money (P10-W.1): re-prices it (CONFLICT ' +
       'QUOTE_CHANGED on another quoteHash), takes the stock off the shop location at once and returns the COMPLETED ' +
       'order (select receipt for the receipt). Refusals: CASH_TENDERED_TOO_LOW, MOBILE_MONEY_REFERENCE_REQUIRED, ' +
-      'MOBILE_MONEY_REFERENCE_USED, SERIALS_NOT_ASSIGNED, SERIAL_NOT_AVAILABLE; out of stock is BAD_REQUEST',
+      'MOBILE_MONEY_REFERENCE_USED, COUNTER_SALE_SERIALS_REQUIRED (a serial-tracked line without one serial per ' +
+      'unit), COUNTER_SALE_SERIALS_NOT_TRACKED, SERIAL_COUNT_MISMATCH, SERIAL_NOT_AVAILABLE; out of stock is BAD_REQUEST',
   })
   async recordCounterSale(
     @ActiveUser('id') cashierId: string,

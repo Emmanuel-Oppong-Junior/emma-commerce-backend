@@ -50,6 +50,44 @@ export function counterSaleLinesProblem(lines: readonly CounterSaleLine[]): stri
   return null;
 }
 
+/** `extensions.reason` when a serial-tracked line names no serials, or an untracked one names some. */
+export const COUNTER_SALE_SERIALS_REQUIRED = 'COUNTER_SALE_SERIALS_REQUIRED';
+export const COUNTER_SALE_SERIALS_NOT_TRACKED = 'COUNTER_SALE_SERIALS_NOT_TRACKED';
+
+/** What the sale's lines are, for refusals in the cashier's terms. */
+export interface CounterSaleLineProduct {
+  productName: string;
+  trackSerials: boolean;
+}
+
+/**
+ * The serials a sale's lines need, in sale terms (line number and product), so the refusal comes before anything is
+ * written (UAT-096): a serial-tracked line names one per unit, an untracked line none. Lines of unknown variants are
+ * left to pricing. Null when every line is right.
+ */
+export function counterSaleSerialsProblem(
+  lines: readonly CounterSaleLine[],
+  products: ReadonlyMap<string, CounterSaleLineProduct>,
+): { reason: string; message: string } | null {
+  for (const [index, line] of lines.entries()) {
+    const product = products.get(line.variantId);
+    if (!product) continue;
+    const label = `Line ${index + 1} (${product.productName})`;
+    const named = line.serials?.length ?? 0;
+    if (product.trackSerials && named === 0) {
+      const serials = line.quantity === 1 ? '1 serial' : `${line.quantity} serials, one per unit`;
+      return { reason: COUNTER_SALE_SERIALS_REQUIRED, message: `${label} needs ${serials}: scan them before the sale` };
+    }
+    if (!product.trackSerials && named > 0) {
+      return {
+        reason: COUNTER_SALE_SERIALS_NOT_TRACKED,
+        message: `${label} is not serial-tracked: sell it without serials`,
+      };
+    }
+  }
+  return null;
+}
+
 /** A sale is for an account (customerId) or a walk-in (an optional name and phone), never both. */
 export function counterSaleBuyerProblem(buyer: CounterSaleBuyer): string | null {
   if (buyer.customerId && (buyer.walkInName || buyer.walkInPhone)) {

@@ -348,6 +348,70 @@ describe('Counter sales (P10-W.1, e2e)', () => {
     expect([codeOf(noRef), reasonOf(noRef)]).toEqual(['BAD_REQUEST', 'MOBILE_MONEY_REFERENCE_REQUIRED']);
   });
 
+  it('refuses a serial-tracked line without serials in sale terms, before building the sale (UAT-096)', async () => {
+    await prisma.product.create({
+      data: {
+        id: 'counter_phone',
+        name: 'itel A70',
+        images: [],
+        isTaxable: true,
+        status: 'PUBLISHED',
+        trackSerials: true,
+        serialFormat: 'FREE_TEXT',
+        variants: { create: { id: 'counter_phone_var', sku: 'CTR-PHONE', price: 900, basePrice: 900 } },
+      },
+    });
+    const orders = await prisma.order.count();
+
+    const missing = await record({
+      lines: [
+        { variantId, quantity: 1 },
+        { variantId: 'counter_phone_var', quantity: 1 },
+      ],
+      quoteHash: 'a'.repeat(64),
+      paymentMethod: 'CASH',
+    });
+    const untracked = await record({
+      lines: [{ variantId, quantity: 1, serials: ['NOT-A-PHONE'] }],
+      quoteHash: 'a'.repeat(64),
+      paymentMethod: 'CASH',
+    });
+
+    expect([codeOf(missing), reasonOf(missing)]).toEqual(['BAD_REQUEST', 'COUNTER_SALE_SERIALS_REQUIRED']);
+    expect(missing.errors![0].message).toBe('Line 2 (itel A70) needs 1 serial: scan them before the sale');
+    expect([codeOf(untracked), reasonOf(untracked)]).toEqual(['BAD_REQUEST', 'COUNTER_SALE_SERIALS_NOT_TRACKED']);
+    expect(untracked.errors![0].message).toBe(
+      'Line 1 (Counter <Speaker>) is not serial-tracked: sell it without serials',
+    );
+    expect(await prisma.order.count()).toBe(orders);
+  });
+
+  it('splits the VAT on the line: 2 x 59.00 at 15% carry 15.39, not 7.70 x 2 (UAT-096)', async () => {
+    await prisma.product.create({
+      data: {
+        id: 'counter_cable',
+        name: 'USB-C cable',
+        images: [],
+        isTaxable: true,
+        status: 'PUBLISHED',
+        variants: { create: { id: 'counter_cable_var', sku: 'CTR-CABLE', price: 59, basePrice: 59 } },
+      },
+    });
+    const restocked = await gql(
+      `mutation { restockVariant(input: { variantId: "counter_cable_var", quantity: 5, locationId: "${shopId}" }) { id } }`,
+      adminToken,
+    );
+    expect(restocked.errors).toBeUndefined();
+
+    const priced = await quote({ lines: [{ variantId: 'counter_cable_var', quantity: 2 }] });
+
+    expect(priced.errors).toBeUndefined();
+    expect(priced.data!.counterSaleQuote).toMatchObject({
+      grandTotal: { amount: '118.00' },
+      taxTotal: { amount: '15.39' },
+    });
+  });
+
   it('refuses more than the shop holds and writes nothing', async () => {
     const level = await levelAt(shopId);
     const orders = await prisma.order.count();

@@ -1791,6 +1791,7 @@ All order operations require `Bearer` JWT.
   trackingTimeline: TrackingStep[];            // P5-B.2: the customer's tracking timeline, oldest first: order steps { at, orderStatus } and every shipment's steps { at, shipmentId, shipmentStatus, carrier, trackingNumber }; no actor or staff reason. Poll it (no subscription); on a tie order steps come first, so the order is stable
   shipments: Shipment[];                       // P5-B.1: several when split; empty until staff create one (createShipment). Each: id, orderId, status, items [{ id, orderItemId, quantity }], carrier, trackingNumber, dispatchedAt, deliveredAt, cancelledAt, events
   refunds: OrderRefund[];                      // P3-C.1: refunds of the order, oldest first (see below)
+  staffRefunds: Refund[];                      // P11-O.4 (UAT-109), staff with payment.view (others: FORBIDDEN + MISSING_PERMISSION): the same refunds as staff see them in refundQueue: recorded status (PENDING, SENDING, PROCESSED, FAILED), method (PROVIDER | CASH), internal note, createdById, provider details
   fulfillmentType: FulfillmentType;            // DELIVERY | PICKUP
   paymentMethod: OrderPaymentMethod;           // ONLINE | CASH_ON_DELIVERY | IN_STORE (P10-W.1: a counter sale, see recordCounterSale)
   contactEmail: string;
@@ -1798,7 +1799,7 @@ All order operations require `Bearer` JWT.
   placedById?: string;                         // P10-W.1: the cashier who recorded a counter sale (staff with order.view)
   receipt?: OrderReceipt;                      // P10-W.1: the receipt of a paid order, null until paid (see Counter sales and receipts)
   currency: Currency;                          // GHS
-  pricingVersion: Int;                         // The pricing rules it was priced with: 5 since P5-A.1 (delivery rate rules), 4 since P2-W.1 (B2B price lists), 3 since P2-B.4 (flash sales), 2 since P2-B.2 (promotion stacking), 1 before it; all have the full price and tax snapshot. 0: placed before P1-O.1 (parts may be null)
+  pricingVersion: Int;                         // The pricing rules it was priced with: 7 since P11-O.4 (tax split per line), 6 since P6-L.1 (loyalty points), 5 since P5-A.1 (delivery rate rules), 4 since P2-W.1 (B2B price lists), 3 since P2-B.4 (flash sales), 2 since P2-B.2 (promotion stacking), 1 before it; all have the full price and tax snapshot. 0: placed before P1-O.1 (parts may be null)
   subtotal?: Money;                            // Σ unitListPrice × quantity, before any discount, tax included
   discountTotal?: Money;                       // Product discounts + coupon (= minus the sum of `adjustments`)
   taxTotal?: Money;                            // Tax included in the line totals; null on pricingVersion 0
@@ -1838,8 +1839,8 @@ All order operations require `Bearer` JWT.
   unitDiscount: Money;        // Product discount taken off one unit (0 if none)
   unitNet?: Money;            // One unit after its discount, without tax; null on pricingVersion 0
   unitTax?: Money;            // Tax included in one discounted unit; null on pricingVersion 0
-  lineTotal: Money;           // (unitListPrice - unitDiscount) × quantity = (unitNet + unitTax) × quantity
-  taxLines: OrderLineTax[];   // One per tax included in the line; empty on pricingVersion 0 and untaxed lines
+  lineTotal: Money;           // (unitListPrice - unitDiscount) × quantity; up to pricingVersion 6 = (unitNet + unitTax) × quantity
+  taxLines: OrderLineTax[];   // One per tax included in the line; empty on pricingVersion 0 and untaxed lines. Their sum is the line's tax: from pricingVersion 7 split on the line total, so it can differ from unitTax × quantity by a pesewa
   unitCost?: Decimal;         // P8-A, inventory.cost.view only (others get null here plus a FORBIDDEN error for the field): the variant's weighted-average cost (tax-exclusive, 4 dp) when the sale's stock was consumed (online payment captured, or cash-on-delivery dispatch). Written once, never changed by later cost changes; null when the cost was unknown then or the stock is not consumed yet
   createdAt: DateTime;
   updatedAt: DateTime;
@@ -1887,7 +1888,7 @@ All order operations require `Bearer` JWT.
   taxId?: string;             // The tax rate it came from (it may have changed or been deleted since)
   name: string;               // e.g. "VAT"
   rate: Decimal;              // e.g. 0.15
-  base: Money;                // The line amount without tax the rate applied to (unitNet × quantity)
+  base: Money;                // The line amount without tax the rate applied to (pricingVersion 7: lineTotal less the line's tax; before: unitNet × quantity)
   amount: Money;
 }
 ```
@@ -1896,6 +1897,7 @@ All order operations require `Bearer` JWT.
 - `grandTotal = Σ unitNet × quantity + Σ order-level adjustments (orderItemId null) + taxTotal + shippingTotal`
 - `grandTotal = subtotal - discountTotal + shippingTotal`, and `discountTotal = -Σ adjustments`
 - A line is taxed when its product `isTaxable` and its variant has a `basePrice` (its `price` is basePrice × (1 + sum of active rates)): `unitNet` = the discounted unit price ÷ (1 + sum of rates), half-up to the pesewa, `unitTax` = the rest, split over the active taxes in proportion to their rates. Shipping and the coupon carry no tax in this snapshot (P2-T will decide).
+- **Per line since `pricingVersion` 7 (P11-O.4, UAT-096):** the line's tax is split on the line total, not per unit × quantity: line net = `lineTotal` ÷ (1 + sum of rates), half-up, line tax = the rest, split over the taxes by largest remainder (its `taxLines`). E.g. 2 × 59.00 with 20% of taxes: 19.67 of tax (VAT 14.75), where 9.83 × 2 would give 19.66 (VAT 14.74). `unitNet`/`unitTax` stay the split of one unit bought alone, so `Σ unitNet × quantity` no longer adds up to the totals: use `lineTotal` less the line's tax lines. Orders placed earlier keep their stored snapshot.
 
 `pricingVersion` 0 orders (placed before P1-O.1) keep what they stored: `grandTotal` is what was charged; `taxTotal`, `unitNet`, `unitTax` are null and they have no tax lines; `shippingTotal` or `discountTotal` may be null when it was not stored.
 
@@ -1978,7 +1980,7 @@ PAYMENT_REVIEW  — Money arrived after the order was cancelled or expired; it i
 - **Type**: Query
 - **Args**: `id: String!`
 - **Description**: Retrieve any order by ID (no ownership check).
-- **Response**: `Order!`. An unknown ID returns an error (null for a non-null field), not `NOT_FOUND`.
+- **Response**: `Order!`. An unknown (or malformed) ID is `NOT_FOUND` with `extensions.reason: "ORDER_NOT_FOUND"` (P11-O.4, UAT-128; it was an internal error).
 
 ---
 
@@ -2018,7 +2020,7 @@ PAYMENT_REVIEW  — Money arrived after the order was cancelled or expired; it i
 {
   quoteHash: string;                 // 64 hex chars. Send to createOrder.
   currency: Currency;                // GHS
-  pricingVersion: number;            // The pricing rules used (5 since P5-A.1: delivery rate rules); the order stores it
+  pricingVersion: number;            // The pricing rules used (7 since P11-O.4: tax split per line); the order stores it
   lines: QuoteLine[];                // In cart order. P2-B.4: a cart line whose units pay different prices (a flash sale reduced only some) has two or more lines with the same cartItemId, the reduced units first
   adjustments: QuoteOrderAdjustment[]; // The cart promotions that take something off
   shippingAdjustments: QuoteAdjustment[]; // P2-B.6: the free-shipping promotions taken off the delivery fee (already in shippingTotal)
@@ -2046,9 +2048,11 @@ QuoteLine {
   unitListPrice: Money;              // Price of one unit before promotions, tax included: the variant price, or the customer's price-list price
   fromPriceList: boolean;            // P2-W.1: unitListPrice comes from one of the customer's B2B price lists
   unitDiscount: Money;               // Item promotions taken off one unit
-  unitNet: Money;                    // One discounted unit without tax
-  unitTax: Money;                    // Tax included in one discounted unit
+  unitNet: Money;                    // One discounted unit without tax, as if bought alone
+  unitTax: Money;                    // Tax included in one discounted unit bought alone
   lineTotal: Money;                  // (unitListPrice - unitDiscount) × quantity
+  lineNet: Money;                    // P11-O.4: the line without tax, split on the line total (lineNet + lineTax = lineTotal)
+  lineTax: Money;                    // P11-O.4: tax included in the line (= Σ taxLines); can differ from unitTax × quantity by a pesewa
   adjustments: QuoteAdjustment[];    // The item promotions: { type: DISCOUNT | COUPON, sourceId: promotion id, code, promotionName (P10-O.4), amount (negative) }
   taxLines: QuoteTaxLine[];          // { taxId, name, rate, base, amount }, one per active tax on a taxable line
 }
@@ -2062,7 +2066,7 @@ QuoteOrderAdjustment {
 }
 ```
 
-**Possible Errors**: the same as `createOrder` steps 1–4 below (`NOT_FOUND` for no or empty cart, unknown address or coupon; `BAD_REQUEST` for an unsellable or out-of-stock line, uncovered city, inactive pickup point, unusable coupon...).
+**Possible Errors**: the same as `createOrder` steps 1–4 below (`NOT_FOUND` for no cart (`reason: CART_NOT_FOUND`) or an empty cart (`reason: CART_EMPTY`, P11-O.4: the message names no id), unknown address or coupon; `BAD_REQUEST` for an unsellable or out-of-stock line, uncovered city, inactive pickup point, unusable coupon...).
 
 **Example**:
 ```graphql
@@ -2127,7 +2131,7 @@ No tax is added at checkout; tax is already inside each variant's `price`, and t
 - `SERVICE_UNAVAILABLE` with `extensions.reason: "ORDER_PLACEMENT_BUSY"` — the database was too busy to place the order in time (many buyers of the same product at once: placements of one product wait their turn for up to 10 s to start and 15 s to finish). Retry after a moment with the same `idempotencyKey`: a placement that did go through is then returned, never placed twice. Also on `createGuestOrder` and `recordCounterSale`.
 - `CONFLICT` with `extensions.reason: "PROMOTION_LIMIT_REACHED"` (a promotion or the coupon code has no use left) or `"PROMOTION_CUSTOMER_LIMIT_REACHED"` (the caller used up their uses) — another order took the last use meanwhile; nothing was recorded. Call `checkoutQuote` again.
 - `CONFLICT` with `extensions.reason: "PROMOTION_UNITS_SOLD_OUT"` (P2-B.4) — a flash sale has fewer units left at its price than the quote reduced (another order took them meanwhile); nothing was recorded. Call `checkoutQuote` again: it shows the units still left at the promotional price.
-- `NOT_FOUND` — No cart, empty cart (also the second of two simultaneous submits), shipping address not found for the caller, variant no longer exists (`Variant "<id>" not found`), unknown coupon code.
+- `NOT_FOUND` — No cart (`reason: CART_NOT_FOUND`), empty cart (`reason: CART_EMPTY`; also the second of two simultaneous submits), shipping address not found for the caller (`reason: ADDRESS_NOT_FOUND`), variant no longer exists (`Variant "<id>" not found`), unknown coupon code.
 - `BAD_REQUEST` — Missing `shippingAddressId`/`pickupLocationId` for the chosen type; "Complete the delivery address (region, recipient name and phone) before checkout" (send the customer to `updateAddress` for that address); more than 50 items; account inactive; a variant that cannot be sold (the `addToCart` messages followed by `; remove it from the cart`, e.g. `"Tee" (TEE-M-RED) is no longer sold; remove it from the cart`); a product priced in another currency (`"<product>" is priced in USD; only GHS products can be checked out`); insufficient stock (`Insufficient stock for "<product>" (<sku>): M available, N requested`); the variant sold out or was taken off sale while the order was being placed (`Variant "<sku>" is out of stock or no longer on sale — please review your cart`, `extensions.reason: "OUT_OF_STOCK"` since P10-O.3); every line is in stock but not all at one location serving the delivery or pickup point (`The items in your cart are not all in stock at one location that serves this delivery — please review your cart`, P4-A.1: the customer can split the order); `extensions.reason: "DELIVERY_UNAVAILABLE"`: the address is outside Ghana or no active zone (with an active rate rule) covers it (offer pickup or another address); `extensions.reason: "DELIVERY_LEVEL_UNAVAILABLE"`: the zone does not offer the service level; pickup location missing or inactive; coupon code inactive, not started, expired, at its usage limit, already used by the caller, below its minimums, or for items not in the cart.
 - `BAD_USER_INPUT` — Missing or malformed `quoteHash` or `idempotencyKey`; invalid `contactEmail`, a `contactPhone` that is not a Ghana number, or an enum value.
 
@@ -2325,7 +2329,9 @@ input RecordCounterSaleInput {
   idempotencyKey: String                # P11-P.1, optional: 8-100 letters, digits, "-" or "_", chosen once per sale
 }
 ```
-Re-prices in the transaction (`CONFLICT` `QUOTE_CHANGED` on another hash), reserves and consumes the stock at the shop's location at once (lots FEFO; serial-tracked lines need `serials` naming the units on the shelf there; they are sold to the order and their warranty starts), records the payment, hands the goods over (one pickup shipment, DELIVERED) and returns the order `COMPLETED` with `paymentMethod: IN_STORE`. Cash is a cash collection taken by the cashier: it shows in `codCashReport` under the cashier and is handed in with `recordCashRemittance`. Mobile money is a captured payment with provider `IN_STORE` (no Paystack call). A customer's sale earns loyalty points like any completed order (points cannot be redeemed at the counter). No order-placed or pickup messages are sent. Refusals: `BAD_REQUEST` with `reason` `CASH_TENDERED_TOO_LOW`, `MOBILE_MONEY_REFERENCE_REQUIRED` or `SERIALS_NOT_ASSIGNED`; `CONFLICT` with `MOBILE_MONEY_REFERENCE_USED`, `SERIAL_NOT_AVAILABLE`, `QUOTE_CHANGED` or a promotion limit reason; out of stock `BAD_REQUEST`; `SERVICE_UNAVAILABLE` + `ORDER_PLACEMENT_BUSY` when the database was too busy (retry with the same `idempotencyKey`).
+Re-prices in the transaction (`CONFLICT` `QUOTE_CHANGED` on another hash), reserves and consumes the stock at the shop's location at once (lots FEFO; serial-tracked lines need `serials` naming the units on the shelf there; they are sold to the order and their warranty starts), records the payment, hands the goods over (one pickup shipment, DELIVERED) and returns the order `COMPLETED` with `paymentMethod: IN_STORE`. Cash is a cash collection taken by the cashier: it shows in `codCashReport` under the cashier and is handed in with `recordCashRemittance`. Mobile money is a captured payment with provider `IN_STORE` (no Paystack call). A customer's sale earns loyalty points like any completed order (points cannot be redeemed at the counter). No order-placed or pickup messages are sent. Refusals: `BAD_REQUEST` with `reason` `CASH_TENDERED_TOO_LOW`, `MOBILE_MONEY_REFERENCE_REQUIRED`, `COUNTER_SALE_SERIALS_REQUIRED` (P11-O.4: a serial-tracked line without serials, checked before anything is built, e.g. "Line 2 (itel A70) needs 1 serial: scan them before the sale"), `COUNTER_SALE_SERIALS_NOT_TRACKED` (serials on a line that is not serial-tracked) or `SERIAL_COUNT_MISMATCH`; `CONFLICT` with `MOBILE_MONEY_REFERENCE_USED`, `SERIAL_NOT_AVAILABLE`, `QUOTE_CHANGED` or a promotion limit reason; out of stock `BAD_REQUEST`; `SERVICE_UNAVAILABLE` + `ORDER_PLACEMENT_BUSY` when the database was too busy (retry with the same `idempotencyKey`).
+
+**Breaking changes (P11-O.4, UAT-096, UAT-112)** `[breaking-api]` (behaviour only, no schema removal): a counter sale with a serial-tracked line without serials is `COUNTER_SALE_SERIALS_REQUIRED` naming the line and product, before anything is written (was `SERIALS_NOT_ASSIGNED` naming a shipment line, after the sale was built and rolled back); serials on an untracked line are `COUNTER_SALE_SERIALS_NOT_TRACKED`. Every quote and order is `pricingVersion` 7: each line's tax is split on the line total (see How the totals add up), so a quote of several units can carry a pesewa more or less tax than before, and `unitNet`/`unitTax` × quantity no longer add up to the totals. An empty-cart `checkoutQuote`/`createOrder` is `NOT_FOUND` + `CART_EMPTY` with the message "The cart is empty" (it named the user's id). New: `QuoteLine.lineNet`/`lineTax`, `Order.staffRefunds`.
 
 **Refunds** of counter sales go through `refundOrder` as usual. Cash and mobile money sales alike are refunded with `method: CASH` (`PROCESSED` at once): staff hand the cash back, or send the money from the shop's MoMo wallet themselves. P11-P.2: `paidOutById` (default the caller) names who paid it out; it comes off their unremitted cash, so a cashier who refunds from the till hands in that much less without showing short. Counter sales cannot be disputed.
 

@@ -1468,6 +1468,16 @@ type CounterSaleQuoteLine {
   """The input line it prices (0-based)"""
   lineIndex: Int!
 
+  """
+  The line without tax, split on the line total: lineNet + lineTax = lineTotal
+  """
+  lineNet: Money!
+
+  """
+  Tax included in the line (the sum of its taxLines); may differ from unitTax x quantity by a pesewa
+  """
+  lineTax: Money!
+
   """(unitListPrice - unitDiscount) x quantity, tax included"""
   lineTotal: Money!
 
@@ -1487,10 +1497,12 @@ type CounterSaleQuoteLine {
   """
   unitListPrice: Money!
 
-  """One unit after its discount, without tax"""
+  """One unit after its discount, without tax, as if bought alone"""
   unitNet: Money!
 
-  """Tax included in one discounted unit"""
+  """
+  Tax included in one discounted unit bought alone; the line's own tax is lineTax
+  """
   unitTax: Money!
   variantId: ID!
 }
@@ -4249,7 +4261,7 @@ type Mutation {
   recordCodPayment(input: RecordCodPaymentInput!): Payment!
 
   """
-  Records a walk-in sale paid at the counter in cash or mobile money (P10-W.1): re-prices it (CONFLICT QUOTE_CHANGED on another quoteHash), takes the stock off the shop location at once and returns the COMPLETED order (select receipt for the receipt). Refusals: CASH_TENDERED_TOO_LOW, MOBILE_MONEY_REFERENCE_REQUIRED, MOBILE_MONEY_REFERENCE_USED, SERIALS_NOT_ASSIGNED, SERIAL_NOT_AVAILABLE; out of stock is BAD_REQUEST
+  Records a walk-in sale paid at the counter in cash or mobile money (P10-W.1): re-prices it (CONFLICT QUOTE_CHANGED on another quoteHash), takes the stock off the shop location at once and returns the COMPLETED order (select receipt for the receipt). Refusals: CASH_TENDERED_TOO_LOW, MOBILE_MONEY_REFERENCE_REQUIRED, MOBILE_MONEY_REFERENCE_USED, COUNTER_SALE_SERIALS_REQUIRED (a serial-tracked line without one serial per unit), COUNTER_SALE_SERIALS_NOT_TRACKED, SERIAL_COUNT_MISMATCH, SERIAL_NOT_AVAILABLE; out of stock is BAD_REQUEST
   """
   recordCounterSale(input: RecordCounterSaleInput!): Order!
 
@@ -5004,6 +5016,11 @@ type Order {
 
   """DELIVERY: the zone name when placed"""
   shippingZoneName: String
+
+  """
+  Refunds of this order as staff see them, oldest first: status as recorded, method, internal note, who issued it and the provider details (staff with payment.view)
+  """
+  staffRefunds: [RefundEntity!]!
   status: OrderStatus!
 
   """
@@ -5130,7 +5147,7 @@ type OrderItem {
   unitNet: Money
 
   """
-  Tax included in one discounted unit; null on orders placed before tax was recorded
+  Tax included in one discounted unit; null on orders placed before tax was recorded. The line's tax is the sum of its taxLines: from pricingVersion 7 it is split on the line, so it can differ from unitTax x quantity
   """
   unitTax: Money
   updatedAt: DateTime!
@@ -7621,7 +7638,9 @@ type Query {
   """
   velocityLimits: [VelocityLimitEntity!]!
 
-  """Retrieves a specific order by ID (admin only)"""
+  """
+  Retrieves a specific order by ID (staff); NOT_FOUND with reason ORDER_NOT_FOUND for an unknown id
+  """
   viewOrder(id: String!): Order!
 
   """Retrieves the user’s wishlist"""
@@ -7697,6 +7716,16 @@ type QuoteLine {
   """
   fromPriceList: Boolean!
 
+  """
+  The line without tax, split on the line total: lineNet + lineTax = lineTotal
+  """
+  lineNet: Money!
+
+  """
+  Tax included in the line (the sum of its taxLines); may differ from unitTax x quantity by a pesewa
+  """
+  lineTax: Money!
+
   """(unitListPrice - unitDiscount) x quantity, tax included"""
   lineTotal: Money!
 
@@ -7716,10 +7745,12 @@ type QuoteLine {
   """
   unitListPrice: Money!
 
-  """One unit after its discount, without tax"""
+  """One unit after its discount, without tax, as if bought alone"""
   unitNet: Money!
 
-  """Tax included in one discounted unit"""
+  """
+  Tax included in one discounted unit bought alone; the line's own tax is lineTax
+  """
   unitTax: Money!
   variantId: ID!
 }

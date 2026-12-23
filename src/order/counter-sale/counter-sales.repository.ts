@@ -9,7 +9,12 @@ import {
 import { PrismaService } from '../../prisma/prisma.service';
 import { intentAllowedFrom } from '../../payment/payment-intent-status';
 import { PLACEMENT_TRANSACTION } from '../placement-transaction';
-import { CounterPayment, CounterPaymentMethod, mobileMoneyAttemptReference } from './counter-sale-rules';
+import {
+  CounterPayment,
+  CounterPaymentMethod,
+  CounterSaleLineProduct,
+  mobileMoneyAttemptReference,
+} from './counter-sale-rules';
 
 type Tx = Prisma.TransactionClient;
 
@@ -31,6 +36,20 @@ export class CounterSalesRepository {
   /** Serialises the sales recorded under one (cashier-scoped) idempotency key until the transaction ends. */
   async lockSaleKey(tx: Tx, key: string): Promise<void> {
     await tx.$queryRaw`SELECT 1 AS locked FROM pg_advisory_xact_lock(hashtextextended(${key}, 0))`;
+  }
+
+  /** Product name and serial tracking of the variants named, by variant id (unknown ids are left out). */
+  async lineProducts(variantIds: string[]): Promise<Map<string, CounterSaleLineProduct>> {
+    const variants = await this.prisma.variant.findMany({
+      where: { id: { in: variantIds } },
+      select: { id: true, product: { select: { name: true, trackSerials: true } } },
+    });
+    return new Map(
+      variants.map((variant) => [
+        variant.id,
+        { productName: variant.product.name, trackSerials: variant.product.trackSerials },
+      ]),
+    );
   }
 
   async mobileMoneyReferenceTaken(tx: Tx, reference: string): Promise<boolean> {

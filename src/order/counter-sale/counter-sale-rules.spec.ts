@@ -7,6 +7,9 @@ import {
   CounterPaymentMethod,
   counterSaleBuyerProblem,
   counterSaleLinesProblem,
+  counterSaleSerialsProblem,
+  COUNTER_SALE_SERIALS_NOT_TRACKED,
+  COUNTER_SALE_SERIALS_REQUIRED,
   MOBILE_MONEY_REFERENCE_REQUIRED,
   mobileMoneyAttemptReference,
 } from './counter-sale-rules';
@@ -120,5 +123,50 @@ describe('counterPayment', () => {
 
   it('namespaces the reference stored on the payment attempt', () => {
     expect(mobileMoneyAttemptReference('51234567890')).toBe('momo:51234567890');
+  });
+});
+
+describe('counterSaleSerialsProblem (UAT-096)', () => {
+  const products = new Map([
+    ['phone', { productName: 'itel A70', trackSerials: true }],
+    ['cable', { productName: 'USB-C cable', trackSerials: false }],
+  ]);
+
+  it('names the line and product of a serial-tracked line without serials, in sale terms', () => {
+    expect(
+      counterSaleSerialsProblem(
+        [
+          { variantId: 'cable', quantity: 2 },
+          { variantId: 'phone', quantity: 1 },
+        ],
+        products,
+      ),
+    ).toEqual({
+      reason: COUNTER_SALE_SERIALS_REQUIRED,
+      message: 'Line 2 (itel A70) needs 1 serial: scan them before the sale',
+    });
+    expect(counterSaleSerialsProblem([{ variantId: 'phone', quantity: 3, serials: [] }], products)?.message).toBe(
+      'Line 1 (itel A70) needs 3 serials, one per unit: scan them before the sale',
+    );
+  });
+
+  it('refuses serials on a line that is not serial-tracked', () => {
+    expect(counterSaleSerialsProblem([{ variantId: 'cable', quantity: 1, serials: ['X1'] }], products)).toEqual({
+      reason: COUNTER_SALE_SERIALS_NOT_TRACKED,
+      message: 'Line 1 (USB-C cable) is not serial-tracked: sell it without serials',
+    });
+  });
+
+  it('passes lines that are right and leaves unknown variants to pricing', () => {
+    expect(
+      counterSaleSerialsProblem(
+        [
+          { variantId: 'phone', quantity: 1, serials: ['356938035643809'] },
+          { variantId: 'cable', quantity: 2 },
+          { variantId: 'unknown', quantity: 1 },
+        ],
+        products,
+      ),
+    ).toBeNull();
   });
 });

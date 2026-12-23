@@ -217,26 +217,27 @@ function expectSame(actual: Decimal, expected: Decimal) {
 }
 
 function expectBalanced(quote: Quote) {
-  const lineNets = sum(quote.lines.map((l) => l.unitNet.mul(l.quantity)));
+  const lineNets = sum(quote.lines.map((l) => l.lineNet));
   const orderAdjustments = sum(quote.adjustments.map((a) => a.amount));
   const allAdjustments = sum([...quote.lines.flatMap((l) => l.adjustments), ...quote.adjustments].map((a) => a.amount));
 
   expectSame(lineNets.add(orderAdjustments).add(quote.taxTotal).add(quote.shippingTotal), quote.grandTotal);
   expectSame(quote.subtotal.sub(quote.discountTotal).add(quote.shippingTotal), quote.grandTotal);
   expectSame(allAdjustments.neg(), quote.discountTotal);
-  expectSame(sum(quote.lines.map((l) => l.unitTax.mul(l.quantity))), quote.taxTotal);
+  expectSame(sum(quote.lines.map((l) => l.lineTax)), quote.taxTotal);
   for (const adjustment of quote.adjustments) {
     expect(adjustment.allocations).toHaveLength(quote.lines.length);
     expectSame(sum(adjustment.allocations), adjustment.amount);
   }
   quote.lines.forEach((l, index) => {
     expectSame(l.unitNet.add(l.unitTax), l.unitListPrice.sub(l.unitDiscount));
-    expectSame(l.unitNet.add(l.unitTax).mul(l.quantity), l.lineTotal);
-    expectSame(sum(l.taxLines.map((t) => t.amount)), l.unitTax.mul(l.quantity));
+    expectSame(l.lineNet.add(l.lineTax), l.lineTotal);
+    expectSame(sum(l.taxLines.map((t) => t.amount)), l.lineTax);
+    for (const taxLine of l.taxLines) expectSame(taxLine.base, l.lineNet);
     expectSame(sum(l.adjustments.map((a) => a.amount)), l.unitDiscount.mul(l.quantity).neg());
     const share = sum(quote.adjustments.map((a) => a.allocations[index]));
     // Never negative: no line, and no line after its share of the coupon, goes below zero.
-    for (const value of [l.unitNet, l.unitTax, l.unitDiscount, l.lineTotal.add(share)]) {
+    for (const value of [l.unitNet, l.unitTax, l.lineNet, l.lineTax, l.unitDiscount, l.lineTotal.add(share)]) {
       expect(value.isNegative() && !value.isZero()).toBe(false);
     }
   });
@@ -1256,6 +1257,63 @@ describe('price', () => {
         ['vat', '0.15', '200', '30'],
       ]);
       expect(quote).toMatchObject({ pricingVersion: PRICING_VERSION, taxTotal: d(42), grandTotal: d(242) });
+    });
+
+    describe('splits the tax on the line, not per unit times the quantity (PRICING_VERSION 7, UAT-096)', () => {
+      it('2 cables at 59.00 with 20% of taxes: 19.67 tax, VAT 14.75 (per unit: 9.83 x 2 = 19.66, VAT 14.74)', () => {
+        const quote = price(
+          cart([line({ taxable: true, quantity: 2, unitListPrice: d('59') })]),
+          context({ taxRates: [VAT, NHIL, GETFUND] }),
+        );
+
+        const [l] = quote.lines;
+        expect([l.unitNet, l.unitTax].map(money)).toEqual(['49.17', '9.83']);
+        expect([l.lineNet, l.lineTax, l.lineTotal].map(money)).toEqual(['98.33', '19.67', '118.00']);
+        expect(l.taxLines.map((t) => [t.taxId, money(t.base), money(t.amount)])).toEqual([
+          ['getfund', '98.33', '2.46'],
+          ['nhil', '98.33', '2.46'],
+          ['vat', '98.33', '14.75'],
+        ]);
+        expect(money(quote.taxTotal)).toBe('19.67');
+        expect(quote.pricingVersion).toBe(7);
+        expectBalanced(quote);
+      });
+
+      it('rounds the line once when the unit split would round down three times', () => {
+        const quote = price(
+          cart([line({ taxable: true, quantity: 3, unitListPrice: d('108.9') })]),
+          context({ taxRates: [VAT] }),
+        );
+
+        const [l] = quote.lines;
+        expect([l.unitNet, l.unitTax].map(money)).toEqual(['94.70', '14.20']);
+        expect([l.lineNet, l.lineTax].map(money)).toEqual(['284.09', '42.61']);
+        expectBalanced(quote);
+      });
+
+      it('gives one unit the same split as before', () => {
+        const quote = price(
+          cart([line({ taxable: true, quantity: 1, unitListPrice: d('59') })]),
+          context({ taxRates: [VAT, NHIL, GETFUND] }),
+        );
+
+        const [l] = quote.lines;
+        expect([l.lineNet, l.lineTax]).toEqual([l.unitNet, l.unitTax]);
+      });
+
+      it('splits each part of a flash-sale line on its own units', () => {
+        const flash = pct('flash', 10, { unitCap: 1 });
+        const quote = price(
+          cart([line({ taxable: true, quantity: 3, unitListPrice: d('59') })]),
+          context({ taxRates: [VAT, NHIL, GETFUND], promotions: [flash] }),
+        );
+
+        expect(quote.lines.map((l) => [l.quantity, money(l.lineNet), money(l.lineTax)])).toEqual([
+          [1, '44.25', '8.85'],
+          [2, '98.33', '19.67'],
+        ]);
+        expectBalanced(quote);
+      });
     });
 
     it('takes the tax out of the discounted price', () => {

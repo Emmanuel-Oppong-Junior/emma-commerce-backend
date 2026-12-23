@@ -64,7 +64,7 @@ import { SerialUnitsService } from '../inventory/serials/serial-units.service';
 import { LOYALTY_BALANCE_CHANGED, LoyaltyLedger } from '../loyalty/loyalty-ledger.service';
 import { PointsNotRedeemableError, PointsRefusal, PricingLoyalty } from '../pricing/points-redemption';
 import { featureDisabled } from '../store-features/require-feature';
-import { badRequest, conflict, Refusal } from '../commons/refusals';
+import { badRequest, conflict, notFound, Refusal } from '../commons/refusals';
 import { OrderSearch, orderSearchProblem, orderSearchWhere } from './order-search';
 import { withPromotionNames } from './promotion-names';
 import { placeOrBusy } from './placement-transaction';
@@ -618,7 +618,9 @@ export class OrdersService {
    * Retrieves an order by ID without any ownership check (admin use).
    */
   async viewOrder(orderId: string) {
-    return this.ordersRepository.findById(orderId);
+    const order = await this.ordersRepository.findById(orderId);
+    if (!order) throw notFound('ORDER_NOT_FOUND', 'Order not found');
+    return order;
   }
 
   /** The user's orders newest first; `after` is the id of the last order of the previous page. */
@@ -759,18 +761,18 @@ export class OrdersService {
   private async ensureValidCart(buyer: Buyer, tx?: Prisma.TransactionClient): Promise<Cart & { items: CartItem[] }> {
     if ('guestCartId' in buyer) {
       const cart = await this.cartService.getGuestCartOrThrow(buyer.guestCartId, tx);
-      if (cart.items.length === 0) throw new NotFoundException('The guest cart is empty');
+      if (cart.items.length === 0) throw notFound('CART_EMPTY', 'The cart is empty');
       return cart;
     }
     const cart = await this.cartService.getCartOrThrow(buyer.userId, tx);
-    if (cart.items.length === 0) throw new NotFoundException(`Cart for user "${buyer.userId}" is empty`);
+    if (cart.items.length === 0) throw notFound('CART_EMPTY', 'The cart is empty');
     return cart;
   }
 
   private async ensureValidShippingAddress(userId: string, shippingAddressId: string, tx?: Prisma.TransactionClient) {
     const address = await this.ordersRepository.findAddressForUser(shippingAddressId, userId, tx);
     if (!address) {
-      throw new NotFoundException(`Shipping address "${shippingAddressId}" not found for user "${userId}"`);
+      throw notFound('ADDRESS_NOT_FOUND', `Shipping address "${shippingAddressId}" not found`);
     }
     return address;
   }

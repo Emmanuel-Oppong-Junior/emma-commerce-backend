@@ -414,6 +414,31 @@ describe('Partial refunds (e2e)', () => {
     );
   });
 
+  it('shows staff each refund of the order with its method, note and recorded status; customers are refused (UAT-109)', async () => {
+    const { orderId, lineA } = await paidOrder();
+    refunded(
+      await refundOrder({
+        orderId,
+        lines: [{ orderItemId: lineA, quantity: 1 }],
+        reason: 'OTHER',
+        note: 'Goodwill after a complaint',
+      }),
+    );
+    const query = `{ viewOrder(id: "${orderId}") { staffRefunds { id status method note reason amount { amount } } } }`;
+    const customerQuery = `{ order(orderId: "${orderId}") { staffRefunds { id note } } }`;
+
+    const staff = await gqlRequest(app, query, undefined, adminToken).expect(200);
+    const customer = (await gqlRequest(app, customerQuery, undefined, userToken).expect(200)).body as GqlBody;
+
+    expect(staff.body.errors).toBeUndefined();
+    expect(staff.body.data.viewOrder.staffRefunds).toMatchObject([
+      { status: 'PROCESSED', method: 'PROVIDER', note: 'Goodwill after a complaint', amount: { amount: '108.33' } },
+    ]);
+    // A field middleware refusal keeps its reason inside originalError, so only the code is checked here.
+    expect(customer.errors?.[0].extensions?.code).toBe('FORBIDDEN');
+    expect(JSON.stringify(customer.data ?? null)).not.toContain('Goodwill');
+  });
+
   it('refuses customers, needs a recent step-up from staff, and validates the reason and note', async () => {
     const { orderId, lineA } = await paidOrder();
     const lines = [{ orderItemId: lineA, quantity: 1 }];

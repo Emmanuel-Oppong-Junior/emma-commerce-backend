@@ -142,6 +142,30 @@ describe('Orders (e2e)', () => {
       expect(res.body.errors).toBeDefined();
     });
 
+    it('quotes an empty cart as NOT_FOUND CART_EMPTY, naming no internal id (UAT-112)', async () => {
+      const { accessToken } = await signUpUser(app, {
+        name: 'Empty Cart',
+        email: 'empty-cart-quote@test.com',
+        password: 'EmptyCart@1',
+      });
+      const user = await prisma.user.findUniqueOrThrow({ where: { email: 'empty-cart-quote@test.com' } });
+      const quote = () =>
+        gqlRequest(
+          app,
+          `query { checkoutQuote(input: { fulfillmentType: PICKUP, pickupLocationId: "nowhere" }) { quoteHash } }`,
+          undefined,
+          accessToken,
+        ).expect(200);
+
+      const noCart = (await quote()).body;
+      await clearUserCart(accessToken);
+      const emptyCart = (await quote()).body;
+
+      expect(noCart.errors[0].extensions).toMatchObject({ code: 'NOT_FOUND', reason: 'CART_NOT_FOUND' });
+      expect(emptyCart.errors[0].extensions).toMatchObject({ code: 'NOT_FOUND', reason: 'CART_EMPTY' });
+      for (const body of [noCart, emptyCart]) expect(body.errors[0].message).not.toContain(user.id);
+    });
+
     it('fails when the shipping address does not exist', async () => {
       // Arrange — re-add items to cart, then pass a bogus addressId
       await addItemToCart(userToken);
@@ -512,6 +536,18 @@ describe('Orders (e2e)', () => {
       // Assert — service throws NotFoundException (no info leakage)
       expect(res.body.errors).toBeDefined();
       expect(res.body.errors[0].message).toMatch(/not found/i);
+    });
+  });
+
+  describe('viewOrder (staff)', () => {
+    it('is NOT_FOUND ORDER_NOT_FOUND for an unknown or malformed id, not an internal error (UAT-128)', async () => {
+      const adminToken = await signInAdmin(app);
+
+      for (const id of ['cmuat6notarealid000000000', 'not an id']) {
+        const res = await gqlRequest(app, `query { viewOrder(id: "${id}") { id } }`, undefined, adminToken).expect(200);
+
+        expect(res.body.errors[0].extensions).toMatchObject({ code: 'NOT_FOUND', reason: 'ORDER_NOT_FOUND' });
+      }
     });
   });
 
