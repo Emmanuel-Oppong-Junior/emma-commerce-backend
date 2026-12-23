@@ -192,17 +192,17 @@ How to read it:
 - On the shared host the absolute times are about 2x UAT-133's idle sign-in of 745 ms (p50).
 - Throughput is capped by the libuv threadpool, not the CPUs: native bcrypt runs there, 4 hashes at a time per process, and every other password request queues behind them.
 
-**Proposed decision: keep cost 12.**
+**Decision (Emmanuel, 2026-12-23): keep cost 12.**
 - About 0.7 s per sign-in on an idle server is acceptable for a shop.
 - Cost 12 is the common default. OWASP's floor for bcrypt is 10.
 - Lowering it weakens every stored hash against offline cracking, for a one-off saving.
 
 Instead:
-- **Size the threadpool to the instance:** set `UV_THREADPOOL_SIZE` to the container's vCPUs (minimum 4) in the production environment. This raises sign-in throughput per instance without weakening hashes.
-- **Make `changePassword` do two bcrypt operations instead of three.** After the current password is verified against the stored hash, "new password equals the current one" can be checked by comparing the two submitted strings in constant time, rather than a second bcrypt compare. That saves about a third of the call.
+- **Size the threadpool to the instance:** done in code. `src/size-threadpool.ts`, `instrument.ts`'s first import, sets `UV_THREADPOOL_SIZE` to the CPUs Node sees (`os.availableParallelism()`, which follows a container's CPU limit), minimum 4, unless the environment already sets it. On the 16-CPU dev host, 8 parallel cost-12 hashes took 582 ms against 910 ms with the default pool of 4.
+- **Make `changePassword` do two bcrypt operations instead of three.** After the current password is verified against the stored hash, "new password equals the current one" can be checked by comparing the two submitted strings in constant time, rather than a second bcrypt compare. That saves about a third of the call. Done: `assertNewPasswordDiffers` in `src/users/users.service.ts` compares SHA-256 digests with `timingSafeEqual`.
 - **Revisit the cost** only if production sign-in p95 stays above about 1 s with the threadpool sized.
 
-Not changed in this task: the cost, the threadpool and `changePassword` are left for a decision.
+The threadpool and `changePassword` changes were made after Emmanuel accepted the proposal ("Implement the proposal", 2026-12-23).
 
 ## Reproducing
 

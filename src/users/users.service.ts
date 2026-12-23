@@ -1,3 +1,4 @@
+import { createHash, timingSafeEqual } from 'node:crypto';
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { badRequest, conflict, forbidden } from '../commons/refusals';
 import { EMAIL_IN_USE, WRONG_PASSWORD } from './user-refusals';
@@ -110,7 +111,7 @@ export class UsersService {
     const user = await this.findUserByIdOrThrow(id);
     const isOldPasswordValid = await this.passwordService.compare(oldPassword, user.password ?? '');
     if (!isOldPasswordValid) throw badRequest(WRONG_PASSWORD, 'Old password is incorrect');
-    await this.compareNewPasswordToOld(newPassword, user.password ?? '');
+    assertNewPasswordDiffers(oldPassword, newPassword);
     const hashedNewPassword = await this.passwordService.hash(newPassword);
     const updated = await this.usersRepository.updateAndRevokeSessions(id, { password: hashedNewPassword });
     await this.sessionRevocations.revokeAllSessions(id);
@@ -338,13 +339,6 @@ export class UsersService {
     if (!isPasswordValid) throw badRequest(WRONG_PASSWORD, 'Current password is incorrect');
   }
 
-  private async compareNewPasswordToOld(newPassword: string, oldEncryptedPassword: string) {
-    const result = await this.passwordService.compare(newPassword, oldEncryptedPassword);
-    if (result) {
-      throw badRequest('PASSWORD_UNCHANGED', 'New password must be different from old password');
-    }
-  }
-
   /**
    * Permanently deletes a user by ID.
    * @param id - The ID of the user to delete.
@@ -448,5 +442,14 @@ export class UsersService {
     const membership = await this.staffRepository.findMembership(target.id);
     assertMayManageStaff(actor.access, membership?.role, action);
     return membership?.role ?? null;
+  }
+}
+
+// The old password has just been verified against the hash, so comparing the two inputs as text saves a third
+// bcrypt operation (UAT-133). Digests make the lengths equal for timingSafeEqual.
+function assertNewPasswordDiffers(oldPassword: string, newPassword: string): void {
+  const digest = (password: string) => createHash('sha256').update(password).digest();
+  if (timingSafeEqual(digest(oldPassword), digest(newPassword))) {
+    throw badRequest('PASSWORD_UNCHANGED', 'New password must be different from old password');
   }
 }

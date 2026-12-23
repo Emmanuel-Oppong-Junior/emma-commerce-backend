@@ -433,13 +433,16 @@ describe('UsersService', () => {
       const updatedUser = { ...mockUser, password: 'hashedNewPass' };
 
       mockUsersRepository.findById.mockResolvedValue(mockUser);
-      mockHashingService.compare.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+      mockHashingService.compare.mockResolvedValue(true);
       mockHashingService.hash.mockResolvedValue('hashedNewPass');
       mockUsersRepository.updateAndRevokeSessions.mockResolvedValue(updatedUser);
 
       const result = await service.changePassword('1', input);
 
+      // Two bcrypt operations, not three: the new password is compared with the verified old one as text (UAT-133).
+      expect(hashingService.compare).toHaveBeenCalledTimes(1);
       expect(hashingService.compare).toHaveBeenCalledWith('oldPass123', mockUser.password);
+      expect(hashingService.hash).toHaveBeenCalledTimes(1);
       expect(hashingService.hash).toHaveBeenCalledWith('NewPass123');
       expect(usersRepository.updateAndRevokeSessions).toHaveBeenCalledWith('1', { password: 'hashedNewPass' });
       expect(mockSessionRevocations.revokeAllSessions).toHaveBeenCalledWith('1');
@@ -462,7 +465,9 @@ describe('UsersService', () => {
 
       await expect(
         service.changePassword('1', { oldPassword: 'oldPass123', newPassword: 'oldPass123' }),
-      ).rejects.toThrow('New password must be different from old password');
+      ).rejects.toMatchObject({ response: { extensions: { reason: 'PASSWORD_UNCHANGED' } } });
+      expect(hashingService.compare).toHaveBeenCalledTimes(1);
+      expect(hashingService.hash).not.toHaveBeenCalled();
     });
   });
 
