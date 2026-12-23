@@ -95,6 +95,15 @@ describe('Related products and quantity offers (P10-C.5, e2e)', () => {
       ]);
     });
 
+    it('refuses a page over the limit with its reason, not a bare code (UAT-107)', async () => {
+      const product = await newProduct();
+
+      const tooMany = await gql(`{ product(productId: "${product}") { relatedProducts(first: 100) { id } } }`);
+
+      expect(tooMany.errors![0].extensions).toMatchObject({ code: 'BAD_REQUEST', reason: 'INVALID_PAGE_SIZE' });
+      expect(tooMany.errors![0].message).toContain('got 100');
+    });
+
     it('replaces the whole list, audits it and clears it with an empty list', async () => {
       const product = await newProduct();
       const [a, b] = [await newProduct(), await newProduct()];
@@ -245,7 +254,7 @@ describe('Related products and quantity offers (P10-C.5, e2e)', () => {
         await gqlRequest(app, `{ product(productId: "${kettle}") { variants { offers(first: 11) { type } } } }`)
       ).body as Body;
       expect(top.data!.product.variants[0].offers).toEqual([{ promotion: { name: 'Buy 2 get 1 free' } }]);
-      expect(codeOf(tooMany)).toBe('BAD_REQUEST');
+      expect(tooMany.errors![0].extensions).toMatchObject({ code: 'BAD_REQUEST', reason: 'INVALID_PAGE_SIZE' });
     });
   });
 });

@@ -103,7 +103,7 @@ describe('ShippingZonesService', () => {
   });
 
   describe('create', () => {
-    it('stores normalised areas, a spelling repeated once', async () => {
+    it('stores normalised areas with the first spelling as typed, a spelling repeated once (UAT-108)', async () => {
       await service.create(
         {
           name: 'Greater Accra',
@@ -121,9 +121,16 @@ describe('ShippingZonesService', () => {
           name: 'Greater Accra',
           isActive: true,
           areas: [
-            { level: 'TOWN', region: null, town: 'accra', area: null },
-            { level: 'AREA', region: null, town: 'accra', area: 'east legon' },
-            { level: 'REGION', region: 'VOLTA', town: null, area: null },
+            { level: 'TOWN', region: null, town: 'accra', area: null, townName: 'Accra', areaName: null },
+            {
+              level: 'AREA',
+              region: null,
+              town: 'accra',
+              area: 'east legon',
+              townName: 'Accra',
+              areaName: 'East-Legon',
+            },
+            { level: 'REGION', region: 'VOLTA', town: null, area: null, townName: null, areaName: null },
           ],
         },
         AUDIT_TX,
@@ -159,7 +166,11 @@ describe('ShippingZonesService', () => {
       expect(repository.findAreasByKey).toHaveBeenCalledWith(['TOWN:kasoa'], 'zone-accra');
       expect(repository.update).toHaveBeenCalledWith(
         'zone-accra',
-        { name: undefined, isActive: undefined, areas: [{ level: 'TOWN', region: null, town: 'kasoa', area: null }] },
+        {
+          name: undefined,
+          isActive: undefined,
+          areas: [{ level: 'TOWN', region: null, town: 'kasoa', area: null, townName: 'Kasoa', areaName: null }],
+        },
         AUDIT_TX,
       );
     });

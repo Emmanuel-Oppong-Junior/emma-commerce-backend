@@ -2,6 +2,7 @@ import { GraphQLError } from 'graphql';
 import { formatError } from './grapqhl-error.formatter';
 import { LoggerService } from '../logger.service';
 import { reportError } from '../../observability/error-reporting';
+import { badRequest } from '../refusals';
 
 jest.mock('../../observability/error-reporting', () => ({ reportError: jest.fn() }));
 
@@ -30,6 +31,21 @@ describe('formatError', () => {
 
     expect(format(formatted, new GraphQLError(formatted.message))).toBe(formatted);
     expect(reportError).not.toHaveBeenCalled();
+  });
+
+  // Exception filters do not run on field resolvers, so Nest turns their HttpException into a bare code (UAT-107).
+  it('keeps the reason of a refusal thrown by a field resolver, which the exception filter never saw', () => {
+    const refusal = badRequest('INVALID_PAGE_SIZE', 'first must be an integer from 1 to 20, got 100', { max: 20 });
+    const formatted = {
+      message: refusal.message,
+      path: ['product', 'relatedProducts'],
+      extensions: { code: 'BAD_REQUEST' },
+    };
+
+    expect(format(formatted, new GraphQLError('wrapped', { originalError: refusal }))).toEqual({
+      ...formatted,
+      extensions: { code: 'BAD_REQUEST', reason: 'INVALID_PAGE_SIZE', max: 20 },
+    });
   });
 
   describe('in production', () => {

@@ -2,7 +2,7 @@ import { ConflictException, Injectable, NotFoundException } from '@nestjs/common
 import { conflict, Refusal } from '../commons/refusals';
 import { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
-import { matchKey, ZoneAreaValue } from './zone-matching';
+import { matchKey, TypedZoneArea } from './zone-matching';
 
 export const ZONE_INCLUDE = {
   areas: { orderBy: [{ level: 'asc' }, { matchKey: 'asc' }] },
@@ -31,7 +31,7 @@ export interface RateRuleData {
   weightBands?: { fromGrams: number; fee: Prisma.Decimal }[];
 }
 
-const areaRows = (areas: readonly ZoneAreaValue[]) => areas.map((area) => ({ ...area, matchKey: matchKey(area) }));
+const areaRows = (areas: readonly TypedZoneArea[]) => areas.map((area) => ({ ...area, matchKey: matchKey(area) }));
 
 function isUniqueViolation(error: unknown): boolean {
   return error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002';
@@ -42,7 +42,7 @@ export class ShippingZonesRepository {
   constructor(private readonly prisma: PrismaService) {}
 
   async create(
-    data: { name: string; isActive: boolean; areas: readonly ZoneAreaValue[] },
+    data: { name: string; isActive: boolean; areas: readonly TypedZoneArea[] },
     db: Prisma.TransactionClient,
   ): Promise<ZoneWithRates> {
     try {
@@ -105,7 +105,7 @@ export class ShippingZonesRepository {
 
   async update(
     id: string,
-    data: { name?: string; isActive?: boolean; areas?: readonly ZoneAreaValue[] },
+    data: { name?: string; isActive?: boolean; areas?: readonly TypedZoneArea[] },
     db: Prisma.TransactionClient,
   ): Promise<ZoneWithRates> {
     try {

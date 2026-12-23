@@ -292,6 +292,31 @@ describe('StockLedgerService', () => {
       });
     });
 
+    it('records it for opening stock received at or below the threshold, like a later fall to it (UAT-110)', async () => {
+      repository.applyEffect.mockResolvedValue({ onHand: 3, reserved: 0 });
+
+      await service.receiveOpening(tx, 'var1', 3, { actorId: 'admin1', note: 'Initial stock' });
+
+      expect(repository.applyEffect).toHaveBeenCalledWith(tx, 'var1', LOCATION, {
+        onHandDelta: 3,
+        reservedDelta: 0,
+        reason: 'RECEIPT',
+      });
+      expect(outbox.record).toHaveBeenCalledWith(tx, {
+        type: 'inventory.low_stock.v1',
+        aggregateId: 'var1',
+        payload: { variantId: 'var1', locationId: LOCATION, available: 3, movementId: 'mv1' },
+      });
+    });
+
+    it('stays quiet for opening stock above the threshold', async () => {
+      repository.applyEffect.mockResolvedValue({ onHand: 6, reserved: 0 });
+
+      await service.receiveOpening(tx, 'var1', 6, {});
+
+      expect(outbox.record).not.toHaveBeenCalled();
+    });
+
     it('ignores a change at an inactive location, whose stock is not in the total', async () => {
       repository.activeAvailable.mockResolvedValue({ available: 4, locationActive: false });
 

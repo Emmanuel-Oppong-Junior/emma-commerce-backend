@@ -1,4 +1,4 @@
-import { availableOf, consumeEffect, crossesLowStock, releaseEffect, reserveEffect } from './stock';
+import { availableOf, consumeEffect, crossesLowStock, openingStockIsLow, releaseEffect, reserveEffect } from './stock';
 
 describe('stock rules (ADR-0008)', () => {
   it('counts available stock as on hand minus reserved over every location', () => {
@@ -46,6 +46,19 @@ describe('stock rules (ADR-0008)', () => {
     it('uses a threshold of 5 when the variant has none', () => {
       expect(crossesLowStock(6, 5, null)).toBe(true);
       expect(crossesLowStock(7, 6, null)).toBe(false);
+    });
+  });
+
+  describe('opening stock (UAT-110)', () => {
+    it.each([
+      [3, 5, true],
+      [5, 5, true],
+      [6, 5, false],
+      [0, 0, true],
+      [5, null, true],
+      [6, null, false],
+    ])('%i units opening with threshold %s are low: %s', (available, threshold, low) => {
+      expect(openingStockIsLow(available, threshold)).toBe(low);
     });
   });
 });

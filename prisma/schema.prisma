@@ -1558,8 +1558,12 @@ model ZoneArea {
   zone     ShippingZone  @relation(fields: [zoneId], references: [id], onDelete: Cascade)
   level    ZoneAreaLevel
   region   GhanaRegion?
+  /// Normalised (zone-matching.ts normalisePlaceName); matchKey is built from it
   town     String?
   area     String?
+  /// As staff typed it, trimmed (P11-C.2); null on rows written outside the API, which show the normalised form
+  townName String?       @db.VarChar(100)
+  areaName String?       @db.VarChar(100)
   /// "<level>:<value>": REGION:GREATER_ACCRA, TOWN:accra, AREA:accra|osu
   matchKey String        @unique
 

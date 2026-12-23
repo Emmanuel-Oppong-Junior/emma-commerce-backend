@@ -238,6 +238,30 @@ describe('Low-stock staff digest (P4-B.2, e2e)', () => {
     expect(anonymous.body.errors[0].extensions.code).toBe('UNAUTHENTICATED');
   });
 
+  it('raises the alert for a product created with stock at or below its threshold (UAT-110)', async () => {
+    const create = (sku: string, quantity: number) =>
+      gqlRequest(
+        app,
+        `mutation { createProduct(createProductInput: { name: "Opening ${sku}", status: PUBLISHED,
+          variants: [{ sku: "${sku}", basePrice: "10.00", quantity: ${quantity}, lowStockThreshold: 4 }] }) { variants { id } } }`,
+        undefined,
+        adminToken,
+      ).expect(200);
+    const variantOf = (response: { body: { data: { createProduct: { variants: { id: string }[] } } } }) =>
+      response.body.data.createProduct.variants[0].id;
+
+    const low = variantOf(await create('OPEN-LOW', 4));
+    const fine = variantOf(await create('OPEN-FINE', 5));
+    const events = await prisma.outboxEvent.findMany({ where: { type: 'inventory.low_stock.v1' } });
+    for (const event of events) await consume(event);
+    const listed = await gqlRequest(app, `{ lowStock(first: 250) { variantId alertPending } }`, undefined, adminToken);
+
+    expect(events.map((event) => event.aggregateId)).toEqual([low]);
+    expect(events[0].payload).toMatchObject({ variantId: low, locationId, available: 4 });
+    expect(listed.body.data.lowStock).toContainEqual({ variantId: low, alertPending: true });
+    expect(await alertsOf(fine)).toEqual([]);
+  });
+
   it('hides the internal stock settings from customers (UAT-018)', async () => {
     const variantId = await newVariant(10, 4);
     const productId = variantId.replace('var', 'prod');

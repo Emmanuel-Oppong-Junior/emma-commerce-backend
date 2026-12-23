@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { PriceChangeSource, Prisma, StockMovementReason, Variant } from '../generated/prisma/client';
+import { PriceChangeSource, Prisma, Variant } from '../generated/prisma/client';
 import { CreateVariantInput, VariantFieldsInput } from './dto/create-variant.input';
 import { UpdateVariantInput } from './dto/update-variant.input';
 import { NewVariant, ProductForVariants, VariantRepository, VariantWithProduct } from './variant.repository';
@@ -142,10 +142,7 @@ export class VariantService {
         reason: null,
       });
       if (quantity > 0) {
-        await this.stockLedger.receive(tx, variant.id, quantity, StockMovementReason.RECEIPT, {
-          actorId,
-          note: 'Initial stock',
-        });
+        await this.stockLedger.receiveOpening(tx, variant.id, quantity, { actorId, note: 'Initial stock' });
       }
       created.push(variant);
     }

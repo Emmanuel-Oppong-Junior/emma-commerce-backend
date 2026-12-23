@@ -298,7 +298,7 @@ describe('Delivery zones and rate rules (P5-A.1, e2e)', () => {
       const zones = res.body.data.activeShippingZones as { id: string; rateRules: unknown[] }[];
       expect(zones.find((zone) => zone.id === 'z_adweso')).toEqual({
         id: 'z_adweso',
-        areas: [{ level: 'AREA', region: null, town: 'koforidua', area: 'adweso' }],
+        areas: [{ level: 'AREA', region: null, town: 'koforidua', area: 'Adweso' }],
         rateRules: [{ serviceLevel: 'STANDARD', baseFee: { amount: '10.00' } }],
       });
       expect(zones.find((zone) => zone.id === 'z_eastern')!.rateRules).toEqual([]);
@@ -308,11 +308,14 @@ describe('Delivery zones and rate rules (P5-A.1, e2e)', () => {
   describe('towns in a region (UAT-061)', () => {
     it('sends a town name found in two regions to the zone of each region', async () => {
       const zone = await adminGql(
-        'mutation { createShippingZone(input: { name: "Uatville East", areas: [{ region: EASTERN, town: "Uatville" }] }) { id areas { level region town } } }',
+        'mutation { createShippingZone(input: { name: "Uatville East", areas: [{ region: EASTERN, town: " Uatville " }] }) { id areas { level region town matchKey } } }',
       );
       expect(zone.body.errors).toBeUndefined();
       const zoneId = zone.body.data.createShippingZone.id as string;
-      expect(zone.body.data.createShippingZone.areas).toEqual([{ level: 'TOWN', region: 'EASTERN', town: 'uatville' }]);
+      // UAT-108: shown as typed (trimmed), matched by the normalised key.
+      expect(zone.body.data.createShippingZone.areas).toEqual([
+        { level: 'TOWN', region: 'EASTERN', town: 'Uatville', matchKey: 'TOWN:EASTERN|uatville' },
+      ]);
       await adminGql(
         `mutation { createRateRule(zoneId: "${zoneId}", input: { serviceLevel: STANDARD, baseFee: "15" }) { id } }`,
       );

@@ -25,7 +25,12 @@ const mockPrismaBrand = {
   delete: jest.fn(),
 };
 
-const mockPrisma = { brand: mockPrismaBrand };
+const mockPrisma = {
+  brand: mockPrismaBrand,
+  $queryRaw: jest.fn().mockResolvedValue([]),
+  $transaction: jest.fn(),
+};
+mockPrisma.$transaction.mockImplementation((work: (tx: typeof mockPrisma) => unknown) => work(mockPrisma));
 
 describe('BrandRepository', () => {
   let repository: BrandRepository;
@@ -58,6 +63,19 @@ describe('BrandRepository', () => {
       await expect(repository.create({ name: 'Dup' } as any)).rejects.toThrow(ConflictException);
     });
 
+    it('refuses a name another brand has ignoring case and spacing, under the naming lock (UAT-129)', async () => {
+      mockPrisma.$queryRaw.mockResolvedValueOnce([]).mockResolvedValueOnce([{ name: 'Nike' }]);
+
+      const refused = await repository.create({ name: 'NIKE' } as any).catch((e: ConflictException) => e);
+
+      expect(refused).toBeInstanceOf(ConflictException);
+      expect((refused as ConflictException).getResponse()).toMatchObject({
+        extensions: { reason: 'ALREADY_EXISTS', fields: ['name'] },
+      });
+      expect(mockPrisma.$queryRaw.mock.calls[1].slice(1)).toEqual(['nike', '']);
+      expect(mockPrismaBrand.create).not.toHaveBeenCalled();
+    });
+
     it('should rethrow unknown errors', async () => {
       mockPrismaBrand.create.mockRejectedValue(new Error('DB error'));
 
@@ -73,6 +91,24 @@ describe('BrandRepository', () => {
       const result = await repository.update('brand1', { name: 'Adidas' });
 
       expect(result).toEqual(updated);
+    });
+
+    it('lets a brand keep its name when only case or spacing changes, without a name check', async () => {
+      mockPrismaBrand.findUnique.mockResolvedValueOnce({ name: 'Nike' });
+      mockPrismaBrand.update.mockResolvedValue({ ...mockBrand, name: 'NIKE' });
+
+      await repository.update('brand1', { name: 'NIKE' });
+
+      expect(mockPrisma.$queryRaw).not.toHaveBeenCalled();
+    });
+
+    it('checks a new name against the other brands', async () => {
+      mockPrismaBrand.findUnique.mockResolvedValueOnce({ name: 'Nike' });
+      mockPrisma.$queryRaw.mockResolvedValueOnce([]).mockResolvedValueOnce([{ name: 'adidas' }]);
+
+      await expect(repository.update('brand1', { name: 'Adidas ' })).rejects.toThrow(ConflictException);
+      expect(mockPrisma.$queryRaw.mock.calls[1].slice(1)).toEqual(['adidas', 'brand1']);
+      expect(mockPrismaBrand.update).not.toHaveBeenCalled();
     });
 
     it('should throw NotFoundException on P2025', async () => {

@@ -828,7 +828,7 @@ Refusals (both mutations): `CONFLICT` + `reason` `OPEN_ORDERS` (an order is `PLA
   priceRange?: { min: Money; max: Money };  // Lowest and highest price of the active variants; null when none is priced
   totalStock?: number;          // Units in stock across the active variants (staff with inventory.view since P10-C.3)
   inStock: boolean;             // true when an active variant has stock
-  relatedProducts(kind: ProductRelationKind = RELATED, first: Int = 12 (1-20)): Product[]; // P10-C.5: staff-linked products ("You may also like": RELATED; ACCESSORY: goes with it), PUBLISHED only, in staff order
+  relatedProducts(kind: ProductRelationKind = RELATED, first: Int = 12 (1-20)): Product[]; // P10-C.5: staff-linked products ("You may also like": RELATED; ACCESSORY: goes with it), PUBLISHED only, in staff order; first outside 1-20: BAD_REQUEST + reason INVALID_PAGE_SIZE
   currency?: Currency;          // Default GHS; only products in the store currency can be checked out
   isTaxable: boolean;           // Variant prices add tax to their basePrice
   productTypeId: string;        // See 2.26
@@ -1252,11 +1252,13 @@ Writes need `catalog.taxonomy.write`; reads are public (optional sign-in, P10-C.
 
 ```typescript
 {
-  name: string;          // Required. Max 255 chars. Unique.
+  name: string;          // Required. Max 255 chars. Stored trimmed; unique ignoring case and spacing (P11-C.2).
   description?: string;  // Optional.
   logo?: string;         // Optional. HTTPS URL with TLD.
 }
 ```
+
+**Possible Errors**: `CONFLICT` + `reason: ALREADY_EXISTS` + `fields: ["name"]` when another brand has the name ignoring case and spacing (" NIKE " clashes with "Nike", UAT-129; checked under a lock, so two requests never both take a name).
 
 ---
 
@@ -1264,7 +1266,7 @@ Writes need `catalog.taxonomy.write`; reads are public (optional sign-in, P10-C.
 - **Type**: Mutation
 - **Args**: `updateBrand(id: String!, input: UpdateBrandInput!)` (all fields optional); `deleteBrand(id: String!)`
 - **Response**: `Brand!`
-- **Possible Errors**: `NOT_FOUND`; `CONFLICT` on a duplicate name; `deleteBrand`: `CONFLICT` + `reason: BRAND_IN_USE` while any product (archived ones included) uses the brand: move them to another brand first (UAT-050; it used to leave them without a brand).
+- **Possible Errors**: `NOT_FOUND`; `CONFLICT` + `reason: ALREADY_EXISTS` when the new name is another brand's ignoring case and spacing (a brand may change its own name's case or spacing; brands that already clashed before P11-C.2 were left as they were and can still be edited); `deleteBrand`: `CONFLICT` + `reason: BRAND_IN_USE` while any product (archived ones included) uses the brand: move them to another brand first (UAT-050; it used to leave them without a brand).
 
 ---
 
@@ -3157,7 +3159,7 @@ Stock moves between two locations in **two steps**. `createStockTransfer` makes 
 
 #### Low-stock digest (staff email)
 
-When a stock change takes a variant's available stock at a location from above its `lowStockThreshold` (default 5) to at or below it, the event `inventory.low_stock.v1` is recorded once per crossing and stored as a **pending low-stock alert**, at most one per variant and location until a digest lists it. Every 3 hours (06:00, 09:00, 12:00, 15:00, 18:00 and 21:00 UTC) the worker sends **one email to each active staff member holding `inventory.alerts`** (Owner, Manager and Inventory clerk by default), with a section per location listing the variants still at or below their level and their available stock. Variants that recovered above their level before the digest (restocked, order cancelled) are left out; nothing is sent when nothing is pending. To stop a staff member receiving it, give them a role without `inventory.alerts`. When no active staff member holds `inventory.alerts`, the alerts stay pending (a warning is logged) and the next digest with a recipient lists those still low (P10-C.3).
+When a stock change takes a variant's available stock at a location from above its `lowStockThreshold` (default 5) to at or below it, or a new variant (`createProduct`, `createVariant`) is created with opening stock above 0 and at or below it (P11-C.2, UAT-110), the event `inventory.low_stock.v1` is recorded once per crossing and stored as a **pending low-stock alert**, at most one per variant and location until a digest lists it. Every 3 hours (06:00, 09:00, 12:00, 15:00, 18:00 and 21:00 UTC) the worker sends **one email to each active staff member holding `inventory.alerts`** (Owner, Manager and Inventory clerk by default), with a section per location listing the variants still at or below their level and their available stock. Variants that recovered above their level before the digest (restocked, order cancelled) are left out; nothing is sent when nothing is pending. To stop a staff member receiving it, give them a role without `inventory.alerts`. When no active staff member holds `inventory.alerts`, the alerts stay pending (a warning is logged) and the next digest with a recipient lists those still low (P10-C.3).
 
 **Breaking changes (P10-C.3, UAT-018)** `[breaking-api]`: internal stock settings are staff-only and nullable: `Variant.lowStockThreshold` and `Product.totalStock` need `inventory.view`, `Product.trackLots`, `trackSerials` and `serialFormat` need `catalog.product.read`; anyone else gets `null` plus a `FORBIDDEN` error per field (the rest of the response resolves). Customers use `Product.inStock` and `Variant.available`. `StockTakeVarianceTotals.shortageCostValue`, `surplusCostValue` and `netVarianceCostValue` can now be `null` when the costs are unknown (UAT-054); new `unknownCostShortageUnits` / `unknownCostSurplusUnits`.
 
@@ -4034,7 +4036,7 @@ A variant is low on stock when its available stock (on hand minus reserved) is a
 {
   id: string;
   name: string;      // Unique
-  areas: ZoneArea[]; // { id, level: REGION | TOWN | AREA, region?: GhanaRegion, town?: string, area?: string } (town/area normalised)
+  areas: ZoneArea[]; // { id, level: REGION | TOWN | AREA, region?: GhanaRegion, town?: string, area?: string, matchKey: string }: town/area as staff typed them, trimmed (P11-C.2, UAT-108; entries saved before show the normalised form); matchKey is what addresses are matched on (TOWN:tema, AREA:GREATER_ACCRA|accra|osu), lower case without accents or punctuation
   rateRules: RateRule[]; // { id, zoneId, serviceLevel, baseFee: Money, freeAbove?: Money, weightBands: { fromGrams, fee: Money }[], isActive, createdAt, updatedAt }
   isActive: boolean;
   codEnabled: boolean; // P3-B.2: cash on delivery may be chosen for deliveries here (changed only with setShippingZoneCashOnDelivery: `payment.settings.manage` (Owner) + step-up, not `shipping.manage`)
@@ -5581,6 +5583,8 @@ GraphQL errors follow the standard Apollo format:
 | A variable that is missing, `null` for a non-null type or of the wrong type (`Variable "$first" of required type "Int!" was not provided.`), HTTP 400 | `BAD_USER_INPUT` (Apollo) |
 | A 503 that names a `reason` (a service the store needs is unusable right now, see below) | `SERVICE_UNAVAILABLE`, with its message and `extensions.reason` |
 | Any other 5xx, and unexpected errors (incl. a null returned for a non-null field) | `INTERNAL_SERVER_ERROR` (message "Internal server error"; `extensions.status` carries e.g. 503 for a provider outage) |
+
+Refusals raised by a field (e.g. `Product.relatedProducts(first: 100)`, `Variant.offers(first: 11)`, `Product.reviews(first: 30)`: `BAD_REQUEST` + `reason: INVALID_PAGE_SIZE`) carry their `extensions.reason` and details like those of a query or mutation (P11-C.2, UAT-107; they used to arrive with the code alone).
 
 **`extensions.reason`** narrows some `FORBIDDEN` / `UNAUTHENTICATED` errors so the frontend can react (details in [2.25](#225-two-factor-authentication-and-step-up)):
 
