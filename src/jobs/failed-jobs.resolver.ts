@@ -25,4 +25,12 @@ export class FailedJobsResolver {
   retryFailedJob(@ActiveUser('id') actorId: string, @Args() { queue, jobId }: RetryFailedJobArgs) {
     return this.failedJobsService.retry(queue, jobId, actorId);
   }
+
+  @RequirePermission('jobs.manage')
+  @Mutation(() => FailedJob, {
+    description: 'Remove a failed job that no longer matters from the failed set (jobs.manage; audited)',
+  })
+  dismissFailedJob(@ActiveUser('id') actorId: string, @Args() { queue, jobId }: RetryFailedJobArgs) {
+    return this.failedJobsService.dismiss(queue, jobId, actorId);
+  }
 }

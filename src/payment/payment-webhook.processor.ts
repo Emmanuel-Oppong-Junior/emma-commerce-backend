@@ -3,6 +3,7 @@ import { Job } from 'bullmq';
 import { LoggerService } from '../commons/logger.service';
 import { JobQueue } from '../jobs/job-queues';
 import { logFailedJob } from '../jobs/failed-job-log';
+import { FailedJobAlerts } from '../jobs/failed-job-alerts';
 import { runJobInContext } from '../jobs/job-context';
 import { reportFailedJob } from '../observability/error-reporting';
 import { AppMetrics } from '../observability/metrics';
@@ -17,6 +18,7 @@ export class PaymentWebhookProcessor extends WorkerHost {
     private readonly webhooks: PaymentWebhookService,
     private readonly logger: LoggerService,
     private readonly metrics: AppMetrics,
+    private readonly failedJobAlerts: FailedJobAlerts,
   ) {
     super();
   }
@@ -34,5 +36,6 @@ export class PaymentWebhookProcessor extends WorkerHost {
   onFailed(job: Job | undefined, error: Error): void {
     logFailedJob(this.logger, CONTEXT, job, error);
     reportFailedJob(job, error);
+    this.failedJobAlerts.onFailed(job);
   }
 }

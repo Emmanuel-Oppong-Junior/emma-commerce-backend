@@ -18,6 +18,7 @@ import {
 import { Transform, Type } from 'class-transformer';
 import { GhanaRegion } from '../../addresses/enums/ghana-region.enum';
 import { GHANA_POST_GPS_DESCRIPTION, IsGhanaPostGps } from '../../addresses/ghana-post-gps';
+import { GHANA_PHONE_FORMATS_DESCRIPTION, normaliseGhanaPhone } from '../../commons/phone/ghana-phone';
 
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
 // Omitted means unchanged; null is validated (and rejected) because these columns cannot be cleared.
@@ -99,10 +100,17 @@ export class UpdateStoreSettingsInput {
   @MaxLength(254)
   supportEmail?: string | null;
 
-  @Field(() => String, { nullable: true })
+  @Field(() => String, {
+    nullable: true,
+    description: `${GHANA_PHONE_FORMATS_DESCRIPTION}, or another number in international format (+ and country code)`,
+  })
   @IsOptional()
-  @Transform(trim)
-  @IsPhoneNumber(undefined, { message: 'supportPhone must be a valid phone number in international format' })
+  @Transform(({ value }: { value: unknown }) =>
+    typeof value === 'string' ? (normaliseGhanaPhone(value) ?? value.trim()) : value,
+  )
+  @IsPhoneNumber(undefined, {
+    message: 'supportPhone must be a Ghana number (e.g. 0244123456) or a number in international format',
+  })
   supportPhone?: string | null;
 
   @Field(() => Int, {

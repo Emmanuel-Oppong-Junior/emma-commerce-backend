@@ -6,7 +6,14 @@ describe('PaymentWebhookProcessor', () => {
   const webhooks = { processStoredEvent: jest.fn() };
   const logger = { log: jest.fn(), warn: jest.fn(), error: jest.fn() };
   const metrics = { observeJob: (_job: unknown, work: () => Promise<unknown>) => work() };
-  const processor = new PaymentWebhookProcessor(webhooks as never, logger as never, metrics as never);
+  const processor = new PaymentWebhookProcessor(
+    webhooks as never,
+    logger as never,
+    metrics as never,
+    {
+      onFailed: jest.fn(),
+    } as never,
+  );
   const job = (name = PAYSTACK_WEBHOOK_JOB) => ({ name, data: { webhookEventId: 'evt1' } }) as Job;
 
   beforeEach(() => jest.clearAllMocks());

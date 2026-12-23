@@ -146,6 +146,8 @@ export interface TemplateData {
   'payment.late_refunded': { orderNumber: number; amount: string; currency: string };
   /** P11-O.2: a delivery attempt failed; staff call the customer to arrange another. */
   'staff.delivery_failed': { orderNumber: number; reason: string | null; riderName: string | null };
+  /** P11-A.2: a background job spent its attempts; at most one per queue an hour. */
+  'staff.jobs_failed': { queue: string; jobName: string };
   /** Marketing (P6-G.2): only with the customer's consent for the channel. */
   'cart.abandoned': {
     items: { productName: string; variantLabel: string; quantity: number }[];
@@ -928,6 +930,24 @@ const NOTIFICATION_TEMPLATES: { [K in TemplateKey]: TemplateDefinition<TemplateD
             `Order ${order(orderNumber)}${reason ? `: ${reason}` : ''}. Call the customer to arrange another delivery.`,
             300,
           ),
+        }),
+      },
+    },
+  },
+  'staff.jobs_failed': {
+    version: 1,
+    category: NotificationCategory.TRANSACTIONAL,
+    locales: {
+      en: {
+        email: ({ queue, jobName }) =>
+          plainEmail(`Background job failed: ${clip(queue, 40)}`, 'A background job failed', [
+            `A ${clip(jobName, 80)} job on the ${clip(queue, 40)} queue failed every attempt and is kept in the failed set.`,
+            `Open the failed jobs of ${clip(queue, 40)} to retry or dismiss them. Further failures on this queue within ` +
+              'the hour are not alerted again.',
+          ]),
+        inApp: ({ queue, jobName }) => ({
+          title: 'A background job failed',
+          body: clip(`${jobName} on the ${queue} queue failed every attempt. Retry or dismiss it in failed jobs.`, 300),
         }),
       },
     },

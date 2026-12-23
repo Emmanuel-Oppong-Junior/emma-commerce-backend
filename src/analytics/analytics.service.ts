@@ -25,6 +25,7 @@ import {
 } from './entities/reports.entities';
 import { TopProductsOrder } from './dto/report.args';
 import {
+  addDays,
   DayRange,
   dayKey,
   daysIn,
@@ -354,9 +355,23 @@ export class AnalyticsService {
     };
   }
 
-  /** Queues a rebuild of the days on the maintenance queue (the worker runs it) and audits who asked. */
-  async requestRebuild(firstDay: string, lastDay: string, actorId: string): Promise<AnalyticsRebuild> {
+  /**
+   * Queues a rebuild of the days on the maintenance queue (the worker runs it) and audits who asked. Days after today
+   * (UTC) are refused with FUTURE_DAY: they have nothing to roll up (UAT-126).
+   */
+  async requestRebuild(
+    firstDay: string,
+    lastDay: string,
+    actorId: string,
+    now = new Date(),
+  ): Promise<AnalyticsRebuild> {
     const range = toRange(firstDay, lastDay);
+    if (range.to > addDays(startOfUtcDay(now), 1)) {
+      throw badRequest(
+        RangeRefusal.FUTURE_DAY,
+        `The last day ${lastDay} is after today (${dayKey(now)} UTC): only days up to today can be rebuilt`,
+      );
+    }
     const data: RebuildJobData = { from: dayKey(range.from), to: dayKey(range.to) };
     const job = await this.maintenance.add(ANALYTICS_REBUILD_JOB, data);
     await this.auditService.log({

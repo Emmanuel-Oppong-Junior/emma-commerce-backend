@@ -25,6 +25,7 @@ import { PaymentWebhookProcessor } from '../payment/payment-webhook.processor';
 import { ImportsModule } from '../imports/imports.module';
 import { ImportsProcessor } from '../imports/imports.processor';
 import { CdnModule } from '../cdn/cdn.module';
+import { FailedJobAlerts } from '../jobs/failed-job-alerts';
 
 /**
  * Root module of the `ROLE=worker` process: the outbox relay, the repeatable-job schedules and the queue processors.
@@ -61,6 +62,7 @@ import { CdnModule } from '../cdn/cdn.module';
     PaymentWebhookProcessor,
     ImportsProcessor,
     QueueMetrics,
+    FailedJobAlerts,
   ],
 })
 export class WorkerModule {}

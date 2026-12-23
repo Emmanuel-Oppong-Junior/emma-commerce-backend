@@ -65,15 +65,7 @@ export class FailedJobsService {
    * @throws NotFoundException if the job does not exist; ConflictException if it is not in the failed set.
    */
   async retry(queue: JobQueue, jobId: string, actorId: string): Promise<FailedJob> {
-    const job = await this.queues[queue].getJob(jobId);
-    if (!job) throw new NotFoundException(`Job "${jobId}" not found in queue ${queue}`);
-    const state = await job.getState();
-    if (state !== 'failed') {
-      throw conflict(Refusal.INVALID_STATUS_TRANSITION, `Job "${jobId}" is ${state}; only failed jobs can be retried`, {
-        status: state,
-      });
-    }
-
+    const job = await this.failedJob(queue, jobId, 'retried');
     const failed = toFailedJob(queue, job);
     await job.retry('failed', { resetAttemptsMade: true });
     await this.auditService.log({
@@ -84,5 +76,35 @@ export class FailedJobsService {
       details: { name: job.name, attemptsMade: failed.attemptsMade },
     });
     return failed;
+  }
+
+  /**
+   * Removes a failed job that no longer matters from the failed set (P11-A.2, UAT-124); audited with what it was.
+   * @throws NotFoundException if the job does not exist; ConflictException if it is not in the failed set.
+   */
+  async dismiss(queue: JobQueue, jobId: string, actorId: string): Promise<FailedJob> {
+    const job = await this.failedJob(queue, jobId, 'dismissed');
+    const failed = toFailedJob(queue, job);
+    await job.remove();
+    await this.auditService.log({
+      entity: 'FailedJob',
+      entityId: `${queue}:${jobId}`,
+      action: 'DISMISS',
+      userId: actorId,
+      details: { name: job.name, attemptsMade: failed.attemptsMade, failedReason: failed.failedReason },
+    });
+    return failed;
+  }
+
+  private async failedJob(queue: JobQueue, jobId: string, verb: string): Promise<Job> {
+    const job = await this.queues[queue].getJob(jobId);
+    if (!job) throw new NotFoundException(`Job "${jobId}" not found in queue ${queue}`);
+    const state = await job.getState();
+    if (state !== 'failed') {
+      throw conflict(Refusal.INVALID_STATUS_TRANSITION, `Job "${jobId}" is ${state}; only failed jobs can be ${verb}`, {
+        status: state,
+      });
+    }
+    return job;
   }
 }

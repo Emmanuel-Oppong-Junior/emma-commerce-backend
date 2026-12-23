@@ -4266,7 +4266,7 @@ One deployment serves one store. Its settings hold the names, tax registration a
   vatRegistered?: boolean;
   pricesIncludeTax?: boolean;
   supportEmail?: string | null; // Valid email; null clears it
-  supportPhone?: string | null; // International format, e.g. +233244000000; null clears it
+  supportPhone?: string | null; // P11-A.2: a Ghana number in any form (0244000000, 233244000000, +233 24 400 0000, 00233...) stored as +233244000000, or another country's number in international format; null clears it
   returnWindowDays?: number;  // P6-R.1: 0-365. Cannot be null.
   abandonedCartReminderDelayHours?: number; // 1-72. Cannot be null.
   businessAddress?: {        // P10-A.2: replaces the whole address; null clears it
@@ -4323,7 +4323,7 @@ The Owner can switch store-level features off. While one is off its operations b
 
 ### 2.23 Background jobs
 
-Emails and Paystack webhook processing run in a separate worker process on BullMQ queues, with retries and exponential backoff. A job that fails its last attempt stays in its queue's failed set (kept 30 days) until staff with `jobs.manage` (Owner) retry it. Job data (addresses, tokens) is never returned.
+Emails and Paystack webhook processing run in a separate worker process on BullMQ queues, with retries and exponential backoff. A job that fails its last attempt stays in its queue's failed set (kept 30 days) until staff with `jobs.manage` (Owner) retry or dismiss it. Job data (addresses, tokens) is never returned. **Alerts (P11-A.2):** when a job spends its attempts, every active staff member holding `jobs.manage` gets an email and an in-app feed entry ("A background job failed", template `staff.jobs_failed`, naming the queue and job), at most one per queue an hour however many jobs fail.
 
 ```typescript
 enum JobQueue { NOTIFICATIONS, WEBHOOKS, MAINTENANCE }
@@ -4354,6 +4354,14 @@ enum JobQueue { NOTIFICATIONS, WEBHOOKS, MAINTENANCE }
 - **Behaviour**: moves the job back to the queue with its attempt count reset, so it gets its full retries again. Sending is idempotent per job, so an email that already went out is not sent twice.
 - **Side effects**: writes an audit entry (entity `FailedJob`, action `RETRY`).
 - **Possible Errors**: `NOT_FOUND` (no such job), `CONFLICT` (the job is not in the failed set), `FORBIDDEN`, `UNAUTHENTICATED`.
+
+#### `dismissFailedJob` (`jobs.manage`: Owner; P11-A.2)
+- **Type**: Mutation
+- **Args**: `queue: JobQueue!`, `jobId: ID!`
+- **Response**: `FailedJob!`, as it was before it was removed
+- **Behaviour**: removes a failed job that no longer matters from the failed set; it is not run again.
+- **Side effects**: writes an audit entry (entity `FailedJob`, action `DISMISS`, `details: { name, attemptsMade, failedReason }`).
+- **Possible Errors**: `NOT_FOUND` (no such job), `CONFLICT` + `reason: INVALID_STATUS_TRANSITION` (the job is not in the failed set), `FORBIDDEN`, `UNAUTHENTICATED`.
 
 #### `devOutbox` (`jobs.manage`; development and test only, P10-T.1)
 - **Type**: Query
@@ -4451,7 +4459,7 @@ A Pharmacist role comes with its vertical. The Owner can create **custom roles**
 | `report.view` | `salesReport`, `topProducts`, `topCategories`, `conversionReport`, `cohortReport`, `promotionPerformance`, `dashboardSummary`; with `inventory.cost.view`: `marginReport`, `inventoryValuation`; with `jobs.manage`: `rebuildAnalytics` |
 | `store.settings.manage` | `updateStoreSettings`, `POST /store/logo` (P10-A.2; Owner only) |
 | `store.features.manage` | `setStoreFeature` (with step-up; P8-F, Owner only) |
-| `jobs.manage` | `failedJobs`, `retryFailedJob`, `devOutbox` (development and test only); with `report.view`: `rebuildAnalytics` (Owner only) |
+| `jobs.manage` | `failedJobs`, `retryFailedJob`, `dismissFailedJob`, `devOutbox` (development and test only); with `report.view`: `rebuildAnalytics` (Owner only) |
 | `audit.view` | `auditLog`, `auditLogNames` (P10-A.1, P11-A.1; Owner only, can be given to a custom role) |
 
 Every other operation is public or open to any signed-in user, as its section says.
@@ -6021,7 +6029,7 @@ Staff only (see [2.19](#219-analytics) for permissions and shapes). Amounts are 
 
 ### How the figures are computed
 
-Reports read **daily rollups** (UTC days = Ghana time), not live order data. A maintenance job rebuilds today and the 7 days before every 15 minutes, so reports lag by at most 15 minutes and late events (cash recorded days after it was collected, a payment settling late) still land on the right day. `rebuildAnalytics` queues a rebuild of any range of up to 731 days (after a data correction, or once after deploying P8-A to fill history). `refreshedAt` is when the oldest day of the range was last computed; `daysNotComputed` counts days with no rollup yet (future days, or before a backfill), reported as zeros. `inventoryValuation` and the dashboard's low-stock counts are live.
+Reports read **daily rollups** (UTC days = Ghana time), not live order data. A maintenance job rebuilds today and the 7 days before every 15 minutes, so reports lag by at most 15 minutes and late events (cash recorded days after it was collected, a payment settling late) still land on the right day. `rebuildAnalytics` queues a rebuild of any range of up to 731 days ending today at the latest (after a data correction, or once after deploying P8-A to fill history); a range with a day after today (UTC) is refused with `BAD_REQUEST` + `reason: FUTURE_DAY` (P11-A.2). `refreshedAt` is when the oldest day of the range was last computed; `daysNotComputed` counts days with no rollup yet (future days, or before a backfill), reported as zeros. `inventoryValuation` and the dashboard's low-stock counts are live.
 
 ### Definitions
 

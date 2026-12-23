@@ -4158,6 +4158,11 @@ type Mutation {
   """
   deleteVariant(variantId: String!): Variant!
 
+  """
+  Remove a failed job that no longer matters from the failed set (jobs.manage; audited)
+  """
+  dismissFailedJob(jobId: ID!, queue: JobQueue!): FailedJob!
+
   """Closes a question's open reports and leaves it as it is (audited)"""
   dismissProductQuestionReports(input: ModerateContentInput!): ProductQuestion!
 
@@ -10676,6 +10681,10 @@ input UpdateStoreSettingsInput {
   """
   returnWindowDays: Int
   supportEmail: String
+
+  """
+  Ghana number as 0XXXXXXXXX, 233XXXXXXXXX, +233XXXXXXXXX or 00233XXXXXXXXX (spaces, dashes, dots and parentheses are ignored); stored as +233XXXXXXXXX, or another number in international format (+ and country code)
+  """
   supportPhone: String
 
   """Taxpayer Identification Number (letters, digits, hyphens)"""

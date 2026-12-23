@@ -25,6 +25,7 @@ function buildProcessor() {
   };
   const cdnPurges = { enqueue: jest.fn().mockResolvedValue(undefined), flush: jest.fn().mockResolvedValue(undefined) };
   const logger = { log: jest.fn(), warn: jest.fn(), error: jest.fn() };
+  const failedJobAlerts = { onFailed: jest.fn() };
   const processor = new MaintenanceProcessor(
     expiredOrders as never,
     payments as never,
@@ -40,10 +41,12 @@ function buildProcessor() {
     importRetention as never,
     analyticsRollup as never,
     cdnPurges as never,
+    failedJobAlerts as never,
   );
   processor.retryDelaysMs = [0, 0];
   return {
     processor,
+    failedJobAlerts,
     expiredOrders,
     payments,
     stock,
@@ -183,5 +186,6 @@ describe('MaintenanceProcessor', () => {
       undefined,
       'MaintenanceProcessor',
     );
+    expect(built.failedJobAlerts.onFailed).toHaveBeenCalledWith(failed);
   });
 });

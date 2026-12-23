@@ -53,6 +53,23 @@ describe('UpdateStoreSettingsInput', () => {
     },
   );
 
+  it.each(['0244123456', '233 24 412 3456', '+233244123456', '00233-244-123-456'])(
+    'stores the support phone %s in any Ghana form as +233244123456 (UAT-125)',
+    async (supportPhone) => {
+      const input = plainToInstance(UpdateStoreSettingsInput, { supportPhone });
+
+      await expect(validate(input)).resolves.toEqual([]);
+      expect(input.supportPhone).toBe('+233244123456');
+    },
+  );
+
+  it('keeps accepting a support phone abroad in international format', async () => {
+    const input = plainToInstance(UpdateStoreSettingsInput, { supportPhone: ' +447911123456 ' });
+
+    await expect(validate(input)).resolves.toEqual([]);
+    expect(input.supportPhone).toBe('+447911123456');
+  });
+
   it('rejects an invalid support email and phone', async () => {
     await expect(invalidFields({ supportEmail: 'not-an-email', supportPhone: '12' })).resolves.toEqual([
       'supportEmail',

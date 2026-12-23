@@ -30,6 +30,6 @@ import { StaffAlerts } from './staff-alerts';
     StaffAlerts,
     { provide: SMS_PROVIDER, inject: [ConfigService], useFactory: smsProviderFrom },
   ],
-  exports: [NotificationsService, NotificationSender, SmsSender, MarketingLinks],
+  exports: [NotificationsService, NotificationSender, SmsSender, MarketingLinks, StaffAlerts],
 })
 export class NotificationsModule {}

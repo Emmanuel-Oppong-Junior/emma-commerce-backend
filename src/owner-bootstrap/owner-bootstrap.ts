@@ -56,11 +56,24 @@ export async function bootstrapOwner(
       tx.staffRole.findUniqueOrThrow({ where: { key: OWNER_ROLE_KEY }, select: { id: true } }),
     ]);
     const owner = await tx.user.create({
-      data: { email: input.email, name: input.name, password, role: Role.SUPER_ADMIN, isActive: true },
+      // The operator typed this address on the server; it is the store's own and counts as verified (UAT-126).
+      data: {
+        email: input.email,
+        name: input.name,
+        password,
+        role: Role.SUPER_ADMIN,
+        isActive: true,
+        emailVerifiedAt: new Date(),
+      },
     });
     await tx.storeMembership.create({ data: { userId: owner.id, storeId: store.id, roleId: ownerRole.id } });
     await tx.auditLog.create({
-      data: { entity: 'User', entityId: owner.id, action: 'BOOTSTRAP_OWNER', details: { role: OWNER_ROLE_KEY } },
+      data: {
+        entity: 'User',
+        entityId: owner.id,
+        action: 'BOOTSTRAP_OWNER',
+        details: { email: owner.email, role: OWNER_ROLE_KEY },
+      },
     });
     return { userId: owner.id };
   });
