@@ -1,5 +1,11 @@
 import { Injectable } from '@nestjs/common';
-import { PaymentIntentStatus, PaymentProvider, PaymentStatus, Prisma } from '../../generated/prisma/client';
+import {
+  PaymentChannel,
+  PaymentIntentStatus,
+  PaymentProvider,
+  PaymentStatus,
+  Prisma,
+} from '../../generated/prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { intentAllowedFrom } from '../../payment/payment-intent-status';
 import { PLACEMENT_TRANSACTION } from '../placement-transaction';
@@ -58,7 +64,7 @@ export class CounterSalesRepository {
         provider: PaymentProvider.IN_STORE,
         amount,
         currency,
-        channel: payment.method,
+        channel: payment.method === CounterPaymentMethod.CASH ? PaymentChannel.CASH : PaymentChannel.MOBILE_MONEY,
         status: PaymentStatus.CAPTURED,
         ...(payment.method === CounterPaymentMethod.MOBILE_MONEY && {
           reference: mobileMoneyAttemptReference(payment.reference),

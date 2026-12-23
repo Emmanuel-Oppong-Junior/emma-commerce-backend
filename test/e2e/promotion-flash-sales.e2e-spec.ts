@@ -161,7 +161,7 @@ describe('Flash sales: unit caps (P2-B.4, e2e)', () => {
       data: { orderId: paid.id, amount: paid.grandTotal, status: 'CAPTURED' },
     });
     await prisma.paymentAttempt.create({
-      data: { intentId: intent.id, provider: 'PAYSTACK', amount: paid.grandTotal, status: 'CAPTURED', channel: 'card' },
+      data: { intentId: intent.id, provider: 'PAYSTACK', amount: paid.grandTotal, status: 'CAPTURED', channel: 'CARD' },
     });
     await prisma.order.update({ where: { id: paid.id }, data: { status: 'CONFIRMED' } });
     await orders.adminCancelOrder(paid.id, undefined, 'Customer asked for a refund');

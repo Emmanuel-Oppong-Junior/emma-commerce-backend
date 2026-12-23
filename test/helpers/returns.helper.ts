@@ -105,7 +105,7 @@ export async function seedDeliveredOrder(
       data: {
         intentId: intent.id,
         provider: PaymentProvider.CASH_ON_DELIVERY,
-        channel: PaymentProvider.CASH_ON_DELIVERY,
+        channel: 'CASH',
         amount: grandTotal,
         currency: 'GHS',
         status: PaymentStatus.CAPTURED,

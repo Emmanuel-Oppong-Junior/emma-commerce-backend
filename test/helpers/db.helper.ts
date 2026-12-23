@@ -251,7 +251,7 @@ export async function seedPaymentAttempt(
       reference,
       amount,
       currency: 'GHS',
-      channel: 'card',
+      channel: 'CARD',
       status: attempt.status,
       providerDetails: { reference },
       updatedAt: attempt.updatedAt,

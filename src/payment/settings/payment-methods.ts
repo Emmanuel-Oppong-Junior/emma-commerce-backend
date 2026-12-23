@@ -1,11 +1,17 @@
 import { BadRequestException } from '@nestjs/common';
-import { PaymentMethod, PaymentProvider as ProviderName } from '../../generated/prisma/client';
+import { PaymentChannel, PaymentMethod, PaymentProvider as ProviderName } from '../../generated/prisma/client';
 
 /** How an online payment is made; chosen per attempt at initiatePayment and served by the provider configured for it. */
 export enum OnlinePaymentMethod {
   CARD = 'CARD',
   MOBILE_MONEY = 'MOBILE_MONEY',
 }
+
+/** The channel an attempt of each online method records. */
+export const ONLINE_PAYMENT_CHANNEL: Record<OnlinePaymentMethod, PaymentChannel> = {
+  [OnlinePaymentMethod.CARD]: PaymentChannel.CARD,
+  [OnlinePaymentMethod.MOBILE_MONEY]: PaymentChannel.MOBILE_MONEY,
+};
 
 /** `extensions.reason` of the BAD_REQUEST a checkout or payment fails with when its method is not offered. */
 export const PAYMENT_METHOD_UNAVAILABLE = 'PAYMENT_METHOD_UNAVAILABLE';

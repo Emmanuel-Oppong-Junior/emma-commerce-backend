@@ -2,7 +2,7 @@ import { BadGatewayException, Injectable, NotFoundException } from '@nestjs/comm
 import { badRequest, notFound } from '../commons/refusals';
 import { CreatePaymentDto } from './dto/create-payment.dto';
 import { OrderStatus, PaymentProvider, Prisma } from '../generated/prisma/client';
-import { OnlinePaymentMethod } from './settings/payment-methods';
+import { ONLINE_PAYMENT_CHANNEL, OnlinePaymentMethod } from './settings/payment-methods';
 import { PaymentSettingsService } from './settings/payment-settings.service';
 import { randomBytes } from 'node:crypto';
 import { LoggerService } from '../commons/logger.service';
@@ -118,7 +118,7 @@ export class PaymentService {
         idempotencyKey,
         reference,
         provider,
-        channel: paymentMethod,
+        channel: ONLINE_PAYMENT_CHANNEL[paymentMethod],
       },
       (current) => assertOrderPayable(current, orderId, userId),
     );
@@ -179,8 +179,14 @@ export class PaymentService {
     return this.paymentRepository.findAll();
   }
 
-  /** Every attempt of the order, oldest first (staff, any order: guest orders have no user to list them by). */
+  /**
+   * Every attempt of the order, oldest first (staff, any order: guest orders have no user to list them by).
+   * @throws NotFoundException (ORDER_NOT_FOUND) for an unknown order, so it is not mistaken for an unpaid one.
+   */
   async getOrderPayments(orderId: string): Promise<PaymentRecord[]> {
+    if (!(await this.paymentRepository.findOrderById(orderId))) {
+      throw notFound('ORDER_NOT_FOUND', `Order "${orderId}" not found`);
+    }
     return this.paymentRepository.findAllByOrder(orderId);
   }
 

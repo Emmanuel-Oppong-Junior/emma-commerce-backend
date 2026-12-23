@@ -40,6 +40,7 @@ const mockPaymentRepository = {
   recordCashCollection: jest.fn(),
   findOrderWithUser: jest.fn(),
   findOrderById: jest.fn(),
+  findAllByOrder: jest.fn(),
   settleAttempt: jest.fn(),
 };
 
@@ -523,6 +524,26 @@ describe('PaymentService', () => {
         response: { extensions: { reason: 'PAYMENT_NOT_FOUND' } },
       });
       expect(mockPaystack.verifyTransaction).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('getOrderPayments', () => {
+    it("lists an existing order's attempts, an empty list when it has none", async () => {
+      mockPaymentRepository.findOrderById.mockResolvedValue({ id: 'order1' });
+      mockPaymentRepository.findAllByOrder.mockResolvedValue([]);
+
+      await expect(service.getOrderPayments('order1')).resolves.toEqual([]);
+      expect(mockPaymentRepository.findAllByOrder).toHaveBeenCalledWith('order1');
+    });
+
+    it('answers an unknown order NOT_FOUND, not an empty list (UAT-088)', async () => {
+      mockPaymentRepository.findOrderById.mockResolvedValue(null);
+
+      await expect(service.getOrderPayments('nope')).rejects.toMatchObject({
+        status: 404,
+        response: { extensions: { reason: 'ORDER_NOT_FOUND' } },
+      });
+      expect(mockPaymentRepository.findAllByOrder).not.toHaveBeenCalled();
     });
   });
 

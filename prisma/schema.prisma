@@ -957,7 +957,11 @@ model PaymentAttempt {
   status           PaymentStatus        @default(PENDING)
   rawStatus        String?
   reviewReason     PaymentReviewReason?
-  channel          String
+  /// How the money moved (P11-P.6); CHECK: matches the provider (Paystack card or mobile money, COD cash, counter cash
+  /// or mobile money); null only on an older attempt whose stored text could not be mapped, kept in legacyChannel
+  channel          PaymentChannel?
+  /// The free text an attempt from before P11-P.6 carried when it matched no channel; CHECK: set iff channel is null
+  legacyChannel    String?
   providerDetails  Json?
   idempotencyKey   String?
   authorizationUrl String?
@@ -1187,6 +1191,13 @@ enum PaymentReviewReason {
   CURRENCY_MISMATCH
   ORDER_NOT_PAYABLE
   ALREADY_PAID
+}
+
+/// How a payment attempt's money moved (P11-P.6); the provider says who handled it
+enum PaymentChannel {
+  CARD
+  MOBILE_MONEY
+  CASH
 }
 
 enum PaymentProvider {
