@@ -6,7 +6,8 @@ import { reportError } from '../../observability/error-reporting';
 jest.mock('../../observability/error-reporting', () => ({ reportError: jest.fn() }));
 
 describe('formatError', () => {
-  const logger = { error: jest.fn() };
+  const logger = { log: jest.fn(), error: jest.fn() };
+  beforeEach(() => jest.clearAllMocks());
   const format = formatError(logger as unknown as LoggerService);
 
   it('returns the MFA challenge to the client but keeps it out of the log', () => {
@@ -16,7 +17,7 @@ describe('formatError', () => {
     };
 
     expect(format(formatted, new Error('x'))).toBe(formatted);
-    const [logged] = logger.error.mock.calls[0];
+    const [logged] = logger.log.mock.calls[0];
     expect(logged).toContain('MFA_REQUIRED');
     expect(logged).not.toContain('challenge.jwt.value');
   });
@@ -30,6 +31,26 @@ describe('formatError', () => {
 
     expect(format(formatted, new GraphQLError(formatted.message))).toBe(formatted);
     expect(reportError).not.toHaveBeenCalled();
+  });
+
+  it('logs a refusal the exception filter already logged not again, and a client error once below error level (UAT-134)', () => {
+    format({ message: 'Unauthorized', extensions: { code: 'UNAUTHENTICATED', status: 401 } }, new Error('x'));
+    format({ message: 'Order not found', extensions: { code: 'NOT_FOUND', status: 404 } }, new Error('x'));
+    expect(logger.log).not.toHaveBeenCalled();
+    expect(logger.error).not.toHaveBeenCalled();
+
+    format({ message: 'Cannot query field "nope"', extensions: { code: 'GRAPHQL_VALIDATION_FAILED' } }, new Error('x'));
+    expect(logger.log).toHaveBeenCalledTimes(1);
+    expect(logger.error).not.toHaveBeenCalled();
+  });
+
+  it('logs an unclassified failure (a field resolver error) at error level and reports it', () => {
+    const failure = new GraphQLError('Cannot read properties of undefined', { originalError: new TypeError('boom') });
+
+    format({ message: failure.message, extensions: { code: 'INTERNAL_SERVER_ERROR' } }, failure);
+
+    expect(logger.error).toHaveBeenCalledWith(expect.stringContaining('GraphQL error'), undefined, 'GraphQL');
+    expect(reportError).toHaveBeenCalledWith(failure.originalError);
   });
 
   describe('in production', () => {

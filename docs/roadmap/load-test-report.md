@@ -146,6 +146,64 @@ The facets' cost is the aggregation itself. Their plan scans all published produ
 
   Point the same scripts at staging with `BASE_URL`, `LOAD_USER_PASSWORD` and its test `PAYSTACK_SECRET_KEY`, after seeding it with `DATABASE_URL=... bash ops/loadtest/run.sh seed`. The seed refuses a database whose name lacks "load".
 
+## Recheck after Phase 11 wave 4 (P11-A.3, UAT-113, 2026-12-23)
+
+`bash ops/loadtest/run.sh all` (peak3x, `SCALE=1`) on branch `fix/P11-A-admin-ops`, run twice, then `load` once more on the same seeded stack with the API and worker built from dev `06dfa3e` as a baseline. **The host was shared:** four other lanes were running unit and e2e suites in parallel during the first run (Windows CPU at 93%, 43 Node processes), and Docker runs in a WSL2 VM whose load Windows does not show. The second run and the baseline ran on a quieter host.
+
+| p95 | Reference (above) | Lane run 1 | Lane run 2 | Dev `06dfa3e` baseline |
+|---|---|---|---|---|
+| browse | 139 ms | 4.28 s | 5.16 s | 4.01 s |
+| product page | 102 ms | 6.27 s | 7.40 s | 6.31 s |
+| cart flow | 249 ms | 26.1 s | 34.3 s | 25.1 s |
+| `checkoutQuote` | 377 ms | 34.7 s | 38.2 s | 31.6 s |
+| `createOrder` | 719 ms | 12.3 s | 13.5 s | 10.3 s |
+| `payment/initialize` | 467 ms | 14.3 s | 16.5 s | 12.0 s |
+| webhook ack | 35 ms | 3.13 s | 3.74 s | 3.66 s |
+| staff reads | 123 ms | 5.18 s | 6.13 s | 5.19 s |
+| requests served | 44,132 | 16,857 | 15,043 | 17,933 |
+| failed requests | 0.00% | 0.01% | 0.01% | 0.01% |
+| orders confirmed | 25 of 25 | 21 of 21 | 24 of 24 | 22 of 22 |
+
+Every latency threshold failed in all three runs. Errors stayed near zero: autocomplete P2028s, and 1-2 staff reads.
+
+What the numbers say:
+- **This branch is not slower than dev.** The baseline sits within the spread of the two lane runs, and the Postgres statement times are the same in all three. For example, the collection page averages 73-74 ms and facets 200-870 ms against 13.6 ms and 30-160 ms in the reference.
+- **This host cannot reproduce the reference.**
+  - A trivial operation is 50-100x slower than in the reference: the webhook ack only stores the event.
+  - The smoke profile on the idle stack took 330 ms to 1.2 s per request.
+  - Database statements are 4-5x slower with nothing else changed.
+  - So the cause is the machine (CPU available to the Docker VM), not one hot path.
+- UAT-113's 1 s cart and checkout under concurrent use is therefore not reproduced or refuted here. It stays a watch item.
+
+Next step: re-run peak3x on a dedicated machine, or on staging with `BASE_URL`, before reading these numbers as a regression.
+
+### Password hashing cost (UAT-133)
+
+The API hashes with native `bcrypt` at cost 12 (`src/iam/hashing/bcrypt.service.ts`). It was measured in a standalone Node script on the same shared host: 20 runs per cost, 32 concurrent compares for throughput, and the default libuv threadpool of 4.
+
+| Cost | hash p50 / p90 | compare p50 / p90 | compares per second |
+|---|---|---|---|
+| 12 (current) | 1,557 / 2,115 ms | 1,425 / 2,178 ms | 2.7 (32 in 11.8 s) |
+| 11 | 644 / 1,133 ms | 692 / 943 ms | 3.8 |
+| 10 | 317 / 744 ms | 472 / 656 ms | 7.6 |
+
+How to read it:
+- Each step down halves the work, as bcrypt is designed to.
+- On the shared host the absolute times are about 2x UAT-133's idle sign-in of 745 ms (p50).
+- Throughput is capped by the libuv threadpool, not the CPUs: native bcrypt runs there, 4 hashes at a time per process, and every other password request queues behind them.
+
+**Proposed decision: keep cost 12.**
+- About 0.7 s per sign-in on an idle server is acceptable for a shop.
+- Cost 12 is the common default. OWASP's floor for bcrypt is 10.
+- Lowering it weakens every stored hash against offline cracking, for a one-off saving.
+
+Instead:
+- **Size the threadpool to the instance:** set `UV_THREADPOOL_SIZE` to the container's vCPUs (minimum 4) in the production environment. This raises sign-in throughput per instance without weakening hashes.
+- **Make `changePassword` do two bcrypt operations instead of three.** After the current password is verified against the stored hash, "new password equals the current one" can be checked by comparing the two submitted strings in constant time, rather than a second bcrypt compare. That saves about a third of the call.
+- **Revisit the cost** only if production sign-in p95 stays above about 1 s with the threadpool sized.
+
+Not changed in this task: the cost, the threadpool and `changePassword` are left for a decision.
+
 ## Reproducing
 
 ```bash

@@ -32,21 +32,27 @@ const isSafeToExpose = (extensions: GraphQLFormattedError['extensions']): boolea
   return !!code && safeCode.includes(code);
 };
 
+// Safe to show but a server-side failure (503): still an error in the log.
+const isClientError = (extensions: GraphQLFormattedError['extensions']): boolean =>
+  isSafeToExpose(extensions) && extensions?.code !== 'SERVICE_UNAVAILABLE';
+
 export const formatError =
   (logger: LoggerService) =>
   (formattedError: GraphQLFormattedError, error: unknown): GraphQLFormattedError => {
     const { message, locations, path, extensions } = formattedError;
-    const stack = error instanceof GraphQLError ? stackForLog(error) : undefined;
-    logger.error(
-      `GraphQL Error: ${message} | Path: ${path?.join(' > ')} | Locations: ${JSON.stringify(locations)} | Extensions: ${JSON.stringify(loggableExtensions(extensions))}`,
-      stack,
-      'GraphQL',
-    );
-
-    // Errors from resolvers were classified (and reported) by AllExceptionsFilter, which sets `status`. Anything else
-    // that is not a client error (a field resolver failure, an Apollo internal error) is reported here.
-    if (!isSafeToExpose(extensions) && extensions?.status === undefined) {
-      reportError(error instanceof GraphQLError && error.originalError ? error.originalError : error);
+    // Errors from resolvers were classified, logged and reported by AllExceptionsFilter, which sets `status`, so they
+    // are logged once (UAT-134). Anything else is logged here: a client error (validation, parse, variable coercion)
+    // at info level; the rest (a field resolver failure, an Apollo internal error) at error level, and reported.
+    if (extensions?.status === undefined) {
+      const line = `GraphQL ${isClientError(extensions) ? 'refusal' : 'error'}: ${message} | Path: ${path?.join(' > ')} | Locations: ${JSON.stringify(locations)} | Extensions: ${JSON.stringify(loggableExtensions(extensions))}`;
+      if (isClientError(extensions)) {
+        logger.log(line, 'GraphQL');
+      } else {
+        logger.error(line, error instanceof GraphQLError ? stackForLog(error) : undefined, 'GraphQL');
+        if (!isSafeToExpose(extensions)) {
+          reportError(error instanceof GraphQLError && error.originalError ? error.originalError : error);
+        }
+      }
     }
 
     // In production, mask internal errors so DB details never reach the client

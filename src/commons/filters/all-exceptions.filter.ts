@@ -19,10 +19,10 @@ export class AllExceptionsFilter implements ExceptionFilter {
     if (host.getType<'graphql' | 'http'>() === 'graphql') {
       const gqlHost = GqlArgumentsHost.create(host);
       const info = gqlHost.getInfo();
-      this.logger.error(
-        `GraphQL Error: ${describeErrorForLog(exception)} | Path: ${info?.path?.key}`,
+      this.logOnce(
+        status,
+        `GraphQL ${status < HttpStatus.INTERNAL_SERVER_ERROR ? 'refusal' : 'error'}: ${describeErrorForLog(exception)} | Code: ${code}${reasonForLog(extensions)} | Path: ${info?.path?.key}`,
         stack,
-        'ExceptionFilter',
       );
       throw new GraphQLError(message, {
         extensions: { ...extensions, code, status },
@@ -33,10 +33,10 @@ export class AllExceptionsFilter implements ExceptionFilter {
     const response = ctx.getResponse<Response>();
     const request = ctx.getRequest<Request>();
 
-    this.logger.error(
-      `Error: ${describeErrorForLog(exception)} | Status: ${status} | Path: ${request?.path}`,
+    this.logOnce(
+      status,
+      `${status < HttpStatus.INTERNAL_SERVER_ERROR ? 'Refusal' : 'Error'}: ${describeErrorForLog(exception)} | Status: ${status}${reasonForLog(extensions)} | Path: ${request?.path}`,
       stack,
-      'ExceptionFilter',
     );
 
     if (status === HttpStatus.TOO_MANY_REQUESTS && typeof extensions?.retryAfterSeconds === 'number') {
@@ -50,4 +50,17 @@ export class AllExceptionsFilter implements ExceptionFilter {
       ...extensions,
     });
   }
+
+  /**
+   * The one log line of a failed request (formatError skips what this filter saw, UAT-134): an expected refusal (4xx:
+   * validation, auth, not found, conflict, rate limit) at info level, a server failure at error level with its stack.
+   */
+  private logOnce(status: number, line: string, stack: string | undefined): void {
+    if (status < HttpStatus.INTERNAL_SERVER_ERROR) this.logger.log(line, 'ExceptionFilter');
+    else this.logger.error(line, stack, 'ExceptionFilter');
+  }
+}
+
+function reasonForLog(extensions: Record<string, unknown> | undefined): string {
+  return typeof extensions?.reason === 'string' ? ` | Reason: ${extensions.reason}` : '';
 }
