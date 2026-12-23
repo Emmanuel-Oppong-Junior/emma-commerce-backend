@@ -51,11 +51,11 @@ export class AccountClosureService {
   ) {}
 
   /**
-   * @throws BadRequestException PASSWORD_REQUIRED without a password (a social-only account sets one first).
+   * @throws BadRequestException PASSWORD_REQUIRED for an empty password or a social-only account (it sets one first).
    * @throws ForbiddenException WRONG_PASSWORD, STEP_UP_REQUIRED (two-factor accounts), STAFF_ACCOUNT.
    * @throws ConflictException ACCOUNT_ALREADY_CLOSED, OPEN_ORDERS, OPEN_RETURNS, OPEN_REFUNDS.
    */
-  async closeOwnAccount(userId: string, sessionId: string | undefined, password: string | undefined): Promise<void> {
+  async closeOwnAccount(userId: string, sessionId: string | undefined, password: string): Promise<void> {
     const user = await this.findUser(userId);
     const stepUpAt = user.mfaEnabledAt && sessionId ? await this.stepUpStore.lastVerifiedAt(userId, sessionId) : null;
     const reauth = closureReauthRefusal({

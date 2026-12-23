@@ -8,7 +8,7 @@ import { gqlRequest } from '../helpers/graphql.helper';
 import { resetDb, seedMinimal, takeOrderNumber } from '../helpers/db.helper';
 import { AuthTokens, signInAdmin, signInUser, signUpUser } from '../helpers/auth.helper';
 
-const CLOSE_MINE = `mutation Close($input: CloseMyAccountInput) { closeMyAccount(input: $input) }`;
+const CLOSE_MINE = `mutation Close($input: CloseMyAccountInput!) { closeMyAccount(input: $input) }`;
 const CLOSE_CUSTOMER = `mutation Close($input: CloseCustomerAccountInput!) {
   closeCustomerAccount(input: $input) { id email name isActive closedAt }
 }`;
@@ -152,12 +152,31 @@ describe('Account closure and data export (e2e)', () => {
     });
 
     it('needs the password, and refuses a wrong one', async () => {
-      expect(errorOf(await gql(CLOSE_MINE, {}, closer.tokens.accessToken))).toMatchObject({
-        code: 'BAD_REQUEST',
-        reason: 'PASSWORD_REQUIRED',
-      });
+      // input and password are non-null in the schema: without them the operation is refused before it runs.
+      for (const args of ['', '(input: {})']) {
+        const missing = await gqlRequest(
+          app,
+          `mutation { closeMyAccount${args} }`,
+          undefined,
+          closer.tokens.accessToken,
+        ).expect(400);
+        expect(missing.body.errors[0].extensions.code).toBe('GRAPHQL_VALIDATION_FAILED');
+      }
+      const empty = await gql(CLOSE_MINE, { input: { password: '' } }, closer.tokens.accessToken);
+      expect(errorOf(empty)).toMatchObject({ code: 'BAD_REQUEST', reason: 'PASSWORD_REQUIRED' });
       const wrong = await gql(CLOSE_MINE, { input: { password: 'not-it' } }, closer.tokens.accessToken);
       expect(errorOf(wrong)).toMatchObject({ code: 'BAD_REQUEST', reason: 'WRONG_PASSWORD' });
+    });
+
+    it('tells a social-only account to set a password first, whatever it sends', async () => {
+      const social = await customer('close-social@example.com', 'Kofi Social');
+      await prisma.user.update({ where: { id: social.id }, data: { password: null } });
+
+      const res = await gql(CLOSE_MINE, { input: { password: PASSWORD } }, social.tokens.accessToken);
+
+      expect(errorOf(res)).toMatchObject({ code: 'BAD_REQUEST', reason: 'PASSWORD_REQUIRED' });
+      expect(res.body.errors[0].message).toContain('forgotPassword');
+      expect(await prisma.user.findUniqueOrThrow({ where: { id: social.id } })).toMatchObject({ closedAt: null });
     });
 
     it('is refused while an order is unfinished, and changes nothing', async () => {

@@ -692,10 +692,12 @@ Refusals (both mutations): `CONFLICT` + `reason` `OPEN_ORDERS` (an order is `PLA
 
 ##### `closeMyAccount` (customer)
 - **Type**: Mutation · **Auth**: Bearer, customers only (`@CustomerOnly`) · throttled 5 per minute
-- **Args**: `input: CloseMyAccountInput` (`{ password?: String }`)
+- **Args**: `input: CloseMyAccountInput!` (`{ password: String! }`, at most 200 characters)
 - **Response**: `Boolean!` (`true`; the session is over: drop the tokens and go to the signed-out page)
-- **Re-authentication**: the current password (`BAD_REQUEST` + `PASSWORD_REQUIRED` when missing; `FORBIDDEN` + `WRONG_PASSWORD` when wrong). An account that signs in only with Google/Facebook has no password: it sets one with `forgotPassword` + `resetPassword` first (that proves it controls the email), as for an email change. With two-factor authentication on, the session also needs a `stepUp` in the last 10 minutes (`FORBIDDEN` + `STEP_UP_REQUIRED`).
+- **Re-authentication**: the current password (`BAD_REQUEST` + `WRONG_PASSWORD` when wrong, `BAD_REQUEST` + `PASSWORD_REQUIRED` when empty). An account that signs in only with Google/Facebook has no password: whatever it sends is refused with `PASSWORD_REQUIRED` ("Set a password with forgotPassword first"); it sets one with `forgotPassword` + `resetPassword` first (that proves it controls the email), as for an email change, then closes with that password. With two-factor authentication on, the session also needs a `stepUp` in the last 10 minutes (`FORBIDDEN` + `STEP_UP_REQUIRED`).
 - **Description**: closes the caller's account with the effects above. Show the table above before asking for the password.
+
+**Breaking change (P11-K.3, UAT-089)** `[breaking-api]`: `closeMyAccount(input: CloseMyAccountInput)` → `closeMyAccount(input: CloseMyAccountInput!)` and `CloseMyAccountInput.password: String` → `String!`. A call without the input or the password now fails schema validation (HTTP 400 `GRAPHQL_VALIDATION_FAILED`, or `BAD_USER_INPUT` for a variable) instead of `BAD_REQUEST` `PASSWORD_REQUIRED`; operations declaring `$input: CloseMyAccountInput` must declare it `CloseMyAccountInput!`.
 
 ##### `closeCustomerAccount` (staff)
 - **Type**: Mutation · **Auth**: `user.manage` + step-up

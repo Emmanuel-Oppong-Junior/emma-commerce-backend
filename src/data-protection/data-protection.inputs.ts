@@ -1,16 +1,16 @@
 import { Field, ID, InputType } from '@nestjs/graphql';
-import { IsNotEmpty, IsOptional, IsString, MaxLength } from 'class-validator';
+import { IsNotEmpty, IsString, MaxLength } from 'class-validator';
 
 @InputType()
 export class CloseMyAccountInput {
   @Field(() => String, {
-    nullable: true,
-    description: 'Your current password (required; a social-only account sets one with forgotPassword first)',
+    description:
+      'Your current password. A social-only account has none: whatever it sends is refused with PASSWORD_REQUIRED ' +
+      'until it sets one with forgotPassword',
   })
-  @IsOptional()
   @IsString()
   @MaxLength(200)
-  password?: string;
+  password: string;
 }
 
 @InputType()
