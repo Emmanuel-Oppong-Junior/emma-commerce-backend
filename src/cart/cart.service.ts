@@ -61,7 +61,7 @@ export class CartService {
 
   async getCartOrThrow(userId: string, db?: Prisma.TransactionClient): Promise<CartWithItems> {
     const cart = await this.cartRepository.findByUser(userId, db);
-    if (!cart) throw new NotFoundException('Cart not found');
+    if (!cart) throw notFound('CART_NOT_FOUND', 'Cart not found');
     return cart;
   }
 

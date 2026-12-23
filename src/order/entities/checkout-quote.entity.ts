@@ -163,14 +163,26 @@ export class QuoteLine {
   @Field(() => MoneyObject, { description: 'Item discount taken off one unit' })
   unitDiscount: Decimal;
 
-  @Field(() => MoneyObject, { description: 'One unit after its discount, without tax' })
+  @Field(() => MoneyObject, { description: 'One unit after its discount, without tax, as if bought alone' })
   unitNet: Decimal;
 
-  @Field(() => MoneyObject, { description: 'Tax included in one discounted unit' })
+  @Field(() => MoneyObject, {
+    description: "Tax included in one discounted unit bought alone; the line's own tax is lineTax",
+  })
   unitTax: Decimal;
 
   @Field(() => MoneyObject, { description: '(unitListPrice - unitDiscount) x quantity, tax included' })
   lineTotal: Decimal;
+
+  @Field(() => MoneyObject, {
+    description: 'The line without tax, split on the line total: lineNet + lineTax = lineTotal',
+  })
+  lineNet: Decimal;
+
+  @Field(() => MoneyObject, {
+    description: 'Tax included in the line (the sum of its taxLines); may differ from unitTax x quantity by a pesewa',
+  })
+  lineTax: Decimal;
 
   @Field(() => [QuoteAdjustment])
   adjustments: QuoteAdjustment[];

@@ -17,6 +17,7 @@ import {
   counterSaleBuyerProblem,
   CounterSaleLine,
   counterSaleLinesProblem,
+  counterSaleSerialsProblem,
   MOBILE_MONEY_REFERENCE_USED,
 } from './counter-sale-rules';
 import { CounterSalesRepository } from './counter-sales.repository';
@@ -76,8 +77,10 @@ export class CounterSalesService {
   }
 
   /**
-   * Records the sale; returns the COMPLETED order. Serial-tracked lines must name one serial per unit (BAD_REQUEST
-   * SERIALS_NOT_ASSIGNED otherwise; a unit not in stock at the shop is CONFLICT SERIAL_NOT_AVAILABLE). Cash must cover
+   * Records the sale; returns the COMPLETED order. Serial-tracked lines must name one serial per unit and untracked
+   * lines none, checked before anything is built (BAD_REQUEST COUNTER_SALE_SERIALS_REQUIRED /
+   * COUNTER_SALE_SERIALS_NOT_TRACKED, naming the line and product; a unit not in stock at the shop is CONFLICT
+   * SERIAL_NOT_AVAILABLE). Cash must cover
    * the total (CASH_TENDERED_TOO_LOW); mobile money needs the payer's reference, once (CONFLICT
    * MOBILE_MONEY_REFERENCE_USED). Nothing is written when anything is refused. Loyalty points are earned by an attached
    * customer as at any completion; `order.status_changed.v2` (COMPLETED) is the only message recorded. With an
@@ -88,6 +91,9 @@ export class CounterSalesService {
     this.assertLines(params.lines);
     const buyerProblem = counterSaleBuyerProblem(params);
     if (buyerProblem) throw badRequest('INVALID_COUNTER_SALE', buyerProblem);
+    const products = await this.repository.lineProducts(params.lines.map((line) => line.variantId));
+    const serialsProblem = counterSaleSerialsProblem(params.lines, products);
+    if (serialsProblem) throw badRequest(serialsProblem.reason, serialsProblem.message);
     const key = params.idempotencyKey ? counterSaleKey(cashierId, params.idempotencyKey) : undefined;
     const orderId = await placeOrBusy(() =>
       this.repository.runPlacementTransaction(async (tx) => {

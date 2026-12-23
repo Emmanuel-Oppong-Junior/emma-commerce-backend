@@ -51,7 +51,9 @@ export class OrderItem {
 
   @Field(() => MoneyObject, {
     nullable: true,
-    description: 'Tax included in one discounted unit; null on orders placed before tax was recorded',
+    description:
+      "Tax included in one discounted unit; null on orders placed before tax was recorded. The line's tax is the sum " +
+      'of its taxLines: from pricingVersion 7 it is split on the line, so it can differ from unitTax x quantity',
   })
   unitTax?: Decimal | null;
 

@@ -14,7 +14,7 @@ const taxLine = (value: QuoteTaxLine) => [value.name, value.rate.toString(), amo
  * promotions apply), adjustments with their sources and tax lines, the order adjustments
  * (each line carries its share of them), the shipping adjustments, the delivery zone, the fee before promotions with
  * its rate rule, service level and delivery slot (PRICING_VERSION 5), the loyalty points redeemed with their value and
- * each line's share (PRICING_VERSION 6), shipping and the totals. Lines
+ * each line's share (PRICING_VERSION 6), each line's own tax split (PRICING_VERSION 7), shipping and the totals. Lines
  * are sorted, so the cart's line order does not matter (a split cart line is several lines). Ids that do not change
  * the amount (product, category, tax row) are left out; the zone stays in, since zone-limited free shipping depends on
  * it.
@@ -59,6 +59,8 @@ function serialiseLine(quote: UnhashedQuote, index: number) {
     amount(line.unitNet),
     amount(line.unitTax),
     amount(line.lineTotal),
+    amount(line.lineNet),
+    amount(line.lineTax),
     line.adjustments.map(adjustment),
     line.taxLines.map(taxLine),
     quote.adjustments.map((value) => amount(value.allocations[index])),

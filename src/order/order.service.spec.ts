@@ -1243,17 +1243,20 @@ describe('OrdersService', () => {
       );
     });
 
-    it('should throw NotFoundException if cart is empty', async () => {
+    it('refuses an empty cart with reason CART_EMPTY, naming no internal id (UAT-112)', async () => {
       mockCartService.getCartOrThrow.mockResolvedValue({ ...mockCart, items: [] });
 
-      await expect(
-        placeOrder({
-          fulfillmentType: FulfillmentType.DELIVERY,
-          shippingAddressId: mockAddressId,
-          contactEmail: 'test@example.com',
-          contactPhone: '+233244000000',
-        }),
-      ).rejects.toThrow(new NotFoundException(`Cart for user "${mockUserId}" is empty`));
+      const refusal = await placeOrder({
+        fulfillmentType: FulfillmentType.DELIVERY,
+        shippingAddressId: mockAddressId,
+        contactEmail: 'test@example.com',
+        contactPhone: '+233244000000',
+      }).catch((error: unknown) => error);
+
+      expect(refusal).toBeInstanceOf(NotFoundException);
+      expect((refusal as NotFoundException).getResponse()).toMatchObject({ extensions: { reason: 'CART_EMPTY' } });
+      expect((refusal as NotFoundException).message).toBe('The cart is empty');
+      expect((refusal as NotFoundException).message).not.toContain(mockUserId);
     });
 
     it('should throw NotFoundException if shipping address is invalid', async () => {
@@ -1268,9 +1271,7 @@ describe('OrdersService', () => {
           contactEmail: 'test@example.com',
           contactPhone: '+233244000000',
         }),
-      ).rejects.toThrow(
-        new NotFoundException(`Shipping address "${mockAddressId}" not found for user "${mockUserId}"`),
-      );
+      ).rejects.toThrow(new NotFoundException(`Shipping address "${mockAddressId}" not found`));
     });
 
     it('should throw BadRequestException if user is inactive', async () => {
@@ -1572,6 +1573,23 @@ describe('OrdersService', () => {
       await expect(ordersService.getOrder(mockUserId, 'order1')).rejects.toThrow(
         new NotFoundException(`Order "order1" not found`),
       );
+    });
+  });
+
+  describe('viewOrder (staff)', () => {
+    it('returns the order', async () => {
+      mockOrdersRepository.findById.mockResolvedValue(mockOrder);
+
+      await expect(ordersService.viewOrder(mockOrder.id)).resolves.toBe(mockOrder);
+    });
+
+    it('is NOT_FOUND with reason ORDER_NOT_FOUND for an unknown id, not a null (UAT-128)', async () => {
+      mockOrdersRepository.findById.mockResolvedValue(null);
+
+      const refusal = await ordersService.viewOrder('cmuat6notarealid000000000').catch((error: unknown) => error);
+
+      expect(refusal).toBeInstanceOf(NotFoundException);
+      expect((refusal as NotFoundException).getResponse()).toMatchObject({ extensions: { reason: 'ORDER_NOT_FOUND' } });
     });
   });
 

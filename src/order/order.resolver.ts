@@ -64,7 +64,7 @@ export class OrdersResolver {
   @RequirePermission('order.view')
   @Query(() => Order, {
     name: 'viewOrder',
-    description: 'Retrieves a specific order by ID (admin only)',
+    description: 'Retrieves a specific order by ID (staff); NOT_FOUND with reason ORDER_NOT_FOUND for an unknown id',
   })
   async viewOrder(@Args('id', { type: () => String }) orderId: string) {
     return this.ordersService.viewOrder(orderId);

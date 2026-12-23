@@ -15,9 +15,16 @@ const ACCEPTED = Prisma.sql`pa.status = 'CAPTURED' AND pa."reviewReason" IS NULL
 const RECOGNISED_AT = Prisma.sql`COALESCE(cc."collectedAt", pa."updatedAt")`;
 
 // Tax-exclusive net of a line: what it was charged (its share of the cart adjustments included) minus its tax. The
-// pricing engine taxes the line before cart promotions, so its stored tax stands.
+// pricing engine taxes the line before cart promotions, so its stored tax stands. The line's tax is the sum of its tax
+// lines (none: unitTax x quantity): since PRICING_VERSION 7 it is split on the line and unitTax x quantity can be a
+// pesewa off it.
 const LINE_CHARGED = Prisma.sql`(oi."lineTotal" + oi."orderAdjustmentShare")`;
-const LINE_EX_TAX = Prisma.sql`(${LINE_CHARGED} - COALESCE(oi."unitTax", 0) * oi.quantity)`;
+const LINE_TAX = Prisma.sql`COALESCE(
+  (SELECT SUM(olt.amount) FROM "OrderLineTax" olt WHERE olt."orderItemId" = oi.id),
+  oi."unitTax" * oi.quantity,
+  0
+)`;
+const LINE_EX_TAX = Prisma.sql`(${LINE_CHARGED} - ${LINE_TAX})`;
 // The same share of a refunded line amount.
 const REFUND_EX_TAX = Prisma.sql`(CASE WHEN ${LINE_CHARGED} = 0 THEN 0 ELSE rl.amount * ${LINE_EX_TAX} / ${LINE_CHARGED} END)`;
 

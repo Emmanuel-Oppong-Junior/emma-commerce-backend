@@ -11,7 +11,7 @@ import { quoteHash } from './quote-hash';
 import { maxRedeemablePoints, PricingLoyalty, redemptionAmount } from './points-redemption';
 
 /** The pricing rules `price` implements; stored on every order it priced (legacy orders have 0). */
-export const PRICING_VERSION = 6;
+export const PRICING_VERSION = 7;
 
 export interface PricingLine {
   variantId: string;
@@ -218,12 +218,16 @@ export interface QuoteLine {
   /** The price list unitListPrice comes from; null for the normal price. */
   priceList: QuotePriceList | null;
   unitDiscount: Decimal;
-  /** One unit after its discount, without tax. */
+  /** One unit after its discount, without tax, as if bought alone: lineNet is the line's own. */
   unitNet: Decimal;
-  /** Tax included in one discounted unit. */
+  /** Tax included in one discounted unit bought alone (unitNet + unitTax = its price); lineTax is the line's own. */
   unitTax: Decimal;
-  /** (unitListPrice - unitDiscount) × quantity = (unitNet + unitTax) × quantity. */
+  /** (unitListPrice - unitDiscount) × quantity = lineNet + lineTax. */
   lineTotal: Decimal;
+  /** The line without tax: lineTotal over (1 + Σ rates), rounded once for the line (PRICING_VERSION 7). */
+  lineNet: Decimal;
+  /** Tax included in the line (lineTotal - lineNet), split over the rates in taxLines. */
+  lineTax: Decimal;
   /** The item promotions taken off the line (already in unitDiscount). */
   adjustments: QuoteAdjustment[];
   taxLines: QuoteTaxLine[];
@@ -240,7 +244,7 @@ export type UnhashedQuote = Omit<Quote, 'quoteHash'>;
 
 /**
  * Every amount is exact to the pesewa and
- *   grandTotal = Σ unitNet × quantity + Σ order adjustments + points redeemed + taxTotal + shippingTotal
+ *   grandTotal = Σ lineNet + Σ order adjustments + points redeemed + taxTotal + shippingTotal
  *              = subtotal - discountTotal + shippingTotal,
  *   shippingTotal = the fee + Σ shipping adjustments.
  */
@@ -353,8 +357,9 @@ const NOT_APPLICABLE: CouponRejection = {
  *   (an item one on the units it offers, a cart one on the list-price subtotal, a shipping one on the fee), and no
  *   other promotion does;
  * - every tie between equal savings goes to the lowest priority number, then the oldest promotion (createdAt, id);
- * - a taxable price includes the active taxes: per unit, the net is the discounted price over (1 + Σ rates), rounded
- *   half-up, the tax is the rest, split over the rates by largest remainder; cart promotions and shipping are untaxed.
+ * - a taxable price includes the active taxes: per line (PRICING_VERSION 7; per unit × quantity before), the net is
+ *   the discounted line total over (1 + Σ rates), rounded half-up, the tax is the rest, split over the rates by largest
+ *   remainder; cart promotions and shipping are untaxed. unitNet/unitTax are the same split of one unit alone.
  * - loyalty points (P6-L.1, PRICING_VERSION 6) come last: they pay part of the goods after item and cart promotions
  *   (every line, price-list ones too), never the delivery fee, so free shipping is decided without them; at most the
  *   store's cap of those goods, from its minimum, within the customer's balance (redemptionAmount). Their value is
@@ -512,7 +517,7 @@ function priceWithoutHash(cart: PricingCart, context: PricingContext): UnhashedQ
   const itemDiscounts = quoteLines.reduce((sum, line) => sum.add(money(line.unitDiscount).times(line.quantity)), zero);
   const orderDiscounts = adjustments.reduce((sum, adjustment) => sum.subtract(money(adjustment.amount)), zero);
   const discountTotal = itemDiscounts.add(orderDiscounts).subtract(money(loyaltyRedemption?.amount ?? 0));
-  const taxTotal = quoteLines.reduce((sum, line) => sum.add(money(line.unitTax).times(line.quantity)), zero);
+  const taxTotal = quoteLines.reduce((sum, line) => sum.add(money(line.lineTax)), zero);
 
   return {
     currency,
@@ -1189,21 +1194,23 @@ function priceLine(
   const unitGross = unitList.subtract(money(discount.unitDiscount));
   const totalRate = taxRates.reduce((sum, tax) => sum.add(tax.rate), new Decimal(0));
   const taxed = line.taxable && totalRate.gt(0);
-  // The net is rounded once per unit and the tax is what remains, so net + tax is exactly the price paid.
-  const unitNet = taxed ? money(roundHalfUp(unitGross.amount.div(totalRate.add(1)))) : unitGross;
+  // The net is rounded once and the tax is what remains, so net + tax is exactly the price paid. The line is split on
+  // its own total: a unit's rounded split times the quantity can be a pesewa off it (UAT-096).
+  const netOf = (gross: Money) => (taxed ? money(roundHalfUp(gross.amount.div(totalRate.add(1)))) : gross);
+  const unitNet = netOf(unitGross);
   const unitTax = unitGross.subtract(unitNet);
-  const base = unitNet.times(quantity).amount;
+  const lineGross = unitGross.times(quantity);
+  const lineNet = netOf(lineGross);
+  const lineTax = lineGross.subtract(lineNet);
+  const base = lineNet.amount;
   const taxLines = taxed
-    ? unitTax
-        .times(quantity)
-        .allocate(taxRates.map((tax) => tax.rate))
-        .map((amount, index) => ({
-          taxId: taxRates[index].id,
-          name: taxRates[index].name,
-          rate: taxRates[index].rate,
-          base,
-          amount: amount.amount,
-        }))
+    ? lineTax.allocate(taxRates.map((tax) => tax.rate)).map((amount, index) => ({
+        taxId: taxRates[index].id,
+        name: taxRates[index].name,
+        rate: taxRates[index].rate,
+        base,
+        amount: amount.amount,
+      }))
     : [];
   return {
     cartLineIndex,
@@ -1219,7 +1226,9 @@ function priceLine(
     unitDiscount: discount.unitDiscount,
     unitNet: unitNet.amount,
     unitTax: unitTax.amount,
-    lineTotal: unitGross.times(quantity).amount,
+    lineTotal: lineGross.amount,
+    lineNet: lineNet.amount,
+    lineTax: lineTax.amount,
     adjustments: discount.applied.map(({ promotion, unitSaving: saving }) =>
       adjustmentFrom(promotion, money(saving).times(quantity).amount, couponCode),
     ),
