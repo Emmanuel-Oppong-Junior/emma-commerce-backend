@@ -75,9 +75,22 @@ describe('main.ts', () => {
     const imports = source.split('\n').filter((line) => line.startsWith('import '));
 
     expect(imports).toEqual([
+      "import './size-threadpool';",
       "import { initSentry } from './observability/sentry';",
       "import { startTelemetry } from './telemetry';",
     ]);
     expect(source.indexOf('initSentry(process.env)')).toBeLessThan(source.indexOf('startTelemetry(process.env)'));
+  });
+
+  // libuv reads UV_THREADPOOL_SIZE when the pool first runs work, so it is set before anything else (UAT-133).
+  it('sizes the threadpool first, from a module that loads only node:os', () => {
+    const source = readFileSync(join(__dirname, 'size-threadpool.ts'), 'utf8');
+    const imports = source.split('\n').filter((line) => line.startsWith('import '));
+
+    expect(imports).toEqual([
+      "import { availableParallelism } from 'node:os';",
+      "import { threadpoolSize } from './threadpool-size';",
+    ]);
+    expect(readFileSync(join(__dirname, 'threadpool-size.ts'), 'utf8')).not.toMatch(/^import /m);
   });
 });
