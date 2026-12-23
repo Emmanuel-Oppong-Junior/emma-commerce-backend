@@ -84,6 +84,8 @@ describe('Notification emails through the outbox and queue (e2e)', () => {
       }),
       event.id,
     );
+    const job = await getQueue(worker, JobQueue.NOTIFICATIONS).getJob(event.id);
+    await waitUntil(async () => (await job!.getState()) === 'completed');
     const row = await prisma.notification.findUniqueOrThrow({ where: { dedupeKey: `${event.id}:EMAIL` } });
     expect(row).toMatchObject({
       userId: 'seed_user',
@@ -94,8 +96,6 @@ describe('Notification emails through the outbox and queue (e2e)', () => {
       providerMessageId: 'em-1',
       attempts: 1,
     });
-    const job = await getQueue(worker, JobQueue.NOTIFICATIONS).getJob(event.id);
-    await waitUntil(async () => (await job!.getState()) === 'completed');
     expect(sends).toHaveBeenCalledTimes(1);
   });
 
