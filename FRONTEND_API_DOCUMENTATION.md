@@ -4452,7 +4452,7 @@ A Pharmacist role comes with its vertical. The Owner can create **custom roles**
 | `store.settings.manage` | `updateStoreSettings`, `POST /store/logo` (P10-A.2; Owner only) |
 | `store.features.manage` | `setStoreFeature` (with step-up; P8-F, Owner only) |
 | `jobs.manage` | `failedJobs`, `retryFailedJob`, `devOutbox` (development and test only); with `report.view`: `rebuildAnalytics` (Owner only) |
-| `audit.view` | `auditLog` (P10-A.1; Owner only, can be given to a custom role) |
+| `audit.view` | `auditLog`, `auditLogNames` (P10-A.1, P11-A.1; Owner only, can be given to a custom role) |
 
 Every other operation is public or open to any signed-in user, as its section says.
 
@@ -4526,9 +4526,11 @@ Every other operation is public or open to any signed-in user, as its section sa
 
 #### `auditLog` (`audit.view`; P10-A.1)
 - **Type**: Query
-- **Args**: `first: Int = 20` (1-100), `after: ID` (the last entry's id), filters `entity: String`, `entityId: ID`, `action: String` (each exact), `actorId: ID`, `from: DateTime` (inclusive), `to: DateTime` (exclusive)
+- **Args**: `first: Int = 20` (1-100), `after: ID` (the last entry's id), filters `entity: String` and `action: String` (ignoring case, P11-A.1), `entityId: ID` (exact), `actorId: ID`, `actorEmail: String` (the actor's email ignoring case, P11-A.1), `from: DateTime` (inclusive), `to: DateTime` (exclusive)
 - **Response**: `AuditLogPage! { nodes: [AuditLogEntry!]!, totalCount: Int!, hasNextPage: Boolean! }`, newest first
-- **Description**: Who changed what and when: every audited staff action (prices, refunds, role changes, settings, stock, imports, ...). `audit.view` is held by the Owner only; it can be put in a custom role.
+- **Description**: Who changed what and when: every audited staff action (prices, refunds, role changes, settings, stock, imports, ...). `audit.view` is held by the Owner only; it can be put in a custom role (with `mfaRequired`).
+- **Staff sign-in events (P11-A.1)**: for accounts with a staff role, entity `User`, `entityId` and actor the account: `SIGN_IN` (`details: { method?: "PASSWORD" | "GOOGLE" | "FACEBOOK", secondFactor: boolean, ip?, userAgent? }`; `method` is absent when the session started at `completeMfaSignIn`), `SIGN_IN_FAILED` (`{ method?, reason: "WRONG_PASSWORD" | "WRONG_SECOND_FACTOR", ip?, userAgent? }`), `SIGN_IN_LOCKED` and `SECOND_FACTOR_LOCKED` (the failure that started a lockout), `SIGN_OUT` (`{ ip?, userAgent? }`). Customers' sign-ins and attempts on unknown emails are not recorded. Never a password, token or code.
+- **Also (P11-A.1)**: `User` `CREATE` keeps the created account's `email` in `details` (it stays after the account is closed and anonymised); an `UPDATE` whose only detail is an empty `changes` (a form saved unchanged) is not recorded.
 
 ```typescript
 {                           // AuditLogEntry
@@ -4542,7 +4544,13 @@ Every other operation is public or open to any signed-in user, as its section sa
 }
 ```
 
-- **Possible Errors**: `BAD_REQUEST` (`from` not before `to`, unknown `after`), `BAD_USER_INPUT`, `FORBIDDEN`, `UNAUTHENTICATED`.
+- **Possible Errors**: `BAD_REQUEST` (`from` not before `to`, unknown `after`), `BAD_USER_INPUT` (`actorEmail` not an email), `FORBIDDEN`, `UNAUTHENTICATED`.
+
+#### `auditLogNames` (`audit.view`; P11-A.1)
+- **Type**: Query
+- **Response**: `AuditLogNames! { entities: [String!]!, actions: [String!]! }`
+- **Description**: The names to offer as `auditLog` filters: `entities` = the record kinds the trail holds entries for (sorted), `actions` = every action name the backend writes plus any older one still recorded (sorted).
+- **Possible Errors**: `FORBIDDEN`, `UNAUTHENTICATED`.
 
 ---
 

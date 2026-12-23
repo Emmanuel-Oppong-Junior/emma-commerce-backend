@@ -4,6 +4,7 @@ import { AuthenticationService } from '../authentication.service';
 import { UsersService } from '../../../users/users.service';
 import { PROVIDERS } from '../../iam.constants';
 import { fetchProviderJson } from './fetch-provider-json';
+import { SignInClient } from '../sign-in-audit';
 
 const GOOGLE_TOKENINFO_URL = 'https://oauth2.googleapis.com/tokeninfo';
 const GOOGLE_USERINFO_URL = 'https://www.googleapis.com/oauth2/v3/userinfo';
@@ -34,11 +35,11 @@ export class GoogleAuthenticationService {
     this.clientId = this.configService.getOrThrow<string>('GOOGLE_CLIENT_ID');
   }
 
-  async authenticate(token: string) {
+  async authenticate(token: string, client: SignInClient = {}) {
     const { googleId, email, name, picture } = await this.getVerifiedProfile(token);
     const user = await this.userService.findUserByProviderId(googleId);
     if (user) {
-      return this.authService.generateTokens(user);
+      return this.authService.generateTokens(user, { method: 'GOOGLE', client });
     }
     // getVerifiedProfile only returns an email Google marks as verified.
     const newUser = await this.userService.createUserByAuthProvider(
@@ -49,7 +50,7 @@ export class GoogleAuthenticationService {
       name,
       picture,
     );
-    return this.authService.generateTokens(newUser);
+    return this.authService.generateTokens(newUser, { method: 'GOOGLE', client });
   }
 
   private async getVerifiedProfile(token: string) {

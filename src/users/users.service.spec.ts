@@ -624,7 +624,7 @@ describe('UsersService', () => {
   describe('audit trail', () => {
     const inactiveUser: User = { ...mockUser, isActive: false };
 
-    it('records who created an account and with which role, without the password hash', async () => {
+    it('records who created an account, its email (kept once the account is anonymised, UAT-120) and role, without the password hash', async () => {
       const input: CreateUserInput = {
         email: 'staff@example.com',
         password: 'password123',
@@ -633,7 +633,13 @@ describe('UsersService', () => {
         name: 'staff member',
       };
       mockHashingService.hash.mockResolvedValue('hashed');
-      mockUsersRepository.create.mockResolvedValue({ ...mockUser, id: 'new1', role: Role.ADMIN, password: 'hashed' });
+      mockUsersRepository.create.mockResolvedValue({
+        ...mockUser,
+        id: 'new1',
+        email: 'staff@example.com',
+        role: Role.ADMIN,
+        password: 'hashed',
+      });
 
       mockStaffRepository.findRoleByKey.mockResolvedValue({ id: 'staff_role_manager', ...MANAGER_ROLE });
 
@@ -652,7 +658,7 @@ describe('UsersService', () => {
           entityId: 'new1',
           action: 'CREATE',
           userId: 'super1',
-          details: { role: Role.ADMIN, isActive: true },
+          details: { email: 'staff@example.com', role: Role.ADMIN, isActive: true },
         },
         AUDIT_TX,
       );

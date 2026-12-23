@@ -5,7 +5,7 @@ import { AuditService } from '../../src/commons/audit.service';
 import { createTestApp } from '../helpers/app.helper';
 import { gqlRequest } from '../helpers/graphql.helper';
 import { resetDb, seedMinimal, seedPaymentAttempt } from '../helpers/db.helper';
-import { signInAdmin, signInSuperAdmin, signInUser } from '../helpers/auth.helper';
+import { signInAdmin, signInSuperAdmin, signInUser, signInWithPassword } from '../helpers/auth.helper';
 import { quoteHashFor } from '../helpers/checkout.helper';
 import { shipmentOf } from '../helpers/shipment.helper';
 
@@ -43,7 +43,7 @@ describe('Audit log for privileged mutations (e2e)', () => {
     await app.close();
   });
 
-  it('records who created an account with which role, and who archived it, without secrets', async () => {
+  it('records who created an account with its email and role, and who archived it, without secrets', async () => {
     const created = await run(
       `mutation { createUser(createUserInput: { name: "audit staff", email: "audit-staff@example.com",
         password: "Staff@12345", role: ADMIN, isActive: true }) { id } }`,
@@ -55,14 +55,18 @@ describe('Audit log for privileged mutations (e2e)', () => {
     const rows = await auditRows('User', userId);
 
     expect(rows.map(({ action, userId: actor, details }) => ({ action, actor, details }))).toEqual([
-      { action: 'CREATE', actor: superAdminId, details: { role: 'ADMIN', isActive: true } },
+      {
+        action: 'CREATE',
+        actor: superAdminId,
+        details: { email: 'audit-staff@example.com', role: 'ADMIN', isActive: true },
+      },
       {
         action: 'ARCHIVE',
         actor: superAdminId,
         details: { role: 'ADMIN', changes: { isActive: { from: true, to: false } } },
       },
     ]);
-    expect(JSON.stringify(rows)).not.toMatch(/Staff@12345|\$2[aby]\$|audit-staff@example\.com/);
+    expect(JSON.stringify(rows)).not.toMatch(/Staff@12345|\$2[aby]\$/);
   });
 
   it('records each step and the refund of a return with the admin, amounts and provider reference', async () => {
@@ -280,6 +284,90 @@ describe('Audit log for privileged mutations (e2e)', () => {
 
       expect(byManager.body.errors[0].extensions.code).toBe('FORBIDDEN');
       expect(byCustomer.body.errors[0].extensions.code).toBe('FORBIDDEN');
+    });
+  });
+
+  describe('sign-in events, search and unchanged saves (UAT-120, UAT-121)', () => {
+    const signInAs = (email: string, password: string) =>
+      gqlRequest(app, 'mutation SignIn($input: SignInInput!) { signIn(input: $input) { accessToken } }', {
+        input: { email, password },
+      })
+        .set('User-Agent', 'audit-e2e')
+        .expect(200);
+
+    it("records a staff member's wrong password, sign-in and sign-out with the client, never a customer's", async () => {
+      const since = new Date();
+      const userId = (await prisma.user.findUniqueOrThrow({ where: { email: 'user@example.com' } })).id;
+
+      const wrong = await signInAs('admin@example.com', 'Wrong@12345');
+      expect(wrong.body.errors[0].extensions.code).toBe('UNAUTHENTICATED');
+      const tokens = await signInWithPassword(app, 'admin@example.com', 'Admin@123');
+      const signedOut = await gqlRequest(
+        app,
+        'mutation SignOut($input: SignOutInput!) { signOut(input: $input) }',
+        { input: { refreshToken: tokens.refreshToken } },
+        tokens.accessToken,
+      ).expect(200);
+      expect(signedOut.body.errors).toBeUndefined();
+      await signInAs('user@example.com', 'Wrong@12345');
+      await signInUser(app);
+
+      const rows = await prisma.auditLog.findMany({
+        where: { entity: 'User', createdAt: { gte: since }, action: { startsWith: 'SIGN_' } },
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      });
+      expect(rows.map(({ entityId, action, userId: actor }) => ({ entityId, action, actor }))).toEqual([
+        { entityId: adminId, action: 'SIGN_IN_FAILED', actor: adminId },
+        { entityId: adminId, action: 'SIGN_IN', actor: adminId },
+        { entityId: adminId, action: 'SIGN_OUT', actor: adminId },
+      ]);
+      expect(rows[0].details).toMatchObject({ method: 'PASSWORD', reason: 'WRONG_PASSWORD', userAgent: 'audit-e2e' });
+      expect(rows[1].details).toMatchObject({ ip: expect.any(String) });
+      expect(rows.some((row) => row.entityId === userId)).toBe(false);
+      expect(JSON.stringify(rows)).not.toMatch(/Wrong@12345|Admin@123|eyJ/);
+    });
+
+    it('finds entries by record and action ignoring case, and by the actor email', async () => {
+      await prisma.auditLog.create({
+        data: { entity: 'Store', entityId: 'search-probe', action: 'UPDATE', userId: superAdminId },
+      });
+      const found = await gqlRequest(
+        app,
+        `query { auditLog(entity: "store", action: "update", actorEmail: "SUPER_ADMIN@example.com", first: 100) {
+          nodes { entityId actor { id } } } }`,
+        undefined,
+        superAdminToken,
+      ).expect(200);
+
+      expect(found.body.errors).toBeUndefined();
+      const nodes = found.body.data.auditLog.nodes as { entityId: string; actor: { id: string } }[];
+      expect(nodes.map((node) => node.entityId)).toContain('search-probe');
+      expect(nodes.every((node) => node.actor.id === superAdminId)).toBe(true);
+    });
+
+    it('lists the record kinds held and every action name, for audit.view holders only', async () => {
+      const query = 'query { auditLogNames { entities actions } }';
+      const names = await gqlRequest(app, query, undefined, superAdminToken).expect(200);
+      const byManager = await gqlRequest(app, query, undefined, adminToken).expect(200);
+
+      expect(names.body.errors).toBeUndefined();
+      expect(names.body.data.auditLogNames.entities).toEqual(expect.arrayContaining(['Probe', 'Store', 'User']));
+      expect(names.body.data.auditLogNames.actions).toEqual(
+        expect.arrayContaining(['CREATE', 'UPDATE', 'SIGN_IN', 'SIGN_IN_FAILED', 'SIGN_IN_LOCKED', 'SIGN_OUT']),
+      );
+      expect(byManager.body.errors[0].extensions.code).toBe('FORBIDDEN');
+    });
+
+    it('records nothing for a save that changes nothing', async () => {
+      const store = await prisma.store.findFirstOrThrow();
+      const before = await prisma.auditLog.count({ where: { entity: 'Store', entityId: store.id } });
+
+      await run(
+        `mutation { updateStoreSettings(input: { tradingName: "${store.tradingName}" }) { id } }`,
+        superAdminToken,
+      );
+
+      expect(await prisma.auditLog.count({ where: { entity: 'Store', entityId: store.id } })).toBe(before);
     });
   });
 });

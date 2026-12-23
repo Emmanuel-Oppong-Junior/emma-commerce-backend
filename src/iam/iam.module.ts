@@ -22,6 +22,7 @@ import { StepUpStore } from './mfa/step-up.store';
 import { AttemptCounter } from './attempts/attempt-counter';
 import { SignInLockout } from './attempts/sign-in-lockout.service';
 import { LockoutNotices } from './attempts/lockout-notices';
+import { SignInAudit } from './authentication/sign-in-audit';
 import { GuestOrderClaimsModule } from '../guest-checkout/guest-order-claims.service';
 import { ReferralsModule } from '../referrals/referrals.module';
 import { CartModule } from '../cart/cart.module';
@@ -51,6 +52,7 @@ import { CartModule } from '../cart/cart.module';
     AttemptCounter,
     SignInLockout,
     LockoutNotices,
+    SignInAudit,
     {
       provide: APP_GUARD,
       useClass: AuthenticationGuard,

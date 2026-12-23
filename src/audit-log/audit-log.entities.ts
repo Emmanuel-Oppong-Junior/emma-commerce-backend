@@ -1,5 +1,5 @@
 import { ArgsType, Field, GraphQLISODateTime, ID, Int, ObjectType } from '@nestjs/graphql';
-import { IsDate, IsInt, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
+import { IsDate, IsEmail, IsInt, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
 import GraphQLJSON from 'graphql-type-json';
 
 export const AUDIT_LOG_PAGE_MAX = 100;
@@ -58,6 +58,17 @@ export class AuditLogPage {
   hasNextPage: boolean;
 }
 
+@ObjectType({ description: 'The names to filter auditLog by' })
+export class AuditLogNames {
+  @Field(() => [String], { description: 'Kinds of record the trail holds entries for, e.g. Store, User, Variant' })
+  entities: string[];
+
+  @Field(() => [String], {
+    description: 'Every action name, e.g. CREATE, UPDATE, SIGN_IN, SIGN_IN_FAILED, SIGN_IN_LOCKED, SIGN_OUT',
+  })
+  actions: string[];
+}
+
 @ArgsType()
 export class AuditLogArgs {
   @Field(() => Int, { defaultValue: 20, description: `1-${AUDIT_LOG_PAGE_MAX}` })
@@ -71,7 +82,10 @@ export class AuditLogArgs {
   @IsString()
   after?: string;
 
-  @Field(() => String, { nullable: true, description: 'Exact kind of record, e.g. Variant' })
+  @Field(() => String, {
+    nullable: true,
+    description: 'Kind of record ignoring case, e.g. Variant (see auditLogNames)',
+  })
   @IsOptional()
   @IsString()
   @MaxLength(100)
@@ -83,7 +97,7 @@ export class AuditLogArgs {
   @MaxLength(100)
   entityId?: string;
 
-  @Field(() => String, { nullable: true, description: 'Exact action, e.g. UPDATE' })
+  @Field(() => String, { nullable: true, description: 'Action ignoring case, e.g. UPDATE (see auditLogNames)' })
   @IsOptional()
   @IsString()
   @MaxLength(100)
@@ -94,6 +108,15 @@ export class AuditLogArgs {
   @IsString()
   @MaxLength(100)
   actorId?: string;
+
+  @Field(() => String, {
+    nullable: true,
+    description: 'Only changes made by the account with this email, ignoring case',
+  })
+  @IsOptional()
+  @IsEmail()
+  @MaxLength(254)
+  actorEmail?: string;
 
   @Field(() => GraphQLISODateTime, { nullable: true, description: 'Changes at or after this time' })
   @IsOptional()

@@ -267,6 +267,7 @@ Query adminProduct                       permission: catalog.product.read
 Query adminProducts                      permission: catalog.product.read
 Query adminRelatedProducts               permission: catalog.product.read
 Query auditLog                           permission: audit.view
+Query auditLogNames                      permission: audit.view
 Query availablePaymentMethods            public
 Query banners                            public, optional sign-in
 Query brand                              public, optional sign-in

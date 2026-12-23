@@ -32,6 +32,27 @@ describe('AuditService', () => {
         data: { entity: 'Order', entityId: 'o1', action: 'UPDATE', userId: null, details: { carrier: 'DHL' } },
       });
     });
+
+    it('writes nothing for a save that changed nothing, but keeps an update that recorded anything else (UAT-121)', async () => {
+      const { service, prisma } = buildService();
+
+      await service.log({ entity: 'Store', entityId: 's1', action: 'UPDATE', details: { changes: {} } });
+      expect(prisma.auditLog.create).not.toHaveBeenCalled();
+
+      await service.log({
+        entity: 'Promotion',
+        entityId: 'p1',
+        action: 'UPDATE',
+        details: { changes: {}, targetIds: ['a'] },
+      });
+      await service.log({
+        entity: 'Store',
+        entityId: 's1',
+        action: 'UPDATE',
+        details: { changes: { name: { from: 'A', to: 'B' } } },
+      });
+      expect(prisma.auditLog.create).toHaveBeenCalledTimes(2);
+    });
   });
 
   describe('record', () => {

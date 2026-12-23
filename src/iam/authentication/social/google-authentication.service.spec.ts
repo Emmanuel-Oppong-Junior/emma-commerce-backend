@@ -67,7 +67,7 @@ describe('GoogleAuthenticationService', () => {
       'Ama Mensah',
       userInfoFixture.picture,
     );
-    expect(authService.generateTokens).toHaveBeenCalledWith({ id: 'new-user' });
+    expect(authService.generateTokens).toHaveBeenCalledWith({ id: 'new-user' }, { method: 'GOOGLE', client: {} });
   });
 
   it('signs in the account already linked to the Google identity', async () => {
@@ -78,7 +78,7 @@ describe('GoogleAuthenticationService', () => {
 
     expect(usersService.findUserByProviderId).toHaveBeenCalledWith('google-123');
     expect(usersService.createUserByAuthProvider).not.toHaveBeenCalled();
-    expect(authService.generateTokens).toHaveBeenCalledWith({ id: 'linked-user' });
+    expect(authService.generateTokens).toHaveBeenCalledWith({ id: 'linked-user' }, { method: 'GOOGLE', client: {} });
   });
 
   it('rejects a token issued to another application', async () => {

@@ -71,7 +71,7 @@ describe('FacebookAuthenticationService', () => {
     await service.authenticate(TOKEN);
 
     expect(usersService.createUserByAuthProvider).not.toHaveBeenCalled();
-    expect(authService.generateTokens).toHaveBeenCalledWith({ id: 'linked-user' });
+    expect(authService.generateTokens).toHaveBeenCalledWith({ id: 'linked-user' }, { method: 'FACEBOOK', client: {} });
   });
 
   it('rejects a token issued to another app', async () => {

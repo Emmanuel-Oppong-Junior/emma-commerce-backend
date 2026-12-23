@@ -24,6 +24,7 @@ import { ReferralsService } from '../../referrals/referrals.service';
 import { AttemptCounter } from '../attempts/attempt-counter';
 import { MFA_CHALLENGE_ATTEMPTS, tooManyAttempts } from '../attempts/attempt-limits';
 import { SignInLockout } from '../attempts/sign-in-lockout.service';
+import { SignInAudit } from './sign-in-audit';
 
 const mockUsersService = {
   findUserByEmail: jest.fn(),
@@ -97,6 +98,7 @@ const mockAttempts = { attempt: jest.fn(), clear: jest.fn() };
 const mockSignInLockout = { admit: jest.fn(), failed: jest.fn(), succeeded: jest.fn() };
 
 const mockCarts = { mergeGuestCart: jest.fn() };
+const mockSignInAudit = { record: jest.fn() };
 
 const mockSessionRevocations = {
   revokeSession: jest.fn(),
@@ -147,6 +149,7 @@ describe('AuthenticationService', () => {
         { provide: SignInLockout, useValue: mockSignInLockout },
         { provide: SessionRevocations, useValue: mockSessionRevocations },
         { provide: CartService, useValue: mockCarts },
+        { provide: SignInAudit, useValue: mockSignInAudit },
       ],
     }).compile();
 
@@ -302,7 +305,9 @@ describe('AuthenticationService', () => {
     it('admits every attempt per email and client address, known email or not, and refuses without checking', async () => {
       mockSignInLockout.admit.mockRejectedValue(tooManyAttempts(600));
 
-      const error = await service.signIn({ email: 'x@x.com', password: 'p' }, '198.51.100.4').catch((e: unknown) => e);
+      const error = await service
+        .signIn({ email: 'x@x.com', password: 'p' }, { ip: '198.51.100.4' })
+        .catch((e: unknown) => e);
 
       expect(mockSignInLockout.admit).toHaveBeenCalledWith('x@x.com', '198.51.100.4');
       expect((error as HttpException).getStatus()).toBe(429);
@@ -321,17 +326,36 @@ describe('AuthenticationService', () => {
       mockJwtService.signAsync.mockResolvedValue('token');
       const ticket = { email: baseUser.email, ip: '198.51.100.4', pairAttemptsLeft: 4 };
 
-      await expect(service.signIn({ email: baseUser.email!, password: 'wrong' }, '198.51.100.4')).rejects.toThrow(
-        'Invalid email or password',
-      );
+      await expect(
+        service.signIn({ email: baseUser.email!, password: 'wrong' }, { ip: '198.51.100.4' }),
+      ).rejects.toThrow('Invalid email or password');
       expect(mockSignInLockout.failed).toHaveBeenLastCalledWith(ticket, baseUser);
-      await expect(service.signIn({ email: baseUser.email!, password: 'wrong' }, '198.51.100.4')).rejects.toThrow(
-        'Invalid email or password',
-      );
+      await expect(
+        service.signIn({ email: baseUser.email!, password: 'wrong' }, { ip: '198.51.100.4' }),
+      ).rejects.toThrow('Invalid email or password');
       expect(mockSignInLockout.failed).toHaveBeenLastCalledWith(ticket, null);
       expect(mockSignInLockout.succeeded).not.toHaveBeenCalled();
-      await service.signIn({ email: baseUser.email!, password: 'right' }, '198.51.100.4');
+      await service.signIn({ email: baseUser.email!, password: 'right' }, { ip: '198.51.100.4' });
       expect(mockSignInLockout.succeeded).toHaveBeenCalledWith(ticket);
+    });
+
+    it('audits the wrong password of an account and the sign-in, never for an unknown email (UAT-120)', async () => {
+      const client = { ip: '198.51.100.4', userAgent: 'Firefox' };
+      mockUsersService.findUserByEmail.mockResolvedValueOnce(baseUser).mockResolvedValueOnce(null);
+      mockUsersService.findUserByEmail.mockResolvedValue(baseUser);
+      mockHashingService.hash.mockResolvedValue('dummy-hash');
+      mockHashingService.compare.mockResolvedValueOnce(false).mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+      mockJwtService.signAsync.mockResolvedValue('token');
+
+      await expect(service.signIn({ email: baseUser.email!, password: 'wrong' }, client)).rejects.toThrow();
+      await expect(service.signIn({ email: 'nobody@example.com', password: 'wrong' }, client)).rejects.toThrow();
+      await service.signIn({ email: baseUser.email!, password: 'right' }, client);
+
+      expect(mockSignInAudit.record.mock.calls).toEqual([
+        ['1', 'SIGN_IN_FAILED', { method: 'PASSWORD', reason: 'WRONG_PASSWORD', client }],
+        ['1', 'SIGN_IN', { method: 'PASSWORD', secondFactor: false, client }],
+      ]);
+      expect(JSON.stringify(mockSignInAudit.record.mock.calls)).not.toMatch(/wrong|right|token/);
     });
 
     it('refuses an inactive (archived) account with ACCOUNT_INACTIVE only once the password is right', async () => {
@@ -538,19 +562,20 @@ describe('AuthenticationService', () => {
     it("revokes the refresh token and ends the caller's session, so its access token stops working", async () => {
       mockUsersRepository.revokeRefreshTokensByHash.mockResolvedValue(undefined);
 
-      const result = await service.signOut('some-refresh-token', 'session-1');
+      const result = await service.signOut('some-refresh-token', 'session-1', 'u1', { ip: '203.0.113.7' });
 
       expect(usersRepository.revokeRefreshTokensByHash).toHaveBeenCalledWith(
         createHash('sha256').update('some-refresh-token').digest('hex'),
       );
       expect(mockSessionRevocations.revokeSession).toHaveBeenCalledWith('session-1');
+      expect(mockSignInAudit.record).toHaveBeenCalledWith('u1', 'SIGN_OUT', { client: { ip: '203.0.113.7' } });
       expect(result).toBe(true);
     });
 
     it('should return true even if the token is not found (idempotent)', async () => {
       mockUsersRepository.revokeRefreshTokensByHash.mockResolvedValue(undefined);
 
-      const result = await service.signOut('unknown-token', undefined);
+      const result = await service.signOut('unknown-token', undefined, 'u1');
 
       expect(result).toBe(true);
     });
@@ -732,6 +757,7 @@ describe('AuthenticationService', () => {
       expect(accessPayload.sid).toEqual(expect.any(String));
       expect(refreshPayload.sid).toBe(accessPayload.sid);
       expect(mockStepUpStore.markVerified).toHaveBeenCalledWith('1', accessPayload.sid, expect.any(Number));
+      expect(mockSignInAudit.record).toHaveBeenCalledWith('1', 'SIGN_IN', { secondFactor: true, client: {} });
     });
 
     it('rejects a wrong code without issuing tokens', async () => {
@@ -739,8 +765,14 @@ describe('AuthenticationService', () => {
       mockUsersService.findOne.mockResolvedValue(mfaUser);
       mockMfaService.verifySecondFactor.mockResolvedValue(null);
 
-      await expect(service.completeMfaSignIn('challenge', '000000')).rejects.toThrow('Invalid two-factor code');
+      await expect(service.completeMfaSignIn('challenge', '000000', undefined, { ip: '203.0.113.7' })).rejects.toThrow(
+        'Invalid two-factor code',
+      );
       expect(jwtService.signAsync).not.toHaveBeenCalled();
+      expect(mockSignInAudit.record).toHaveBeenCalledWith('1', 'SIGN_IN_FAILED', {
+        reason: 'WRONG_SECOND_FACTOR',
+        client: { ip: '203.0.113.7' },
+      });
     });
 
     it('rejects an invalid challenge, another kind of token and an account that is inactive or without MFA', async () => {

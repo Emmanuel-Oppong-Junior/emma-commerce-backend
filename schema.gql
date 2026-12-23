@@ -287,6 +287,17 @@ type AuditLogEntry {
   id: ID!
 }
 
+"""The names to filter auditLog by"""
+type AuditLogNames {
+  """
+  Every action name, e.g. CREATE, UPDATE, SIGN_IN, SIGN_IN_FAILED, SIGN_IN_LOCKED, SIGN_OUT
+  """
+  actions: [String!]!
+
+  """Kinds of record the trail holds entries for, e.g. Store, User, Variant"""
+  entities: [String!]!
+}
+
 type AuditLogPage {
   """Pass the last node id as `after` to read the next page"""
   hasNextPage: Boolean!
@@ -6570,11 +6581,14 @@ type Query {
   adminRelatedProducts(kind: ProductRelationKind!, productId: ID!): [Product!]!
 
   """
-  Audited changes, newest first, filtered by record, action, actor and time [from, to) (audit.view: Owner)
+  Audited changes and staff sign-in events, newest first, filtered by record, action, actor (id or email) and time [from, to); names ignore case (audit.view: Owner)
   """
   auditLog(
-    """Exact action, e.g. UPDATE"""
+    """Action ignoring case, e.g. UPDATE (see auditLogNames)"""
     action: String
+
+    """Only changes made by the account with this email, ignoring case"""
+    actorEmail: String
 
     """Only changes made by this account"""
     actorId: ID
@@ -6582,7 +6596,7 @@ type Query {
     """Id of the last entry of the previous page"""
     after: ID
 
-    """Exact kind of record, e.g. Variant"""
+    """Kind of record ignoring case, e.g. Variant (see auditLogNames)"""
     entity: String
 
     """Exact record id"""
@@ -6597,6 +6611,11 @@ type Query {
     """Changes before this time"""
     to: DateTime
   ): AuditLogPage!
+
+  """
+  The record kinds and action names auditLog can be filtered by (audit.view)
+  """
+  auditLogNames: AuditLogNames!
 
   """
   What a customer can pay with right now: the online methods on offer and whether cash on delivery is (public)

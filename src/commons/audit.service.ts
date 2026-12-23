@@ -2,30 +2,40 @@ import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { Prisma } from '../generated/prisma/client';
 
-export type AuditAction =
-  | 'CREATE'
-  | 'UPDATE'
-  | 'DELETE'
-  | 'ARCHIVE'
-  | 'RESTORE'
-  | 'STATUS_CHANGE'
-  | 'REFUND'
-  | 'STOCK_ADJUSTMENT'
-  | 'VIEW'
-  | 'RETRY'
-  | 'ROLE_ASSIGN'
-  | 'ROLE_REMOVE'
-  | 'RIDER_ASSIGN'
-  | 'RIDER_UNASSIGN'
-  | 'PROOF_OF_DELIVERY'
-  | 'MFA_ENABLE'
-  | 'MFA_RECOVERY_CODE_USED'
-  | 'MFA_RECOVERY_CODES_REGENERATED'
-  | 'MFA_RESET'
-  | 'STEP_UP'
-  | 'EXPORT'
-  | 'GUEST_LINK_RESENT'
-  | 'ACCOUNT_CLOSE';
+export const AUDIT_ACTIONS = [
+  'CREATE',
+  'UPDATE',
+  'DELETE',
+  'ARCHIVE',
+  'RESTORE',
+  'STATUS_CHANGE',
+  'REFUND',
+  'STOCK_ADJUSTMENT',
+  'VIEW',
+  'RETRY',
+  'DISMISS',
+  'ROLE_ASSIGN',
+  'ROLE_REMOVE',
+  'RIDER_ASSIGN',
+  'RIDER_UNASSIGN',
+  'PROOF_OF_DELIVERY',
+  'MFA_ENABLE',
+  'MFA_RECOVERY_CODE_USED',
+  'MFA_RECOVERY_CODES_REGENERATED',
+  'MFA_RESET',
+  'STEP_UP',
+  'SIGN_IN',
+  'SIGN_IN_FAILED',
+  'SIGN_IN_LOCKED',
+  'SECOND_FACTOR_LOCKED',
+  'SIGN_OUT',
+  'EXPORT',
+  'GUEST_LINK_RESENT',
+  'ACCOUNT_CLOSE',
+  'BOOTSTRAP_OWNER',
+] as const;
+
+export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 
 export interface AuditEntry {
   entity: string;
@@ -61,6 +71,20 @@ export function fieldValues<T extends object>(
   return Object.fromEntries(fields.map((field) => [String(field), toAuditValue(record[field])]));
 }
 
+/** An update whose only detail is an empty `changes`: a form saved unchanged, which the trail leaves out (UAT-121). */
+export function changesNothing(details: Prisma.InputJsonValue | undefined): boolean {
+  if (typeof details !== 'object' || details === null || Array.isArray(details)) return false;
+  const keys = Object.keys(details);
+  const changes = (details as Record<string, unknown>).changes;
+  return (
+    keys.length === 1 &&
+    keys[0] === 'changes' &&
+    typeof changes === 'object' &&
+    changes !== null &&
+    Object.keys(changes).length === 0
+  );
+}
+
 @Injectable()
 export class AuditService {
   constructor(private readonly prisma: PrismaService) {}
@@ -70,6 +94,7 @@ export class AuditService {
    * change it describes.
    */
   async log(entry: AuditEntry, client: Prisma.TransactionClient = this.prisma): Promise<void> {
+    if (changesNothing(entry.details)) return;
     await client.auditLog.create({
       data: {
         entity: entry.entity,
