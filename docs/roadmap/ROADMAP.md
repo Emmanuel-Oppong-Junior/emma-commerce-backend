@@ -605,19 +605,19 @@ A first real client can go live when **Phase 0 + Phase 1 + the 🟥 parts of Pha
 - [x] **P11-P.3** Wave 1 · S · A guest without an email can pay online (a placeholder address Paystack accepts, or the email asked at online guest checkout); a provider rejection at initialize is a reasoned refusal, not a masked 502 (UAT-114 S2) (e2750b5, 42433c6)
 - [x] **P11-P.4** Wave 2 · S · A payment that lands after cancellation is explained to the customer (message now and when the refund is sent) and the order shows the payment taken and awaiting refund, not CANCELLED (UAT-135) (86d9e56)
 - [x] **P11-P.5** Wave 2 · S · Paystack keys tried against Paystack when saved (refused with a reason when rejected); the callback must be https in production (UAT-119) (38b1e93)
-- [ ] **P11-P.6** Wave 4 · S · `Payment.paymentMethod` an enum with consistent values (seed included) `[breaking-api]`; `orderPayments` of an unknown order is `NOT_FOUND` (UAT-087, UAT-088)
+- [ ] 🔄 **P11-P.6** Wave 4 · S · `Payment.paymentMethod` an enum with consistent values (seed included) `[breaking-api]`; `orderPayments` of an unknown order is `NOT_FOUND` (UAT-087, UAT-088)
 
 ### P11-O — Orders, counter & fulfilment
 > Lane: `src/order/` (incl. `receipt/`, `counter-sale/` after P.1), `src/delivery/`, `src/returns/` (O.1) · 🟥 O.1, O.2 / 🟧 rest
 - [x] **P11-O.1** Wave 2 · M · A walk-in sale can be returned or voided with its stock put back; the receipt shows each unit's serial/IMEI and warranty end, falls back to the selling shop's address, and a refunded sale gets a credit note · Depends: P11-P.1 (UAT-092, UAT-094, UAT-100) (95b177a, b8d3bc2, 70dc187, 6befac5)
 - [x] **P11-O.2** Wave 2 · S · Failed deliveries reach staff (alert to `order.fulfil` holders, `orders` filter by shipment status); staff need a reason for FAILED_DELIVERY as riders do; a RETURNED shipment tells staff what to do next (UAT-097, UAT-106) (70cfd47)
 - [x] **P11-O.3** Wave 3 · M · **Decision D4** · Riders keep recipient phone and address only while a delivery is open (past ones minimised) and read their own unremitted cash (UAT-098) (a37d9f6)
-- [ ] **P11-O.4** Wave 4 · S · Counter-sale refusals in sale terms, checked before the sale is built; the VAT split per line, not per unit × quantity (pricing engine: bump `PRICING_VERSION`); staff see a refund's method and note on the order; `viewOrder` of an unknown id is `NOT_FOUND`; an empty-cart quote names no internal id and has a reason (UAT-096, UAT-109, UAT-128, UAT-112)
+- [ ] 🔄 **P11-O.4** Wave 4 · S · Counter-sale refusals in sale terms, checked before the sale is built; the VAT split per line, not per unit × quantity (pricing engine: bump `PRICING_VERSION`); staff see a refund's method and note on the order; `viewOrder` of an unknown id is `NOT_FOUND`; an empty-cart quote names no internal id and has a reason (UAT-096, UAT-109, UAT-128, UAT-112)
 
 ### P11-C — Catalogue & search
 > Lane: `src/products/` (search), `src/brand/`, `src/users/` (C.1 search only), `src/inventory/low-stock/`, `src/shipping-zones/` (C.2) · 🟧
 - [x] **P11-C.1** Wave 2 · M · Staff find a variant by SKU or barcode (search and an exact lookup for the counter); `users` finds a customer by any Ghana phone form and by first and last name (UAT-095) (0f3b6df, dec582e)
-- [ ] **P11-C.2** Wave 4 · S · Brand names unique ignoring case and spacing, trimmed; a product created at or below its threshold raises a low-stock alert; zone towns and areas shown as typed; `relatedProducts` over its limit refused with a reason (UAT-129, UAT-110, UAT-108, UAT-107)
+- [ ] 🔄 **P11-C.2** Wave 4 · S · Brand names unique ignoring case and spacing, trimmed; a product created at or below its threshold raises a low-stock alert; zone towns and areas shown as typed; `relatedProducts` over its limit refused with a reason (UAT-129, UAT-110, UAT-108, UAT-107)
 
 ### P11-S — Security & access ✅ complete
 > Lane: `src/iam/` (authentication, MFA, roles), `src/loyalty/` settings (S.4) · 🟥
@@ -628,15 +628,15 @@ A first real client can go live when **Phase 0 + Phase 1 + the 🟥 parts of Pha
 
 ### P11-A — Admin & operations
 > Lane: `src/audit-log/`, `src/commons/` (logging), `src/jobs/`, `src/worker/`, store settings, `src/owner-bootstrap/`, `docs/runbooks/` · 🟧
-- [ ] **P11-A.1** Wave 4 · M · Audit trail: sign-in, sign-out and lockout events; case-insensitive filters and actor by email; the list of entity and action names; the created account's email kept; no entry for a save that changes nothing (UAT-120, UAT-121)
-- [ ] **P11-A.2** Wave 4 · S · Dismiss a failed job; `jobs.manage` holders alerted when jobs fail; store support phone in any Ghana form; go-live runbook, `OWNER_*` in `.env.example`, the bootstrapped Owner's email verified; `rebuildAnalytics` refuses future days (UAT-124, UAT-125, UAT-126)
-- [ ] **P11-A.3** Wave 4 · S · Expected refusals logged once and below error level; password hashing cost and sign-in throughput measured and decided; cart and checkout latency rechecked under the P9-L load test (UAT-134, UAT-133, UAT-113)
+- [ ] 🔄 **P11-A.1** Wave 4 · M · Audit trail: sign-in, sign-out and lockout events; case-insensitive filters and actor by email; the list of entity and action names; the created account's email kept; no entry for a save that changes nothing (UAT-120, UAT-121)
+- [ ] 🔄 **P11-A.2** Wave 4 · S · Dismiss a failed job; `jobs.manage` holders alerted when jobs fail; store support phone in any Ghana form; go-live runbook, `OWNER_*` in `.env.example`, the bootstrapped Owner's email verified; `rebuildAnalytics` refuses future days (UAT-124, UAT-125, UAT-126)
+- [ ] 🔄 **P11-A.3** Wave 4 · S · Expected refusals logged once and below error level; password hashing cost and sign-in throughput measured and decided; cart and checkout latency rechecked under the P9-L load test (UAT-134, UAT-133, UAT-113)
 
 ### P11-K — Customer account & messages
 > Lane: `src/notifications/`, `src/guest-checkout/` and throttler config (K.2), `src/data-protection/` (K.3) · 🟧
 - [x] **P11-K.1** Wave 2 · S · The verification email carries a link like the reset email; emails signed with the store's trading name; a counter pickup is "collected", not "delivered"; the early cash refusal says what to do (UAT-115, UAT-102, UAT-101) (bccb2ed)
 - [x] **P11-K.2** Wave 2 · S · Limits a shared network can live with: guest checkout counted per cart or phone where there is one, per-IP limits raised for verification and reset emails, every limit in the documentation's table (UAT-116) (e3b5acf)
-- [ ] **P11-K.3** Wave 4 · S · `closeMyAccount` input and password required in the schema `[breaking-api]` (UAT-089)
+- [ ] 🔄 **P11-K.3** Wave 4 · S · `closeMyAccount` input and password required in the schema `[breaking-api]` (UAT-089)
 
 ### P11-E — Error contract
 > Last: touches every module · 🟧
