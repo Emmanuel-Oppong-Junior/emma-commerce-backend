@@ -12,11 +12,13 @@ import { TemplateData, TemplateKey } from './templates/templates';
 export const PAYMENT_ALERTS_PERMISSION: Permission = 'payment.alerts';
 /** Who is told about failed deliveries (P11-O.2): whoever fulfils orders. */
 export const DELIVERY_ALERTS_PERMISSION: Permission = 'order.fulfil';
+/** Who is told that background jobs failed (P11-A.2): whoever may retry them. */
+export const JOB_ALERTS_PERMISSION: Permission = 'jobs.manage';
 const CONTEXT = 'StaffAlerts';
 
 /**
  * Alerts for staff: a dispute opened and a rider's cash remittance short (P10-K.3) to those holding payment.alerts, a
- * failed delivery (P11-O.2) to those holding order.fulfil. Each active recipient gets an email and a feed entry, keyed on the event job and the recipient, so a job that runs
+ * failed delivery (P11-O.2) to those holding order.fulfil, failed background jobs (P11-A.2) to those holding jobs.manage. Each active recipient gets an email and a feed entry, keyed on the event job and the recipient, so a job that runs
  * again sends nothing more. Logs carry ids only.
  */
 @Injectable()
@@ -124,10 +126,15 @@ export class StaffAlerts {
     );
   }
 
+  /** A job that spent its attempts (P11-A.2); `alertId` keys the alert, so the same alert is never sent twice. */
+  async jobsFailed(data: TemplateData['staff.jobs_failed'], alertId: string): Promise<void> {
+    await this.alert(alertId, 'staff.jobs_failed', undefined, data, JOB_ALERTS_PERMISSION);
+  }
+
   private async alert<K extends TemplateKey>(
     jobId: string,
     template: K,
-    ref: NotificationRef,
+    ref: NotificationRef | undefined,
     data: TemplateData[K],
     permission: Permission = PAYMENT_ALERTS_PERMISSION,
   ): Promise<void> {

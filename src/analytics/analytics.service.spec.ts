@@ -129,6 +129,19 @@ describe('AnalyticsService', () => {
       expect(result).toEqual({ jobId: '42', firstDay: '2026-01-01', lastDay: '2026-01-31' });
     });
 
+    it('refuses days after today with FUTURE_DAY and queues nothing, but takes today (UAT-126)', async () => {
+      const now = new Date('2026-12-23T22:00:00Z');
+
+      await expect(service.requestRebuild('2026-12-20', '2026-12-24', 'admin1', now)).rejects.toMatchObject({
+        response: { extensions: { reason: 'FUTURE_DAY' } },
+      });
+      expect(queue.add).not.toHaveBeenCalled();
+      expect(audit.log).not.toHaveBeenCalled();
+
+      await service.requestRebuild('2026-12-20', '2026-12-23', 'admin1', now);
+      expect(queue.add).toHaveBeenCalledWith(ANALYTICS_REBUILD_JOB, { from: '2026-12-20', to: '2026-12-24' });
+    });
+
     it('queues nothing for a range over two years', async () => {
       await expect(service.requestRebuild('2020-01-01', '2026-01-01', 'admin1')).rejects.toThrow(
         'A report covers at most 731 days',

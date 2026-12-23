@@ -28,6 +28,7 @@ import { SessionRevocations } from './session-revocations';
 import { refreshRefused, refreshUnavailable } from './refresh-refusals';
 import { isTransientDatabaseError } from '../../jobs/transient-retry';
 import { CartService } from '../../cart/cart.service';
+import { SignInAudit, SignInClient, SignInMethod } from './sign-in-audit';
 
 const MFA_CHALLENGE_TTL_SECONDS = 300;
 const MFA_CHALLENGE_PURPOSE = 'mfa-challenge';
@@ -56,6 +57,7 @@ export class AuthenticationService {
     private readonly signInLockout: SignInLockout,
     private readonly sessionRevocations: SessionRevocations,
     private readonly carts: CartService,
+    private readonly signInAudit: SignInAudit,
     @Inject(jwtConfig.KEY)
     private readonly jwtConfiguration: ConfigType<typeof jwtConfig>,
   ) {}
@@ -90,24 +92,31 @@ export class AuthenticationService {
    * hash is compared) and are counted alike. Wrong passwords are counted per email and client address
    * (SIGN_IN_ATTEMPTS: that pair waits out the cooldown with TOO_MANY_REQUESTS TOO_MANY_ATTEMPTS) and across addresses
    * (past 20 an hour a network the account has not signed in from waits a growing delay, `SignInLockout`); the account
-   * holder is emailed when a lockout starts (UAT-130, UAT-131).
+   * holder is emailed when a lockout starts (UAT-130, UAT-131). Staff sign-ins and wrong passwords are audited (UAT-120).
    *
    * @throws UnauthorizedException - If the credentials are invalid, or (only with the right password) the account is
    * inactive.
    */
-  async signIn(signInDto: SignInInput, clientIp = UNKNOWN_CLIENT_IP) {
+  async signIn(signInDto: SignInInput, client: SignInClient = {}) {
     const { email, password, guestCartToken } = signInDto;
-    const ticket = await this.signInLockout.admit(email, clientIp);
+    const ticket = await this.signInLockout.admit(email, client.ip ?? UNKNOWN_CLIENT_IP);
 
     const user = await this.userService.findUserByEmail(email);
     const matches = await this.passwordService.compare(password, user?.password ?? (await this.dummyPasswordHash()));
     if (!user?.password || !matches) {
+      if (user) {
+        await this.signInAudit.record(user.id, 'SIGN_IN_FAILED', {
+          method: 'PASSWORD',
+          reason: 'WRONG_PASSWORD',
+          client,
+        });
+      }
       await this.signInLockout.failed(ticket, user);
       throw new UnauthorizedException('Invalid email or password');
     }
 
     await this.signInLockout.succeeded(ticket);
-    return this.withGuestCart(user.id, await this.generateTokens(user), guestCartToken);
+    return this.withGuestCart(user.id, await this.generateTokens(user, { method: 'PASSWORD', client }), guestCartToken);
   }
 
   /** Merges the guest cart (UAT-034) only once the sign-in has issued tokens, so a refused one changes no cart. */
@@ -230,11 +239,18 @@ export class AuthenticationService {
    *
    * @param refreshToken - The raw refresh token string to revoke.
    * @param sessionId - The `sid` of the caller's access token (none on tokens from before sessions had ids).
+   * @param userId - The caller, for the audit trail (staff accounts only).
    */
-  async signOut(refreshToken: string, sessionId: string | undefined): Promise<boolean> {
+  async signOut(
+    refreshToken: string,
+    sessionId: string | undefined,
+    userId: string,
+    client: SignInClient = {},
+  ): Promise<boolean> {
     const tokenHash = this.hashToken(refreshToken);
     await this.usersRepository.revokeRefreshTokensByHash(tokenHash);
     if (sessionId) await this.sessionRevocations.revokeSession(sessionId);
+    await this.signInAudit.record(userId, 'SIGN_OUT', { client });
     return true;
   }
 
@@ -298,11 +314,12 @@ export class AuthenticationService {
    * Starts a new session after the first factor (password, social login): generates an access + refresh token pair,
    * or, when the user has two-factor authentication, fails with MFA_REQUIRED carrying a challenge for
    * completeMfaSignIn, so no sign-in path skips the second factor. An inactive (archived) account gets ACCOUNT_INACTIVE.
+   * `method` and `client` go into the audit entry of a staff sign-in.
    */
-  async generateTokens(user: User) {
+  async generateTokens(user: User, signIn: { method: SignInMethod; client?: SignInClient } = { method: 'PASSWORD' }) {
     if (!user.isActive) throw accountInactive();
     if (user.mfaEnabledAt) throw mfaRequired(await this.signMfaChallenge(user.id));
-    return this.issueTokens(user, false);
+    return this.issueTokens(user, false, signIn.method, signIn.client);
   }
 
   /**
@@ -310,7 +327,7 @@ export class AuthenticationService {
    * freshly verified for step-up. A challenge takes MFA_CHALLENGE_ATTEMPTS codes, then it is void.
    * @throws UnauthorizedException - If the challenge is invalid, expired or void; BadRequestException INVALID_MFA_CODE if the code does not match.
    */
-  async completeMfaSignIn(challenge: string, code: string, guestCartToken?: string) {
+  async completeMfaSignIn(challenge: string, code: string, guestCartToken?: string, client: SignInClient = {}) {
     const { userId, challengeId } = await this.verifyMfaChallenge(challenge);
     if (!(await this.attempts.attempt(MFA_CHALLENGE_ATTEMPTS, challengeId)).allowed) {
       throw new UnauthorizedException('Invalid or expired challenge');
@@ -318,15 +335,24 @@ export class AuthenticationService {
     const user = await this.userService.findOne(userId);
     if (!user || !user.mfaEnabledAt) throw new UnauthorizedException('Invalid or expired challenge');
     if (!user.isActive) throw accountInactive();
-    if (!(await this.mfaService.verifySecondFactor(user.id, code))) throw invalidMfaCode();
-    return this.withGuestCart(user.id, await this.issueTokens(user, true), guestCartToken);
+    if (!(await this.mfaService.verifySecondFactor(user.id, code))) {
+      await this.signInAudit.record(user.id, 'SIGN_IN_FAILED', { reason: 'WRONG_SECOND_FACTOR', client });
+      throw invalidMfaCode();
+    }
+    return this.withGuestCart(user.id, await this.issueTokens(user, true, undefined, client), guestCartToken);
   }
 
   /**
    * Persists the refresh token hash, purges expired tokens and gives the session an id (`sid`, for step-up and
-   * sign-out) and the user's session generation (`sgen`, so ending every session ends this one).
+   * sign-out) and the user's session generation (`sgen`, so ending every session ends this one). A staff sign-in is
+   * audited; the first factor's method is unknown when the session starts at the second factor.
    */
-  private async issueTokens(user: User, secondFactorVerified: boolean) {
+  private async issueTokens(
+    user: User,
+    secondFactorVerified: boolean,
+    method: SignInMethod | undefined,
+    client: SignInClient = {},
+  ) {
     const sessionStart = Math.floor(Date.now() / 1000);
     const sid = randomUUID();
     const sgen = await this.sessionRevocations.generation(user.id);
@@ -339,6 +365,11 @@ export class AuthenticationService {
     ]);
     await Promise.all([this.saveRefreshToken(user.id, refreshToken), this.userService.updateLastLogin(user.id)]);
     if (secondFactorVerified) await this.stepUpStore.markVerified(user.id, sid, Date.now());
+    await this.signInAudit.record(user.id, 'SIGN_IN', {
+      ...(method && { method }),
+      secondFactor: secondFactorVerified,
+      client,
+    });
     return { accessToken, refreshToken };
   }
 

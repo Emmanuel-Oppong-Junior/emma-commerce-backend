@@ -40,12 +40,17 @@ describe('Bootstrapping the first Owner of a new store (e2e, UAT-069)', () => {
       name: 'Ama Mensah',
       role: 'SUPER_ADMIN',
       isActive: true,
+      emailVerifiedAt: expect.any(Date),
     });
     expect(user.password).not.toBe(owner.password);
     expect(user.storeMemberships.map((membership) => membership.role.key)).toEqual(['OWNER']);
     expect(await counts()).toEqual(before);
     expect(await prisma.auditLog.findMany({ where: { entity: 'User', entityId: userId } })).toEqual([
-      expect.objectContaining({ action: 'BOOTSTRAP_OWNER', userId: null, details: { role: 'OWNER' } }),
+      expect.objectContaining({
+        action: 'BOOTSTRAP_OWNER',
+        userId: null,
+        details: { email: 'founder@example.com', role: 'OWNER' },
+      }),
     ]);
 
     const signIn = await gqlRequest(

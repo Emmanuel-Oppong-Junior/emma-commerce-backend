@@ -110,6 +110,7 @@ Mutation deleteSupplier                  permission: purchasing.manage
 Mutation deleteTag                       permission: catalog.taxonomy.write
 Mutation deleteTax                       permission: tax.manage; step-up
 Mutation deleteVariant                   permission: catalog.product.write
+Mutation dismissFailedJob                permission: jobs.manage
 Mutation dismissProductQuestionReports   permission: review.moderate
 Mutation dismissReviewReports            permission: review.moderate
 Mutation dispatchStockTransfer           permission: inventory.transfer
@@ -267,6 +268,7 @@ Query adminProduct                       permission: catalog.product.read
 Query adminProducts                      permission: catalog.product.read
 Query adminRelatedProducts               permission: catalog.product.read
 Query auditLog                           permission: audit.view
+Query auditLogNames                      permission: audit.view
 Query availablePaymentMethods            public
 Query banners                            public, optional sign-in
 Query brand                              public, optional sign-in

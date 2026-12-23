@@ -119,15 +119,20 @@ describe('SignInLockout', () => {
 describe('LockoutNotices', () => {
   const redis = { set: jest.fn() };
   const notifications = { sendSecurityNotice: jest.fn() };
-  const notices = new LockoutNotices(redis as never, notifications as never);
+  const signInAudit = { record: jest.fn() };
+  const notices = new LockoutNotices(redis as never, notifications as never, signInAudit as never);
 
-  it('sends one notice of a kind per account and hour', async () => {
+  it('sends one notice of a kind per account and hour, and audits every lockout (UAT-120)', async () => {
     redis.set.mockResolvedValueOnce('OK').mockResolvedValueOnce(null);
 
     await notices.notify('u1', 'ama@example.com', 'SIGN_IN_LOCKED');
     await notices.notify('u1', 'ama@example.com', 'SIGN_IN_LOCKED');
 
     expect(notifications.sendSecurityNotice).toHaveBeenCalledTimes(1);
+    expect(signInAudit.record.mock.calls).toEqual([
+      ['u1', 'SIGN_IN_LOCKED'],
+      ['u1', 'SIGN_IN_LOCKED'],
+    ]);
     expect(notifications.sendSecurityNotice).toHaveBeenCalledWith('u1', 'ama@example.com', 'SIGN_IN_LOCKED');
     expect(redis.set).toHaveBeenCalledWith(
       expect.stringMatching(/^auth:lockout-notice:SIGN_IN_LOCKED:[0-9a-f]{64}$/),

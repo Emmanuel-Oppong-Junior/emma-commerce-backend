@@ -6,6 +6,7 @@ import { REDIS_CLIENT } from '../redis/redis.module';
 import { LoggerService } from '../commons/logger.service';
 import { JobQueue } from '../jobs/job-queues';
 import { logFailedJob } from '../jobs/failed-job-log';
+import { FailedJobAlerts } from '../jobs/failed-job-alerts';
 import { runJobInContext } from '../jobs/job-context';
 import { reportFailedJob } from '../observability/error-reporting';
 import { AppMetrics } from '../observability/metrics';
@@ -28,6 +29,7 @@ export class NotificationsProcessor extends WorkerHost {
     @Inject(REDIS_CLIENT) private readonly redis: Redis,
     private readonly logger: LoggerService,
     private readonly metrics: AppMetrics,
+    private readonly failedJobAlerts: FailedJobAlerts,
   ) {
     super();
   }
@@ -52,5 +54,6 @@ export class NotificationsProcessor extends WorkerHost {
   onFailed(job: Job | undefined, error: Error): void {
     logFailedJob(this.logger, CONTEXT, job, error);
     reportFailedJob(job, error);
+    this.failedJobAlerts.onFailed(job);
   }
 }

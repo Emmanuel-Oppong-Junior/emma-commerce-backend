@@ -5,6 +5,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { LoggerService } from '../commons/logger.service';
 import { JobQueue } from '../jobs/job-queues';
 import { logFailedJob } from '../jobs/failed-job-log';
+import { FailedJobAlerts } from '../jobs/failed-job-alerts';
 import { runJobInContext } from '../jobs/job-context';
 import { reportFailedJob } from '../observability/error-reporting';
 import { AppMetrics } from '../observability/metrics';
@@ -23,6 +24,7 @@ export class ImportsProcessor extends WorkerHost {
     private readonly prisma: PrismaService,
     private readonly logger: LoggerService,
     private readonly metrics: AppMetrics,
+    private readonly failedJobAlerts: FailedJobAlerts,
   ) {
     super();
   }
@@ -41,6 +43,7 @@ export class ImportsProcessor extends WorkerHost {
   async onFailed(job: Job<ImportQueueJobData> | undefined, error: Error): Promise<void> {
     logFailedJob(this.logger, CONTEXT, job, error);
     reportFailedJob(job, error);
+    this.failedJobAlerts.onFailed(job);
     if (!job || job.attemptsMade < (job.opts.attempts ?? 1)) return;
     await this.prisma.importJob.updateMany({
       where: {

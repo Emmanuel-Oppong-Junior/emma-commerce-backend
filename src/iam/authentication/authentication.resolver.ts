@@ -19,6 +19,7 @@ import { VerifyEmailInput } from './dto/verify-email.input';
 import { EmailVerificationService } from '../../users/email-verification.service';
 import { ActiveUser } from './decorators/active-user.decorator';
 import { ActiveSession } from './decorators/active-session.decorator';
+import { signInClient } from './sign-in-audit';
 import { CompleteMfaSignInInput } from '../mfa/mfa.entities';
 import { MFA_THROTTLE } from '../mfa/mfa.resolver';
 
@@ -60,7 +61,7 @@ export class AuthenticationResolver {
     description: 'Sign in an existing user with email and password',
   })
   signIn(@Args('input', { type: () => SignInInput }) input: SignInInput, @Context('req') req: Request) {
-    return this.authService.signIn(input, req.ip);
+    return this.authService.signIn(input, signInClient(req));
   }
 
   @Throttle(MFA_THROTTLE)
@@ -68,8 +69,11 @@ export class AuthenticationResolver {
     description:
       'Finish a sign-in that failed with extensions.reason MFA_REQUIRED, using its extensions.mfaChallenge and an authenticator or recovery code',
   })
-  completeMfaSignIn(@Args('input', { type: () => CompleteMfaSignInInput }) input: CompleteMfaSignInInput) {
-    return this.authService.completeMfaSignIn(input.challenge, input.code, input.guestCartToken);
+  completeMfaSignIn(
+    @Args('input', { type: () => CompleteMfaSignInInput }) input: CompleteMfaSignInInput,
+    @Context('req') req: Request,
+  ) {
+    return this.authService.completeMfaSignIn(input.challenge, input.code, input.guestCartToken, signInClient(req));
   }
 
   @SkipThrottle() //already gated by refresh token validity, no need for additional throttling
@@ -89,20 +93,28 @@ export class AuthenticationResolver {
   signOut(
     @Args('input', { type: () => SignOutInput }) input: SignOutInput,
     @ActiveSession() sessionId: string | undefined,
+    @ActiveUser('id') userId: string,
+    @Context('req') req: Request,
   ) {
-    return this.authService.signOut(input.refreshToken, sessionId);
+    return this.authService.signOut(input.refreshToken, sessionId, userId, signInClient(req));
   }
 
   @Throttle(ACCOUNT_ENTRY_THROTTLE)
   @Mutation(() => AuthEntity, { description: 'Sign in or register with a Google ID token' })
-  signInWithGoogle(@Args('input', { type: () => SocialLoginInput }) input: SocialLoginInput) {
-    return this.googleAuthService.authenticate(input.token);
+  signInWithGoogle(
+    @Args('input', { type: () => SocialLoginInput }) input: SocialLoginInput,
+    @Context('req') req: Request,
+  ) {
+    return this.googleAuthService.authenticate(input.token, signInClient(req));
   }
 
   @Throttle(ACCOUNT_ENTRY_THROTTLE)
   @Mutation(() => AuthEntity, { description: 'Sign in or register with a Facebook access token' })
-  signInWithFacebook(@Args('input', { type: () => SocialLoginInput }) input: SocialLoginInput) {
-    return this.facebookAuthService.authenticate(input.token);
+  signInWithFacebook(
+    @Args('input', { type: () => SocialLoginInput }) input: SocialLoginInput,
+    @Context('req') req: Request,
+  ) {
+    return this.facebookAuthService.authenticate(input.token, signInClient(req));
   }
 
   @Throttle(EMAIL_THROTTLES.forgotPassword)

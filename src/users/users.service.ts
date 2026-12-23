@@ -84,7 +84,7 @@ export class UsersService {
         entityId: user.id,
         action: 'CREATE',
         userId: actor.id,
-        details: { role: user.role, isActive: user.isActive },
+        details: { email: user.email, role: user.role, isActive: user.isActive },
       }),
     );
   }

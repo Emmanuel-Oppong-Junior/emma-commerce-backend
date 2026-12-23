@@ -13,6 +13,7 @@ const failedJob = (overrides: Record<string, unknown> = {}) => ({
   data: { to: 'kwame.asante@gmail.com', resetToken: 'secret-token' },
   getState: jest.fn().mockResolvedValue('failed'),
   retry: jest.fn().mockResolvedValue(undefined),
+  remove: jest.fn().mockResolvedValue(undefined),
   ...overrides,
 });
 
@@ -123,6 +124,38 @@ describe('FailedJobsService', () => {
         new ConflictException('Job "evt1" is completed; only failed jobs can be retried'),
       );
       expect(job.retry).not.toHaveBeenCalled();
+      expect(audit.log).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('dismiss (UAT-124)', () => {
+    it('removes a failed job from the failed set and audits what it was, without its data', async () => {
+      const { service, queues, audit } = buildService();
+      const job = failedJob();
+      queues.maintenance.getJob.mockResolvedValue(job);
+
+      const dismissed = await service.dismiss(JobQueue.MAINTENANCE, 'evt1', 'super1');
+
+      expect(job.remove).toHaveBeenCalled();
+      expect(dismissed).toMatchObject({ id: 'evt1', name: 'order.placed.v1', attemptsMade: 6 });
+      expect(audit.log).toHaveBeenCalledWith({
+        entity: 'FailedJob',
+        entityId: 'maintenance:evt1',
+        action: 'DISMISS',
+        userId: 'super1',
+        details: { name: 'order.placed.v1', attemptsMade: 6, failedReason: expect.stringContaining('[email]') },
+      });
+      expect(JSON.stringify(audit.log.mock.calls)).not.toMatch(/kwame|secret-token/);
+    });
+
+    it('refuses a job that is not failed (CONFLICT) or unknown (NOT_FOUND) and removes nothing', async () => {
+      const { service, queues, audit } = buildService();
+      const waiting = failedJob({ getState: jest.fn().mockResolvedValue('waiting') });
+      queues.maintenance.getJob.mockResolvedValueOnce(waiting).mockResolvedValueOnce(undefined);
+
+      await expect(service.dismiss(JobQueue.MAINTENANCE, 'evt1', 'super1')).rejects.toThrow(ConflictException);
+      await expect(service.dismiss(JobQueue.MAINTENANCE, 'nope', 'super1')).rejects.toThrow(NotFoundException);
+      expect(waiting.remove).not.toHaveBeenCalled();
       expect(audit.log).not.toHaveBeenCalled();
     });
   });

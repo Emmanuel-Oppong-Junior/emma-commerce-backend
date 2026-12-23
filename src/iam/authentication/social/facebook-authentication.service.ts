@@ -5,6 +5,7 @@ import { AuthenticationService } from '../authentication.service';
 import { UsersService } from '../../../users/users.service';
 import { PROVIDERS } from '../../iam.constants';
 import { fetchProviderJson } from './fetch-provider-json';
+import { SignInClient } from '../sign-in-audit';
 
 const GRAPH_API_URL = 'https://graph.facebook.com';
 const INVALID_TOKEN = 'Invalid or expired Facebook token';
@@ -36,15 +37,15 @@ export class FacebookAuthenticationService {
     this.appSecret = this.configService.getOrThrow<string>('FACEBOOK_APP_SECRET');
   }
 
-  async authenticate(token: string) {
+  async authenticate(token: string, client: SignInClient = {}) {
     const { facebookId, email } = await this.getVerifiedProfile(token);
     const user = await this.userService.findUserByProviderId(facebookId);
     if (user) {
-      return this.authService.generateTokens(user);
+      return this.authService.generateTokens(user, { method: 'FACEBOOK', client });
     }
     // Facebook does not assert that the email it returns was verified.
     const newUser = await this.userService.createUserByAuthProvider(facebookId, PROVIDERS.facebook, email, false);
-    return this.authService.generateTokens(newUser);
+    return this.authService.generateTokens(newUser, { method: 'FACEBOOK', client });
   }
 
   private async getVerifiedProfile(token: string) {

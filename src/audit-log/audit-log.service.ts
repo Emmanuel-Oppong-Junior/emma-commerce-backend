@@ -3,11 +3,14 @@ import { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { badRequest } from '../commons/refusals';
 import { RangeRefusal } from '../analytics/domain/report-range';
-import { AuditLogArgs, AuditLogPage } from './audit-log.entities';
+import { AUDIT_ACTIONS } from '../commons/audit.service';
+import { AuditLogArgs, AuditLogNames, AuditLogPage } from './audit-log.entities';
 
-/** The filters as a Prisma condition; `from` inclusive, `to` exclusive. */
+const ignoringCase = (value: string) => ({ equals: value.trim(), mode: Prisma.QueryMode.insensitive });
+
+/** The filters as a Prisma condition: names and the actor's email ignoring case (UAT-120); `from` inclusive, `to` exclusive. */
 export function auditLogWhere(args: Omit<AuditLogArgs, 'first' | 'after'>): Prisma.AuditLogWhereInput {
-  const { entity, entityId, action, actorId, from, to } = args;
+  const { entity, entityId, action, actorId, actorEmail, from, to } = args;
   if (from && to && from >= to) {
     throw badRequest(
       RangeRefusal.INVALID_DATE_RANGE,
@@ -15,10 +18,11 @@ export function auditLogWhere(args: Omit<AuditLogArgs, 'first' | 'after'>): Pris
     );
   }
   return {
-    ...(entity && { entity }),
+    ...(entity && { entity: ignoringCase(entity) }),
     ...(entityId && { entityId }),
-    ...(action && { action }),
+    ...(action && { action: ignoringCase(action) }),
     ...(actorId && { userId: actorId }),
+    ...(actorEmail && { user: { email: ignoringCase(actorEmail) } }),
     ...((from || to) && { createdAt: { ...(from && { gte: from }), ...(to && { lt: to }) } }),
   };
 }
@@ -54,5 +58,17 @@ export class AuditLogService {
     ]);
     const nodes = rows.slice(0, first).map(({ user, ...entry }) => ({ ...entry, actor: user }));
     return { nodes, totalCount, hasNextPage: rows.length > first };
+  }
+
+  /** The record kinds the trail holds and every action name (the catalogue plus any older name still recorded). */
+  async names(): Promise<AuditLogNames> {
+    const [entities, actions] = await Promise.all([
+      this.prisma.auditLog.findMany({ distinct: ['entity'], select: { entity: true }, orderBy: { entity: 'asc' } }),
+      this.prisma.auditLog.findMany({ distinct: ['action'], select: { action: true } }),
+    ]);
+    return {
+      entities: entities.map(({ entity }) => entity),
+      actions: [...new Set([...AUDIT_ACTIONS, ...actions.map(({ action }) => action)])].sort(),
+    };
   }
 }

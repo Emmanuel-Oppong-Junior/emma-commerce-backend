@@ -403,6 +403,7 @@ describe('customer messages and staff alerts (P10-K)', () => {
           receivedOn: '2026-12-16T10:00:00.000Z',
         }),
     ],
+    ['failed job alert', () => renderEmail('staff.jobs_failed', { queue: SCRIPT, jobName: SCRIPT })],
   ])('escapes interpolated values in the %s template', (_name, render) => {
     const { html: body } = render();
     expect(body).toContain(ESCAPED_SCRIPT);

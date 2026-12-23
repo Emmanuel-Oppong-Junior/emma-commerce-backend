@@ -1,4 +1,5 @@
 import { BadRequestException } from '@nestjs/common';
+import { Prisma } from '../generated/prisma/client';
 import { auditLogWhere } from './audit-log.service';
 
 describe('auditLogWhere', () => {
@@ -6,15 +7,27 @@ describe('auditLogWhere', () => {
     expect(auditLogWhere({})).toEqual({});
   });
 
-  it('maps each filter to its own condition, the actor to userId and the range to [from, to)', () => {
+  it('maps each filter to its own condition, names and the actor email ignoring case (UAT-120), the range to [from, to)', () => {
     const from = new Date('2026-01-01T00:00:00Z');
     const to = new Date('2026-02-01T00:00:00Z');
+    const insensitive = (equals: string) => ({ equals, mode: Prisma.QueryMode.insensitive });
 
-    expect(auditLogWhere({ entity: 'Variant', entityId: 'v1', action: 'UPDATE', actorId: 'u1', from, to })).toEqual({
-      entity: 'Variant',
+    expect(
+      auditLogWhere({
+        entity: 'variant',
+        entityId: 'v1',
+        action: ' update ',
+        actorId: 'u1',
+        actorEmail: 'Owner@Example.com',
+        from,
+        to,
+      }),
+    ).toEqual({
+      entity: insensitive('variant'),
       entityId: 'v1',
-      action: 'UPDATE',
+      action: insensitive('update'),
       userId: 'u1',
+      user: { email: insensitive('Owner@Example.com') },
       createdAt: { gte: from, lt: to },
     });
     expect(auditLogWhere({ to })).toEqual({ createdAt: { lt: to } });

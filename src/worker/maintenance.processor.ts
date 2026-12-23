@@ -3,6 +3,7 @@ import { Job } from 'bullmq';
 import { LoggerService } from '../commons/logger.service';
 import { JobQueue } from '../jobs/job-queues';
 import { logFailedJob } from '../jobs/failed-job-log';
+import { FailedJobAlerts } from '../jobs/failed-job-alerts';
 import { runJobInContext } from '../jobs/job-context';
 import { retryTransientDatabaseErrors } from '../jobs/transient-retry';
 import { reportFailedJob } from '../observability/error-reporting';
@@ -55,6 +56,7 @@ export class MaintenanceProcessor extends WorkerHost {
     private readonly importRetention: ImportRetentionTask,
     private readonly analyticsRollup: AnalyticsRollupService,
     private readonly cdnPurges: CdnPurges,
+    private readonly failedJobAlerts: FailedJobAlerts,
   ) {
     super();
   }
@@ -124,5 +126,6 @@ export class MaintenanceProcessor extends WorkerHost {
   onFailed(job: Job | undefined, error: Error): void {
     logFailedJob(this.logger, CONTEXT, job, error);
     reportFailedJob(job, error);
+    this.failedJobAlerts.onFailed(job);
   }
 }
