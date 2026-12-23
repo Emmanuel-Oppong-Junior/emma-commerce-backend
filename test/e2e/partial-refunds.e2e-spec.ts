@@ -434,8 +434,11 @@ describe('Partial refunds (e2e)', () => {
     expect(staff.body.data.viewOrder.staffRefunds).toMatchObject([
       { status: 'PROCESSED', method: 'PROVIDER', note: 'Goodwill after a complaint', amount: { amount: '108.33' } },
     ]);
-    // A field middleware refusal keeps its reason inside originalError, so only the code is checked here.
-    expect(customer.errors?.[0].extensions?.code).toBe('FORBIDDEN');
+    expect(customer.errors?.[0].extensions).toMatchObject({
+      code: 'FORBIDDEN',
+      reason: 'MISSING_PERMISSION',
+      permissions: ['payment.view'],
+    });
     expect(JSON.stringify(customer.data ?? null)).not.toContain('Goodwill');
   });
 

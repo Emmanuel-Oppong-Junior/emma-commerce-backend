@@ -382,7 +382,11 @@ describe('Stock ledger: reservations and movements (P1-N.2, e2e)', () => {
     ).expect(200);
 
     expect(catalogue.body.data.product).toEqual({ inStock: true, variants: [{ available: 3 }] });
-    expect(hiddenTotal.body.errors[0].extensions.code).toBe('FORBIDDEN');
+    expect(hiddenTotal.body.errors[0].extensions).toMatchObject({
+      code: 'FORBIDDEN',
+      reason: 'MISSING_PERMISSION',
+      permissions: ['inventory.view'],
+    });
     expect(staffTotal.body.data.product).toEqual({ totalStock: 3 });
     expect(hidden.body.errors[0].extensions.code).toBe('FORBIDDEN');
     expect(asStaff.body.data.variant).toEqual({ available: 3, onHand: 5, reserved: 2 });

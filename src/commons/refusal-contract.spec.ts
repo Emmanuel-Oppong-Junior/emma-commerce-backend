@@ -1,6 +1,12 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import * as ts from 'typescript';
+import { GraphQLError, GraphQLResolveInfo } from 'graphql';
+import { MiddlewareContext } from '@nestjs/graphql';
+import { formatError } from './error-formatters/grapqhl-error.formatter';
+import { LoggerService } from './logger.service';
+import { staffWith } from '../iam/authorization/staff-permission.field-middleware';
+import { ownerOrAdmin } from '../iam/authorization/owner-or-admin.field-middleware';
 
 const SRC_DIR = join(__dirname, '..');
 
@@ -58,5 +64,61 @@ describe('refusal contract', () => {
   it('gives every BAD_REQUEST, CONFLICT and FORBIDDEN refusal an extensions.reason', () => {
     const missing = sourceFiles().flatMap(refusalsWithoutReason);
     expect(missing).toEqual([]);
+  });
+
+  // Exception filters never see a field middleware's refusal; production drops `originalError` (UAT-099).
+  describe('field middleware refusals in production', () => {
+    const env = process.env.NODE_ENV;
+    afterEach(() => {
+      process.env.NODE_ENV = env;
+    });
+
+    const refusalOf = (run: () => unknown): unknown => {
+      try {
+        run();
+      } catch (error) {
+        return error;
+      }
+      throw new Error('expected a refusal');
+    };
+
+    const asProduction = (refusal: unknown, fieldName: string) => {
+      process.env.NODE_ENV = 'production';
+      const logger = { log: jest.fn(), error: jest.fn() } as unknown as LoggerService;
+      const wrapped = new GraphQLError((refusal as Error).message, { originalError: refusal as Error });
+      return formatError(logger)(
+        { message: wrapped.message, path: ['x', fieldName], extensions: { code: 'FORBIDDEN' } },
+        wrapped,
+      );
+    };
+
+    const middlewareContext = (fieldName: string, req: unknown) =>
+      ({
+        source: { userId: 'someone-else' },
+        args: {},
+        context: { req },
+        info: { parentType: { name: 'Product' }, fieldName } as unknown as GraphQLResolveInfo,
+      }) as MiddlewareContext;
+
+    it('staffWith carries reason and permissions at the top level of extensions', () => {
+      const refusal = refusalOf(() => staffWith('inventory.view')(middlewareContext('totalStock', {}), jest.fn()));
+
+      expect(asProduction(refusal, 'totalStock').extensions).toMatchObject({
+        code: 'FORBIDDEN',
+        reason: 'MISSING_PERMISSION',
+        permissions: ['inventory.view'],
+      });
+    });
+
+    it('ownerOrAdmin carries reason and permissions at the top level of extensions', () => {
+      const middleware = ownerOrAdmin<{ userId: string }>((source) => source.userId);
+      const refusal = refusalOf(() => middleware(middlewareContext('email', { user: { id: 'viewer' } }), jest.fn()));
+
+      expect(asProduction(refusal, 'email').extensions).toMatchObject({
+        code: 'FORBIDDEN',
+        reason: 'MISSING_PERMISSION',
+        permissions: ['user.view'],
+      });
+    });
   });
 });
