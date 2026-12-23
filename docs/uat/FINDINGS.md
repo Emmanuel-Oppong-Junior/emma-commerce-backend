@@ -10,7 +10,7 @@ Everything found while testing the store as its users would (console phase C11, 
 
 **Verdict.** The everyday store works end to end for every persona, including the gaps round 1 found (order search, walk-in sales, support, audit log, account closure). Before real customers: fix the four S2 items below, which take money twice or lose track of it. The S3 items are mostly missing everyday tools and hardening.
 
-**Open findings: 20** (of UAT-086 to UAT-135; S2 0 · S3 3 · S4 17; fixed in Phase 11: 10 in wave 1, 12 in wave 2, 8 in wave 3). Open by type: Gap 5, Bug 4, API 7, Security 1, Performance 2, Docs 1.
+**Open findings: 3** (of UAT-086 to UAT-135; S2 0 · S3 1 · S4 2; fixed in Phase 11: 10 in wave 1, 12 in wave 2, 8 in wave 3, 17 in wave 4). Open: UAT-099 (wave 5, P11-E.1), UAT-133 (decision needed), UAT-113 (watch item: re-run the load test on a dedicated host).
 
 ### Round 2 fix order
 
@@ -220,16 +220,16 @@ Next free ID: **UAT-136**. Add a row to the index and a section below, in the sa
 | [UAT-084](#uat-084-low-stock-alerts-are-used-up-when-nobody-can-receive-them) | Low-stock alerts are used up when nobody can receive them | Bug | S4 | Owner, Inventory clerk | X-07 | Fixed in 9fa68c7 (repro e2e; round 2: confirmed in code; the digest runs 06-21 UTC) |
 | [UAT-085](#uat-085-a-transfer-can-dispatch-to-or-from-a-deactivated-location) | A transfer can dispatch to or from a deactivated location | Bug | S4 | Inventory clerk | X-07 | Fixed in 9fa68c7 (repro e2e; round 2: journey re-run ✅ 2026-12-19) |
 | [UAT-086](#uat-086-demo-customers-have-addresses-but-no-default-address) | Demo customers have addresses but no default address | Bug | S4 | Customer | C12-A | Fixed in 5d1e151 (repro tests; merged-tree full e2e 1325/1325, 2026-12-21) |
-| [UAT-087](#uat-087-paymentpaymentmethod-is-a-free-string-with-mixed-values) | `Payment.paymentMethod` is a free string with mixed values | API | S4 | Manager, Cashier | M-21, CA-03 | Open |
-| [UAT-088](#uat-088-orderpayments-answers-an-empty-list-for-an-unknown-order) | `orderPayments` answers an empty list for an unknown order | API | S4 | Cashier, Support, Manager | M-21 | Open |
-| [UAT-089](#uat-089-closemyaccount-declares-its-required-password-optional) | `closeMyAccount` declares its required password optional | API | S4 | Customer | C-35 | Open |
+| [UAT-087](#uat-087-paymentpaymentmethod-is-a-free-string-with-mixed-values) | `Payment.paymentMethod` is a free string with mixed values | API | S4 | Manager, Cashier | M-21, CA-03 | Fixed in 9ac3a45 (repro tests; merged-tree full e2e 1370/1370, 2026-12-23) |
+| [UAT-088](#uat-088-orderpayments-answers-an-empty-list-for-an-unknown-order) | `orderPayments` answers an empty list for an unknown order | API | S4 | Cashier, Support, Manager | M-21 | Fixed in 9ac3a45 (repro tests; merged-tree full e2e 1370/1370, 2026-12-23) |
+| [UAT-089](#uat-089-closemyaccount-declares-its-required-password-optional) | `closeMyAccount` declares its required password optional | API | S4 | Customer | C-35 | Fixed in f0a4cc6 (repro tests; merged-tree full e2e 1370/1370, 2026-12-23) |
 | [UAT-090](#uat-090-a-double-submitted-walk-in-sale-is-recorded-twice) | A double-submitted walk-in sale is recorded twice | Bug | S2 | Cashier | CA-10 | Fixed in 4c95bce (repro tests; merged-tree full e2e 1325/1325, 2026-12-21) |
 | [UAT-091](#uat-091-a-momo-reference-is-accepted-again-in-another-case-or-with-spaces) | A MoMo reference is accepted again in another case or with spaces | Security | S2 | Cashier | CA-10 | Fixed in 4c95bce (repro tests; merged-tree full e2e 1325/1325, 2026-12-21) |
 | [UAT-092](#uat-092-a-walk-in-sale-cannot-be-returned-or-voided) | A walk-in sale cannot be returned or voided | Dead end | S3 | Manager, Cashier | CA-10 | Fixed in 95b177a (repro tests; merged-tree full e2e 2026-12-22) |
 | [UAT-093](#uat-093-cash-handed-back-at-the-counter-never-leaves-the-till) | Cash handed back at the counter never leaves the till | Bug | S2 | Cashier, Manager | CA-06, CA-07 | Fixed in 9fd54d8 (repro tests; merged-tree full e2e 1325/1325, 2026-12-21) |
 | [UAT-094](#uat-094-the-receipt-of-a-phone-sale-has-no-imei-or-warranty) | The receipt of a phone sale has no IMEI or warranty | Gap | S3 | Cashier, Customer | CA-10 | Fixed in 95b177a (repro tests; merged-tree full e2e 2026-12-22) |
 | [UAT-095](#uat-095-staff-cannot-find-a-product-by-sku-or-barcode-or-a-customer-by-a-local-phone-or-full-name) | Staff cannot find a product by SKU or barcode, or a customer by a local phone or full name | Gap | S3 | Cashier, Support, Manager | CA-10, S-03, M-32 | Fixed in 0f3b6df (repro tests; merged-tree full e2e 2026-12-22) |
-| [UAT-096](#uat-096-counter-sale-refusals-speak-in-shipment-terms-and-the-vat-split-is-one-pesewa-off) | Counter-sale refusals speak in shipment terms, and the VAT split is one pesewa off | API | S4 | Cashier | CA-10 | Open |
+| [UAT-096](#uat-096-counter-sale-refusals-speak-in-shipment-terms-and-the-vat-split-is-one-pesewa-off) | Counter-sale refusals speak in shipment terms, and the VAT split is one pesewa off | API | S4 | Cashier | CA-10 | Fixed in 526f91f (repro tests; merged-tree full e2e 1370/1370, 2026-12-23) |
 | [UAT-097](#uat-097-nobody-on-the-staff-side-is-told-about-a-failed-delivery) | Nobody on the staff side is told about a failed delivery | Gap | S3 | Manager, Support | R-03 | Fixed in 70cfd47 (repro tests; merged-tree full e2e 2026-12-22) |
 | [UAT-098](#uat-098-riders-keep-every-past-customers-address-and-phone-and-cannot-see-the-cash-they-hold) | Riders keep every past customer's address and phone, and cannot see the cash they hold | Security | S3 | Rider | R-01 | Fixed in a37d9f6 (repro tests; merged-tree full e2e 2026-12-22) |
 | [UAT-099](#uat-099-field-level-refusals-carry-the-reason-only-inside-originalerror) | Field-level refusals carry the reason only inside `originalError` | API | S3 | All | CA-09, C-21, X-09 | Open |
@@ -240,34 +240,34 @@ Next free ID: **UAT-136**. Add a row to the index and a section below, in the sa
 | [UAT-104](#uat-104-the-inventory-clerk-cannot-create-any-product) | The Inventory clerk cannot create any product | Gap | S4 | Inventory clerk | M-03 | Fixed in 3783fdb (D3: stays with Owner and Manager, documented in the roles table and permission catalogue; 2026-12-22) |
 | [UAT-105](#uat-105-the-inventory-clerk-cannot-receive-or-inspect-returns) | The Inventory clerk cannot receive or inspect returns | Gap | S4 | Inventory clerk | M-24 | Fixed in 3783fdb (repro tests; merged-tree full e2e 2026-12-22) |
 | [UAT-106](#uat-106-staff-mark-a-delivery-failed-without-a-reason-a-returned-shipment-leaves-the-order-waiting) | Staff mark a delivery failed without a reason; a returned shipment leaves the order waiting | Bug | S4 | Manager | M-20 | Fixed in 70cfd47 (repro tests; merged-tree full e2e 2026-12-22) |
-| [UAT-107](#uat-107-relatedproductsfirst-100-is-refused-without-a-reason) | `relatedProducts(first: 100)` is refused without a reason | API | S4 | Guest, Manager | M-35 | Open |
-| [UAT-108](#uat-108-zone-towns-are-shown-to-staff-lower-cased) | Zone towns are shown to staff lower-cased | Gap | S4 | Manager | M-29 | Open |
-| [UAT-109](#uat-109-the-staff-order-view-shows-refunds-without-method-or-note) | The staff order view shows refunds without method or note | Gap | S4 | Manager, Support | M-24 | Open |
-| [UAT-110](#uat-110-a-product-created-below-its-low-stock-threshold-never-raises-an-alert) | A product created below its low-stock threshold never raises an alert | Bug | S4 | Inventory clerk, Manager | M-15 | Open |
+| [UAT-107](#uat-107-relatedproductsfirst-100-is-refused-without-a-reason) | `relatedProducts(first: 100)` is refused without a reason | API | S4 | Guest, Manager | M-35 | Fixed in 4a87612 (repro tests; merged-tree full e2e 1370/1370, 2026-12-23) |
+| [UAT-108](#uat-108-zone-towns-are-shown-to-staff-lower-cased) | Zone towns are shown to staff lower-cased | Gap | S4 | Manager | M-29 | Fixed in 4a87612 (repro tests; merged-tree full e2e 1370/1370, 2026-12-23) |
+| [UAT-109](#uat-109-the-staff-order-view-shows-refunds-without-method-or-note) | The staff order view shows refunds without method or note | Gap | S4 | Manager, Support | M-24 | Fixed in 526f91f (repro tests; merged-tree full e2e 1370/1370, 2026-12-23) |
+| [UAT-110](#uat-110-a-product-created-below-its-low-stock-threshold-never-raises-an-alert) | A product created below its low-stock threshold never raises an alert | Bug | S4 | Inventory clerk, Manager | M-15 | Fixed in 4a87612 (repro tests; merged-tree full e2e 1370/1370, 2026-12-23) |
 | [UAT-111](#uat-111-the-inventory-clerk-cannot-read-the-stock-take-variance-report) | The Inventory clerk cannot read the stock-take variance report | Gap | S4 | Inventory clerk | M-15 | Fixed in 3783fdb (D3: stays with Owner and Manager, documented in the roles table and permission catalogue; 2026-12-22) |
-| [UAT-112](#uat-112-an-empty-cart-checkout-quote-shows-the-users-internal-id) | An empty-cart checkout quote shows the user's internal id | Security | S4 | Customer | M-35 | Open |
-| [UAT-113](#uat-113-cart-and-checkout-take-about-1-s-under-concurrent-load) | Cart and checkout take about 1 s under concurrent load | Performance | S4 | Customer | M-33 | Open |
+| [UAT-112](#uat-112-an-empty-cart-checkout-quote-shows-the-users-internal-id) | An empty-cart checkout quote shows the user's internal id | Security | S4 | Customer | M-35 | Fixed in 526f91f (repro tests; merged-tree full e2e 1370/1370, 2026-12-23) |
+| [UAT-113](#uat-113-cart-and-checkout-take-about-1-s-under-concurrent-load) | Cart and checkout take about 1 s under concurrent load | Performance | S4 | Customer | M-33 | Open: watch item (P11-A.3 recheck: peak3x thresholds failed on the shared dev host and the old baseline was equally slow there; re-run on a dedicated host) |
 | [UAT-114](#uat-114-a-guest-without-an-email-cannot-pay-online) | A guest without an email cannot pay online | Bug | S2 | Guest | G-09 | Fixed in e2750b5 (repro tests; merged-tree full e2e 1325/1325, 2026-12-21) |
 | [UAT-115](#uat-115-the-verification-email-has-no-link-only-a-raw-token) | The verification email has no link, only a raw token | Gap | S3 | Customer | C-02 | Fixed in bccb2ed (repro tests; merged-tree full e2e 2026-12-22) |
 | [UAT-116](#uat-116-per-ip-limits-on-guest-checkout-and-account-emails-are-too-tight-for-a-shared-network) | Per-IP limits on guest checkout and account emails are too tight for a shared network | Gap | S3 | Guest, Customer | G-16, C-02, C-04 | Fixed in e3b5acf (repro tests; merged-tree full e2e 2026-12-22) |
 | [UAT-117](#uat-117-a-manager-can-multiply-the-cash-value-of-every-customers-points) | A Manager can multiply the cash value of every customer's points | Security | S3 | Manager, Owner | O-09 | Fixed in 3783fdb (repro tests; merged-tree full e2e 2026-12-22) |
 | [UAT-118](#uat-118-nobody-can-reset-a-staff-members-two-factor-after-a-lost-phone) | Nobody can reset a staff member's two-factor after a lost phone | Dead end | S3 | Owner, Manager | O-05 | Fixed in a5d82fd (repro tests; merged-tree full e2e 2026-12-22) |
 | [UAT-119](#uat-119-paystack-keys-are-saved-without-checking-them-and-the-callback-may-be-any-http-url) | Paystack keys are saved without checking them, and the callback may be any http URL | Gap | S3 | Owner | O-07 | Fixed in 38b1e93 (repro tests; merged-tree full e2e 2026-12-22) |
-| [UAT-120](#uat-120-the-audit-trail-has-no-sign-ins-and-is-hard-to-search) | The audit trail has no sign-ins and is hard to search | Gap | S4 | Owner | O-13 | Open |
-| [UAT-121](#uat-121-saves-that-change-nothing-are-recorded-in-the-audit-trail) | Saves that change nothing are recorded in the audit trail | Bug | S4 | Owner | O-13 | Open |
+| [UAT-120](#uat-120-the-audit-trail-has-no-sign-ins-and-is-hard-to-search) | The audit trail has no sign-ins and is hard to search | Gap | S4 | Owner | O-13 | Fixed in 9981db8 (repro tests; merged-tree full e2e 1370/1370, 2026-12-23) |
+| [UAT-121](#uat-121-saves-that-change-nothing-are-recorded-in-the-audit-trail) | Saves that change nothing are recorded in the audit trail | Bug | S4 | Owner | O-13 | Fixed in 9981db8 (repro tests; merged-tree full e2e 1370/1370, 2026-12-23) |
 | [UAT-122](#uat-122-two-staff-roles-can-have-the-same-name) | Two staff roles can have the same name | Bug | S4 | Owner | O-03 | Fixed in 3783fdb (repro tests; merged-tree full e2e 2026-12-22) |
 | [UAT-123](#uat-123-owner-only-permissions-can-go-in-a-custom-role-without-two-factor) | "Owner only" permissions can go in a custom role without two-factor | Security | S4 | Owner | O-03 | Fixed in 3783fdb (repro tests; merged-tree full e2e 2026-12-22) |
-| [UAT-124](#uat-124-old-failed-jobs-cannot-be-cleared-and-the-owner-is-not-told-about-new-ones) | Old failed jobs cannot be cleared, and the Owner is not told about new ones | Gap | S4 | Owner | O-12 | Open |
-| [UAT-125](#uat-125-the-stores-support-phone-refuses-the-local-ghana-form) | The store's support phone refuses the local Ghana form | API | S4 | Owner | O-02 | Open |
-| [UAT-126](#uat-126-starting-a-real-store-is-not-documented-end-to-end) | Starting a real store is not documented end to end | Docs | S4 | Owner | O-01 | Open |
+| [UAT-124](#uat-124-old-failed-jobs-cannot-be-cleared-and-the-owner-is-not-told-about-new-ones) | Old failed jobs cannot be cleared, and the Owner is not told about new ones | Gap | S4 | Owner | O-12 | Fixed in 3228e36 (repro tests; merged-tree full e2e 1370/1370, 2026-12-23) |
+| [UAT-125](#uat-125-the-stores-support-phone-refuses-the-local-ghana-form) | The store's support phone refuses the local Ghana form | API | S4 | Owner | O-02 | Fixed in 3228e36 (repro tests; merged-tree full e2e 1370/1370, 2026-12-23) |
+| [UAT-126](#uat-126-starting-a-real-store-is-not-documented-end-to-end) | Starting a real store is not documented end to end | Docs | S4 | Owner | O-01 | Fixed in 3228e36 (repro tests; merged-tree full e2e 1370/1370, 2026-12-23) |
 | [UAT-127](#uat-127-a-signed-out-refresh-token-sent-again-ends-every-session-of-the-account) | A signed-out refresh token sent again ends every session of the account | Bug | S3 | Customer, staff | X-03 | Fixed in 64b99ac (repro tests; merged-tree full e2e 1325/1325, 2026-12-21) |
-| [UAT-128](#uat-128-vieworder-with-an-unknown-id-answers-internal_server_error) | `viewOrder` with an unknown id answers INTERNAL_SERVER_ERROR | Bug | S3 | All staff | X-09 | Open |
-| [UAT-129](#uat-129-brand-names-are-unique-only-as-typed-and-stored-untrimmed) | Brand names are unique only as typed, and stored untrimmed | Bug | S3 | Manager | X-04 | Open |
+| [UAT-128](#uat-128-vieworder-with-an-unknown-id-answers-internal_server_error) | `viewOrder` with an unknown id answers INTERNAL_SERVER_ERROR | Bug | S3 | All staff | X-09 | Fixed in 526f91f (repro tests; merged-tree full e2e 1370/1370, 2026-12-23) |
+| [UAT-129](#uat-129-brand-names-are-unique-only-as-typed-and-stored-untrimmed) | Brand names are unique only as typed, and stored untrimmed | Bug | S3 | Manager | X-04 | Fixed in 4a87612 (repro tests; merged-tree full e2e 1370/1370, 2026-12-23) |
 | [UAT-130](#uat-130-anyone-can-lock-any-account-staff-included-out-of-sign-in) | Anyone can lock any account, staff included, out of sign-in | Security | S3 | All | X-03 | Fixed in 64b99ac (repro tests; merged-tree full e2e 1325/1325, 2026-12-21) |
 | [UAT-131](#uat-131-no-notice-when-an-accounts-password-or-second-factor-is-locked) | No notice when an account's password or second factor is locked | Gap | S4 | Customer, staff | X-10 | Fixed in 64b99ac (repro tests; merged-tree full e2e 1325/1325, 2026-12-21) |
 | [UAT-132](#uat-132-refreshtoken-timed-out-and-answered-500-under-light-load) | `refreshToken` timed out and answered 500 under light load | Performance | S4 | All | X-08 | Fixed in 64b99ac (repro tests; merged-tree full e2e 1325/1325, 2026-12-21) |
-| [UAT-133](#uat-133-password-operations-take-1-3-seconds) | Password operations take 1-3 seconds | Performance | S4 | All | X-08 | Open |
-| [UAT-134](#uat-134-every-expected-refusal-is-logged-twice-at-error-level) | Every expected refusal is logged twice at error level | Gap | S4 | Operations | X-09 | Open |
+| [UAT-133](#uat-133-password-operations-take-1-3-seconds) | Password operations take 1-3 seconds | Performance | S4 | All | X-08 | Open: decision needed (P11-A.3 proposal: keep bcrypt cost 12, set `UV_THREADPOOL_SIZE` to the vCPU count, `changePassword` 2 hashes instead of 3; recorded in a03527d) |
+| [UAT-134](#uat-134-every-expected-refusal-is-logged-twice-at-error-level) | Every expected refusal is logged twice at error level | Gap | S4 | Operations | X-09 | Fixed in a03527d (repro tests; merged-tree full e2e 1370/1370, 2026-12-23) |
 | [UAT-135](#uat-135-a-customer-whose-payment-arrives-after-cancellation-is-not-told-it-will-be-refunded) | A customer whose payment arrives after cancellation is not told it will be refunded | Gap | S3 | Customer | C-18, X-07 | Fixed in 86d9e56 (repro tests; merged-tree full e2e 2026-12-22) |
 
 ## Findings
@@ -864,20 +864,20 @@ Next free ID: **UAT-136**. Add a row to the index and a section below, in the sa
 - **Evidence:** database read after the 2026-12-18 re-seed; the migration itself backfills correctly.
 
 ### UAT-087 `Payment.paymentMethod` is a free string with mixed values
-- **Journey:** M-21, CA-03 · **Persona:** Manager, Cashier · **Type:** API · **Severity:** S4 · **Status:** Open (round 2, C12)
+- **Journey:** M-21, CA-03 · **Persona:** Manager, Cashier · **Type:** API · **Severity:** S4 · **Status:** Fixed in 9ac3a45 (repro tests; merged-tree full e2e 1370/1370, 2026-12-23)
 - **Steps:** `orderPayments` / `payments` over demo and new orders.
 - **Expected:** an enum a client can branch on.
 - **Actual:** `String!` holding `CASH_ON_DELIVERY`, `CASH`, the online channel (`CARD`, `MOBILE_MONEY`) from the app, and `card` / `mobile_money` / `cash` from the demo seeder (`prisma/seeders/demo-electronics.ts:1458`).
 - **Suggested direction:** expose an enum (provider + channel) and fix the seeder's lower-case values.
 
 ### UAT-088 `orderPayments` answers an empty list for an unknown order
-- **Journey:** M-21 · **Persona:** Cashier, Support, Manager · **Type:** API · **Severity:** S4 · **Status:** Open (round 2, C12)
+- **Journey:** M-21 · **Persona:** Cashier, Support, Manager · **Type:** API · **Severity:** S4 · **Status:** Fixed in 9ac3a45 (repro tests; merged-tree full e2e 1370/1370, 2026-12-23)
 - **Steps:** `orderPayments(orderId: "<id that does not exist>")`.
 - **Expected:** `NOT_FOUND`, as the other order reads do.
 - **Actual:** `[]`, the same answer as an unpaid order (`PaymentService.getOrderPayments` reads attempts without checking the order, `src/payment/payment.service.ts:174`).
 
 ### UAT-089 `closeMyAccount` declares its required password optional
-- **Journey:** C-35 · **Persona:** Customer · **Type:** API · **Severity:** S4 · **Status:** Open (round 2, C12)
+- **Journey:** C-35 · **Persona:** Customer · **Type:** API · **Severity:** S4 · **Status:** Fixed in f0a4cc6 (repro tests; merged-tree full e2e 1370/1370, 2026-12-23)
 - **Steps:** read the schema for `closeMyAccount`.
 - **Expected:** `closeMyAccount(input: CloseMyAccountInput!)` with `password: String!`, since the password is always required.
 - **Actual:** `closeMyAccount(input: CloseMyAccountInput): Boolean!` and `password: String` (`schema.gql:866`, `data-protection.resolver.ts:49`); a client learns it is required only from the refusal.
@@ -922,7 +922,7 @@ Next free ID: **UAT-136**. Add a row to the index and a section below, in the sa
 - **Evidence:** `620f7263` (C12-U.4); C12-U.3 walk. The console's M-32 local-phone test is marked `test.fail()` until this is fixed.
 
 ### UAT-096 Counter-sale refusals speak in shipment terms, and the VAT split is one pesewa off
-- **Journey:** CA-10 · **Persona:** Cashier · **Type:** API · **Severity:** S4 · **Status:** Open (round 2, C12)
+- **Journey:** CA-10 · **Persona:** Cashier · **Type:** API · **Severity:** S4 · **Status:** Fixed in 526f91f (repro tests; merged-tree full e2e 1370/1370, 2026-12-23)
 - **Steps:** `recordCounterSale` of a serial-tracked phone without `serials`; a cash sale of 2 cables at 59.00.
 - **Expected:** "Line 1 (itel A70) needs 1 serial", refused before anything is written; tax lines that add up per line.
 - **Actual:** `SERIALS_NOT_ASSIGNED` "Assign a serial to every unit before dispatch: shipment line "cmxtpee5n…" has 0 of 1" (`d5801cfb-…`, 473 ms: the sale is built and rolled back). The cashier never saw a shipment. The tax split is computed per unit and multiplied (9.83 × 2 = 19.66) where the line's own share is 19.67: VAT 14.74 instead of 14.75 on the tax invoice.
@@ -986,20 +986,20 @@ Next free ID: **UAT-136**. Add a row to the index and a section below, in the sa
 - **Actual:** accepted without a reason (`a65edb17`); after RETURNED (`08338809`) the order stays IN_FULFILMENT, and stock comes back only if staff think to cancel the order. Related: UAT-078 (now partly fixed: the units are freed).
 
 ### UAT-107 `relatedProducts(first: 100)` is refused without a reason
-- **Journey:** M-35 · **Persona:** Guest, Manager · **Type:** API · **Severity:** S4 · **Status:** Open (round 2, C12)
+- **Journey:** M-35 · **Persona:** Guest, Manager · **Type:** API · **Severity:** S4 · **Status:** Fixed in 4a87612 (repro tests; merged-tree full e2e 1370/1370, 2026-12-23)
 - **Actual:** `BAD_REQUEST` without `extensions.reason` (`92266ead`); the refusal contract asks for one.
 
 ### UAT-108 Zone towns are shown to staff lower-cased
-- **Journey:** M-29 · **Persona:** Manager · **Type:** Gap · **Severity:** S4 · **Status:** Open (round 2, C12)
+- **Journey:** M-29 · **Persona:** Manager · **Type:** Gap · **Severity:** S4 · **Status:** Fixed in 4a87612 (repro tests; merged-tree full e2e 1370/1370, 2026-12-23)
 - **Steps:** add town "Tema" to a zone; read the zone back.
 - **Actual:** staff see the stored match form "tema"; the name as typed is lost.
 
 ### UAT-109 The staff order view shows refunds without method or note
-- **Journey:** M-24 · **Persona:** Manager, Support · **Type:** Gap · **Severity:** S4 · **Status:** Open (round 2, C12)
+- **Journey:** M-24 · **Persona:** Manager, Support · **Type:** Gap · **Severity:** S4 · **Status:** Fixed in 526f91f (repro tests; merged-tree full e2e 1370/1370, 2026-12-23)
 - **Actual:** `Order.refunds` is the customer `OrderRefund` (status REFUNDED rather than PROCESSED, no method, no internal note); staff must use `refundQueue` or the payment to see how money went back.
 
 ### UAT-110 A product created below its low-stock threshold never raises an alert
-- **Journey:** M-15 · **Persona:** Inventory clerk, Manager · **Type:** Bug · **Severity:** S4 · **Status:** Open (round 2, C12)
+- **Journey:** M-15 · **Persona:** Inventory clerk, Manager · **Type:** Bug · **Severity:** S4 · **Status:** Fixed in 4a87612 (repro tests; merged-tree full e2e 1370/1370, 2026-12-23)
 - **Steps:** create a product with opening stock at or below `lowStockThreshold`.
 - **Actual:** it is in `lowStock` with `alertPending: false`, and no digest entry is ever made (only a crossing records `inventory.low_stock.v1`).
 
@@ -1008,12 +1008,12 @@ Next free ID: **UAT-136**. Add a row to the index and a section below, in the sa
 - **Actual:** `stockTakeVarianceReport` needs `inventory.stocktake.approve`; the clerk who counted cannot see what they submit. Expected quantities are hidden from counters on purpose (P4-B.1), so this may be intended: confirm and document.
 
 ### UAT-112 An empty-cart checkout quote shows the user's internal id
-- **Journey:** M-35 · **Persona:** Customer · **Type:** Security · **Severity:** S4 · **Status:** Open (round 2, C12)
+- **Journey:** M-35 · **Persona:** Customer · **Type:** Security · **Severity:** S4 · **Status:** Fixed in 526f91f (repro tests; merged-tree full e2e 1370/1370, 2026-12-23)
 - **Steps:** `checkoutQuote` for a customer with no cart.
 - **Actual:** `NOT_FOUND` whose message contains the user's internal id, with no `extensions.reason`.
 
 ### UAT-113 Cart and checkout take about 1 s under concurrent load
-- **Journey:** M-33 · **Persona:** Customer · **Type:** Performance · **Severity:** S4 · **Status:** Open (round 2, C12)
+- **Journey:** M-33 · **Persona:** Customer · **Type:** Performance · **Severity:** S4 · **Status:** Open: watch item (P11-A.3 recheck: peak3x thresholds failed on the shared dev host and the old baseline was equally slow there; re-run on a dedicated host)
 - **Actual:** while another tester ran: `addToCart` 1011 ms (`29bd0978`), `checkoutQuote` 1239 ms (`5c619484`), `createOrder` 964 ms (`a2c53817`). Idle, the same calls take 25-170 ms. Watch only; the load test (P9-L) is the reference.
 
 ### UAT-114 A guest without an email cannot pay online
@@ -1057,13 +1057,13 @@ Next free ID: **UAT-136**. Add a row to the index and a section below, in the sa
 - **Actual:** both accepted (`283cb803-0a5e-475c-83ec-623e1af525b6`, `707df8bf-c259-4e1e-8d11-e9034cfa4480`). With a wrong key every online payment fails with 503 `PAYMENT_PROVIDER_MISCONFIGURED` until someone notices; no "test connection". `@IsUrl({ protocols: ['https','http'] })` in `payment-settings.entities.ts`. Restored at once with `removePaystackConfig`.
 
 ### UAT-120 The audit trail has no sign-ins and is hard to search
-- **Journey:** O-13 · **Persona:** Owner · **Type:** Gap · **Severity:** S4 · **Status:** Open (round 2, C12)
+- **Journey:** O-13 · **Persona:** Owner · **Type:** Gap · **Severity:** S4 · **Status:** Fixed in 9981db8 (repro tests; merged-tree full e2e 1370/1370, 2026-12-23)
 - **Steps:** `auditLog` filtered as an Owner looks for things.
 - **Expected:** staff sign-ins, failed sign-ins and lockouts, sign-outs (time, IP or device); filters that find "store", "update" or an actor by email; a list of entity and action names; an export.
 - **Actual:** no authentication events (only `STEP_UP`, `MFA_ENABLE`, `MFA_RECOVERY_CODE_USED`); `entity: "store"` and `action: "update"` return nothing (exact, case-sensitive; `9a88472b-82ea-42eb-bba4-b483b29df9e7`, `3ec8c0c6-32c6-4b1c-96c0-baca0a94260d`); `actorId` needs the user id; no catalogue of the ~45 names; no export. `User` CREATE details hold only `{role, isActive}`, so the created account's email is lost once it is closed and anonymised.
 
 ### UAT-121 Saves that change nothing are recorded in the audit trail
-- **Journey:** O-13 · **Persona:** Owner · **Type:** Bug · **Severity:** S4 · **Status:** Open (round 2, C12)
+- **Journey:** O-13 · **Persona:** Owner · **Type:** Bug · **Severity:** S4 · **Status:** Fixed in 9981db8 (repro tests; merged-tree full e2e 1370/1370, 2026-12-23)
 - **Steps:** save a form unchanged (`updateLoyaltySettings` with the current value; an `updateStoreSettings` restore).
 - **Expected:** no entry, or one marked as no change.
 - **Actual:** 12 of 1,690 entries are `{"changes":{}}` (Variant, Promotion, ShippingZone, Store UPDATE).
@@ -1081,19 +1081,19 @@ Next free ID: **UAT-136**. Add a row to the index and a section below, in the sa
 - **Actual:** accepted; the account read the whole audit log with a password only (`42005c71-623b-4645-bd9f-06ce4253ffa1`). Step-up operations still need enrolment, but `auditLog`, `updateStoreSettings`, `failedJobs` and `devOutbox` do not. The descriptions say "Owner only", the docs say "can be put in a custom role".
 
 ### UAT-124 Old failed jobs cannot be cleared, and the Owner is not told about new ones
-- **Journey:** O-12 · **Persona:** Owner · **Type:** Gap · **Severity:** S4 · **Status:** Open (round 2, C12)
+- **Journey:** O-12 · **Persona:** Owner · **Type:** Gap · **Severity:** S4 · **Status:** Fixed in 3228e36 (repro tests; merged-tree full e2e 1370/1370, 2026-12-23)
 - **Steps:** `failedJobs(queue: MAINTENANCE, first: 100)`.
 - **Expected:** dismiss a failed job that no longer matters; an in-app or email alert to `jobs.manage` holders when jobs fail, for a store without Prometheus.
 - **Actual:** 38 stale failures (2026-11-27 to 2026-12-17) stay for 30 days (`7195449b-4dcb-4ea6-9be4-a670301731f8`); only retry or wait. Failures reach only the `FailedJobsGrowing` Prometheus rule.
 
 ### UAT-125 The store's support phone refuses the local Ghana form
-- **Journey:** O-02 · **Persona:** Owner · **Type:** API · **Severity:** S4 · **Status:** Open (round 2, C12)
+- **Journey:** O-02 · **Persona:** Owner · **Type:** API · **Severity:** S4 · **Status:** Fixed in 3228e36 (repro tests; merged-tree full e2e 1370/1370, 2026-12-23)
 - **Steps:** `updateStoreSettings({ supportPhone: "0244123456" })`.
 - **Expected:** stored as `+233244123456`, as customer phone fields do (`IsGhanaPhone`).
 - **Actual:** `BAD_USER_INPUT` "supportPhone must be a valid phone number in international format" (`0166d28e-2182-459e-bd46-45b4c7f10432`).
 
 ### UAT-126 Starting a real store is not documented end to end
-- **Journey:** O-01 · **Persona:** Owner · **Type:** Docs · **Severity:** S4 · **Status:** Open (round 2, C12)
+- **Journey:** O-01 · **Persona:** Owner · **Type:** Docs · **Severity:** S4 · **Status:** Fixed in 3228e36 (repro tests; merged-tree full e2e 1370/1370, 2026-12-23)
 - **Expected:** `.env.example` lists `OWNER_EMAIL`, `OWNER_PASSWORD`, `OWNER_NAME`; a go-live runbook (migrate, bootstrap the Owner, enrol two-factor, store details, address and TIN, Paystack keys, zones and rates, pickup points, taxes, first products, staff); the bootstrapped Owner's email counts as verified.
 - **Actual:** the variables appear only in `CLAUDE.md` and the script's comment; `docs/runbooks/` covers backup, Redis loss, migrations and drills only; the Owner is created with `emailVerifiedAt` null. Minor: `rebuildAnalytics` accepts future days and writes empty rows for them (`0c729fef-9241-4325-b666-c041a938ccdf`).
 
@@ -1104,13 +1104,13 @@ Next free ID: **UAT-136**. Add a row to the index and a section below, in the sa
 - **Actual:** treated as rotated-token reuse: every refresh token revoked and the generation bumped, so B is signed out too (`24afe442`, `dec85e82`, `acbbdf64`; again `ebf20368`, `bd5289fd`). `UsersRepository.rotateRefreshToken` treats any revoked token as reuse, not only rotated ones. Console test marked `test.fail()`.
 
 ### UAT-128 `viewOrder` with an unknown id answers INTERNAL_SERVER_ERROR
-- **Journey:** X-09 · **Persona:** All staff · **Type:** Bug · **Severity:** S3 · **Status:** Open (round 2, C12)
+- **Journey:** X-09 · **Persona:** All staff · **Type:** Bug · **Severity:** S3 · **Status:** Fixed in 526f91f (repro tests; merged-tree full e2e 1370/1370, 2026-12-23)
 - **Steps:** as any staff persona `{ viewOrder(id: "cmuat6notarealid000000000") { id } }` (also a malformed id).
 - **Expected:** `NOT_FOUND`.
 - **Actual:** `INTERNAL_SERVER_ERROR` "Cannot return null for non-nullable field Query.viewOrder.", reported as a 5xx (`92acf37c-1fed-41a7-8f05-01d652f381cc`, `5e34adca-1e5e-457d-99ec-9e93f2c9e09f`). Console test marked `test.fail()`.
 
 ### UAT-129 Brand names are unique only as typed, and stored untrimmed
-- **Journey:** X-04 · **Persona:** Manager · **Type:** Bug · **Severity:** S3 · **Status:** Open (round 2, C12)
+- **Journey:** X-04 · **Persona:** Manager · **Type:** Bug · **Severity:** S3 · **Status:** Fixed in 4a87612 (repro tests; merged-tree full e2e 1370/1370, 2026-12-23)
 - **Steps:** as Manager `createBrand(input: { name: " <existing brand in upper case> " })`.
 - **Expected:** `CONFLICT` `ALREADY_EXISTS`, as for categories and stock locations (unique ignoring case and spacing), name trimmed.
 - **Actual:** created and stored with the spaces (`5ff1c031`); categories refuse the same (`c6318f19`). Probe brand deleted (`920c523c-605c-4e54-b86c-a6df9dd011c3`). Console test marked `test.fail()`.
@@ -1132,11 +1132,11 @@ Next free ID: **UAT-136**. Add a row to the index and a section below, in the sa
 - **Actual:** request `c4e26432-6eb3-4ad6-9ace-28988c225afc` took 7.4 s and failed with Prisma P2028 (interactive transaction limit 5 s) as `INTERNAL_SERVER_ERROR`, while two testers ran. Not reproduced; P2028 appears 7 times in the day's log. A client sees a sign-out for a transient stall; a retryable `SERVICE_UNAVAILABLE` would be better.
 
 ### UAT-133 Password operations take 1-3 seconds
-- **Journey:** X-08 · **Persona:** All · **Type:** Performance · **Severity:** S4 · **Status:** Open (round 2, C12)
+- **Journey:** X-08 · **Persona:** All · **Type:** Performance · **Severity:** S4 · **Status:** Open: decision needed (P11-A.3 proposal: keep bcrypt cost 12, set `UV_THREADPOOL_SIZE` to the vCPU count, `changePassword` 2 hashes instead of 3; recorded in a03527d)
 - **Actual:** idle machine, 20 samples: `signIn` p50 745 / p90 1,155 ms; `changeUserPassword` p50 1,967 / p90 3,237 ms (three bcrypt operations at cost 12). Acceptable for security, but each sign-in holds a CPU for ~0.7 s, which caps sign-in throughput per instance and amplifies UAT-130 floods. Everything else measured is 20-200 ms.
 
 ### UAT-134 Every expected refusal is logged twice at error level
-- **Journey:** X-09 · **Persona:** Operations · **Type:** Gap · **Severity:** S4 · **Status:** Open (round 2, C12)
+- **Journey:** X-09 · **Persona:** Operations · **Type:** Gap · **Severity:** S4 · **Status:** Fixed in a03527d (repro tests; merged-tree full e2e 1370/1370, 2026-12-23)
 - **Actual:** `formatError` and `AllExceptionsFilter` both log `UNAUTHENTICATED`, `FORBIDDEN`, `NOT_FOUND` and `BAD_REQUEST` refusals at level error; the day's error log is 17 MB (738 "Unauthorized" lines). Real errors drown and a log-based error alert would fire on normal traffic. No emails or phones found in the logs.
 
 ### UAT-135 A customer whose payment arrives after cancellation is not told it will be refunded
