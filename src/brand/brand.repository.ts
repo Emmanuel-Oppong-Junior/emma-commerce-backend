@@ -3,29 +3,66 @@ import { Brand, Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { conflict, Refusal } from '../commons/refusals';
 
+/** The key that makes brand names unique ignoring case and spacing (UAT-129). */
+export function brandNameKey(name: string): string {
+  return name.trim().replace(/\s+/g, ' ').toLowerCase();
+}
+
 @Injectable()
 export class BrandRepository {
   constructor(private readonly prisma: PrismaService) {}
 
+  /** Creates the brand unless another one has its name ignoring case and spacing (checked under a lock). */
   async create(data: Prisma.BrandCreateInput): Promise<Brand> {
-    try {
-      return await this.prisma.brand.create({ data });
-    } catch (e) {
-      if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') {
-        throw conflict(Refusal.ALREADY_EXISTS, 'A brand with this name already exists', { fields: ['name'] });
+    return this.prisma.$transaction(async (tx) => {
+      await this.assertNameFree(tx, data.name);
+      try {
+        return await tx.brand.create({ data });
+      } catch (e) {
+        if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') {
+          throw conflict(Refusal.ALREADY_EXISTS, 'A brand with this name already exists', { fields: ['name'] });
+        }
+        throw e;
       }
-      throw e;
-    }
+    });
   }
 
+  /**
+   * Updates the brand; a new name is checked like on create. Keeping a name that matches only ignoring case or spacing
+   * is allowed, so brands that clashed before names were compared that way can still be edited.
+   */
   async update(id: string, data: Prisma.BrandUpdateInput): Promise<Brand> {
-    try {
-      return await this.prisma.brand.update({ where: { id }, data });
-    } catch (e) {
-      if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2025') {
-        throw new NotFoundException(`Brand with ID ${id} not found`);
+    return this.prisma.$transaction(async (tx) => {
+      if (typeof data.name === 'string') {
+        const current = await tx.brand.findUnique({ where: { id }, select: { name: true } });
+        if (!current || brandNameKey(current.name) !== brandNameKey(data.name)) {
+          await this.assertNameFree(tx, data.name, id);
+        }
       }
-      throw e;
+      try {
+        return await tx.brand.update({ where: { id }, data });
+      } catch (e) {
+        if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2025') {
+          throw new NotFoundException(`Brand with ID ${id} not found`);
+        }
+        if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') {
+          throw conflict(Refusal.ALREADY_EXISTS, 'A brand with this name already exists', { fields: ['name'] });
+        }
+        throw e;
+      }
+    });
+  }
+
+  /** Serialises brand naming, so two requests cannot both take a free name. */
+  private async assertNameFree(tx: Prisma.TransactionClient, name: string, exceptId?: string): Promise<void> {
+    await tx.$queryRaw`SELECT 1 AS locked FROM pg_advisory_xact_lock(hashtext('brand-names'))`;
+    const [taken] = await tx.$queryRaw<{ name: string }[]>`
+      SELECT name FROM "Brand"
+      WHERE lower(btrim(regexp_replace(name, '[[:space:]]+', ' ', 'g'))) = ${brandNameKey(name)}
+        AND id <> ${exceptId ?? ''}
+      LIMIT 1`;
+    if (taken) {
+      throw conflict(Refusal.ALREADY_EXISTS, `A brand named "${taken.name}" already exists`, { fields: ['name'] });
     }
   }
 

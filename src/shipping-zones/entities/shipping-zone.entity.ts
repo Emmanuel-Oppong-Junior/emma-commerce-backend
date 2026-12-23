@@ -21,11 +21,18 @@ export class ZoneAreaEntity {
   @Field(() => GhanaRegion, { nullable: true })
   region: GhanaRegion | null;
 
-  @Field(() => String, { nullable: true, description: 'Normalised: lower case, without accents or punctuation' })
+  @Field(() => String, { nullable: true, description: 'As staff typed it (trimmed); matched by its normalised form' })
   town: string | null;
 
-  @Field(() => String, { nullable: true, description: 'Normalised, within town' })
+  @Field(() => String, { nullable: true, description: 'Within town, as staff typed it (trimmed)' })
   area: string | null;
+
+  @Field({
+    description:
+      'What addresses are matched on, unique across zones: REGION:<REGION>, TOWN:[<REGION>|]<town>, ' +
+      'AREA:[<REGION>|]<town>|<area>, towns and areas lower case without accents or punctuation',
+  })
+  matchKey: string;
 }
 
 @ObjectType()

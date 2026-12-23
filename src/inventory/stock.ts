@@ -62,3 +62,8 @@ export function crossesLowStock(availableBefore: number, availableAfter: number,
   const limit = threshold ?? DEFAULT_LOW_STOCK_THRESHOLD;
   return availableBefore > limit && availableAfter <= limit;
 }
+
+/** Whether a new variant's opening stock is already at or below its threshold: it alerts as a fall to it would. */
+export function openingStockIsLow(available: number, threshold: number | null): boolean {
+  return available <= (threshold ?? DEFAULT_LOW_STOCK_THRESHOLD);
+}

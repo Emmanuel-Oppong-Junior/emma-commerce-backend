@@ -1625,6 +1625,8 @@ input CreateBrandInput {
 
   """Page title for search engines (max 120 characters)"""
   metaTitle: String
+
+  """Trimmed; unique ignoring case and spacing"""
   name: String!
 
   """
@@ -10157,6 +10159,8 @@ input UpdateBrandInput {
 
   """Page title for search engines (max 120 characters)"""
   metaTitle: String
+
+  """Trimmed; unique ignoring case and spacing"""
   name: String
 
   """
@@ -11297,13 +11301,18 @@ type YourReferral {
 
 """A region, a town, or an area within a town that a zone delivers to"""
 type ZoneAreaEntity {
-  """Normalised, within town"""
+  """Within town, as staff typed it (trimmed)"""
   area: String
   id: ID!
   level: ZoneAreaLevel!
+
+  """
+  What addresses are matched on, unique across zones: REGION:<REGION>, TOWN:[<REGION>|]<town>, AREA:[<REGION>|]<town>|<area>, towns and areas lower case without accents or punctuation
+  """
+  matchKey: String!
   region: GhanaRegion
 
-  """Normalised: lower case, without accents or punctuation"""
+  """As staff typed it (trimmed); matched by its normalised form"""
   town: String
 }
 

@@ -94,7 +94,7 @@ function classifyPrisma(error: Prisma.PrismaClientKnownRequestError): Classified
   }
 }
 
-function httpExtensions(exception: HttpException): Record<string, unknown> | undefined {
+export function httpExtensions(exception: HttpException): Record<string, unknown> | undefined {
   const response = exception.getResponse();
   const extensions = isRecord(response) ? response.extensions : undefined;
   return isRecord(extensions) ? extensions : undefined;

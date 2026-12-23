@@ -13,6 +13,7 @@ import { StockLedgerRepository } from './stock-ledger.repository';
 import {
   consumeEffect,
   crossesLowStock,
+  openingStockIsLow,
   releaseEffect,
   reserveEffect,
   StockEffect,
@@ -105,6 +106,20 @@ export class StockLedgerService {
     );
     if (!movements) throw new Error(`Stock level of variant "${variantId}" refused a receipt of ${quantity}`);
     return movements;
+  }
+
+  /**
+   * A new variant's opening stock, received at the default location. No change crosses the threshold on the way in, so
+   * opening stock already at or below it records the low-stock event here (UAT-110).
+   */
+  async receiveOpening(tx: Tx, variantId: string, quantity: number, source: MovementSource): Promise<StockMovement> {
+    const [movement] = await this.receiveLots(tx, variantId, quantity, StockMovementReason.RECEIPT, source);
+    const total = await this.repository.activeAvailable(tx, variantId, movement.locationId);
+    const variant = await this.repository.findVariantForAlert(tx, variantId);
+    if (total.locationActive && openingStockIsLow(total.available, variant?.lowStockThreshold ?? null)) {
+      await this.recordLowStock(tx, variantId, movement.locationId, total.available, movement.id);
+    }
+    return movement;
   }
 
   /** Changes on-hand stock by a signed delta; null when that would take it below the units reserved for orders. */
@@ -432,14 +447,24 @@ export class StockLedgerService {
       const variant = await this.repository.findVariantForAlert(tx, variantId);
       const threshold = variant?.lowStockThreshold ?? null;
       if (crossesLowStock(availableBefore, total.available, threshold)) {
-        await this.outbox.record(tx, {
-          type: 'inventory.low_stock.v1',
-          aggregateId: variantId,
-          payload: { variantId, locationId, available: total.available, movementId: movements[0].id },
-        });
+        await this.recordLowStock(tx, variantId, locationId, total.available, movements[0].id);
       }
     }
     return movements;
+  }
+
+  private async recordLowStock(
+    tx: Tx,
+    variantId: string,
+    locationId: string,
+    available: number,
+    movementId: string,
+  ): Promise<void> {
+    await this.outbox.record(tx, {
+      type: 'inventory.low_stock.v1',
+      aggregateId: variantId,
+      payload: { variantId, locationId, available, movementId },
+    });
   }
 
   /**

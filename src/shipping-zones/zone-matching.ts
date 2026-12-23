@@ -14,6 +14,12 @@ export interface ZoneAreaValue {
   area: string | null;
 }
 
+/** An entry with its town and area as staff typed them (null where the entry has none). */
+export interface TypedZoneArea extends ZoneAreaValue {
+  townName: string | null;
+  areaName: string | null;
+}
+
 /** What an entry is given as: a region alone, or a town (optionally in a region) and optionally an area within it. */
 export interface ZoneAreaSpec {
   region?: GhanaRegion | null;
@@ -42,6 +48,11 @@ export function normalisePlaceName(value: string): string {
     .replace(/['’`]/g, '')
     .replace(/[^\p{L}\p{N}]+/gu, ' ')
     .trim();
+}
+
+/** A town or area as staff typed it, for display: trimmed, runs of spaces one space; matching uses the key only. */
+export function displayPlaceName(value: string): string {
+  return value.trim().replace(/\s+/g, ' ');
 }
 
 /** Whether a stored address country means Ghana: "GH" since Ghana addresses (P1-G), "Ghana" on older rows. */

@@ -1,6 +1,7 @@
 import { LoggerService } from '../logger.service';
+import { HttpException } from '@nestjs/common';
 import { GraphQLError, GraphQLFormattedError } from 'graphql';
-import { stackForLog } from '../filters/error-classification';
+import { httpExtensions, stackForLog } from '../filters/error-classification';
 import { reportError } from '../../observability/error-reporting';
 
 const INTERNAL_ERROR_CODE = 'INTERNAL_SERVER_ERROR';
@@ -32,9 +33,22 @@ const isSafeToExpose = (extensions: GraphQLFormattedError['extensions']): boolea
   return !!code && safeCode.includes(code);
 };
 
+/**
+ * Exception filters do not run on field resolvers (no fieldResolverEnhancers), so Nest turns a field resolver's
+ * HttpException into a bare code: its `extensions` (the refusal's `reason` and details) are added back here (UAT-107).
+ */
+function withRefusalExtensions(formattedError: GraphQLFormattedError, error: unknown): GraphQLFormattedError {
+  const original = error instanceof GraphQLError ? error.originalError : error;
+  if (!(original instanceof HttpException) || formattedError.extensions?.status !== undefined) return formattedError;
+  const extensions = httpExtensions(original);
+  if (!extensions || formattedError.extensions?.reason !== undefined) return formattedError;
+  return { ...formattedError, extensions: { ...extensions, ...formattedError.extensions } };
+}
+
 export const formatError =
   (logger: LoggerService) =>
-  (formattedError: GraphQLFormattedError, error: unknown): GraphQLFormattedError => {
+  (graphqlError: GraphQLFormattedError, error: unknown): GraphQLFormattedError => {
+    const formattedError = withRefusalExtensions(graphqlError, error);
     const { message, locations, path, extensions } = formattedError;
     const stack = error instanceof GraphQLError ? stackForLog(error) : undefined;
     logger.error(

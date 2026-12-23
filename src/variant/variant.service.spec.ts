@@ -97,7 +97,7 @@ describe('VariantService', () => {
   let repository: Record<string, jest.Mock>;
   let audit: ReturnType<typeof createAuditServiceMock>;
   let tax: { getTotalActiveRate: jest.Mock };
-  let stockLedger: { receive: jest.Mock };
+  let stockLedger: { receiveOpening: jest.Mock };
   let priceHistory: { append: jest.Mock };
   let service: VariantService;
 
@@ -120,7 +120,7 @@ describe('VariantService', () => {
     };
     audit = createAuditServiceMock();
     tax = { getTotalActiveRate: jest.fn().mockResolvedValue(new Prisma.Decimal('0.2')) };
-    stockLedger = { receive: jest.fn() };
+    stockLedger = { receiveOpening: jest.fn() };
     priceHistory = { append: jest.fn().mockResolvedValue(undefined) };
     service = new VariantService(
       repository as never,
@@ -162,7 +162,7 @@ describe('VariantService', () => {
     it('receives the opening stock as a RECEIPT in the same transaction (VAR-05)', async () => {
       await service.createVariant(input(), 'admin-1');
 
-      expect(stockLedger.receive).toHaveBeenCalledWith(AUDIT_TX, 'var-new', 7, 'RECEIPT', {
+      expect(stockLedger.receiveOpening).toHaveBeenCalledWith(AUDIT_TX, 'var-new', 7, {
         actorId: 'admin-1',
         note: 'Initial stock',
       });
@@ -192,7 +192,7 @@ describe('VariantService', () => {
     it('writes no stock movement for a variant created with no stock', async () => {
       await service.createVariant(input({ quantity: 0 }), 'admin-1');
 
-      expect(stockLedger.receive).not.toHaveBeenCalled();
+      expect(stockLedger.receiveOpening).not.toHaveBeenCalled();
     });
 
     it("rejects option values the product type doesn't define", async () => {

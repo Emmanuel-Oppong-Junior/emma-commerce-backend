@@ -11,10 +11,11 @@ import {
   AddressPlace,
   DELIVERY_UNAVAILABLE,
   candidateKeys,
+  displayPlaceName,
   matchKey,
   matchZone,
   toZoneArea,
-  ZoneAreaValue,
+  TypedZoneArea,
 } from './zone-matching';
 import { DeliveryRate, rateRuleProblem } from './delivery-fee';
 
@@ -232,13 +233,22 @@ export class ShippingZonesService {
     }
   }
 
-  /** Normalised, de-duplicated areas, refused when malformed or when another zone (active or not) lists one. */
-  private async checkedAreas(inputs: ZoneAreaInput[], zoneId?: string): Promise<ZoneAreaValue[]> {
-    const byKey = new Map<string, ZoneAreaValue>();
+  /**
+   * Normalised, de-duplicated areas with the names as typed (the first spelling of a repeated one), refused when
+   * malformed or when another zone (active or not) lists one.
+   */
+  private async checkedAreas(inputs: ZoneAreaInput[], zoneId?: string): Promise<TypedZoneArea[]> {
+    const byKey = new Map<string, TypedZoneArea>();
     for (const input of inputs) {
       const area = toZoneArea(input);
       if (typeof area === 'string') throw badRequest('INVALID_ZONE_AREA', area);
-      byKey.set(matchKey(area), area);
+      const key = matchKey(area);
+      if (byKey.has(key)) continue;
+      byKey.set(key, {
+        ...area,
+        townName: area.town === null || input.town == null ? null : displayPlaceName(input.town),
+        areaName: area.area === null || input.area == null ? null : displayPlaceName(input.area),
+      });
     }
     const taken = await this.repository.findAreasByKey([...byKey.keys()], zoneId);
     if (taken.length > 0) {

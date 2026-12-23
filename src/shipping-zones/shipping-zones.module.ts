@@ -1,6 +1,6 @@
 import { Module } from '@nestjs/common';
 import { ShippingZonesService } from './shipping-zones.service';
-import { ShippingZonesResolver } from './shipping-zones.resolver';
+import { ShippingZonesResolver, ZoneAreaResolver } from './shipping-zones.resolver';
 import { ShippingZonesRepository } from './shipping-zones.repository';
 import { CommonsModule } from '../commons/commons.module';
 import { DeliverySlotsService } from './slots/delivery-slots.service';
@@ -16,6 +16,7 @@ import {
   providers: [
     ShippingZonesService,
     ShippingZonesResolver,
+    ZoneAreaResolver,
     ShippingZonesRepository,
     DeliverySlotsService,
     DeliverySlotsRepository,

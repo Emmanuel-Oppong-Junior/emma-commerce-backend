@@ -1,6 +1,7 @@
-import { Args, ID, Mutation, Query, Resolver } from '@nestjs/graphql';
+import { Args, ID, Mutation, Parent, Query, ResolveField, Resolver } from '@nestjs/graphql';
 import { ShippingZonesService } from './shipping-zones.service';
-import { RateRuleEntity, ShippingZoneEntity } from './entities/shipping-zone.entity';
+import { RateRuleEntity, ShippingZoneEntity, ZoneAreaEntity } from './entities/shipping-zone.entity';
+import { ZoneArea } from '../generated/prisma/client';
 import { CreateShippingZoneInput } from './dto/create-shipping-zone.input';
 import { UpdateShippingZoneInput } from './dto/update-shipping-zone.input';
 import { CreateRateRuleInput, UpdateRateRuleInput } from './dto/rate-rule.input';
@@ -88,5 +89,22 @@ export class ShippingZonesResolver {
   })
   activeShippingZones() {
     return this.service.findActive();
+  }
+}
+
+/** Towns and areas as staff typed them; rows written outside the API (seeds, fixtures) have only the normalised form. */
+@Resolver(() => ZoneAreaEntity)
+export class ZoneAreaResolver {
+  @ResolveField(() => String, {
+    nullable: true,
+    description: 'As staff typed it (trimmed); matched by its normalised form',
+  })
+  town(@Parent() area: ZoneArea): string | null {
+    return area.townName ?? area.town;
+  }
+
+  @ResolveField(() => String, { nullable: true, description: 'Within town, as staff typed it (trimmed)' })
+  area(@Parent() area: ZoneArea): string | null {
+    return area.areaName ?? area.area;
   }
 }
