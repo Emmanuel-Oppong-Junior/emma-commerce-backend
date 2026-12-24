@@ -44,7 +44,8 @@ vps_image=emma-release-drill-vps
 vps=emma-release-drill-vps
 ssh_host=emma-drill-vps
 # Compose inside the VPS sends bind-mount paths to this machine's Docker, so the store sits at the same path in both.
-store_root=/var/tmp/emma-release-drill
+# Not under /var/tmp: Docker Desktop's VM mounts it noexec, and the drill runs the installed ./emma.sh directly.
+store_root=/var/lib/emma-release-drill
 store=$store_root/emma-drill
 project=emma-drill
 stamp=$(date -u +%Y%m%dT%H%M%SZ)
@@ -66,7 +67,7 @@ remove_drill_resources() {
   mapfile -t ids < <(docker network ls -q --filter "$filter")
   ((${#ids[@]} == 0)) || docker network rm "${ids[@]}" >/dev/null || warn "could not remove networks ${ids[*]}"
   if docker container inspect "$vps" >/dev/null 2>&1; then docker rm -f "$vps" >/dev/null || warn "could not remove $vps"; fi
-  docker run --rm -v /var/tmp:/host-var-tmp alpine:3.22 rm -rf /host-var-tmp/emma-release-drill ||
+  docker run --rm -v "$(dirname "$store_root"):/host-dir" alpine:3.22 rm -rf "/host-dir/$(basename "$store_root")" ||
     warn "could not remove $store_root on the Docker host"
   if [[ -f "$out/tags" ]]; then
     while read -r tag; do
@@ -196,7 +197,7 @@ group=$(getent group "$(stat -c %g /var/run/docker.sock)" | cut -d: -f1)
 usermod -aG "$group" deploy
 install -d -o deploy -g deploy -m 700 /home/deploy/.ssh
 printf '%s\n' "$AUTHORIZED_KEY" >/home/deploy/.ssh/authorized_keys
-chown deploy:deploy /home/deploy/.ssh/authorized_keys /var/tmp/emma-release-drill
+chown deploy:deploy /home/deploy/.ssh/authorized_keys "$STORE_ROOT"
 chmod 600 /home/deploy/.ssh/authorized_keys
 exec /usr/sbin/sshd -D -e
 START
@@ -204,7 +205,8 @@ RUN chmod 755 /usr/local/bin/vps-start
 CMD ["/usr/local/bin/vps-start"]
 EOF
   docker run -d --name "$vps" -p "127.0.0.1:$ssh_port:22" -e "AUTHORIZED_KEY=$(cat "$out/ssh/id_ed25519.pub")" \
-    -v /var/run/docker.sock:/var/run/docker.sock -v "$store_root:$store_root" "$vps_image" >/dev/null
+    -e "STORE_ROOT=$store_root" -v /var/run/docker.sock:/var/run/docker.sock -v "$store_root:$store_root" \
+    "$vps_image" >/dev/null
   local tries=0
   until on_vps true 2>/dev/null; do
     ((++tries < 60)) || return 1

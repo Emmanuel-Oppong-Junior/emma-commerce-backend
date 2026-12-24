@@ -34,8 +34,8 @@ Every long-running service restarts unless stopped and keeps at most 5 log files
 
 ## Server prerequisites (once per server)
 
-1. **Ubuntu 22.04 or 24.04.** Suggested size: 2 vCPU, 4 GB RAM, 40 GB disk or more (each release kept takes about
-   twice the bundle size; dumps grow with the data).
+1. **Ubuntu 22.04 or 24.04.** Suggested size: 2 vCPU, 4 GB RAM, 40 GB disk or more (the app image is about 1.2 GB
+   once loaded, mostly shared between releases; each kept bundle about 220 MB; dumps grow with the data).
 2. **Docker Engine and the Compose plugin from Docker's own apt repository**:
    <https://docs.docker.com/engine/install/ubuntu/>. Ubuntu's `docker.io` packages are too old: `emma.sh` needs
    Compose 2.23.1 or later and refuses to run with less.
@@ -63,7 +63,7 @@ npm run release -- vps --allow-dirty            # test builds only; the tag ends
 ```
 
 It builds the image from the `Dockerfile` and writes one file, `release\emma-backend-<tag>-vps.tar` (tag: UTC
-`YYYYMMDD-HHMM-<commit>`), then prints its path and size (about 300 MB). Inside: the image (`docker save`, gzipped),
+`YYYYMMDD-HHMM-<commit>`), then prints its path and size (about 220 MB). Inside: the image (`docker save`, gzipped),
 `compose.yaml`, `Caddyfile`, `emma.sh`, `env.template`, `RELEASE.json` (tag, commit, UTC date, image id, platform) and a
 `README.txt`.
 
@@ -122,7 +122,7 @@ npm run release -- vps
 npm run deploy -- vps deploy@<server>
 ```
 
-The whole image is uploaded each time. The deploy runs the steps above (no questions now `.env` exists): `.env`
+The whole image (about 220 MB) is uploaded each time. The deploy runs the steps above (no questions now `.env` exists): `.env`
 check, dump, migrations, then the API and worker restart on the new tag; expect a few seconds of 502 from Caddy while
 they do. The old release serves while the migrations run, so write them by the
 [zero-downtime rules](zero-downtime-migrations.md). When a release needs a new environment variable, the `.env` check
