@@ -115,30 +115,40 @@ fail() {
   exit 1
 }
 now() { date +%s%N; }
-declare -a step_names=() step_seconds=()
 # Not `"$@" || fail`: bash ignores set -e inside a function run as part of a || list, so a failing line in the step
 # would go unnoticed. A failure exits through on_exit, which names current_step.
 timed() {
-  local name="$1" started
+  local name="$1" started seconds
   shift
   started=$(now)
   current_step=$name
-  echo "--- $name" >>"$full_log"
+  echo "--- $(date -u +%H:%M:%S) $name" >>"$full_log"
   "$@" >>"$full_log" 2>&1
   current_step=""
-  step_names+=("$name")
-  step_seconds+=("$(awk -v a="$started" -v b="$(now)" 'BEGIN { printf "%.1f", (b - a) / 1e9 }')")
-  log "$(printf '%-56s %7s s' "$name" "${step_seconds[-1]}")"
+  seconds=$(awk -v a="$started" -v b="$(now)" 'BEGIN { printf "%.1f", (b - a) / 1e9 }')
+  log "$(printf '%-56s %7s s' "$name" "$seconds")"
 }
 random_hex() { node -e "process.stdout.write(require('node:crypto').randomBytes($1).toString('hex'))"; }
-free_ports() { # free_ports <n>: n distinct free TCP ports, one per line
+# Free for TCP and UDP (Caddy also publishes 443/udp) and below the ephemeral range, where Windows reserves blocks.
+free_ports() { # free_ports <n>: n distinct ports, one per line
   node -e "
     const net = require('node:net');
-    const servers = Array.from({ length: $1 }, () => net.createServer());
-    Promise.all(servers.map((s) => new Promise((ok) => s.listen(0, ok)))).then(() => {
-      for (const s of servers) console.log(s.address().port);
-      for (const s of servers) s.close();
-    });"
+    const dgram = require('node:dgram');
+    const free = (port) => new Promise((resolve) => {
+      const tcp = net.createServer().once('error', () => resolve(false));
+      tcp.listen(port, '0.0.0.0', () => {
+        const udp = dgram.createSocket('udp4').once('error', () => tcp.close(() => resolve(false)));
+        udp.bind(port, '0.0.0.0', () => udp.close(() => tcp.close(() => resolve(true))));
+      });
+    });
+    (async () => {
+      const ports = new Set();
+      while (ports.size < $1) {
+        const port = 20000 + Math.floor(Math.random() * 20000);
+        if (!ports.has(port) && (await free(port))) ports.add(port);
+      }
+      console.log([...ports].join('\n'));
+    })();"
 }
 on_vps() { ssh -F "$out/ssh/config" "$ssh_host" "$@"; }
 sql_on_vps() { on_vps "cd $store && docker compose exec -T postgres psql -XAt -v ON_ERROR_STOP=1 -U emma -d emma"; }

@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Runs one Emma Commerce store from this directory with Docker Compose. Runbook: docs/runbooks/deploy-vps.md.
 set -euo pipefail
-shopt -s nullglob
+# Without inherit_errexit a failing command inside $(...) goes unnoticed and the function prints a half result.
+shopt -s inherit_errexit nullglob
 
 usage() {
   cat <<'EOF'
@@ -52,7 +53,7 @@ die() {
   echo "emma.sh: $*" >&2
   exit 1
 }
-step() { echo "==> $*"; }
+step() { echo "==> $(date -u +%H:%M:%S) $*"; }
 
 absolute_dir() { (cd "$caller_dir" && cd "$1" && pwd) || die "$1 is not a directory"; }
 absolute_file() {
@@ -285,7 +286,8 @@ cmd_init() {
 dump_database() { # dump_database <label> [<tag> <compose file>]: prints the dump's path
   local out
   out=$(compose_at "${2:-$(current_tag)}" "${3:-compose.yaml}" run --rm --no-deps -T backup \
-    sh -c 'exec su-exec "$BACKUP_OWNER" sh /usr/local/bin/emma-backup "$1"' emma-backup "$1")
+    sh -c 'exec su-exec "$BACKUP_OWNER" sh /usr/local/bin/emma-backup "$1"' emma-backup "$1") || return 1
+  [[ "$out" == */backups/emma-*.dump ]] || return 1
   echo "backups/${out##*/}"
 }
 
@@ -354,7 +356,7 @@ cmd_deploy() {
   local new=(compose_at "$tag" "$bundle/compose.yaml")
 
   step "Deploying release $tag (running now: ${current:-nothing})"
-  [[ -f .env ]] || init_env ""
+  if [[ ! -f .env ]]; then init_env ""; fi
   mkdir -p backups
   chmod 700 "$home" backups
   load_image "$bundle" "$tag"
@@ -365,7 +367,8 @@ cmd_deploy() {
   if [[ "$("${new[@]}" exec -T postgres psql -XAt -U emma -d emma \
     -c "SELECT to_regclass('public._prisma_migrations') IS NOT NULL")" == t ]]; then
     step "Backing up the database before migrating"
-    dump=$(dump_database "predeploy-$tag" "$tag" "$bundle/compose.yaml")
+    dump=$(dump_database "predeploy-$tag" "$tag" "$bundle/compose.yaml") ||
+      die "the backup failed, so nothing was migrated; ${current:+release $current keeps running}"
     echo "    $dump"
   fi
   step "Applying database migrations"
@@ -423,7 +426,9 @@ cmd_backup() {
   take_lock
   [[ -n "$(current_tag)" ]] || die "nothing is deployed yet"
   step "Dumping the database"
-  echo "    $(dump_database manual)"
+  local dump
+  dump=$(dump_database manual) || die "the backup failed"
+  echo "    $dump"
 }
 
 postgres_admin() {

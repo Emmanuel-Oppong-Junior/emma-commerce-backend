@@ -40,6 +40,12 @@ export async function releaseVps(args: string[]): Promise<void> {
   const { tag, commit, dirty, createdAt } = await releaseVersion(REPO, values['allow-dirty']);
   const image = `emma-backend:${tag}`;
   const name = `emma-backend-${tag}-vps`;
+  // Read before the build, so the bundle matches the commit above even if the files change while it runs. A CRLF
+  // checkout would break emma.sh and the YAML on the server.
+  const serverFiles = SERVER_FILES.map((file) => ({
+    file,
+    text: readFileSync(join(SERVER_FILES_DIR, file), 'utf8').replace(/\r\n/g, '\n'),
+  }));
 
   console.log(`Building ${image} for ${platform}${dirty ? ' from a working tree with uncommitted changes' : ''}`);
   await run(
@@ -68,11 +74,7 @@ export async function releaseVps(args: string[]): Promise<void> {
   try {
     console.log(`Saving ${image} (docker save | gzip)`);
     await saveImage(image, join(staging, 'image.tar.gz'));
-    for (const file of SERVER_FILES) {
-      // A CRLF checkout would break emma.sh and the YAML on the server.
-      const text = readFileSync(join(SERVER_FILES_DIR, file), 'utf8').replace(/\r\n/g, '\n');
-      writeFileSync(join(staging, file), text);
-    }
+    for (const { file, text } of serverFiles) writeFileSync(join(staging, file), text);
     const release = { tag, commit, dirty, createdAt, image, imageId, platform };
     writeFileSync(join(staging, 'RELEASE.json'), `${JSON.stringify(release, null, 2)}\n`);
     // Relative paths only: Git for Windows' GNU tar reads "C:\..." as a remote host.
