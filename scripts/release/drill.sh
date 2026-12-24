@@ -90,8 +90,10 @@ if $cleanup_only; then
 fi
 
 current_step=""
+# A step that fails runs this trap inside its own redirection into the log, so it writes to the saved terminal (3, 4).
 on_exit() {
   local status=$?
+  exec 1>&3 2>&4
   if ((status != 0)); then
     echo "FAIL ${current_step:-the drill stopped} (exit code $status)" | tee -a "$report" >&2
     echo "Last lines of $full_log:" >&2
@@ -105,6 +107,7 @@ on_exit() {
   exit $status
 }
 
+exec 3>&1 4>&2
 mkdir -p "$out"
 remove_drill_resources
 trap on_exit EXIT
