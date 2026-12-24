@@ -5,8 +5,10 @@ import {
   BUSY_POLL_INTERVAL_MS,
   DatabaseJobRunner,
   IDLE_POLL_INTERVAL_MS,
+  LEASE_CHECK_INTERVAL_MS,
   pollDelayMs,
   PURGE_INTERVAL_MS,
+  SCHEDULE_CHECK_INTERVAL_MS,
 } from './database-job-runner';
 
 const NOW = new Date('2026-12-24T10:00:00.000Z');
@@ -225,9 +227,28 @@ describe('DatabaseJobRunner', () => {
     );
 
     await runner.pollOnce(NOW);
-    await runner.pollOnce(NOW);
+    const later = new Date(NOW.getTime() + LEASE_CHECK_INTERVAL_MS);
+    await runner.pollOnce(later);
 
-    expect(repository.reclaimExpired).toHaveBeenLastCalledWith(NOW, new Set(['lease-running']));
+    expect(repository.reclaimExpired).toHaveBeenLastCalledWith(later, new Set(['lease-running']));
+  });
+
+  it('looks for lapsed leases and due schedule ticks only once their interval has passed, and claims every poll', async () => {
+    const { runner, repository } = build();
+    const at = (ms: number) => new Date(NOW.getTime() + ms);
+
+    await runner.pollOnce(NOW);
+    await runner.pollOnce(at(SCHEDULE_CHECK_INTERVAL_MS - 1));
+    await runner.pollOnce(at(SCHEDULE_CHECK_INTERVAL_MS));
+    await runner.pollOnce(at(LEASE_CHECK_INTERVAL_MS));
+
+    expect(repository.reclaimExpired.mock.calls.map(([when]) => when)).toEqual([NOW, at(LEASE_CHECK_INTERVAL_MS)]);
+    expect(repository.enqueueDueSchedules.mock.calls.map(([when]) => when)).toEqual([
+      NOW,
+      at(SCHEDULE_CHECK_INTERVAL_MS),
+      at(LEASE_CHECK_INTERVAL_MS),
+    ]);
+    expect(repository.claim).toHaveBeenCalledTimes(4 * Object.values(JobQueue).length);
   });
 
   it('purges finished jobs at most once an hour', async () => {
@@ -294,7 +315,7 @@ describe('DatabaseJobRunner', () => {
       repository.reclaimExpired.mockRejectedValueOnce(new Error('connection refused'));
 
       runner.onApplicationBootstrap();
-      await jest.advanceTimersByTimeAsync(IDLE_POLL_INTERVAL_MS);
+      await jest.advanceTimersByTimeAsync(LEASE_CHECK_INTERVAL_MS + IDLE_POLL_INTERVAL_MS);
       const stopping = runner.onModuleDestroy();
       await jest.advanceTimersByTimeAsync(IDLE_POLL_INTERVAL_MS);
       await stopping;

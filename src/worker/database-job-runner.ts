@@ -20,7 +20,12 @@ export const DATABASE_QUEUE_CONCURRENCY: Record<JobQueue, number> = {
 /** Polls this often while it finds or runs jobs; each idle poll doubles the wait, up to IDLE_POLL_INTERVAL_MS. */
 export const BUSY_POLL_INTERVAL_MS = 1_000;
 export const IDLE_POLL_INTERVAL_MS = 5_000;
-/** Finished jobs past their retention are purged at most this often per process. */
+/**
+ * How often each process does the upkeep around the claims, at most: due schedule ticks are whole minutes, a lapsed
+ * lease has already waited a minute, and finished jobs are kept for days. A busy queue then costs only its claims.
+ */
+export const SCHEDULE_CHECK_INTERVAL_MS = 1_000;
+export const LEASE_CHECK_INTERVAL_MS = 5_000;
 export const PURGE_INTERVAL_MS = 60 * 60 * 1000;
 const CONTEXT = 'DatabaseJobRunner';
 
@@ -67,7 +72,7 @@ export class DatabaseJobRunner implements OnApplicationBootstrap, OnModuleDestro
   private renewing = false;
   private stopping = false;
   private wake: (() => void) | null = null;
-  private nextPurgeAt = 0;
+  private readonly nextUpkeepAt = { leases: 0, schedules: 0, purge: 0 };
 
   constructor(
     notifications: NotificationsProcessor,
@@ -106,18 +111,16 @@ export class DatabaseJobRunner implements OnApplicationBootstrap, OnModuleDestro
   }
 
   /**
-   * One pass: takes back lapsed leases, adds the jobs of due schedule ticks, purges old jobs (hourly), then claims as
-   * many due jobs per queue as there is room for and starts them. The loop calls it; it returns how many it started.
+   * One pass: takes back lapsed leases, adds the jobs of due schedule ticks and purges old jobs (each when its interval
+   * has passed), then claims as many due jobs per queue as there is room for and starts them. The loop calls it; it
+   * returns how many it started.
    */
   async pollOnce(now = new Date()): Promise<number> {
     const repository = this.repository;
     if (!repository) return 0;
-    await this.reclaimExpiredLeases(repository, now);
-    await repository.enqueueDueSchedules(now);
-    if (now.getTime() >= this.nextPurgeAt) {
-      await repository.purgeExpired(now);
-      this.nextPurgeAt = now.getTime() + PURGE_INTERVAL_MS;
-    }
+    if (this.upkeepDue('leases', LEASE_CHECK_INTERVAL_MS, now)) await this.reclaimExpiredLeases(repository, now);
+    if (this.upkeepDue('schedules', SCHEDULE_CHECK_INTERVAL_MS, now)) await repository.enqueueDueSchedules(now);
+    if (this.upkeepDue('purge', PURGE_INTERVAL_MS, now)) await repository.purgeExpired(now);
     let started = 0;
     for (const queue of Object.values(JobQueue)) {
       const room = DATABASE_QUEUE_CONCURRENCY[queue] - this.runningIn(queue);
@@ -156,6 +159,12 @@ export class DatabaseJobRunner implements OnApplicationBootstrap, OnModuleDestro
       const timer = setTimeout(wake, ms);
       this.wake = wake;
     });
+  }
+
+  private upkeepDue(task: keyof DatabaseJobRunner['nextUpkeepAt'], intervalMs: number, now: Date): boolean {
+    if (now.getTime() < this.nextUpkeepAt[task]) return false;
+    this.nextUpkeepAt[task] = now.getTime() + intervalMs;
+    return true;
   }
 
   private runningIn(queue: JobQueue): number {
