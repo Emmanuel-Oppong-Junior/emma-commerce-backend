@@ -26,11 +26,12 @@ import { ImportsModule } from '../imports/imports.module';
 import { ImportsProcessor } from '../imports/imports.processor';
 import { CdnModule } from '../cdn/cdn.module';
 import { FailedJobAlerts } from '../jobs/failed-job-alerts';
+import { DatabaseJobRunner } from './database-job-runner';
 
 /**
- * Root module of the `ROLE=worker` process: the outbox relay, the repeatable-job schedules and the queue processors.
- * It has no GraphQL or HTTP API (only the health endpoints). Processors are registered here and nowhere else, so the
- * API never consumes jobs.
+ * Root module of the `ROLE=worker` process: the outbox relay, the repeatable-job schedules and the queue processors
+ * (run by BullMQ, or with STATE_BACKEND=database by the DatabaseJobRunner). It has no GraphQL or HTTP API (only the
+ * health endpoints). Processors are registered here and nowhere else, so the API never consumes jobs.
  */
 @Module({
   imports: [
@@ -63,6 +64,7 @@ import { FailedJobAlerts } from '../jobs/failed-job-alerts';
     ImportsProcessor,
     QueueMetrics,
     FailedJobAlerts,
+    DatabaseJobRunner,
   ],
 })
 export class WorkerModule {}
