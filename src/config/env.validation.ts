@@ -1,4 +1,5 @@
 import * as Joi from 'joi';
+import { DATABASE_URL_SCHEMES } from '../prisma/dialects/database-dialect';
 import { PROCESS_ROLES } from '../process-role';
 import { DEFAULT_TRUST_PROXY, parseTrustProxy } from './trust-proxy';
 
@@ -64,7 +65,11 @@ function rejectUnsafeProductionSecrets(env: Record<string, unknown>, helpers: Jo
 
 export const envValidationSchema = Joi.object({
   // Database
-  DATABASE_URL: Joi.string().required(),
+  // The message must not echo the value: the URL holds the database password.
+  DATABASE_URL: Joi.string()
+    .pattern(new RegExp(`^(${DATABASE_URL_SCHEMES.join('|')})://`, 'i'))
+    .message(`"DATABASE_URL" must start with ${DATABASE_URL_SCHEMES.map((scheme) => `${scheme}://`).join(', ')}`)
+    .required(),
 
   // Server
   PORT: Joi.number().default(3000),

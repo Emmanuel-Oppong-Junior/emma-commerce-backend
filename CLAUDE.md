@@ -72,6 +72,8 @@ bash ops/loadtest/run.sh [all|up|seed|smoke|load|stats|down]  # k6 load test (P9
 # Database
 npx prisma migrate dev  # Run migrations in development (new migration: add --create-only and review the SQL first); no longer generates or seeds
 npx prisma generate     # Regenerate Prisma Client (into src/generated/prisma, gitignored) after install and schema changes
+npm run schema:mysql    # Rewrite prisma/mysql/schema.prisma (generated, committed, never edited) from prisma/schema.prisma after every schema change (ADR-0018)
+npm run generate:mysql  # Generate the MySQL/MariaDB client into src/generated/prisma instead (prisma.mysql.config.ts); `npx prisma generate` restores the PostgreSQL one
 npx prisma db seed      # Development sample data: an Owner plus 500 invented published products (command in prisma.config.ts; needs SUPER_ADMIN_EMAIL / SUPER_ADMIN_PASSWORD); never for a real store
 npm run bootstrap:owner # A real store's first Owner and nothing else (P10-A.2): OWNER_EMAIL, OWNER_PASSWORD, OWNER_NAME from the env/.env; refused once an Owner exists or the email has an account; the Owner's email counts as verified (P11-A.2); audited BOOTSTRAP_OWNER (with the email). Production image: node dist/owner-bootstrap/bootstrap-owner.js. Go-live steps: docs/runbooks/go-live.md
 npx prisma migrate reset --force && npm run seed:demo  # Electronics demo store for manual testing (deletes everything in DATABASE_URL first; needs MFA_ENCRYPTION_KEY; sign-in details written to tmp/demo-accounts.md)
