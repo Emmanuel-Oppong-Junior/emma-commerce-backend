@@ -1,6 +1,4 @@
-import { InjectQueue } from '@nestjs/bullmq';
 import { Injectable, NotFoundException } from '@nestjs/common';
-import { Queue } from 'bullmq';
 import {
   ImportFileFormat,
   ImportJobStatus,
@@ -14,6 +12,7 @@ import { AuditService } from '../commons/audit.service';
 import { badRequest, conflict, Refusal } from '../commons/refusals';
 import { LoggerService } from '../commons/logger.service';
 import { JobQueue } from '../jobs/job-queues';
+import { BackgroundJobs } from '../jobs/background-jobs';
 import { withJobMeta } from '../jobs/job-context';
 import { detectImportFormat, ImportFileError } from './spreadsheet/file-format';
 import { CellValue, SpreadsheetFormat, toSpreadsheet } from './spreadsheet/table-writer';
@@ -64,7 +63,7 @@ export class ImportsService {
     private readonly prisma: PrismaService,
     private readonly auditService: AuditService,
     private readonly logger: LoggerService,
-    @InjectQueue(JobQueue.IMPORTS) private readonly queue: Queue,
+    private readonly jobs: BackgroundJobs,
   ) {}
 
   /**
@@ -256,7 +255,7 @@ export class ImportsService {
   private async enqueue(importJobId: string, name: string, jobId: string): Promise<void> {
     const data: ImportQueueJobData = { importJobId };
     try {
-      await this.queue.add(name, withJobMeta(data), { jobId });
+      await this.jobs.add(JobQueue.IMPORTS, name, withJobMeta(data), { jobId });
     } catch (error) {
       // Without its queue job the import would wait forever; fail it so staff see why and upload again.
       await this.prisma.importJob.update({

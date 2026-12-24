@@ -1,23 +1,22 @@
-import { InjectQueue } from '@nestjs/bullmq';
 import { Inject, Injectable, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import type { BatchObservableCallback, Meter, ObservableGauge } from '@opentelemetry/api';
-import { Queue } from 'bullmq';
 import { PrismaService } from '../prisma/prisma.service';
 import { LoggerService } from '../commons/logger.service';
 import { describeErrorForLog } from '../commons/filters/error-classification';
 import { JobQueue } from '../jobs/job-queues';
+import { BackgroundJobs, JobState } from '../jobs/background-jobs';
 import { METER } from '../observability/metrics';
 
-export const OBSERVED_JOB_STATES = ['waiting', 'active', 'delayed', 'failed'] as const;
+export const OBSERVED_JOB_STATES: readonly JobState[] = ['waiting', 'active', 'delayed', 'failed'];
 const CONTEXT = 'QueueMetrics';
 
 /**
- * Worker-only gauges read at scrape time: BullMQ job counts per queue and state, and the outbox backlog (unpublished
- * rows and the age of the oldest). A failed read is logged and leaves that scrape without the gauge.
+ * Worker-only gauges read at scrape time: job counts per queue and state (BullMQ, or the database queue), and the
+ * outbox backlog (unpublished rows and the age of the oldest). A failed read is logged and leaves that scrape without
+ * the gauge.
  */
 @Injectable()
 export class QueueMetrics implements OnModuleInit, OnModuleDestroy {
-  private readonly queues: Queue[];
   private readonly jobs: ObservableGauge;
   private readonly outboxBacklog: ObservableGauge;
   private readonly outboxOldestAge: ObservableGauge;
@@ -27,13 +26,9 @@ export class QueueMetrics implements OnModuleInit, OnModuleDestroy {
     @Inject(METER) private readonly meter: Meter,
     private readonly prisma: PrismaService,
     private readonly logger: LoggerService,
-    @InjectQueue(JobQueue.NOTIFICATIONS) notifications: Queue,
-    @InjectQueue(JobQueue.WEBHOOKS) webhooks: Queue,
-    @InjectQueue(JobQueue.MAINTENANCE) maintenance: Queue,
-    @InjectQueue(JobQueue.IMPORTS) imports: Queue,
+    private readonly backgroundJobs: BackgroundJobs,
   ) {
-    this.queues = [notifications, webhooks, maintenance, imports];
-    this.jobs = meter.createObservableGauge('queue_jobs', { description: 'BullMQ jobs per queue and state' });
+    this.jobs = meter.createObservableGauge('queue_jobs', { description: 'Background jobs per queue and state' });
     this.outboxBacklog = meter.createObservableGauge('outbox_unpublished_events', {
       description: 'Outbox rows not yet published to a queue',
     });
@@ -57,10 +52,11 @@ export class QueueMetrics implements OnModuleInit, OnModuleDestroy {
 
   private async observeQueues(result: Parameters<BatchObservableCallback>[0]): Promise<void> {
     try {
-      const counts = await Promise.all(this.queues.map((queue) => queue.getJobCounts(...OBSERVED_JOB_STATES)));
-      this.queues.forEach((queue, index) => {
+      const queues = Object.values(JobQueue);
+      const counts = await Promise.all(queues.map((queue) => this.backgroundJobs.count(queue, OBSERVED_JOB_STATES)));
+      queues.forEach((queue, index) => {
         for (const state of OBSERVED_JOB_STATES) {
-          result.observe(this.jobs, counts[index][state] ?? 0, { queue: queue.name, state });
+          result.observe(this.jobs, counts[index][state] ?? 0, { queue, state });
         }
       });
     } catch (error) {

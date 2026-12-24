@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { Job } from 'bullmq';
 import { currentCorrelation, isValidRequestId, runWithCorrelation } from '../commons/correlation';
+import { QueueJob } from './background-jobs';
 
 /** Tracing data a job carries next to its payload; consumers ignore it. */
 export interface JobMeta {
@@ -21,7 +21,7 @@ export function withJobMeta<T extends object>(data: T): WithJobMeta<T> {
   return meta ? { ...data, meta } : data;
 }
 
-function originatingRequestId(job: Job): string | undefined {
+function originatingRequestId(job: QueueJob): string | undefined {
   const data: unknown = job.data;
   if (typeof data !== 'object' || data === null || !('meta' in data)) return undefined;
   const meta: unknown = data.meta;
@@ -33,7 +33,7 @@ function originatingRequestId(job: Job): string | undefined {
  * Runs `work` in the job's correlation context: the request id that queued it (scheduled jobs get a new one), the job
  * id and the queue, so every log record of the job carries them.
  */
-export function runJobInContext<T>(job: Job, work: () => T): T {
+export function runJobInContext<T>(job: QueueJob, work: () => T): T {
   const requestId = originatingRequestId(job) ?? randomUUID();
   return runWithCorrelation({ requestId, jobId: job.id, queue: job.queueName }, work);
 }

@@ -1,9 +1,8 @@
 import { Injectable } from '@nestjs/common';
-import { InjectQueue } from '@nestjs/bullmq';
-import { JobsOptions, Queue } from 'bullmq';
 import { randomUUID } from 'node:crypto';
 import { LoggerService } from '../commons/logger.service';
-import { JobQueue } from '../jobs/job-queues';
+import { JobOptions, JobQueue } from '../jobs/job-queues';
+import { BackgroundJobs } from '../jobs/background-jobs';
 import { withJobMeta } from '../jobs/job-context';
 import { NotificationChannel } from '../generated/prisma/client';
 import { EmailJobData, EmailJobName, TOKEN_EMAIL_JOB_OPTIONS } from './email-jobs';
@@ -22,7 +21,7 @@ const CONTEXT = 'NotificationsService';
 @Injectable()
 export class NotificationsService {
   constructor(
-    @InjectQueue(JobQueue.NOTIFICATIONS) private readonly queue: Queue,
+    private readonly jobs: BackgroundJobs,
     private readonly notifications: NotificationsRepository,
     private readonly logger: LoggerService,
   ) {}
@@ -97,7 +96,7 @@ export class NotificationsService {
    * the event job running again queues it once; the processor's sent marker keeps it to one send.
    */
   async queueShipmentSms(data: SmsJobData['sms.shipment_milestone.v1'], jobId: string): Promise<void> {
-    await this.queue.add('sms.shipment_milestone.v1', withJobMeta(data), { jobId });
+    await this.jobs.add(JobQueue.NOTIFICATIONS, 'sms.shipment_milestone.v1', withJobMeta(data), { jobId });
   }
 
   /** Queues a guest order's access link SMS (P10-K.2); the worker builds the link, so the job holds ids only. */
@@ -114,7 +113,10 @@ export class NotificationsService {
 
   /** Queues the ready-for-pickup SMS under `jobId`, so the same notice is queued (and sent) once. */
   async queueReadyForPickupSms(jobId: string, data: SmsJobData['sms.ready_for_pickup.v1']): Promise<void> {
-    await this.queue.add('sms.ready_for_pickup.v1', withJobMeta(data), { ...READY_FOR_PICKUP_SMS_JOB_OPTIONS, jobId });
+    await this.jobs.add(JobQueue.NOTIFICATIONS, 'sms.ready_for_pickup.v1', withJobMeta(data), {
+      ...READY_FOR_PICKUP_SMS_JOB_OPTIONS,
+      jobId,
+    });
   }
 
   private enqueueEmail<N extends EmailJobName>(
@@ -122,7 +124,7 @@ export class NotificationsService {
     template: TemplateKey,
     userId: string,
     data: Omit<EmailJobData[N], 'userId' | 'dedupeKey'>,
-    opts?: JobsOptions,
+    opts?: JobOptions,
   ): void {
     this.queueDirect(name, template, NotificationChannel.EMAIL, userId, data, opts).catch((error: unknown) => {
       this.logger.error(
@@ -140,14 +142,19 @@ export class NotificationsService {
     channel: NotificationChannel,
     recipient: string | NotificationRef,
     data: object,
-    opts?: JobsOptions,
+    opts?: JobOptions,
   ): Promise<void> {
     const dedupeKey = `direct:${randomUUID()}`;
     const userId = typeof recipient === 'string' ? recipient : null;
     const ref = typeof recipient === 'string' ? undefined : recipient;
     const row = await this.notifications.findOrCreate({ dedupeKey, userId, template, channel, ref });
     try {
-      await this.queue.add(name, withJobMeta({ ...data, ...(userId && { userId }), dedupeKey }), opts);
+      await this.jobs.add(
+        JobQueue.NOTIFICATIONS,
+        name,
+        withJobMeta({ ...data, ...(userId && { userId }), dedupeKey }),
+        opts,
+      );
     } catch (error) {
       await this.notifications.markFailed(row.id, 'QUEUE_ERROR', false);
       throw error;

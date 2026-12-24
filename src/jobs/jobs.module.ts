@@ -3,10 +3,12 @@ import { Global, Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { redisConnectionOptions } from '../redis/redis.module';
 import { JOB_QUEUE_DEFAULTS, JobQueue } from './job-queues';
+import { BackgroundJobs } from './background-jobs';
+import { BullBackgroundJobs } from './bullmq/bull-background-jobs';
 
 /**
- * BullMQ connection and the queues, as producers. Both roles import it; only the worker registers processors, so the
- * API never consumes jobs.
+ * BullMQ connection and the queues, as producers behind the BackgroundJobs port. Both roles import it; only the worker
+ * registers processors, so the API never consumes jobs.
  */
 @Global()
 @Module({
@@ -19,6 +21,7 @@ import { JOB_QUEUE_DEFAULTS, JobQueue } from './job-queues';
       ...Object.values(JobQueue).map((name) => ({ name, defaultJobOptions: JOB_QUEUE_DEFAULTS[name] })),
     ),
   ],
-  exports: [BullModule],
+  providers: [{ provide: BackgroundJobs, useClass: BullBackgroundJobs }],
+  exports: [BullModule, BackgroundJobs],
 })
 export class JobsModule {}

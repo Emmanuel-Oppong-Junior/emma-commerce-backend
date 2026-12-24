@@ -1,6 +1,7 @@
 import * as Joi from 'joi';
 import { PROCESS_ROLES } from '../process-role';
 import { DEFAULT_TRUST_PROXY, parseTrustProxy } from './trust-proxy';
+import { STATE_BACKENDS } from './state-backend';
 
 const PRODUCTION_SECRET_KEYS = [
   'JWT_SECRET',
@@ -117,7 +118,13 @@ export const envValidationSchema = Joi.object({
   CLOUDINARY_API_KEY: requiredInProduction(Joi.string()),
   CLOUDINARY_API_SECRET: requiredInProduction(Joi.string()),
 
-  // Redis backs the cache, the throttler and the job queues in every environment.
+  // Where background jobs live: BullMQ on Redis, or the database queue for hosts without Redis (ADR-0019 rule 4).
+  // JobsModule reads it once at startup (src/config/state-backend.ts); this keeps the value checked and documented.
+  STATE_BACKEND: Joi.string()
+    .valid(...STATE_BACKENDS)
+    .default('redis'),
+
+  // Redis backs the cache, the throttler and (with STATE_BACKEND=redis) the job queues in every environment.
   REDIS_HOST: Joi.string().required(),
   REDIS_PORT: Joi.number().port().default(6379),
   REDIS_PASSWORD: Joi.string().optional(),

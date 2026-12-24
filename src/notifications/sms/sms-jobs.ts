@@ -1,4 +1,4 @@
-import { JobsOptions } from 'bullmq';
+import { JobOptions } from '../../jobs/job-queues';
 import { ShipmentStatus } from '../../generated/prisma/client';
 import { DirectNotificationRef } from '../email-jobs';
 import { ReadyForPickupNotice } from '../templates/templates';
@@ -25,13 +25,13 @@ export interface SmsJobData {
 
 export type SmsJobName = keyof SmsJobData;
 
-// The code is dead within minutes, so the job (phone number and code) leaves Redis once sent and an hour after a final
-// failure; retries beyond that would only deliver an expired code.
-export const PHONE_OTP_JOB_OPTIONS: JobsOptions = {
+// The code is dead within minutes, so the job (phone number and code) leaves the queue once sent and an hour after a
+// final failure; retries beyond that would only deliver an expired code.
+export const PHONE_OTP_JOB_OPTIONS: JobOptions = {
   attempts: 4,
   removeOnComplete: true,
   removeOnFail: { age: 60 * 60 },
 };
 
-// A pickup notice is still useful days later, so it keeps the queue's default retries; it leaves Redis once sent.
-export const READY_FOR_PICKUP_SMS_JOB_OPTIONS: JobsOptions = { removeOnComplete: true };
+// A pickup notice is still useful days later, so it keeps the queue's default retries; it leaves the queue once sent.
+export const READY_FOR_PICKUP_SMS_JOB_OPTIONS: JobOptions = { removeOnComplete: true };

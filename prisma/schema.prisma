@@ -1146,6 +1146,66 @@ model OutboxEvent {
   @@index([publishedAt, createdAt])
 }
 
+/// WAITING (runAt in the future: delayed) → ACTIVE (claimed, under a lease) → COMPLETED, or back to WAITING for a
+/// retry, or FAILED once its attempts are spent (src/jobs/database/job-rules.ts)
+enum BackgroundJobStatus {
+  WAITING
+  ACTIVE
+  COMPLETED
+  FAILED
+}
+
+/// A background job when STATE_BACKEND=database (ADR-0019 rule 4); with Redis, BullMQ holds the jobs instead. Claimed
+/// with FOR UPDATE SKIP LOCKED by the worker's DatabaseJobRunner.
+model BackgroundJob {
+  queue            String
+  /// The caller's job id (outbox event id, webhook id, ...) or a uuid: adding an id the queue holds is a no-op
+  id               String
+  name             String
+  data             Json
+  status           BackgroundJobStatus @default(WAITING)
+  /// Attempts finished; a lease that ran out counts as one
+  attemptsMade     Int                 @default(0)
+  maxAttempts      Int
+  /// Exponential backoff: retry n waits backoffDelayMs × 2^(n-1); null retries at once
+  backoffDelayMs   Int?
+  /// Kept once finished, as BullMQ reads it: true removes it, {"age": seconds} purges it then, {"count": n} keeps the
+  /// queue's newest n; null keeps it
+  removeOnComplete Json?
+  removeOnFail     Json?
+  /// When it may run: now, after a delay or after a retry's backoff
+  runAt            DateTime
+  /// The claim holding it while ACTIVE, and when that lease runs out unless the runner renews it
+  leaseToken       String?
+  leaseUntil       DateTime?
+  lastError        String?
+  finishedAt       DateTime?
+  /// Purged after this (set when it finishes, from its retention)
+  expiresAt        DateTime?
+  createdAt        DateTime            @default(now())
+  updatedAt        DateTime            @updatedAt
+
+  @@id([queue, id])
+  @@index([queue, status, runAt])
+  @@index([status, leaseUntil])
+  @@index([expiresAt])
+}
+
+/// A repeatable job when STATE_BACKEND=database: its 5-field UTC cron pattern and next tick, kept in step with
+/// MAINTENANCE_SCHEDULES by every worker at startup.
+model JobSchedule {
+  /// The job name, also the schedule's id
+  name      String    @id
+  queue     String
+  pattern   String
+  nextRunAt DateTime
+  lastRunAt DateTime?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  @@index([nextRunAt])
+}
+
 model AuditLog {
   id        String   @id @default(cuid())
   entity    String

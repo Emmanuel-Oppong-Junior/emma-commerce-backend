@@ -1,11 +1,10 @@
 import { Injectable } from '@nestjs/common';
 import { badRequest } from '../commons/refusals';
-import { InjectQueue } from '@nestjs/bullmq';
-import { Queue } from 'bullmq';
 import { PaymentProvider, WebhookEvent } from '../generated/prisma/client';
 import { LoggerService } from '../commons/logger.service';
 import { describeErrorForLog } from '../commons/filters/error-classification';
 import { JobQueue } from '../jobs/job-queues';
+import { BackgroundJobs } from '../jobs/background-jobs';
 import { withJobMeta, WithJobMeta } from '../jobs/job-context';
 import { AppMetrics } from '../observability/metrics';
 import { PaymentService } from './payment.service';
@@ -34,7 +33,7 @@ export class PaymentWebhookService {
     private readonly paymentService: PaymentService,
     private readonly providers: PaymentProviderRegistry,
     private readonly logger: LoggerService,
-    @InjectQueue(JobQueue.WEBHOOKS) private readonly webhookQueue: Queue,
+    private readonly jobs: BackgroundJobs,
     private readonly metrics: AppMetrics,
     private readonly disputes: DisputesService,
     private readonly refunds: RefundsService,
@@ -141,7 +140,7 @@ export class PaymentWebhookService {
   private async queueProcessing(event: WebhookEvent, summary: string): Promise<void> {
     const data: WithJobMeta<PaystackWebhookJobData> = withJobMeta({ webhookEventId: event.id });
     try {
-      await this.webhookQueue.add(PAYSTACK_WEBHOOK_JOB, data, { jobId: event.id });
+      await this.jobs.add(JobQueue.WEBHOOKS, PAYSTACK_WEBHOOK_JOB, data, { jobId: event.id });
       this.logger.log(`Webhook queued for processing | ${summary}`, CONTEXT);
     } catch (error) {
       this.logger.error(

@@ -1,5 +1,4 @@
 import { OnWorkerEvent, Processor, WorkerHost } from '@nestjs/bullmq';
-import { Job } from 'bullmq';
 import { ImportJobStatus } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { LoggerService } from '../commons/logger.service';
@@ -7,6 +6,7 @@ import { JobQueue } from '../jobs/job-queues';
 import { logFailedJob } from '../jobs/failed-job-log';
 import { FailedJobAlerts } from '../jobs/failed-job-alerts';
 import { runJobInContext } from '../jobs/job-context';
+import { QueueJob } from '../jobs/background-jobs';
 import { reportFailedJob } from '../observability/error-reporting';
 import { AppMetrics } from '../observability/metrics';
 import { ImportValidator } from './import-validator';
@@ -29,7 +29,7 @@ export class ImportsProcessor extends WorkerHost {
     super();
   }
 
-  process(job: Job<ImportQueueJobData>): Promise<void> {
+  process(job: QueueJob<ImportQueueJobData>): Promise<void> {
     return runJobInContext(job, () =>
       this.metrics.observeJob(job, async () => {
         if (job.name === IMPORT_VALIDATE_JOB) return this.validator.validate(job.data.importJobId);
@@ -40,7 +40,7 @@ export class ImportsProcessor extends WorkerHost {
   }
 
   @OnWorkerEvent('failed')
-  async onFailed(job: Job<ImportQueueJobData> | undefined, error: Error): Promise<void> {
+  async onFailed(job: QueueJob<ImportQueueJobData> | undefined, error: Error): Promise<void> {
     logFailedJob(this.logger, CONTEXT, job, error);
     reportFailedJob(job, error);
     this.failedJobAlerts.onFailed(job);

@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import { ImportJobStatus, ImportKind } from '../generated/prisma/client';
 import { AuditEntry } from '../commons/audit.service';
+import { JobQueue } from '../jobs/job-queues';
 import { CATALOG_IMPORT_KINDS, ImportsService } from './imports.service';
 
 function build(job: Partial<{ status: ImportJobStatus; kind: ImportKind; applyRuns: number }> = {}) {
@@ -31,7 +32,7 @@ function build(job: Partial<{ status: ImportJobStatus; kind: ImportKind; applyRu
     }),
   };
   const logger = { error: jest.fn() };
-  const queue = { add: jest.fn().mockResolvedValue({}) };
+  const queue = { add: jest.fn().mockResolvedValue('job-id') };
   const service = new ImportsService(prisma as never, audit as never, logger as never, queue as never);
   return { service, tx, prisma, logged, queue };
 }
@@ -52,7 +53,12 @@ describe('ImportsService', () => {
     expect(logged).toEqual([
       expect.objectContaining({ entity: 'ImportJob', entityId: 'imp1', action: 'CREATE', userId: 'staff1' }),
     ]);
-    expect(queue.add).toHaveBeenCalledWith('import.validate', { importJobId: 'imp1' }, { jobId: 'imp1-validate' });
+    expect(queue.add).toHaveBeenCalledWith(
+      JobQueue.IMPORTS,
+      'import.validate',
+      { importJobId: 'imp1' },
+      { jobId: 'imp1-validate' },
+    );
   });
 
   it('refuses a missing file, a binary file and a sheet name on a CSV before storing anything', async () => {
@@ -92,7 +98,12 @@ describe('ImportsService', () => {
         details: { from: 'VALIDATED', to: 'APPLYING', run: 1, validRows: 3 },
       }),
     ]);
-    expect(queue.add).toHaveBeenCalledWith('import.apply', { importJobId: 'imp1' }, { jobId: 'imp1-apply-1' });
+    expect(queue.add).toHaveBeenCalledWith(
+      JobQueue.IMPORTS,
+      'import.apply',
+      { importJobId: 'imp1' },
+      { jobId: 'imp1-apply-1' },
+    );
   });
 
   it('refuses to apply a job that is not validated, or of a kind the caller may not handle', async () => {

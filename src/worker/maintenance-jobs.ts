@@ -1,4 +1,4 @@
-import { RepeatOptions } from 'bullmq';
+import { CronSchedule } from '../jobs/background-jobs';
 
 /** Repeatable jobs on the maintenance queue; each name is also its job scheduler id. */
 export enum MaintenanceJob {
@@ -16,8 +16,8 @@ export enum MaintenanceJob {
   RollupAnalytics = 'analytics.rollup',
 }
 
-// Same cadence the in-process crons had. BullMQ creates one job per tick for the whole cluster.
-export const MAINTENANCE_SCHEDULES: Record<MaintenanceJob, Omit<RepeatOptions, 'key'>> = {
+// Same cadence the in-process crons had. Each tick is one job for the whole cluster (BullMQ, or the database queue).
+export const MAINTENANCE_SCHEDULES: Record<MaintenanceJob, CronSchedule> = {
   [MaintenanceJob.ExpireAbandonedOrders]: { pattern: '0 * * * *', tz: 'UTC' },
   [MaintenanceJob.SweepPayments]: { pattern: '*/5 * * * *', tz: 'UTC' },
   [MaintenanceJob.DiffPreviousDayPayments]: { pattern: '30 1 * * *', tz: 'UTC' },

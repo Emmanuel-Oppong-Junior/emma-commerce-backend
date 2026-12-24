@@ -1,35 +1,28 @@
+import { JobQueue } from '../jobs/job-queues';
 import { MaintenanceScheduler } from './maintenance.scheduler';
 import { MAINTENANCE_SCHEDULES, MaintenanceJob } from './maintenance-jobs';
 
 describe('MaintenanceScheduler', () => {
-  it('upserts one scheduler per maintenance job, keyed and named by the job', async () => {
-    const queue = {
-      upsertJobScheduler: jest.fn().mockResolvedValue({}),
-      getJobSchedulers: jest.fn().mockResolvedValue([]),
-    };
-    const scheduler = new MaintenanceScheduler(queue as never, { log: jest.fn() } as never);
+  it('makes the maintenance queue run exactly the maintenance schedules', async () => {
+    const jobs = { replaceSchedules: jest.fn().mockResolvedValue([]) };
+    const scheduler = new MaintenanceScheduler(jobs as never, { log: jest.fn() } as never);
 
     await scheduler.onApplicationBootstrap();
 
-    expect(queue.upsertJobScheduler).toHaveBeenCalledTimes(Object.values(MaintenanceJob).length);
-    for (const job of Object.values(MaintenanceJob)) {
-      expect(queue.upsertJobScheduler).toHaveBeenCalledWith(job, MAINTENANCE_SCHEDULES[job], { name: job });
-    }
+    expect(jobs.replaceSchedules).toHaveBeenCalledTimes(1);
+    expect(jobs.replaceSchedules).toHaveBeenCalledWith(JobQueue.MAINTENANCE, MAINTENANCE_SCHEDULES);
   });
 
-  it('removes the schedule of a retired job, so no processor is handed ticks it does not know', async () => {
-    const queue = {
-      upsertJobScheduler: jest.fn().mockResolvedValue({}),
-      getJobSchedulers: jest
-        .fn()
-        .mockResolvedValue([{ key: MaintenanceJob.SweepPayments }, { key: 'inventory.check-low-stock' }]),
-      removeJobScheduler: jest.fn().mockResolvedValue(true),
-    };
+  it('logs each retired schedule the queue removed', async () => {
+    const jobs = { replaceSchedules: jest.fn().mockResolvedValue(['inventory.check-low-stock']) };
+    const logger = { log: jest.fn() };
 
-    await new MaintenanceScheduler(queue as never, { log: jest.fn() } as never).onApplicationBootstrap();
+    await new MaintenanceScheduler(jobs as never, logger as never).onApplicationBootstrap();
 
-    expect(queue.removeJobScheduler).toHaveBeenCalledTimes(1);
-    expect(queue.removeJobScheduler).toHaveBeenCalledWith('inventory.check-low-stock');
+    expect(logger.log).toHaveBeenCalledWith(
+      'Removed the schedule of retired maintenance job "inventory.check-low-stock"',
+      'Maintenance',
+    );
   });
 
   it('keeps the cadence of the former crons, in UTC', () => {
@@ -49,11 +42,11 @@ describe('MaintenanceScheduler', () => {
     });
   });
 
-  it('fails startup when Redis rejects the schedule', async () => {
-    const queue = { upsertJobScheduler: jest.fn().mockRejectedValue(new Error('READONLY')) };
+  it('fails startup when the queue rejects the schedules', async () => {
+    const jobs = { replaceSchedules: jest.fn().mockRejectedValue(new Error('READONLY')) };
 
     await expect(
-      new MaintenanceScheduler(queue as never, { log: jest.fn() } as never).onApplicationBootstrap(),
+      new MaintenanceScheduler(jobs as never, { log: jest.fn() } as never).onApplicationBootstrap(),
     ).rejects.toThrow('READONLY');
   });
 });

@@ -16,23 +16,20 @@ function build({
     removeBatchObservableCallback: jest.fn(),
   };
   const counts = { waiting: 3, active: 1, delayed: 0, failed: 2 };
-  const queue = (name: string) => ({ name, getJobCounts: jest.fn().mockResolvedValue(counts) });
+  const jobs = { count: jest.fn().mockResolvedValue(counts) };
   const logger = { warn: jest.fn() };
   const metrics = new QueueMetrics(
     meter as never,
     { outboxEvent: { aggregate } } as never,
     logger as never,
-    queue('notifications') as never,
-    queue('webhooks') as never,
-    queue('maintenance') as never,
-    queue('imports') as never,
+    jobs as never,
   );
   const observed: Observation[] = [];
   const result = {
     observe: (gauge: { name: string }, value: number, attributes?: Record<string, string>) =>
       observed.push([gauge.name, value, attributes]),
   };
-  return { metrics, meter, gauges, logger, observed, result };
+  return { metrics, meter, gauges, logger, observed, result, jobs };
 }
 
 describe('QueueMetrics', () => {
@@ -50,13 +47,14 @@ describe('QueueMetrics', () => {
   });
 
   it('observes job counts per queue and state, and the outbox backlog with the oldest row age', async () => {
-    const { metrics, observed, result } = build();
+    const { metrics, observed, result, jobs } = build();
 
     await metrics.observe(result as never);
 
-    const jobs = observed.filter(([name]) => name === 'queue_jobs');
-    expect(jobs).toHaveLength(4 * OBSERVED_JOB_STATES.length);
-    expect(jobs).toContainEqual(['queue_jobs', 2, { queue: 'webhooks', state: 'failed' }]);
+    const counts = observed.filter(([name]) => name === 'queue_jobs');
+    expect(counts).toHaveLength(4 * OBSERVED_JOB_STATES.length);
+    expect(counts).toContainEqual(['queue_jobs', 2, { queue: 'webhooks', state: 'failed' }]);
+    expect(jobs.count).toHaveBeenCalledWith('imports', OBSERVED_JOB_STATES);
     expect(observed).toContainEqual(['outbox_unpublished_events', 4, undefined]);
     const age = observed.find(([name]) => name === 'outbox_oldest_unpublished_age_seconds')?.[1];
     expect(age).toBeGreaterThanOrEqual(90);
