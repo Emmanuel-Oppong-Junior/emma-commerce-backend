@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
+import { TransactionLocks } from '../../prisma/dialects/transaction-locks';
 import { LoggerService } from '../../commons/logger.service';
 import { AnalyticsRollupRepository } from './analytics-rollup.repository';
 import { AnalyticsCounter, AnalyticsCounters } from '../counters/analytics-counters';
@@ -65,7 +66,7 @@ export class AnalyticsRollupService {
       const counts = await Promise.all(COUNTER_COLUMNS.map(([counter]) => this.counters.read(counter, days)));
       await this.prisma.$transaction(
         async (tx) => {
-          await tx.$executeRaw`SELECT pg_advisory_xact_lock(${ANALYTICS_ROLLUP_LOCK_KEY}::bigint)`;
+          await TransactionLocks.lock(tx, { id: ANALYTICS_ROLLUP_LOCK_KEY });
           await this.repository.rebuild(tx, chunk, now);
           for (const [index, [, column]] of COUNTER_COLUMNS.entries()) {
             for (const [dayIndex, day] of days.entries()) {

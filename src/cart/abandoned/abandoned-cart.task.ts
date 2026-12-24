@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { NotificationCategory, NotificationChannel, Prisma } from '../../generated/prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
+import { TransactionLocks } from '../../prisma/dialects/transaction-locks';
 import { LoggerService } from '../../commons/logger.service';
 import { OutboxService } from '../../outbox/outbox.service';
 import { verifiedPhoneOf } from '../../phone-verification/phone-otp';
@@ -37,10 +38,7 @@ export class AbandonedCartTask {
   async run(now = new Date()): Promise<AbandonedCartRun | null> {
     const run = await this.prisma.$transaction(
       async (tx) => {
-        const [{ locked }] = await tx.$queryRaw<
-          { locked: boolean }[]
-        >`SELECT pg_try_advisory_xact_lock(${ABANDONED_CART_LOCK_KEY}::bigint) AS locked`;
-        if (!locked) return null;
+        if (!(await TransactionLocks.tryLock(tx, { id: ABANDONED_CART_LOCK_KEY }))) return null;
         if (!(await this.features.isEnabledIn(tx, 'ABANDONED_CART_REMINDERS'))) return SWITCHED_OFF;
         const { abandonedCartReminderDelayHours: delayHours } = await tx.store.findFirstOrThrow({
           where: { singleton: true },

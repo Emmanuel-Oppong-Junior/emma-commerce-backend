@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma, Product } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { TransactionLocks } from '../prisma/dialects/transaction-locks';
 import { PUBLIC_PRODUCT_WHERE } from '../products/products.service';
 
 type Tx = Prisma.TransactionClient;
@@ -19,7 +20,7 @@ export class RecentlyViewedRepository {
 
   /** Serialises one customer's view recordings, so the prune never leaves more than the limit. */
   async lockUser(tx: Tx, userId: string): Promise<void> {
-    await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${`recently-viewed:${userId}`}))::text`;
+    await TransactionLocks.lock(tx, { hashtext: `recently-viewed:${userId}` });
   }
 
   async upsert(tx: Tx, userId: string, productId: string, viewedAt: Date): Promise<void> {

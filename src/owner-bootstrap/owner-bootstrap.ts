@@ -1,6 +1,7 @@
 import { plainToInstance, Transform } from 'class-transformer';
 import { IsEmail, IsString, Length, validate } from 'class-validator';
 import { PrismaClient, Role } from '../generated/prisma/client';
+import { TransactionLocks } from '../prisma/dialects/transaction-locks';
 import { MeetsPasswordPolicy } from '../iam/authentication/password-policy';
 import { OWNER_ROLE_KEY } from '../iam/authorization/permissions';
 import { OWNERS_LOCK } from '../users/staff/staff.repository';
@@ -44,7 +45,7 @@ export async function bootstrapOwner(
 ): Promise<{ userId: string }> {
   const password = await hashPassword(input.password);
   return prisma.$transaction(async (tx) => {
-    await tx.$queryRaw`SELECT 1 AS locked FROM pg_advisory_xact_lock(hashtext(${OWNERS_LOCK}))`;
+    await TransactionLocks.lock(tx, { hashtext: OWNERS_LOCK });
     if ((await tx.storeMembership.count({ where: { role: { key: OWNER_ROLE_KEY } } })) > 0) {
       throw new OwnerBootstrapRefused('The store already has an Owner; add staff from the admin instead');
     }

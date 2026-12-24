@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import { TransactionLocks } from '../prisma/dialects/transaction-locks';
 import { LoggerService } from '../commons/logger.service';
 import { OutboxService } from '../outbox/outbox.service';
 import { StoreFeaturesService } from '../store-features/store-features.service';
@@ -34,10 +35,7 @@ export class LoyaltyExpiryTask {
   async expire(now = new Date()): Promise<number | null> {
     const expired = await this.prisma.$transaction(
       async (lockTx) => {
-        const [{ locked }] = await lockTx.$queryRaw<
-          { locked: boolean }[]
-        >`SELECT pg_try_advisory_xact_lock(${LOYALTY_EXPIRY_LOCK_KEY}::bigint) AS locked`;
-        if (!locked) return null;
+        if (!(await TransactionLocks.tryLock(lockTx, { id: LOYALTY_EXPIRY_LOCK_KEY }))) return null;
         const due = await this.prisma.loyaltyLot.findMany({
           where: { expiresAt: { lte: now }, remaining: { gt: 0 } },
           distinct: ['userId'],

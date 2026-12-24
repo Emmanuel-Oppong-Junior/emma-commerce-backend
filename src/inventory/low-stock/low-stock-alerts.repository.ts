@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { LowStockAlertStatus, Prisma } from '../../generated/prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
+import { TransactionLocks } from '../../prisma/dialects/transaction-locks';
 import { OWNER_ROLE_KEY, Permission } from '../../iam/authorization/permissions';
 import { DEFAULT_LOW_STOCK_THRESHOLD } from '../stock';
 import { DigestItem, PendingLowStockAlert } from './low-stock-digest';
@@ -32,11 +33,8 @@ export class LowStockAlertsRepository {
     return inserted === 1;
   }
 
-  async tryAdvisoryLock(db: Db, lockKey: number): Promise<boolean> {
-    const [{ locked }] = await db.$queryRaw<
-      { locked: boolean }[]
-    >`SELECT pg_try_advisory_xact_lock(${lockKey}::bigint) AS locked`;
-    return locked;
+  tryAdvisoryLock(db: Db, lockKey: number): Promise<boolean> {
+    return TransactionLocks.tryLock(db, { id: lockKey });
   }
 
   /**

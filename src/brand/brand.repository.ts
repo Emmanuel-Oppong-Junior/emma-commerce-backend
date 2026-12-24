@@ -1,6 +1,7 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { Brand, Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { TransactionLocks } from '../prisma/dialects/transaction-locks';
 import { conflict, Refusal } from '../commons/refusals';
 
 /** The key that makes brand names unique ignoring case and spacing (UAT-129). */
@@ -55,7 +56,7 @@ export class BrandRepository {
 
   /** Serialises brand naming, so two requests cannot both take a free name. */
   private async assertNameFree(tx: Prisma.TransactionClient, name: string, exceptId?: string): Promise<void> {
-    await tx.$queryRaw`SELECT 1 AS locked FROM pg_advisory_xact_lock(hashtext('brand-names'))`;
+    await TransactionLocks.lock(tx, { hashtext: 'brand-names' });
     const [taken] = await tx.$queryRaw<{ name: string }[]>`
       SELECT name FROM "Brand"
       WHERE lower(btrim(regexp_replace(name, '[[:space:]]+', ' ', 'g'))) = ${brandNameKey(name)}

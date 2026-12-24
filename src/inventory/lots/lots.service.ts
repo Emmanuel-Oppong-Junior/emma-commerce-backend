@@ -1,6 +1,7 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { Lot, Prisma, StockMovement, StockMovementReason } from '../../generated/prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
+import { TransactionLocks } from '../../prisma/dialects/transaction-locks';
 import { badRequest } from '../../commons/refusals';
 import { MovementSource, StockLedgerService } from '../stock-ledger.service';
 import { LotStockRepository, LotWithStock } from './lot-stock.repository';
@@ -190,10 +191,7 @@ export class LotsService {
   async writeOffExpired(now: Date): Promise<ExpiryRun | null> {
     return this.prisma.$transaction(
       async (tx) => {
-        const [{ locked }] = await tx.$queryRaw<
-          { locked: boolean }[]
-        >`SELECT pg_try_advisory_xact_lock(${LOT_EXPIRY_LOCK_KEY}::bigint) AS locked`;
-        if (!locked) return null;
+        if (!(await TransactionLocks.tryLock(tx, { id: LOT_EXPIRY_LOCK_KEY }))) return null;
         const groups: ExpiryRun['groups'] = [];
         for (const { variantId, locationId } of await this.repository.findExpiredStock(tx, now)) {
           const outcome = await this.ledger.writeOffExpiredLots(tx, variantId, locationId, now);
