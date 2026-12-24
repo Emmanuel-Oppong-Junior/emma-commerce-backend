@@ -28,6 +28,7 @@ import { parseMfaKey, sealSecret } from '../../src/iam/mfa/mfa-crypto';
 import { base32Encode } from '../../src/iam/mfa/totp';
 import { addMonths, drawPoints, earnedPoints, orderSettlement, paidGoods } from '../../src/loyalty/loyalty-rules';
 import { formatOpeningHours } from '../../src/pickup-locations/opening-hours';
+import { withAllowedValueList } from '../../src/product-types/product-types.repository';
 import { ANONYMOUS_CUSTOMER, PRICING_VERSION, price, PricingLine, Quote } from '../../src/pricing/price';
 import {
   AttributeRule,
@@ -436,7 +437,7 @@ async function seedProductTypes(): Promise<Map<string, { id: string; rules: Attr
       },
       include: { attributes: true },
     });
-    types.set(key, { id: row.id, rules: row.attributes });
+    types.set(key, { id: row.id, rules: row.attributes.map(withAllowedValueList) });
   }
   return types;
 }

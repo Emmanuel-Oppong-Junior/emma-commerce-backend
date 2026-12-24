@@ -17,6 +17,7 @@ import {
 } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { isRiderRole } from '../delivery/rider-assignment';
+import { withPermissionList } from '../iam/authorization/staff-access';
 import { OrdersRepository } from '../order/order.repository';
 import { StoreRepository } from '../store/store.repository';
 import { OutboxService } from '../outbox/outbox.service';
@@ -247,7 +248,11 @@ export class PaymentRepository {
       const membership = rider?.storeMemberships[0];
       assertCollectable(
         order,
-        rider && { isActive: rider.isActive, isStaff: !!membership, isRider: isRiderRole(membership?.role ?? null) },
+        rider && {
+          isActive: rider.isActive,
+          isStaff: !!membership,
+          isRider: isRiderRole(membership ? withPermissionList(membership.role) : null),
+        },
       );
       const changed = () =>
         conflict(

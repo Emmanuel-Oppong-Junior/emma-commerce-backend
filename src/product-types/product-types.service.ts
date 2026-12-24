@@ -1,7 +1,7 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { AttributeDefinition } from '../generated/prisma/client';
 import { AuditService, fieldChanges, fieldValues } from '../commons/audit.service';
-import { ProductTypesRepository, ProductTypeWithAttributes } from './product-types.repository';
+import { AttributeDefinitionRow, ProductTypesRepository, ProductTypeWithAttributes } from './product-types.repository';
 import { CreateProductTypeInput, ProductTypeReturnPolicyInput, UpdateProductTypeInput } from './dto/product-type.input';
 import { AttributeDefinitionInput, UpdateAttributeDefinitionInput } from './dto/attribute-definition.input';
 import {
@@ -259,7 +259,7 @@ export class ProductTypesService {
       .then(({ productType }) => productType);
   }
 
-  private narrowingChanges(existing: AttributeDefinition, input: UpdateAttributeDefinitionInput): string[] {
+  private narrowingChanges(existing: AttributeDefinitionRow, input: UpdateAttributeDefinitionInput): string[] {
     const changes: string[] = [];
     if (input.isRequired === true && !existing.isRequired) changes.push('made required');
     if (input.unit !== undefined && input.unit !== existing.unit) changes.push('unit changed');
@@ -281,7 +281,7 @@ export class ProductTypesService {
     return productType;
   }
 
-  private async findAttribute(id: string): Promise<AttributeDefinition> {
+  private async findAttribute(id: string): Promise<AttributeDefinitionRow> {
     const attribute = await this.repository.findAttributeById(id);
     if (!attribute) throw new NotFoundException(`Attribute definition "${id}" not found`);
     return attribute;

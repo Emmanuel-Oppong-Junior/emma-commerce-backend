@@ -3,6 +3,7 @@ import { CreateSubCategoryInput } from './dto/create-sub-category.input';
 import { UpdateSubCategoryInput } from './dto/update-sub-category.input';
 import { SubCategory } from '../generated/prisma/client';
 import { SubCategoriesRepository } from './sub-categories.repository';
+import { caseInsensitive } from '../prisma/dialects/case-insensitive';
 import { SlugsService } from '../seo/slugs.service';
 import { conflict, Refusal } from '../commons/refusals';
 
@@ -111,7 +112,7 @@ export class SubCategoriesService {
    */
   async findSubCategoryByNameAndCategory(name: string, categoryId: string): Promise<SubCategory | null> {
     return this.subCategoriesRepository.findFirst({
-      name: { mode: 'insensitive', equals: name },
+      name: caseInsensitive({ equals: name }),
       categoryId,
     });
   }

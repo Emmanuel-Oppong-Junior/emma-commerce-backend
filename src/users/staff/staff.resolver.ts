@@ -3,7 +3,7 @@ import { User } from '../entities/user.entity';
 import { User as UserRecord } from '../../generated/prisma/client';
 import { ActiveUser } from '../../iam/authentication/decorators/active-user.decorator';
 import { ActiveAccess, RequirePermission, RequireStepUp } from '../../iam/authorization/policy.decorators';
-import { effectivePermissions, StaffAccess } from '../../iam/authorization/staff-access';
+import { effectivePermissions, StaffAccess, withPermissionList } from '../../iam/authorization/staff-access';
 import { ownerOrAdmin } from '../../iam/authorization/owner-or-admin.field-middleware';
 import { StaffService, toStaffRoleEntity } from './staff.service';
 import { StaffRolesLoader } from './staff-roles.loader';
@@ -122,7 +122,7 @@ export class UserStaffFieldsResolver {
   })
   async permissions(@Parent() user: User) {
     const role = await this.staffRolesLoader.loader.load(user.id);
-    return role ? effectivePermissions(role) : [];
+    return role ? effectivePermissions(withPermissionList(role)) : [];
   }
 
   @ResolveField(() => Boolean, {

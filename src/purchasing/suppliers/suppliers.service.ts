@@ -1,6 +1,7 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { Currency, Prisma, Supplier } from '../../generated/prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
+import { caseInsensitive } from '../../prisma/dialects/case-insensitive';
 import { AuditService, fieldChanges, fieldValues } from '../../commons/audit.service';
 import { badRequest, conflict, Refusal } from '../../commons/refusals';
 import { CreateSupplierInput, UpdateSupplierInput } from './supplier.input';
@@ -59,7 +60,7 @@ export class SuppliersService {
       isActive: filter.isActive,
       ...(search && {
         OR: (['name', 'contactName', 'email', 'phone'] as const).map((field) => ({
-          [field]: { contains: search, mode: 'insensitive' },
+          [field]: caseInsensitive({ contains: search }),
         })),
       }),
     };

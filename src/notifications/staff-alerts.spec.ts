@@ -3,7 +3,20 @@ import { StaffAlerts } from './staff-alerts';
 function build(shipment: unknown) {
   const prisma = {
     shipment: { findUnique: jest.fn().mockResolvedValue(shipment) },
-    user: { findMany: jest.fn().mockResolvedValue([{ id: 'staff1', email: 'staff1@shop.test' }]) },
+    user: {
+      findMany: jest.fn().mockResolvedValue([
+        {
+          id: 'staff1',
+          email: 'staff1@shop.test',
+          storeMemberships: [{ role: { key: 'MANAGER', permissions: ['order.fulfil'] } }],
+        },
+        {
+          id: 'staff2',
+          email: 'staff2@shop.test',
+          storeMemberships: [{ role: { key: 'SUPPORT', permissions: ['order.view'] } }],
+        },
+      ]),
+    },
   };
   const dispatcher = { deliver: jest.fn().mockResolvedValue(undefined) };
   const logger = { warn: jest.fn() };
@@ -14,7 +27,7 @@ const payload = { orderId: 'order1', shipmentId: 'ship1', status: 'FAILED_DELIVE
 
 describe('StaffAlerts.deliveryFailed (UAT-097)', () => {
   it('emails and feeds every active holder of order.fulfil with the rider and reason', async () => {
-    const { alerts, prisma, dispatcher } = build({
+    const { alerts, dispatcher } = build({
       order: { orderNumber: 10117 },
       rider: { name: 'Yaw Rider' },
       events: [{ reason: 'Customer not reachable' }],
@@ -22,7 +35,7 @@ describe('StaffAlerts.deliveryFailed (UAT-097)', () => {
 
     await alerts.deliveryFailed(payload, 'evt1');
 
-    expect(JSON.stringify(prisma.user.findMany.mock.calls[0][0])).toContain('order.fulfil');
+    expect(dispatcher.deliver.mock.calls.map(([message]) => message.userId)).toEqual(['staff1', 'staff1']);
     const data = { orderNumber: 10117, reason: 'Customer not reachable', riderName: 'Yaw Rider' };
     expect(dispatcher.deliver).toHaveBeenCalledWith(
       expect.objectContaining({

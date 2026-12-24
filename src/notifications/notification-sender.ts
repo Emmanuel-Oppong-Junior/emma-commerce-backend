@@ -15,7 +15,7 @@ import {
   ReturnStatus,
   ShipmentStatus,
 } from '../generated/prisma/client';
-import { OWNER_ROLE_KEY } from '../iam/authorization/permissions';
+import { activePermissionHolders } from '../iam/authorization/permission-holders';
 import { REFUND_REASON_LABELS } from '../returns/refund-reason';
 import { SmsJobData } from './sms/sms-jobs';
 import { ReadyForPickupNotifier } from './ready-for-pickup.notifier';
@@ -918,16 +918,7 @@ export class NotificationSender {
       this.logger.log(`No staff alert sent: refund gone or no longer pending | refundId: ${refundId}`, CONTEXT);
       return;
     }
-    const recipients = await this.prisma.user.findMany({
-      where: {
-        isActive: true,
-        storeMemberships: {
-          some: { role: { OR: [{ key: OWNER_ROLE_KEY }, { permissions: { has: REFUND_SENDERS_PERMISSION } }] } },
-        },
-      },
-      select: { id: true, email: true },
-      orderBy: { id: 'asc' },
-    });
+    const recipients = await activePermissionHolders(this.prisma, REFUND_SENDERS_PERMISSION);
     if (recipients.length === 0) {
       this.logger.warn(`No staff alert sent: nobody can send refunds | refundId: ${refundId}`, CONTEXT);
       return;

@@ -11,7 +11,7 @@ import { LockoutNotices } from '../attempts/lockout-notices';
 import { SECOND_FACTOR_ATTEMPTS, tooManyAttempts } from '../attempts/attempt-limits';
 import { StepUpStore, STEP_UP_WINDOW_MS } from './step-up.store';
 import { SessionRevocations } from '../authentication/session-revocations';
-import { StaffAccess } from '../authorization/staff-access';
+import { StaffAccess, withPermissionList } from '../authorization/staff-access';
 import { assertMayManageStaff } from '../authorization/staff-rules';
 import { base32Decode, base32Encode, matchTotp, otpauthUri } from './totp';
 import {
@@ -155,7 +155,7 @@ export class MfaService {
         const target = await this.mfaRepository.lockResetTarget(tx, userId);
         if (!target) throw new NotFoundException('User not found');
         if (!target.role) throw badRequest('NOT_STAFF', "Only a staff member's two-factor authentication can be reset");
-        assertMayManageStaff(actor.access, target.role, 'reset');
+        assertMayManageStaff(actor.access, withPermissionList(target.role), 'reset');
         if (!target.mfaEnabledAt) throw conflict('MFA_NOT_ENABLED', 'Two-factor authentication is not enabled');
         return { user: await this.mfaRepository.disable(tx, userId), email: target.email, role: target.role.key };
       },

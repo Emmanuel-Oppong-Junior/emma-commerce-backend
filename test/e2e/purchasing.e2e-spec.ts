@@ -1,5 +1,6 @@
 import { INestApplication } from '@nestjs/common';
 import { PrismaService } from '../../src/prisma/prisma.service';
+import { jsonPath } from '../../src/prisma/dialects/json-path';
 import { LoggerService } from '../../src/commons/logger.service';
 import { AppMetrics } from '../../src/observability/metrics';
 import { StockLedgerRepository } from '../../src/inventory/stock-ledger.repository';
@@ -425,7 +426,7 @@ describe('Purchasing (P4-E.1, e2e)', () => {
           entity: 'PurchaseOrder',
           entityId: id,
           action: 'STATUS_CHANGE',
-          details: { path: ['to'], equals: 'PARTIALLY_RECEIVED' },
+          details: { path: jsonPath(['to']), equals: 'PARTIALLY_RECEIVED' },
         },
       });
       expect(audit.details).toMatchObject({ lines: [{ variantId: a, quantity: 2, serialCount: 2 }] });

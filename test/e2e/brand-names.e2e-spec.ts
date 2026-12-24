@@ -1,5 +1,6 @@
 import { INestApplication } from '@nestjs/common';
 import { PrismaService } from '../../src/prisma/prisma.service';
+import { caseInsensitive } from '../../src/prisma/dialects/case-insensitive';
 import { createTestApp } from '../helpers/app.helper';
 import { gqlRequest } from '../helpers/graphql.helper';
 import { resetDb, seedMinimal } from '../helpers/db.helper';
@@ -39,7 +40,7 @@ describe('Brand names (e2e, UAT-129)', () => {
         fields: ['name'],
       });
     }
-    expect(await prisma.brand.count({ where: { name: { contains: 'kente', mode: 'insensitive' } } })).toBe(1);
+    expect(await prisma.brand.count({ where: { name: caseInsensitive({ contains: 'kente' }) } })).toBe(1);
   });
 
   it("refuses a rename to another brand's name but lets a brand change its own spelling", async () => {
@@ -62,6 +63,6 @@ describe('Brand names (e2e, UAT-129)', () => {
     );
 
     expect(results.filter((result) => result.errors === undefined)).toHaveLength(1);
-    expect(await prisma.brand.count({ where: { name: { equals: 'ashanti gold', mode: 'insensitive' } } })).toBe(1);
+    expect(await prisma.brand.count({ where: { name: caseInsensitive({ equals: 'ashanti gold' }) } })).toBe(1);
   });
 });

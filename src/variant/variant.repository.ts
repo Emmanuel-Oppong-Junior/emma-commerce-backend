@@ -1,10 +1,12 @@
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { randomBytes } from 'node:crypto';
-import { AttributeDefinition, Prisma, Variant } from '../generated/prisma/client';
+import { Prisma, Variant } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { caseInsensitive } from '../prisma/dialects/case-insensitive';
 import { VariantPrices } from '../price-history/price-change';
 import { countVariantHistory, VariantHistory } from './variant-history';
 import { conflict, Refusal } from '../commons/refusals';
+import { AttributeDefinitionRow, withAllowedValueList } from '../product-types/product-types.repository';
 
 export type VariantWithProduct = Variant & { product: { id: string; name: string } };
 export type ProductForVariants = {
@@ -12,7 +14,7 @@ export type ProductForVariants = {
   name: string;
   isTaxable: boolean;
   trackSerials: boolean;
-  productType: { key: string; attributes: AttributeDefinition[] };
+  productType: { key: string; attributes: AttributeDefinitionRow[] };
 };
 
 /** Variant create data; the SKU is generated when omitted. */
@@ -54,7 +56,7 @@ export class VariantRepository {
   constructor(private readonly prisma: PrismaService) {}
 
   async findProductForVariants(productId: string): Promise<ProductForVariants | null> {
-    return this.prisma.product.findUnique({
+    const product = await this.prisma.product.findUnique({
       where: { id: productId },
       select: {
         id: true,
@@ -64,6 +66,12 @@ export class VariantRepository {
         productType: { select: { key: true, attributes: true } },
       },
     });
+    return (
+      product && {
+        ...product,
+        productType: { ...product.productType, attributes: product.productType.attributes.map(withAllowedValueList) },
+      }
+    );
   }
 
   async create(data: NewVariant, db: Prisma.TransactionClient = this.prisma): Promise<VariantWithProduct> {
@@ -97,7 +105,7 @@ export class VariantRepository {
 
   async findBySkuOrBarcode(sku: string | undefined, barcode: string | undefined, exceptId?: string) {
     const or: Prisma.VariantWhereInput[] = [];
-    if (sku) or.push({ sku: { equals: sku, mode: 'insensitive' } });
+    if (sku) or.push({ sku: caseInsensitive({ equals: sku }) });
     if (barcode) or.push({ barcode });
     if (!or.length) return null;
     return this.prisma.variant.findFirst({

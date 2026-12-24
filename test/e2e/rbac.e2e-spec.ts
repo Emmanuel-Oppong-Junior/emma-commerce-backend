@@ -1,5 +1,6 @@
 import { INestApplication } from '@nestjs/common';
 import { PrismaService } from '../../src/prisma/prisma.service';
+import { stringList } from '../../src/prisma/dialects/list-columns';
 import { ALL_PERMISSIONS } from '../../src/iam/authorization/permissions';
 import { base32Decode, totp } from '../../src/iam/mfa/totp';
 import { createTestApp } from '../helpers/app.helper';
@@ -66,8 +67,9 @@ describe('Permission-based RBAC (e2e)', () => {
       const byKey = Object.fromEntries(roles.map((role) => [role.key, role]));
 
       expect(Object.keys(byKey).sort()).toEqual(['CASHIER', 'INVENTORY_CLERK', 'MANAGER', 'OWNER', 'RIDER', 'SUPPORT']);
-      expect([...byKey.MANAGER.permissions].sort()).toEqual([...MANAGER_PERMISSIONS].sort());
-      expect([...byKey.OWNER.permissions].sort()).toEqual([...ALL_PERMISSIONS].sort());
+      const permissionsOf = (key: string) => [...stringList(byKey[key].permissions, 'StaffRole.permissions')].sort();
+      expect(permissionsOf('MANAGER')).toEqual([...MANAGER_PERMISSIONS].sort());
+      expect(permissionsOf('OWNER')).toEqual([...ALL_PERMISSIONS].sort());
       expect(byKey.OWNER.mfaRequired && byKey.MANAGER.mfaRequired).toBe(true);
     });
   });

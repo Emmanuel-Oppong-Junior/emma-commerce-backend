@@ -2,7 +2,8 @@ import { Injectable } from '@nestjs/common';
 import { LowStockAlertStatus, Prisma } from '../../generated/prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { TransactionLocks } from '../../prisma/dialects/transaction-locks';
-import { OWNER_ROLE_KEY, Permission } from '../../iam/authorization/permissions';
+import { Permission } from '../../iam/authorization/permissions';
+import { activePermissionHolders } from '../../iam/authorization/permission-holders';
 import { DEFAULT_LOW_STOCK_THRESHOLD } from '../stock';
 import { DigestItem, PendingLowStockAlert } from './low-stock-digest';
 import { LowStockLine } from './entities/low-stock-line.entity';
@@ -73,17 +74,7 @@ export class LowStockAlertsRepository {
 
   /** Active users whose staff role holds inventory.alerts (the Owner holds every permission). */
   async alertRecipientIds(db: Db): Promise<string[]> {
-    const users = await db.user.findMany({
-      where: {
-        isActive: true,
-        storeMemberships: {
-          some: { role: { OR: [{ key: OWNER_ROLE_KEY }, { permissions: { has: LOW_STOCK_ALERTS_PERMISSION } }] } },
-        },
-      },
-      select: { id: true },
-      orderBy: { id: 'asc' },
-    });
-    return users.map((user) => user.id);
+    return (await activePermissionHolders(db, LOW_STOCK_ALERTS_PERMISSION)).map((user) => user.id);
   }
 
   /**

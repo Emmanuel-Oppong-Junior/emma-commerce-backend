@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma, SearchSynonym } from '../../../generated/prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
+import { stringList } from '../../../prisma/dialects/list-columns';
 
 type Db = Prisma.TransactionClient;
 
@@ -8,8 +9,10 @@ type Db = Prisma.TransactionClient;
 export class SearchSynonymsRepository {
   constructor(private readonly prisma: PrismaService) {}
 
-  findAll(): Promise<SearchSynonym[]> {
-    return this.prisma.searchSynonym.findMany({ orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] });
+  /** Every group, its synonyms read as a list (a JSON array on MySQL). */
+  async findAll(): Promise<(Omit<SearchSynonym, 'synonyms'> & { synonyms: string[] })[]> {
+    const groups = await this.prisma.searchSynonym.findMany({ orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] });
+    return groups.map((group) => ({ ...group, synonyms: stringList(group.synonyms, 'SearchSynonym.synonyms') }));
   }
 
   findById(id: string): Promise<SearchSynonym | null> {

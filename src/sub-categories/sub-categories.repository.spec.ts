@@ -2,6 +2,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { ConflictException, NotFoundException } from '@nestjs/common';
 import { SubCategoriesRepository } from './sub-categories.repository';
 import { PrismaService } from '../prisma/prisma.service';
+import { caseInsensitive } from '../prisma/dialects/case-insensitive';
 import { Prisma, SubCategory } from '../generated/prisma/client';
 
 const mockSubCategory: SubCategory = {
@@ -111,7 +112,7 @@ describe('SubCategoriesRepository', () => {
       mockPrismaSubCategory.findFirst.mockResolvedValue(mockSubCategory);
 
       const result = await repository.findFirst({
-        name: { equals: 'Phones', mode: 'insensitive' },
+        name: caseInsensitive({ equals: 'Phones' }),
         categoryId: 'cat1',
       });
 
