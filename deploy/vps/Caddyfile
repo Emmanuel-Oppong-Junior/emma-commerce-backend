@@ -1,0 +1,11 @@
+{
+	servers {
+		# Only these peers may pass on a client address (X-Forwarded-For); from anyone else Caddy replaces it.
+		trusted_proxies static {$CADDY_TRUSTED_PROXIES}
+	}
+}
+
+{$API_DOMAIN} {
+	encode zstd gzip
+	reverse_proxy api:3000
+}

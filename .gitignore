@@ -42,6 +42,9 @@ lerna-debug.log*
 # Local scratch (never tracked)
 /tmp/
 
+# Release bundles (npm run release)
+/release/
+
 # Local Claude Code settings
 .claude/settings.local.json
 

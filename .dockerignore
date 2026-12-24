@@ -12,3 +12,5 @@ docs
 test
 .env*
 *.log
+release
+deploy
