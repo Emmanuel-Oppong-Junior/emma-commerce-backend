@@ -1,0 +1,3428 @@
+// Generated from prisma/schema.prisma by `npm run schema:mysql` (src/prisma/dialects/mysql-schema.ts). Do not edit.
+//
+// Partial unique indexes of prisma/schema.prisma, left for the MySQL migrations to emulate (ADR-0018 §5):
+//   Address_one_default_per_user
+//   LowStockAlert_one_pending_per_variant_location
+//   LoyaltyTransaction_earn_per_order_key
+//   LoyaltyTransaction_redeem_per_order_key
+//   LoyaltyTransaction_referral_per_account_key
+//   OrderReviewFlag_one_open_per_rule
+//   RateRule_one_active_per_zone_level
+//   StockLocation_one_default_per_store
+//   StockTake_one_open_per_location
+//   Variant_productId_optionsKey_key
+// PostgreSQL-only indexes left out (GIN: trigram, JSON path, full text):
+//   Brand_name_trgm_idx
+//   Category_name_trgm_idx
+//   Order_contactEmail_trgm_idx
+//   Order_contactName_trgm_idx
+//   Product_attributes_idx
+//   Product_name_trgm_idx
+//   Product_searchVector_idx
+//   User_name_trgm_idx
+//   Variant_sku_trgm_idx
+
+generator client {
+  provider     = "prisma-client"
+  output       = "../../src/generated/prisma"
+  moduleFormat = "cjs"
+}
+
+datasource db {
+  provider = "mysql"
+}
+
+model User {
+  id                        String                   @id @default(cuid())
+  name                      String?                  @db.Text
+  email                     String                   @unique @db.VarChar(254)
+  password                  String?                  @db.Text
+  phoneNumber               String?                  @unique
+  role                      Role                     @default(USER)
+  isActive                  Boolean                  @default(true)
+  /// Closed by the customer or by staff on request (P10-K.5): personal data cleared, never active again (CHECK)
+  closedAt                  DateTime?
+  createdAt                 DateTime                 @default(now())
+  updatedAt                 DateTime                 @updatedAt
+  lastLoginAt               DateTime?
+  profilePicture            String?                  @db.Text
+  failedLoginAttempts       Int                      @default(0)
+  lockedUntil               DateTime?
+  addresses                 Address[]
+  reviews                   Review[]
+  reviewReports             ReviewReport[]
+  productQuestions          ProductQuestion[]
+  productQuestionReports    ProductQuestionReport[]
+  recentlyViewedProducts    RecentlyViewedProduct[]
+  cart                      Cart?
+  order                     Order[]
+  authProvider              AuthProvider[]
+  auditLog                  AuditLog[]
+  wishlist                  WishList?
+  refreshTokens             RefreshToken[]
+  passwordResetToken        String?                  @db.Text
+  passwordResetTokenExp     DateTime?
+  emailVerifiedAt           DateTime?
+  pendingEmail              String?                  @db.Text
+  emailVerificationToken    String?                  @unique
+  emailVerificationTokenExp DateTime?
+  redemptions               Redemption[]
+  customerGroups            CustomerGroupMember[]
+  returnRequests            ReturnRequest[]
+  storeMemberships          StoreMembership[]
+  cashCollected             CashCollection[]         @relation("CashCollectionRider")
+  counterSales              Order[]                  @relation("OrderPlacedBy")
+  shipmentsRidden           Shipment[]               @relation("ShipmentRider")
+  deliveriesConfirmed       ProofOfDelivery[]        @relation("ProofOfDeliveryActor")
+  cashRemitted              CashRemittance[]         @relation("CashRemittanceRider")
+  cashRemittancesReceived   CashRemittance[]         @relation("CashRemittanceReceiver")
+  cashRefundsPaidOut        CashRefundPayout[]       @relation("CashRefundPayoutPayer")
+  paymentProviderConfigs    PaymentProviderConfig[]
+  notifications             Notification[]
+  notificationPreferences   NotificationPreference[]
+  consentEvents             ConsentEvent[]
+  savedCartItems            SavedCartItem[]
+  abandonedCartReminders    AbandonedCartReminder[]
+  loyaltyAccount            LoyaltyAccount?
+  /// The customer's referral code (P6-L.2), created when first asked for
+  referralCode              String?                  @unique @db.VarChar(16)
+  referralsMade             Referral[]               @relation("ReferralReferrer")
+  referredBy                Referral?                @relation("ReferralReferee")
+  /// TOTP secret (base32), AES-256-GCM encrypted with MFA_ENCRYPTION_KEY; set at enrolment start
+  mfaSecret                 String?                  @db.Text
+  /// Set once the first code confirmed enrolment; MFA is active only from then
+  mfaEnabledAt              DateTime?
+  /// Last accepted TOTP time step; codes for this step or earlier are replays
+  mfaLastUsedStep           Int?
+  mfaRecoveryCodes          MfaRecoveryCode[]
+  /// Set when an SMS code sent to phoneVerifiedNumber was confirmed (P3-B.1); a trigger clears both when phoneNumber
+  /// changes. The phone counts as verified only while phoneVerifiedNumber equals phoneNumber.
+  phoneVerifiedAt           DateTime?
+  phoneVerifiedNumber       String?                  @db.Text
+  codBlacklistEntries       CodBlacklistEntry[]
+  supportThreads            SupportThread[]          @relation("SupportThreadCustomer")
+  supportMessagesWritten    SupportMessage[]         @relation("SupportMessageStaffAuthor")
+}
+
+/// Single-use MFA recovery code, stored as a keyed hash (src/iam/mfa/mfa-crypto.ts).
+model MfaRecoveryCode {
+  id        String    @id @default(cuid())
+  userId    String
+  codeHash  String    @unique
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model RefreshToken {
+  id        String    @id @default(cuid())
+  userId    String
+  tokenHash String    @unique
+  expiresAt DateTime
+  revoked   Boolean   @default(false)
+  /// Set when the token was exchanged for a new one (only then is presenting it again theft). CHECK: implies revoked.
+  rotatedAt DateTime?
+  createdAt DateTime  @default(now())
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model AuthProvider {
+  id         String   @id @default(cuid())
+  userId     String
+  provider   String
+  providerId String   @unique
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt  DateTime @default(now())
+
+  @@unique([provider, providerId])
+  @@unique([userId, provider])
+}
+
+model Address {
+  id            String       @id @default(cuid())
+  // Nullable only for addresses saved before they existed; the API requires them and checkout refuses without them.
+  recipientName String?      @db.Text
+  phone         String?      @db.Text
+  region        GhanaRegion?
+  street        String       @db.Text
+  city          String       @db.Text
+  area          String?      @db.Text
+  landmark      String?      @db.Text
+  ghanaPostGps  String?      @db.Text
+  latitude      Decimal?     @db.Decimal(9, 6)
+  longitude     Decimal?     @db.Decimal(9, 6)
+  zipCode       String?      @db.Text
+  country       String       @db.Text
+  userId        String
+  user          User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// The address checkout preselects (P10-K.1, UAT-033): at most one per user, kept while the user has addresses
+  isDefault     Boolean      @default(false)
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+  Order         Order[]
+
+  @@index([userId])
+}
+
+enum GhanaRegion {
+  AHAFO
+  ASHANTI
+  BONO
+  BONO_EAST
+  CENTRAL
+  EASTERN
+  GREATER_ACCRA
+  NORTH_EAST
+  NORTHERN
+  OTI
+  SAVANNAH
+  UPPER_EAST
+  UPPER_WEST
+  VOLTA
+  WESTERN
+  WESTERN_NORTH
+}
+
+model Category {
+  id               String         @id @default(cuid())
+  name             String         @unique
+  description      String?        @db.MediumText
+  image            String?        @db.Text
+  products         Product[]
+  subcategories    SubCategory[]
+  /// URL key (P8-C): unique, lower-case ASCII words joined by hyphens; filled from the name by a database trigger when
+  /// not given; a change leaves a SlugRedirect from the old slug
+  slug             String         @unique @default("") @db.VarChar(100)
+  metaTitle        String?        @db.VarChar(120)
+  metaDescription  String?        @db.VarChar(320)
+  ogImageUrl       String?        @db.Text
+  slugRedirects    SlugRedirect[]
+  bannerLinks      Banner[]
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
+  promotions       Promotion[]    @relation("CategoryToPromotion")
+  rewardPromotions Promotion[]    @relation("PromotionRewardCategories")
+}
+
+model SubCategory {
+  id              String         @id @default(cuid())
+  name            String
+  description     String?        @db.MediumText
+  image           String?        @db.Text
+  categoryId      String
+  category        Category       @relation(fields: [categoryId], references: [id])
+  products        Product[]
+  /// URL key (P8-C): unique, lower-case ASCII words joined by hyphens; filled from the name by a database trigger when
+  /// not given; a change leaves a SlugRedirect from the old slug
+  slug            String         @unique @default("") @db.VarChar(100)
+  metaTitle       String?        @db.VarChar(120)
+  metaDescription String?        @db.VarChar(320)
+  ogImageUrl      String?        @db.Text
+  slugRedirects   SlugRedirect[]
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  @@unique([name, categoryId])
+}
+
+model Brand {
+  id               String         @id @default(cuid())
+  name             String         @unique @db.VarChar(255)
+  description      String?        @db.MediumText
+  logo             String?        @db.Text
+  products         Product[]
+  promotions       Promotion[]    @relation("BrandToPromotion")
+  rewardPromotions Promotion[]    @relation("PromotionRewardBrands")
+  /// URL key (P8-C): unique, lower-case ASCII words joined by hyphens; filled from the name by a database trigger when
+  /// not given; a change leaves a SlugRedirect from the old slug
+  slug             String         @unique @default("") @db.VarChar(100)
+  metaTitle        String?        @db.VarChar(120)
+  metaDescription  String?        @db.VarChar(320)
+  ogImageUrl       String?        @db.Text
+  slugRedirects    SlugRedirect[]
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
+}
+
+model Tag {
+  id        String    @id @default(cuid())
+  name      String    @unique
+  products  Product[]
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+}
+
+/// The SKU: the unit that is priced, stocked and sold (ADR-0003). Every product has at least one.
+model Variant {
+  id                String              @id @default(cuid())
+  sku               String              @unique
+  barcode           String?             @unique
+  /// Values for the product type's variant axes (ADR-0002), checked by product-types/domain/attribute-validation.ts
+  optionValues      Json                @default("{}")
+  /// Canonical form of optionValues (attribute-validation.ts), unique per product among active variants
+  optionsKey        String              @default("") @db.VarChar(12599)
+  /// Null only for a legacy product migrated without a price (its variant is archived until priced)
+  price             Decimal?            @db.Decimal(14, 2)
+  /// Admin-entered price before tax; price is basePrice with tax added when the product is taxable
+  basePrice         Decimal?            @db.Decimal(14, 2)
+  isActive          Boolean             @default(true)
+  weightGrams       Int?
+  lengthMm          Int?
+  widthMm           Int?
+  heightMm          Int?
+  image             String?             @db.Text
+  productId         String
+  product           Product             @relation(fields: [productId], references: [id], onDelete: Cascade)
+  cartItem          CartItem[]
+  orderItem         OrderItem[]
+  promotions        Promotion[]         @relation("PromotionToVariant")
+  rewardPromotions  Promotion[]         @relation("PromotionRewardVariants")
+  lowStockThreshold Int?                @default(5)
+  stockLevels       StockLevel[]
+  stockMovements    StockMovement[]
+  stockReservations StockReservation[]
+  priceChanges      PriceChange[]
+  priceListEntries  PriceListEntry[]
+  transferLines     StockTransferLine[]
+  stockTakeLines    StockTakeLine[]
+  lowStockAlerts    LowStockAlert[]
+  lots              Lot[]
+  serialUnits       SerialUnit[]
+  /// Weighted-average unit cost (P4-E.1), store-wide, tax-exclusive, 4 dp; null = unknown. Changes only through
+  /// VariantCostService (a purchase-order receipt or a manual set), each change recorded as a CostChange.
+  costPrice         Decimal?            @db.Decimal(14, 4)
+  costChanges       CostChange[]
+  purchaseLines     PurchaseOrderLine[]
+  returnExchanges   ReturnLine[]
+  savedCartItems    SavedCartItem[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([productId])
+}
+
+/// A kind of product (ADR-0002) owning the attribute definitions its products and variants are validated against.
+/// System types are seeded by migration and immutable.
+model ProductType {
+  id               String                @id @default(cuid())
+  key              String                @unique @db.VarChar(50)
+  name             String                @db.VarChar(100)
+  description      String?               @db.VarChar(500)
+  isSystem         Boolean               @default(false)
+  createdAt        DateTime              @default(now())
+  updatedAt        DateTime              @updatedAt
+  attributes       AttributeDefinition[]
+  products         Product[]
+  /// Return policy (P6-R.1): false for goods that are never taken back (perishables, hygiene, digital), and the days
+  /// after delivery its products may be returned in; null takes the store's returnWindowDays (CHECK 0-365)
+  returnable       Boolean               @default(true)
+  returnWindowDays Int?
+}
+
+model AttributeDefinition {
+  id            String            @id @default(cuid())
+  productTypeId String
+  key           String            @db.VarChar(50)
+  label         String            @db.VarChar(100)
+  dataType      AttributeDataType
+  /// Unit of a NUMBER attribute's values, e.g. "g" or "ml"
+  unit          String?           @db.VarChar(20)
+  isRequired    Boolean           @default(false)
+  /// Empty means any value of the data type
+  allowedValues Json?
+  /// Variant axes are set per variant (optionValues); the others per product (attributes)
+  isVariantAxis Boolean           @default(false)
+  isFilterable  Boolean           @default(false)
+  position      Int               @default(0)
+  createdAt     DateTime          @default(now())
+  updatedAt     DateTime          @updatedAt
+  productType   ProductType       @relation(fields: [productTypeId], references: [id], onDelete: Cascade)
+
+  @@unique([productTypeId, key])
+}
+
+enum AttributeDataType {
+  TEXT
+  NUMBER
+  BOOLEAN
+}
+
+/// How a serial number is checked (P4-D.1): IMEI is 15 digits with a valid Luhn check digit; FREE_TEXT is 1-64
+/// letters, digits and - _ . /, stored upper case.
+enum SerialFormat {
+  FREE_TEXT
+  IMEI
+}
+
+enum FulfilmentKind {
+  PHYSICAL
+  DIGITAL
+  SERVICE
+}
+
+enum UnitOfMeasure {
+  EACH
+  KG
+  G
+  L
+  ML
+  M
+}
+
+model Product {
+  id String @id @default(cuid())
+
+  name             String  @db.VarChar(255)
+  description      String? @db.MediumText
+  shortDescription String? @db.VarChar(500)
+
+  // Price, stock, SKU and barcode live on the variants (ADR-0003).
+  currency  Currency? @default(GHS)
+  /// Variant prices add tax to their basePrice when true
+  isTaxable Boolean   @default(false)
+
+  images      Json?
+  attachments Json?
+
+  /// The one visibility state (P10-C.2): only PUBLISHED products are on the shop; moves through product-status.ts
+  status      ProductStatus @default(DRAFT)
+  /// When the product was first published; kept when it leaves the shop
+  publishedAt DateTime?
+
+  deliveryOptions         Json?
+  selectedDeliveryRegions Json?
+
+  expiryDate DateTime?
+
+  /// Defaults to the seeded General type
+  productTypeId String      @default("product_type_general")
+  productType   ProductType @relation(fields: [productTypeId], references: [id], onDelete: Restrict)
+  /// Values for the product type's non-axis attributes (ADR-0002), checked by attribute-validation.ts
+  attributes    Json        @default("{}")
+
+  // Capability columns (ADR-0002 option 4): typed because checkout, inventory, delivery or compliance will branch on them.
+  requiresPrescription Boolean        @default(false)
+  isPerishable         Boolean        @default(false)
+  shelfLifeDays        Int?
+  trackLots            Boolean        @default(false)
+  trackSerials         Boolean        @default(false)
+  /// How serials of a trackSerials product are validated and normalised (P4-D.1)
+  serialFormat         SerialFormat   @default(FREE_TEXT)
+  /// Warranty from delivery, in months, of each serialised unit sold (P4-D.1); null: no warranty
+  warrantyMonths       Int?
+  fulfilmentKind       FulfilmentKind @default(PHYSICAL)
+  unitOfMeasure        UnitOfMeasure  @default(EACH)
+
+  /// Rating of the PUBLISHED reviews (P6-V.1), kept in step by the review service under the product row lock
+  ratingCount   Int      @default(0)
+  /// Mean score to 2 decimals; null while there is no published review
+  ratingAverage Decimal? @db.Decimal(3, 2)
+  rating1Count  Int      @default(0)
+  rating2Count  Int      @default(0)
+  rating3Count  Int      @default(0)
+  rating4Count  Int      @default(0)
+  rating5Count  Int      @default(0)
+
+  /// URL key (P8-C): unique, lower-case ASCII words joined by hyphens; filled from the name by a database trigger when
+  /// not given; a change leaves a SlugRedirect from the old slug
+  slug             String                  @unique @default("") @db.VarChar(100)
+  metaTitle        String?                 @db.VarChar(120)
+  metaDescription  String?                 @db.VarChar(320)
+  ogImageUrl       String?                 @db.Text
+  slugRedirects    SlugRedirect[]
+  bannerLinks      Banner[]
+  collections      CollectionProduct[]
+  createdAt        DateTime                @default(now())
+  updatedAt        DateTime                @updatedAt
+  categoryId       String?
+  category         Category?               @relation(fields: [categoryId], references: [id])
+  subcategoryId    String?
+  subcategory      SubCategory?            @relation(fields: [subcategoryId], references: [id])
+  tags             Tag[]
+  reviews          Review[]
+  variants         Variant[]
+  promotions       Promotion[]             @relation("ProductToPromotion")
+  rewardPromotions Promotion[]             @relation("PromotionRewardProducts")
+  cartItem         CartItem[]
+  orderItem        OrderItem[]
+  wishlist         WishList[]
+  questions        ProductQuestion[]
+  recentlyViewedBy RecentlyViewedProduct[]
+  relations        ProductRelation[]       @relation("ProductRelations")
+  relatedBy        ProductRelation[]       @relation("ProductRelatedBy")
+  brand            Brand?                  @relation(fields: [brandId], references: [id], onDelete: Restrict)
+  brandId          String?
+  /// Search text of the product for the MySQL product search (ADR-0018 §8), kept by the application
+  searchText       String?                 @db.MediumText
+
+  @@index([brandId])
+  @@index([categoryId])
+  @@index([subcategoryId])
+  @@index([status])
+  @@index([productTypeId])
+}
+
+/// A staff-curated link from a product page to another product (P10-C.5), in position order per kind. Customers see
+/// only links to PUBLISHED products. CHECKs: not the product itself, position >= 0.
+model ProductRelation {
+  productId        String
+  kind             ProductRelationKind
+  relatedProductId String
+  position         Int
+  createdAt        DateTime            @default(now())
+  product          Product             @relation("ProductRelations", fields: [productId], references: [id], onDelete: Cascade)
+  relatedProduct   Product             @relation("ProductRelatedBy", fields: [relatedProductId], references: [id], onDelete: Cascade)
+
+  @@id([productId, kind, relatedProductId])
+  @@unique([productId, kind, position])
+  @@index([relatedProductId])
+}
+
+enum ProductRelationKind {
+  RELATED
+  ACCESSORY
+}
+
+enum ProductStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+}
+
+enum Currency {
+  GHS
+  USD
+  EUR
+  GBP
+  NGN
+}
+
+enum DeliveryOptions {
+  LOCAL_DELIVERY
+  INTERNATIONAL_DELIVERY
+  SELECTED_REGIONS
+}
+
+model Review {
+  id               String           @id @default(cuid())
+  score            Int
+  title            String?          @db.VarChar(120)
+  comment          String?          @db.Text
+  productId        String
+  userId           String
+  status           ModerationStatus @default(PUBLISHED)
+  /// Written by a customer who received the product (P6-V.1); false on reviews written before the check
+  verifiedPurchase Boolean          @default(false)
+  /// The delivered order line that made the purchase verified
+  orderItemId      String?
+  orderItem        OrderItem?       @relation(fields: [orderItemId], references: [id], onDelete: SetNull)
+  /// Why staff hid it (staff only); set while HIDDEN
+  hiddenReason     String?          @db.Text
+  hiddenAt         DateTime?
+  /// The store's public reply
+  reply            String?          @db.Text
+  repliedAt        DateTime?
+  /// When its author last changed it
+  editedAt         DateTime?
+  user             User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  product          Product          @relation(fields: [productId], references: [id], onDelete: Cascade)
+  photos           ReviewPhoto[]
+  reports          ReviewReport[]
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
+
+  @@unique([userId, productId])
+  @@index([productId, status, createdAt])
+  @@index([orderItemId])
+}
+
+/// Visibility of customer content (reviews, product questions): published at once, hidden by staff
+enum ModerationStatus {
+  PUBLISHED
+  HIDDEN
+}
+
+/// A photo on a review, uploaded into Cloudinary folder reviews/<reviewId>/ (at most MAX_REVIEW_PHOTOS)
+model ReviewPhoto {
+  id        String   @id @default(cuid())
+  reviewId  String
+  review    Review   @relation(fields: [reviewId], references: [id], onDelete: Cascade)
+  publicId  String   @db.Text
+  url       String   @db.Text
+  createdAt DateTime @default(now())
+
+  @@index([reviewId])
+}
+
+enum ContentReportReason {
+  SPAM
+  OFFENSIVE
+  OFF_TOPIC
+  FAKE
+  PERSONAL_INFORMATION
+  OTHER
+}
+
+/// A customer's report of a review (one per customer and review); open until staff hide the review or dismiss it
+model ReviewReport {
+  id         String              @id @default(cuid())
+  reviewId   String
+  review     Review              @relation(fields: [reviewId], references: [id], onDelete: Cascade)
+  reporterId String
+  reporter   User                @relation(fields: [reporterId], references: [id], onDelete: Cascade)
+  reason     ContentReportReason
+  note       String?             @db.VarChar(500)
+  resolvedAt DateTime?
+  createdAt  DateTime            @default(now())
+
+  @@unique([reviewId, reporterId])
+  @@index([reporterId])
+}
+
+/// A customer's question on a product (P6-V.2): public once staff answer it; reportable and hideable like reviews
+model ProductQuestion {
+  id           String                  @id @default(cuid())
+  productId    String
+  product      Product                 @relation(fields: [productId], references: [id], onDelete: Cascade)
+  userId       String
+  user         User                    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  body         String                  @db.VarChar(1000)
+  /// The store's answer (staff with review.moderate); the question is public once answered
+  answer       String?                 @db.VarChar(2000)
+  answeredAt   DateTime?
+  status       ModerationStatus        @default(PUBLISHED)
+  /// Why staff hid it (staff only); set while HIDDEN
+  hiddenReason String?                 @db.Text
+  hiddenAt     DateTime?
+  reports      ProductQuestionReport[]
+  createdAt    DateTime                @default(now())
+  updatedAt    DateTime                @updatedAt
+
+  @@index([productId, status, answeredAt])
+  @@index([userId, createdAt])
+}
+
+/// A customer's report of a product question (one per customer and question); open until staff hide it or dismiss it
+model ProductQuestionReport {
+  id         String              @id @default(cuid())
+  questionId String
+  question   ProductQuestion     @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  reporterId String
+  reporter   User                @relation(fields: [reporterId], references: [id], onDelete: Cascade)
+  reason     ContentReportReason
+  note       String?             @db.VarChar(500)
+  resolvedAt DateTime?
+  createdAt  DateTime            @default(now())
+
+  @@unique([questionId, reporterId])
+  @@index([reporterId])
+}
+
+/// Where a support conversation stands (P10-K.4, src/support-threads/support-thread-status.ts): OPEN waits for staff,
+/// AWAITING_CUSTOMER for the customer; a customer message reopens a CLOSED thread
+enum SupportThreadStatus {
+  OPEN
+  AWAITING_CUSTOMER
+  CLOSED
+}
+
+enum SupportMessageAuthor {
+  CUSTOMER
+  STAFF
+}
+
+/// A customer's conversation with the store (P10-K.4), about one of their orders or in general. Deleted with the
+/// customer, messages included
+model SupportThread {
+  id                    String              @id @default(cuid())
+  customerId            String
+  customer              User                @relation("SupportThreadCustomer", fields: [customerId], references: [id], onDelete: Cascade)
+  /// One of the customer's own orders; null for a general question or once the order is deleted
+  orderId               String?
+  order                 Order?              @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  subject               String              @db.VarChar(120)
+  status                SupportThreadStatus @default(OPEN)
+  lastCustomerMessageAt DateTime
+  lastStaffMessageAt    DateTime?
+  /// When the customer last marked the thread read; a staff message after it is unread
+  customerReadAt        DateTime?
+  /// Set while CLOSED (CHECK)
+  closedAt              DateTime?
+  messages              SupportMessage[]
+  createdAt             DateTime            @default(now())
+  updatedAt             DateTime            @updatedAt
+
+  @@index([customerId, createdAt])
+  @@index([status, lastCustomerMessageAt])
+  @@index([orderId])
+}
+
+/// One message of a support thread; append-only (trigger). A staff message names its author and the display name the
+/// customer saw (CHECK: both set for STAFF, neither for CUSTOMER)
+model SupportMessage {
+  id               String               @id @default(cuid())
+  threadId         String
+  thread           SupportThread        @relation(fields: [threadId], references: [id], onDelete: Cascade)
+  authorType       SupportMessageAuthor
+  staffId          String?
+  staff            User?                @relation("SupportMessageStaffAuthor", fields: [staffId], references: [id], onDelete: Restrict)
+  /// What the customer sees as the author of a staff message: the staff member's first name, else the store's name
+  staffDisplayName String?              @db.VarChar(100)
+  body             String               @db.VarChar(2000)
+  createdAt        DateTime             @default(now())
+
+  @@index([threadId, createdAt])
+  @@index([staffId])
+}
+
+/// The products a signed-in user viewed (P6-G.3): one row per product, the latest RECENTLY_VIEWED_LIMIT kept
+model RecentlyViewedProduct {
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  productId String
+  product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  viewedAt  DateTime
+
+  @@id([userId, productId])
+  @@index([userId, viewedAt])
+  @@index([productId])
+}
+
+model Cart {
+  id                   String     @id @default(cuid())
+  /// Null for a guest cart (P6-G.1), which has a token instead (CHECK: exactly one of the two)
+  userId               String?    @unique
+  user                 User?      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt            DateTime   @default(now())
+  updatedAt            DateTime   @updatedAt
+  items                CartItem[]
+  /// Guest carts (P6-G.1): SHA-256 of the cart token (the token itself is never stored), sliding idle expiry, and the
+  /// phone a code was sent to, verified when guestPhoneVerifiedAt is set
+  guestTokenHash       String?    @unique
+  guestExpiresAt       DateTime?
+  guestPhone           String?    @db.Text
+  guestPhoneVerifiedAt DateTime?
+
+  @@index([guestExpiresAt])
+}
+
+model CartItem {
+  id            String   @id @default(cuid())
+  cartId        String
+  /// The variant's product, kept for lookups by product (a variant never changes product)
+  productId     String
+  variantId     String
+  quantity      Int      @default(1)
+  cart          Cart     @relation(fields: [cartId], references: [id], onDelete: Cascade)
+  product       Product  @relation(fields: [productId], references: [id], onDelete: Restrict)
+  variant       Variant  @relation(fields: [variantId], references: [id], onDelete: Restrict)
+  originalPrice Decimal? @db.Decimal(14, 2)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@index([cartId, variantId])
+  @@index([variantId])
+}
+
+model Order {
+  id                      String                @id @default(cuid())
+  orderNumber             Int                   @unique
+  /// Null for a guest order (P6-G.1) until it is attached to the account that verifies its phone
+  userId                  String?
+  user                    User?                 @relation(fields: [userId], references: [id], onDelete: Restrict)
+  currency                Currency
+  /// 1 for orders priced and snapshotted by createOrder since P1-O.1; 0 for older orders, whose totals are copied
+  /// from what they stored (null where unknown) and which have no tax lines
+  pricingVersion          Int
+  /// Sum of unit list price x quantity, before any discount (prices include tax)
+  subtotal                Decimal?              @db.Decimal(14, 2)
+  /// Every discount: product discounts and the coupon (the negated sum of the adjustments)
+  discountTotal           Decimal?              @db.Decimal(14, 2)
+  /// Tax included in the line totals (the sum of the line taxes)
+  taxTotal                Decimal?              @db.Decimal(14, 2)
+  shippingTotal           Decimal?              @db.Decimal(14, 2)
+  /// The amount charged: subtotal - discountTotal + shippingTotal
+  grandTotal              Decimal               @db.Decimal(14, 2)
+  status                  OrderStatus           @default(PLACED)
+  fulfillmentType         FulfillmentType       @default(DELIVERY)
+  shippingAddressId       String?
+  shippingAddress         Address?              @relation(fields: [shippingAddressId], references: [id], onDelete: Restrict)
+  pickupLocationId        String?
+  pickupLocation          PickupLocation?       @relation(fields: [pickupLocationId], references: [id], onDelete: Restrict)
+  shippingAddressSnapshot Json?
+  pickupLocationSnapshot  Json?
+  /// The coupon code entered at checkout
+  couponCodeId            String?
+  couponCode              CouponCode?           @relation(fields: [couponCodeId], references: [id])
+  paymentMethod           PaymentMethod         @default(ONLINE)
+  /// Optional for guest orders only (CHECK)
+  contactEmail            String?               @db.Text
+  /// Null only for a walk-in counter sale without a phone (CHECK)
+  contactPhone            String?
+  /// The cashier who sold it at the counter (P10-W.1); set exactly on IN_STORE orders (CHECK)
+  placedById              String?
+  placedBy                User?                 @relation("OrderPlacedBy", fields: [placedById], references: [id], onDelete: Restrict)
+  createdAt               DateTime              @default(now())
+  updatedAt               DateTime              @updatedAt
+  deleted                 Boolean               @default(false)
+  deletedAt               DateTime?
+  items                   OrderItem[]
+  adjustments             OrderAdjustment[]
+  redemptions             Redemption[]
+  paymentIntent           PaymentIntent?
+  cashCollections         CashCollection[]
+  returnRequests          ReturnRequest[]
+  /// Set on a replacement order created by an exchange (P6-R.1)
+  replacementFor          ReturnRequest?        @relation("ReturnReplacement")
+  stockReservations       StockReservation[]
+  shipments               Shipment[]
+  statusEvents            OrderStatusEvent[]
+  reviewFlags             OrderReviewFlag[]
+  disputes                Dispute[]
+  /// Cash on delivery only: the account's verified phone (E.164) the order was placed under (P3-B.2 open-order cap)
+  codPhone                String?
+  /// Where the order's stock is reserved and fulfilled from, chosen at placement (P4-A.1); null for orders without
+  /// reservations
+  stockLocationId         String?
+  stockLocation           StockLocation?        @relation(fields: [stockLocationId], references: [id], onDelete: Restrict)
+  /// Delivery snapshot (P5-A.1), null for pickup and older orders. Ids without foreign keys: the zone or rule may
+  /// change or be deleted later
+  shippingZoneId          String?               @db.Text
+  shippingZoneName        String?               @db.Text
+  rateRuleId              String?               @db.Text
+  serviceLevel            DeliveryServiceLevel?
+  /// The delivery fee before free-shipping promotions (shippingTotal is after them)
+  shippingFee             Decimal?              @db.Decimal(14, 2)
+  /// The delivery slot booked (P5-A.2): a snapshot of the slot id, date and window; set when it was released
+  deliverySlotId          String?               @db.Text
+  deliveryDate            DateTime?             @db.Date
+  deliveryWindowStart     Int?
+  deliveryWindowEnd       Int?
+  deliverySlotReleasedAt  DateTime?
+  /// Guest checkout (P6-G.1): the phone verified by SMS code (E.164) and when. Kept after the order is attached to an
+  /// account. CHECKs: a guest order has a verified phone and a contact name, and is paid online
+  guestPhone              String?
+  guestPhoneVerifiedAt    DateTime?
+  /// Who the order is for: the name a guest gave, or the account's name at placement (P10-O.2; null if it had none)
+  contactName             String?               @db.Text
+  /// Loyalty points redeemed at placement (P6-L.1); their value is the LOYALTY_POINTS adjustment. CHECK >= 0
+  loyaltyPointsRedeemed   Int                   @default(0)
+  /// The invoice number (P10-O.5): the store's next one, taken by a trigger when a payment of the order is accepted
+  invoiceNumber           Int?                  @unique
+  /// createOrder's idempotency key (P10-O.3), scoped to the buyer: `user:<userId>:<key>` or `guest-cart:<cartId>:<key>`
+  placementKey            String?               @unique
+  supportThreads          SupportThread[]
+
+  @@index([userId, status])
+  @@index([guestPhone])
+  @@index([codPhone])
+  /// Staff order search (P10-O.2): phone by equality, name and email ignoring case (ILIKE)
+  @@index([contactPhone])
+  @@index([createdAt])
+  @@index([status, createdAt])
+  @@index([deliveryDate])
+  @@index([placedById, createdAt])
+}
+
+model OrderItem {
+  id                   String             @id @default(cuid())
+  orderId              String
+  productId            String
+  variantId            String
+  /// Product name when ordered (orders placed before P1-O.1 copy the name the product had when migrated)
+  productName          String             @db.Text
+  /// Snapshot of the variant's SKU and option values when ordered (null on lines ordered before P1-V.3)
+  sku                  String?            @db.Text
+  optionValues         Json?
+  quantity             Int                @default(1)
+  /// Catalogue price of one unit when ordered, tax included
+  unitListPrice        Decimal            @db.Decimal(14, 2)
+  /// Product discount taken off one unit
+  unitDiscount         Decimal            @db.Decimal(14, 2)
+  /// One unit after its discount, without tax; null on orders placed before P1-O.1 (tax unknown)
+  unitNet              Decimal?           @db.Decimal(14, 2)
+  /// Tax included in one discounted unit; null on orders placed before P1-O.1
+  unitTax              Decimal?           @db.Decimal(14, 2)
+  /// (unitListPrice - unitDiscount) x quantity, which is (unitNet + unitTax) x quantity
+  lineTotal            Decimal            @db.Decimal(14, 2)
+  /// The line's share of the order-level (cart) adjustments, <= 0: lineTotal + this is what the line was charged
+  orderAdjustmentShare Decimal            @default(0) @db.Decimal(14, 2)
+  /// The price list unitListPrice came from (P2-W.1); null for the variant's normal price. A snapshot, not a foreign
+  /// key: the list may change or be deleted later
+  priceListId          String?            @db.Text
+  /// The variant's weighted-average unit cost when the sale's stock was consumed (P8-A: online payment captured or
+  /// cash-on-delivery dispatch), tax-exclusive, 4 dp; written once with costRecordedAt (CHECK), never changed after.
+  /// Null = cost unknown then, or not consumed yet (costRecordedAt null)
+  unitCost             Decimal?           @db.Decimal(14, 4)
+  costRecordedAt       DateTime?
+  order                Order              @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  product              Product            @relation(fields: [productId], references: [id], onDelete: Restrict)
+  variant              Variant            @relation(fields: [variantId], references: [id], onDelete: Restrict)
+  createdAt            DateTime           @default(now())
+  reservations         StockReservation[]
+  adjustments          OrderAdjustment[]
+  taxLines             OrderLineTax[]
+  refundLines          RefundLine[]
+  serialUnits          SerialUnit[]
+  shipmentItems        ShipmentItem[]
+  returnLines          ReturnLine[]
+  reviews              Review[]
+
+  @@index([orderId])
+  @@index([productId, orderId])
+  @@index([variantId])
+}
+
+/// A promotion taken off an order (ADR-0005 adjustments), signed: reductions are negative. Line-level when orderItemId
+/// is set (already reflected in that line's unitDiscount), order-level otherwise. DISCOUNT for an automatic promotion,
+/// COUPON for one a coupon code unlocked.
+model OrderAdjustment {
+  id            String                @id @default(cuid())
+  orderId       String
+  orderItemId   String?
+  type          OrderAdjustmentType
+  /// What it reduces: the merchandise (a line or the cart) or the delivery fee (a free-shipping promotion, P2-B.6)
+  target        OrderAdjustmentTarget @default(MERCHANDISE)
+  /// The Promotion id it came from (kept when the promotion is later deleted)
+  sourceId      String?               @db.Text
+  /// The coupon code that unlocked it, when ordered
+  code          String?               @db.Text
+  /// The promotion's name when ordered (P10-O.4); null for loyalty points and a promotion unknown then
+  promotionName String?               @db.Text
+  amount        Decimal               @db.Decimal(14, 2)
+  createdAt     DateTime              @default(now())
+  order         Order                 @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  orderItem     OrderItem?            @relation(fields: [orderItemId], references: [id], onDelete: Cascade)
+
+  @@index([orderId])
+  @@index([orderItemId])
+}
+
+enum OrderAdjustmentType {
+  DISCOUNT
+  COUPON
+  /// Loyalty points redeemed at checkout (P6-L.1): no promotion (sourceId null), shared over the lines
+  LOYALTY_POINTS
+}
+
+enum OrderAdjustmentTarget {
+  /// A line (orderItemId set) or the cart: counted in discountTotal
+  MERCHANDISE
+  /// The delivery fee: already taken off shippingTotal
+  SHIPPING
+}
+
+/// One tax included in an order line, as the pricing at placement computed it (ADR-0006 snapshot; never recomputed).
+model OrderLineTax {
+  id          String    @id @default(cuid())
+  orderItemId String
+  /// The Tax row it came from (kept when the tax is later changed or deleted)
+  taxId       String?   @db.Text
+  name        String    @db.Text
+  rate        Decimal   @db.Decimal(9, 6)
+  /// The line's amount without tax that the rate applies to
+  base        Decimal   @db.Decimal(14, 2)
+  amount      Decimal   @db.Decimal(14, 2)
+  createdAt   DateTime  @default(now())
+  orderItem   OrderItem @relation(fields: [orderItemId], references: [id], onDelete: Cascade)
+
+  @@index([orderItemId])
+}
+
+model PaymentIntent {
+  id        String              @id @default(cuid())
+  orderId   String              @unique
+  order     Order               @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  amount    Decimal             @db.Decimal(14, 2)
+  currency  String              @default("GHS")
+  status    PaymentIntentStatus @default(PENDING)
+  createdAt DateTime            @default(now())
+  updatedAt DateTime            @updatedAt
+  attempts  PaymentAttempt[]
+}
+
+model PaymentAttempt {
+  id               String               @id @default(cuid())
+  intentId         String
+  intent           PaymentIntent        @relation(fields: [intentId], references: [id], onDelete: Restrict)
+  provider         PaymentProvider
+  reference        String?              @unique
+  amount           Decimal              @db.Decimal(14, 2)
+  currency         String               @default("GHS")
+  status           PaymentStatus        @default(PENDING)
+  rawStatus        String?              @db.Text
+  reviewReason     PaymentReviewReason?
+  /// How the money moved (P11-P.6); CHECK: matches the provider (Paystack card or mobile money, COD cash, counter cash
+  /// or mobile money); null only on an older attempt whose stored text could not be mapped, kept in legacyChannel
+  channel          PaymentChannel?
+  /// The free text an attempt from before P11-P.6 carried when it matched no channel; CHECK: set iff channel is null
+  legacyChannel    String?              @db.Text
+  providerDetails  Json?
+  idempotencyKey   String?              @db.VarChar(255)
+  authorizationUrl String?              @db.Text
+  createdAt        DateTime             @default(now())
+  updatedAt        DateTime             @updatedAt
+  deleted          Boolean              @default(false)
+  deletedAt        DateTime?
+  refunds          Refund[]
+  cashCollection   CashCollection?
+  disputes         Dispute[]
+
+  @@unique([intentId, idempotencyKey])
+  @@index([intentId])
+  @@index([status, createdAt])
+}
+
+model Refund {
+  id                 String            @id @default(cuid())
+  attemptId          String
+  attempt            PaymentAttempt    @relation(fields: [attemptId], references: [id], onDelete: Restrict)
+  returnRequestId    String?           @unique
+  returnRequest      ReturnRequest?    @relation(fields: [returnRequestId], references: [id], onDelete: Restrict)
+  amount             Decimal           @db.Decimal(14, 2)
+  /// Tax included in the amount, read from the order's stored tax lines in proportion; null when the order has no
+  /// tax snapshot (placed before P1-O.1) or the refund returns a charge that never paid the order
+  taxAmount          Decimal?          @db.Decimal(14, 2)
+  currency           String            @default("GHS")
+  status             RefundStatus      @default(PENDING)
+  providerRef        String?           @unique
+  /// The provider's last reported status of the refund (Paystack: "pending", "processed", "failed", ...)
+  providerStatus     String?           @db.Text
+  /// When that status was last read (send, refund webhook or the payment sweep); the sweep re-checks the oldest
+  providerCheckedAt  DateTime?
+  failureReason      String?           @db.Text
+  idempotencyKey     String            @unique
+  reason             RefundReason
+  /// Staff's internal note (required for OTHER); never shown to the customer
+  note               String?           @db.MediumText
+  /// How the money goes back: through the payment's provider, or handed back in cash by staff (cash on delivery)
+  method             RefundMethod      @default(PROVIDER)
+  /// The part of the amount that returns the order's delivery fee (refunded at most once)
+  shippingAmount     Decimal           @default(0) @db.Decimal(14, 2)
+  /// The staff member who issued it (refundOrder, or a return's refund); null for legacy return refunds and
+  /// system refunds (see the audit log)
+  createdById        String?           @db.Text
+  /// The credit note (P11-O.1): the store's next number, taken by a trigger once a refund of an invoiced order's
+  /// accepted payment is PROCESSED, without gaps; with when it was issued
+  creditNoteNumber   Int?              @unique
+  creditNoteIssuedAt DateTime?
+  createdAt          DateTime          @default(now())
+  updatedAt          DateTime          @updatedAt
+  lines              RefundLine[]
+  cashPayout         CashRefundPayout?
+
+  @@index([attemptId])
+  @@index([status])
+}
+
+/// Cash a staff member handed back for a CASH refund (P11-P.2): it comes off what they owe the store, so the next
+/// remittance that covers it expects that much less. Linked to a remittance once, like a collection (trigger).
+model CashRefundPayout {
+  id           String          @id @default(cuid())
+  refundId     String          @unique
+  refund       Refund          @relation(fields: [refundId], references: [id], onDelete: Restrict)
+  /// The staff member who paid the cash out (default: whoever recorded the refund)
+  paidOutById  String
+  paidOutBy    User            @relation("CashRefundPayoutPayer", fields: [paidOutById], references: [id], onDelete: Restrict)
+  amount       Decimal         @db.Decimal(14, 2)
+  currency     String          @db.Text
+  paidOutAt    DateTime        @default(now())
+  createdAt    DateTime        @default(now())
+  remittanceId String?
+  remittance   CashRemittance? @relation(fields: [remittanceId], references: [id], onDelete: Restrict)
+
+  @@index([paidOutById, paidOutAt])
+  @@index([remittanceId])
+}
+
+/// Units of an order line a refund pays back. Amounts come from the line's stored snapshot, never re-priced.
+model RefundLine {
+  id          String    @id @default(cuid())
+  refundId    String
+  refund      Refund    @relation(fields: [refundId], references: [id], onDelete: Restrict)
+  orderItemId String
+  orderItem   OrderItem @relation(fields: [orderItemId], references: [id], onDelete: Restrict)
+  quantity    Int
+  /// What these units were charged: their share of the line total and of the order-level adjustments
+  amount      Decimal   @db.Decimal(14, 2)
+
+  @@unique([refundId, orderItemId])
+  @@index([orderItemId])
+}
+
+model WebhookEvent {
+  id          String          @id @default(cuid())
+  provider    PaymentProvider
+  eventKey    String
+  event       String          @db.Text
+  reference   String?         @db.Text
+  payload     Json
+  receivedAt  DateTime        @default(now())
+  processedAt DateTime?
+  attempts    Int             @default(0)
+  lastError   String?         @db.Text
+
+  @@unique([provider, eventKey])
+  @@index([processedAt, receivedAt])
+}
+
+model CashCollection {
+  id             String          @id @default(cuid())
+  orderId        String
+  order          Order           @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  attemptId      String?         @unique
+  attempt        PaymentAttempt? @relation(fields: [attemptId], references: [id], onDelete: Restrict)
+  /// The staff member who took the cash (P3-B.3); null on collections recorded before riders were tracked
+  riderId        String?
+  rider          User?           @relation("CashCollectionRider", fields: [riderId], references: [id], onDelete: Restrict)
+  recordedById   String?         @db.Text
+  amount         Decimal         @db.Decimal(14, 2)
+  /// Counter sales (P10-W.1): the cash the customer handed over; change = amountTendered - amount (CHECK >= amount)
+  amountTendered Decimal?        @db.Decimal(14, 2)
+  currency       String          @default("GHS")
+  collectedAt    DateTime        @default(now())
+  createdAt      DateTime        @default(now())
+  /// Set once, when the rider hands the cash to the store; a trigger refuses any other update
+  remittanceId   String?
+  remittance     CashRemittance? @relation(fields: [remittanceId], references: [id], onDelete: Restrict)
+
+  @@index([orderId])
+  @@index([riderId, collectedAt])
+  @@index([remittanceId])
+}
+
+/// Cash a rider handed to the store (P3-B.3), covering a set of that rider's collections. Immutable: a correction is
+/// a new remittance. `discrepancy` = amount - expectedAmount (negative: short, positive: over); a note is required
+/// when it is not zero.
+model CashRemittance {
+  id             String             @id @default(cuid())
+  riderId        String
+  rider          User               @relation("CashRemittanceRider", fields: [riderId], references: [id], onDelete: Restrict)
+  receivedById   String
+  receivedBy     User               @relation("CashRemittanceReceiver", fields: [receivedById], references: [id], onDelete: Restrict)
+  amount         Decimal            @db.Decimal(14, 2)
+  /// The sum of the collections it covers
+  expectedAmount Decimal            @db.Decimal(14, 2)
+  discrepancy    Decimal            @db.Decimal(14, 2)
+  currency       String             @db.Text
+  note           String?            @db.Text
+  receivedAt     DateTime
+  createdAt      DateTime           @default(now())
+  collections    CashCollection[]
+  refundPayouts  CashRefundPayout[]
+
+  @@index([riderId, receivedAt])
+  @@index([receivedAt])
+}
+
+model WishList {
+  id        String    @id @default(cuid())
+  userId    String    @unique
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  products  Product[]
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+}
+
+/// Transactional outbox (ADR-0009): written in the same transaction as the state change, published to BullMQ by the
+/// worker's relay. `type` is a versioned event name such as `order.placed.v1`.
+model OutboxEvent {
+  id          String    @id @default(cuid())
+  type        String    @db.Text
+  aggregateId String    @db.Text
+  payload     Json
+  createdAt   DateTime  @default(now())
+  publishedAt DateTime?
+  attempts    Int       @default(0)
+  lastError   String?   @db.Text
+  /// The request that recorded the event; the relay passes it to the job so worker logs correlate.
+  requestId   String?   @db.Text
+
+  @@index([publishedAt, createdAt])
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  entity    String
+  entityId  String
+  action    String   @db.Text
+  userId    String?
+  user      User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  details   Json?
+  createdAt DateTime @default(now())
+
+  @@index([entity, entityId])
+  @@index([createdAt, id])
+  @@index([userId])
+}
+
+enum Role {
+  USER
+  ADMIN
+  SUPER_ADMIN
+}
+
+/// A payment attempt: CANCELLED when superseded by a newer attempt or its order closed (a late provider verdict can
+/// still settle it), FAILED when the provider refused it.
+enum PaymentStatus {
+  PENDING
+  CAPTURED
+  FAILED
+  CANCELLED
+}
+
+/// The order's payment machine (src/payment/payment-intent-status.ts).
+enum PaymentIntentStatus {
+  PENDING
+  CAPTURED
+  PARTIALLY_REFUNDED
+  REFUNDED
+  FAILED
+  CANCELLED
+}
+
+enum PaymentReviewReason {
+  AMOUNT_MISMATCH
+  CURRENCY_MISMATCH
+  ORDER_NOT_PAYABLE
+  ALREADY_PAID
+}
+
+/// How a payment attempt's money moved (P11-P.6); the provider says who handled it
+enum PaymentChannel {
+  CARD
+  MOBILE_MONEY
+  CASH
+}
+
+enum PaymentProvider {
+  PAYSTACK
+  CASH_ON_DELIVERY
+  /// Paid at the shop counter (P10-W.1): cash or the shop's merchant mobile money, recorded by the cashier
+  IN_STORE
+}
+
+enum RefundStatus {
+  PENDING
+  SENDING
+  PROCESSED
+  FAILED
+}
+
+enum RefundReason {
+  CUSTOMER_REQUEST
+  DAMAGED
+  WRONG_ITEM
+  NOT_DELIVERED
+  PRICE_ADJUSTMENT
+  DUPLICATE_CHARGE
+  OTHER
+  /// Set by the returns flow
+  RETURN
+  /// Set by the system for a charge it could not accept (late, wrong amount or duplicate payment)
+  PAYMENT_NOT_ACCEPTED
+  /// Set by the system when a paid order is cancelled (P6-R.1): the refund waits PENDING for staff to send it
+  ORDER_CANCELLED
+}
+
+enum RefundMethod {
+  PROVIDER
+  CASH
+}
+
+enum PaymentMethod {
+  ONLINE
+  CASH_ON_DELIVERY
+  /// A walk-in sale at the shop counter (P10-W.1), paid at once; never chosen at checkout
+  IN_STORE
+}
+
+/// The order machine (src/order/order-status.ts).
+enum OrderStatus {
+  PLACED
+  CONFIRMED
+  IN_FULFILMENT
+  COMPLETED
+  CANCELLED
+  EXPIRED
+  PAYMENT_REVIEW
+}
+
+/// The fulfilment machine of a shipment (src/order/shipment-status.ts).
+enum ShipmentStatus {
+  PENDING
+  PICKING
+  PACKED
+  READY_FOR_PICKUP
+  OUT_FOR_DELIVERY
+  DELIVERED
+  FAILED_DELIVERY
+  RETURNED
+  CANCELLED
+}
+
+/// Some or all of an order's goods on their way to the customer (P5-B.1): an order may be split into several, each
+/// with its items (order line, quantity). Staff create them from the order's unshipped quantities; a cancelled shipment
+/// (only before dispatch) gives its items back. A trigger keeps every line's quantity over its non-cancelled shipments
+/// within the ordered quantity.
+model Shipment {
+  id             String                @id @default(cuid())
+  orderId        String
+  status         ShipmentStatus        @default(PENDING)
+  carrier        String?               @db.Text
+  trackingNumber String?               @db.Text
+  /// When it went out for delivery or became ready for pickup (null on shipments migrated without that date)
+  dispatchedAt   DateTime?
+  deliveredAt    DateTime?
+  cancelledAt    DateTime?
+  /// The rider delivering it (P5-C.1): an active staff member whose role holds delivery.ride; delivery orders only
+  riderId        String?
+  rider          User?                 @relation("ShipmentRider", fields: [riderId], references: [id], onDelete: Restrict)
+  /// When the current rider was assigned
+  assignedAt     DateTime?
+  createdAt      DateTime              @default(now())
+  updatedAt      DateTime              @updatedAt
+  order          Order                 @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  events         ShipmentStatusEvent[]
+  items          ShipmentItem[]
+  proof          ProofOfDelivery?
+
+  @@index([orderId])
+  @@index([riderId, status])
+}
+
+enum ProofOfDeliveryMethod {
+  CODE
+  OVERRIDE
+}
+
+/// How a rider's delivery was confirmed (P5-C.2): the customer's code, or a staff override with a reason; an optional
+/// photo (Cloudinary), recipient name and position. One per shipment, append-only (a trigger refuses updates and direct
+/// deletes; deleting the shipment removes it).
+model ProofOfDelivery {
+  id             String                @id @default(cuid())
+  shipmentId     String                @unique
+  shipment       Shipment              @relation(fields: [shipmentId], references: [id], onDelete: Cascade)
+  method         ProofOfDeliveryMethod
+  /// Required for OVERRIDE (CHECK), null for CODE
+  overrideReason String?               @db.Text
+  /// The rider or staff member who confirmed it (for an override, the staff member who overrode)
+  deliveredById  String
+  deliveredBy    User                  @relation("ProofOfDeliveryActor", fields: [deliveredById], references: [id], onDelete: Restrict)
+  deliveredAt    DateTime
+  photoUrl       String?               @db.Text
+  photoPublicId  String?               @db.Text
+  recipientName  String?               @db.Text
+  latitude       Decimal?              @db.Decimal(9, 6)
+  longitude      Decimal?              @db.Decimal(9, 6)
+  createdAt      DateTime              @default(now())
+
+  @@index([deliveredById])
+}
+
+/// Units of one order line in a shipment (P5-B.1). Written with the shipment and never changed.
+model ShipmentItem {
+  id          String       @id @default(cuid())
+  shipmentId  String
+  orderItemId String
+  quantity    Int
+  createdAt   DateTime     @default(now())
+  shipment    Shipment     @relation(fields: [shipmentId], references: [id], onDelete: Cascade)
+  orderItem   OrderItem    @relation(fields: [orderItemId], references: [id], onDelete: Cascade)
+  serialUnits SerialUnit[]
+
+  @@unique([shipmentId, orderItemId])
+  @@index([orderItemId])
+}
+
+/// The order's status history, written in the same transaction as every transition; the customer's tracking timeline.
+model OrderStatusEvent {
+  id        String       @id @default(cuid())
+  orderId   String
+  /// Null for the first event (the order was placed, or migrated)
+  from      OrderStatus?
+  to        OrderStatus
+  /// The staff member or customer who caused it; null for the system (payment, expiry)
+  actorId   String?      @db.Text
+  reason    String?      @db.Text
+  createdAt DateTime     @default(now())
+  order     Order        @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([orderId, createdAt])
+}
+
+model ShipmentStatusEvent {
+  id         String          @id @default(cuid())
+  shipmentId String
+  from       ShipmentStatus?
+  to         ShipmentStatus
+  actorId    String?         @db.Text
+  reason     String?         @db.Text
+  createdAt  DateTime        @default(now())
+  shipment   Shipment        @relation(fields: [shipmentId], references: [id], onDelete: Cascade)
+
+  @@index([shipmentId, createdAt])
+}
+
+enum FulfillmentType {
+  DELIVERY
+  PICKUP
+}
+
+/// The return machine (P6-R.1, src/returns/return-status.ts). REFUND_PENDING: the return's refund was recorded and is
+/// being sent through the provider.
+enum ReturnStatus {
+  REQUESTED
+  APPROVED
+  REJECTED
+  RECEIVED
+  INSPECTED
+  REFUND_PENDING
+  REFUNDED
+  EXCHANGED
+  CANCELLED
+}
+
+/// Why the customer returns a line (P6-R.1); OTHER needs a note.
+enum ReturnReason {
+  DAMAGED
+  DEFECTIVE
+  WRONG_ITEM
+  NOT_AS_DESCRIBED
+  CHANGED_MIND
+  SIZE_FIT
+  OTHER
+}
+
+/// What the customer wants back: their money, or another variant of the same product for each line.
+enum ReturnResolution {
+  REFUND
+  EXCHANGE
+}
+
+/// A return of some units of an order's delivered lines (P6-R.1). Requests made before P6-R.1 were whole-order
+/// requests with a free-text reason and no lines ("legacy"); staff can still read, reject or refund them.
+model ReturnRequest {
+  id                   String              @id @default(cuid())
+  orderId              String
+  /// The customer; null only for a walk-in counter sale without an account (P11-O.1, trigger)
+  userId               String?
+  /// The free-text reason of a legacy whole-order request; null on item-level requests (reasons are per line)
+  reason               String?             @db.MediumText
+  status               ReturnStatus        @default(REQUESTED)
+  resolution           ReturnResolution    @default(REFUND)
+  /// Legacy requests only: the amount staff approved; item-level refunds are priced from the returned lines
+  refundAmount         Decimal?            @db.Decimal(14, 2)
+  /// Staff's internal note (latest); never shown to the customer
+  staffNote            String?             @db.MediumText
+  /// Why staff rejected it; shown to the customer
+  rejectionReason      String?             @db.MediumText
+  /// Why staff accepted it outside the return window or for a non-returnable product (set only when they did)
+  policyOverrideReason String?             @db.MediumText
+  /// The staff member who created it for the customer; null when the customer requested it
+  createdById          String?             @db.Text
+  /// The replacement order an exchange created
+  replacementOrderId   String?             @unique
+  replacementOrder     Order?              @relation("ReturnReplacement", fields: [replacementOrderId], references: [id], onDelete: Restrict)
+  createdAt            DateTime            @default(now())
+  updatedAt            DateTime            @updatedAt
+  refund               Refund?
+  order                Order               @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  user                 User?               @relation(fields: [userId], references: [id], onDelete: Restrict)
+  lines                ReturnLine[]
+  events               ReturnStatusEvent[]
+
+  @@index([orderId])
+  @@index([userId, createdAt])
+  @@index([status, createdAt])
+  @@index([createdAt])
+}
+
+/// Units of one order line under a return (P6-R.1). A trigger (ReturnLine_within_delivered) keeps a line's units over
+/// its live returns (not rejected or cancelled; the units received once received) plus the units refunded outside
+/// returns within the units delivered.
+model ReturnLine {
+  id                String        @id @default(cuid())
+  returnRequestId   String
+  orderItemId       String
+  quantity          Int
+  reason            ReturnReason
+  /// The customer's note; required for OTHER (CHECK)
+  note              String?       @db.MediumText
+  /// Cloudinary public ids of the customer's photos (POST /returns/orders/:orderId/photos), at most 3
+  photoPublicIds    Json?
+  /// The variant wanted instead (resolution EXCHANGE): same product, same unit price
+  exchangeVariantId String?
+  /// Units that arrived back; set when the return is received (0 to quantity)
+  receivedQuantity  Int?
+  /// The received units put back into sellable stock and those written off; set at inspection, adding up to
+  /// receivedQuantity
+  restockQuantity   Int?
+  writeOffQuantity  Int?
+  createdAt         DateTime      @default(now())
+  returnRequest     ReturnRequest @relation(fields: [returnRequestId], references: [id], onDelete: Cascade)
+  orderItem         OrderItem     @relation(fields: [orderItemId], references: [id], onDelete: Restrict)
+  exchangeVariant   Variant?      @relation(fields: [exchangeVariantId], references: [id], onDelete: Restrict)
+
+  @@unique([returnRequestId, orderItemId])
+  @@index([orderItemId])
+  @@index([exchangeVariantId])
+}
+
+/// The return's status history, written with every transition (append-only: a trigger refuses updates and direct
+/// deletes; deleting the request removes it).
+model ReturnStatusEvent {
+  id              String        @id @default(cuid())
+  returnRequestId String
+  /// Null for the first event (requested, or migrated)
+  from            ReturnStatus?
+  to              ReturnStatus
+  /// The customer or staff member who caused it; null for the system
+  actorId         String?       @db.Text
+  /// Staff's note or the reason given; never shown to the customer
+  note            String?       @db.MediumText
+  createdAt       DateTime      @default(now())
+  returnRequest   ReturnRequest @relation(fields: [returnRequestId], references: [id], onDelete: Cascade)
+
+  @@index([returnRequestId, createdAt])
+}
+
+model PickupLocation {
+  id                  String                        @id @default(cuid())
+  name                String                        @db.Text
+  address             String                        @db.Text
+  city                String                        @db.Text
+  /// Null only for points migrated from a free-text state that matched no region (P5-E.1)
+  region              GhanaRegion?
+  country             String                        @db.Text
+  /// E.164; customers call it about their collection
+  contactPhone        String?                       @db.Text
+  /// How to find the counter and what to bring
+  instructions        String?                       @db.Text
+  ghanaPostGps        String?                       @db.Text
+  latitude            Decimal?                      @db.Decimal(9, 6)
+  longitude           Decimal?                      @db.Decimal(9, 6)
+  isActive            Boolean                       @default(true)
+  createdAt           DateTime                      @default(now())
+  updatedAt           DateTime                      @updatedAt
+  orders              Order[]
+  /// Stock locations that fulfil orders collected here, by priority; none = the default location
+  fulfilmentLocations PickupLocationStockLocation[]
+  /// Opening hours per weekday (P5-E.1); a weekday without a row is closed
+  openingHours        PickupOpeningHours[]
+
+  @@index([isActive])
+}
+
+/// When a pickup point is open on a weekday, minutes from midnight in Africa/Accra (= UTC).
+model PickupOpeningHours {
+  pickupLocationId String
+  pickupLocation   PickupLocation @relation(fields: [pickupLocationId], references: [id], onDelete: Cascade)
+  weekday          Weekday
+  opensMinute      Int
+  closesMinute     Int
+
+  @@id([pickupLocationId, weekday])
+}
+
+model ShippingZone {
+  id                  String                      @id @default(cuid())
+  name                String                      @unique
+  isActive            Boolean                     @default(true)
+  /// Cash on delivery may be chosen for deliveries to this zone (P3-B.2)
+  codEnabled          Boolean                     @default(true)
+  createdAt           DateTime                    @default(now())
+  updatedAt           DateTime                    @updatedAt
+  /// Free-shipping promotions limited to this zone
+  promotions          Promotion[]
+  /// Stock locations that fulfil deliveries here, by priority; none = the default location
+  fulfilmentLocations ShippingZoneStockLocation[]
+  /// The regions, towns and areas the zone delivers to (P5-A.1)
+  areas               ZoneArea[]
+  /// The delivery fee per service level (P5-A.1)
+  rateRules           RateRule[]
+  /// Weekly delivery windows for STANDARD delivery (P5-A.2); none = no slot is chosen
+  deliverySlots       DeliverySlot[]
+  /// Dates the zone does not deliver on (P5-A.2)
+  deliveryClosures    DeliveryClosure[]
+
+  @@index([isActive])
+}
+
+/// How specific a zone area is: an address matches its most specific entry (AREA > TOWN > REGION).
+enum ZoneAreaLevel {
+  REGION
+  TOWN
+  AREA
+}
+
+/// A region, a town, or an area within a town that a delivery zone covers (P5-A.1). Towns and areas are stored
+/// normalised (shipping-zones/zone-matching.ts); matchKey is unique, so a place belongs to one zone at each level.
+model ZoneArea {
+  id       String        @id @default(cuid())
+  zoneId   String
+  zone     ShippingZone  @relation(fields: [zoneId], references: [id], onDelete: Cascade)
+  level    ZoneAreaLevel
+  region   GhanaRegion?
+  /// Normalised (zone-matching.ts normalisePlaceName); matchKey is built from it
+  town     String?       @db.Text
+  area     String?       @db.Text
+  /// As staff typed it, trimmed (P11-C.2); null on rows written outside the API, which show the normalised form
+  townName String?       @db.VarChar(100)
+  areaName String?       @db.VarChar(100)
+  /// "<level>:<value>": REGION:GREATER_ACCRA, TOWN:accra, AREA:accra|osu
+  matchKey String        @unique @db.VarChar(255)
+
+  @@index([zoneId])
+}
+
+enum DeliveryServiceLevel {
+  STANDARD
+  EXPRESS
+}
+
+/// The delivery fee of a zone for one service level (P5-A.1): the base fee, raised by the weight band the cart
+/// reaches, waived when the merchandise total after promotions reaches freeAbove (pure rule in delivery-fee.ts).
+model RateRule {
+  id           String               @id @default(cuid())
+  zoneId       String
+  zone         ShippingZone         @relation(fields: [zoneId], references: [id], onDelete: Cascade)
+  serviceLevel DeliveryServiceLevel
+  baseFee      Decimal              @db.Decimal(14, 2)
+  freeAbove    Decimal?             @db.Decimal(14, 2)
+  isActive     Boolean              @default(true)
+  createdAt    DateTime             @default(now())
+  updatedAt    DateTime             @updatedAt
+  weightBands  RateWeightBand[]
+
+  @@index([zoneId])
+}
+
+enum Weekday {
+  MONDAY
+  TUESDAY
+  WEDNESDAY
+  THURSDAY
+  FRIDAY
+  SATURDAY
+  SUNDAY
+}
+
+/// A weekly delivery window of a zone (P5-A.2), in Africa/Accra time (= UTC, no daylight saving): minutes from
+/// midnight. Bookable until cutoffHours before it starts, up to capacity orders per date (pure rules in
+/// shipping-zones/slots/delivery-slots.ts).
+model DeliverySlot {
+  id          String                @id @default(cuid())
+  zoneId      String
+  zone        ShippingZone          @relation(fields: [zoneId], references: [id], onDelete: Cascade)
+  weekday     Weekday
+  startMinute Int
+  endMinute   Int
+  capacity    Int
+  cutoffHours Int                   @default(0)
+  isActive    Boolean               @default(true)
+  createdAt   DateTime              @default(now())
+  updatedAt   DateTime              @updatedAt
+  bookings    DeliverySlotBooking[]
+
+  @@index([zoneId])
+}
+
+/// The orders booked into a slot on one date: placement increments booked conditionally (booked < capacity), cancel
+/// and expiry decrement it once.
+model DeliverySlotBooking {
+  id     String       @id @default(cuid())
+  slotId String
+  slot   DeliverySlot @relation(fields: [slotId], references: [id], onDelete: Restrict)
+  date   DateTime     @db.Date
+  booked Int          @default(0)
+
+  @@unique([slotId, date])
+}
+
+/// A date a zone does not deliver on (holiday, closure).
+model DeliveryClosure {
+  id     String       @id @default(cuid())
+  zoneId String
+  zone   ShippingZone @relation(fields: [zoneId], references: [id], onDelete: Cascade)
+  date   DateTime     @db.Date
+  reason String?      @db.Text
+
+  @@unique([zoneId, date])
+}
+
+/// From fromGrams of cart weight up, the rule charges fee instead of its base fee.
+model RateWeightBand {
+  id         String   @id @default(cuid())
+  rateRuleId String
+  rateRule   RateRule @relation(fields: [rateRuleId], references: [id], onDelete: Cascade)
+  fromGrams  Int
+  fee        Decimal  @db.Decimal(14, 2)
+
+  @@unique([rateRuleId, fromGrams])
+}
+
+model Store {
+  id                              String                  @id @default(cuid())
+  singleton                       Boolean                 @unique @default(true)
+  legalName                       String                  @db.Text
+  tradingName                     String                  @db.Text
+  tin                             String?                 @db.Text
+  vatRegistered                   Boolean                 @default(false)
+  pricesIncludeTax                Boolean                 @default(true)
+  currency                        Currency                @default(GHS)
+  supportEmail                    String?                 @db.Text
+  supportPhone                    String?                 @db.Text
+  /// Business address (P10-A.2) for invoices, receipts, emails and the contact page; CHECK: street, city and region all
+  /// set or all null, area and GhanaPost GPS only with them.
+  addressStreet                   String?                 @db.Text
+  addressArea                     String?                 @db.Text
+  addressCity                     String?                 @db.Text
+  addressRegion                   GhanaRegion?
+  /// Canonical XX-NNN(N)-NNNN
+  addressGhanaPostGps             String?                 @db.Text
+  /// Uploaded through POST /store/logo (Cloudinary folder store/)
+  logoUrl                         String?                 @db.Text
+  nextOrderNumber                 Int                     @default(10001)
+  /// The next invoice number (P10-O.5), taken by the Order invoice trigger (CHECK > 0)
+  nextInvoiceNumber               Int                     @default(1)
+  /// The next credit note number (P11-O.1), taken by the Refund credit note trigger (CHECK > 0)
+  nextCreditNoteNumber            Int                     @default(1)
+  /// Payment methods on offer (P3-A.2): online card and mobile money, each served by its provider, and pay on delivery.
+  cardPaymentsEnabled             Boolean                 @default(true)
+  mobileMoneyPaymentsEnabled      Boolean                 @default(true)
+  cashOnDeliveryEnabled           Boolean                 @default(true)
+  /// An online provider; a CHECK constraint refuses CASH_ON_DELIVERY.
+  cardPaymentProvider             PaymentProvider         @default(PAYSTACK)
+  /// An online provider; a CHECK constraint refuses CASH_ON_DELIVERY.
+  mobileMoneyPaymentProvider      PaymentProvider         @default(PAYSTACK)
+  /// Cash-on-delivery risk gates (P3-B.2): open COD orders allowed per verified phone, and the highest COD grand total.
+  codMaxOpenOrdersPerPhone        Int                     @default(2)
+  codMaxOrderTotal                Decimal                 @default(2000) @db.Decimal(14, 2)
+  /// Days after delivery goods may be returned in (P6-R.1), unless their product type sets its own (CHECK 0-365)
+  returnWindowDays                Int                     @default(14)
+  /// Hours a signed-in customer's cart sits unchanged before the abandoned-cart reminder (P6-G.2); CHECK 1-72.
+  abandonedCartReminderDelayHours Int                     @default(4)
+  /// Loyalty points (P6-L.1; on/off is the LOYALTY StoreFeature since P8-F); CHECKs: earn 0-100 points per GHS 1, redeem 1-10000 points per GHS 1, minimum >= 1,
+  /// cap 1-100 % of the goods after promotions, expiry 1-120 months
+  loyaltyEarnPointsPerCedi        Int                     @default(1)
+  loyaltyRedeemPointsPerCedi      Int                     @default(100)
+  loyaltyMinRedeemPoints          Int                     @default(500)
+  loyaltyMaxRedeemPercent         Int                     @default(50)
+  loyaltyPointsExpiryMonths       Int                     @default(12)
+  /// Referral rewards (P6-L.2): points for the referrer and for the new customer; CHECKs 0-100000
+  referralReferrerPoints          Int                     @default(500)
+  referralNewCustomerPoints       Int                     @default(500)
+  createdAt                       DateTime                @default(now())
+  updatedAt                       DateTime                @updatedAt
+  memberships                     StoreMembership[]
+  stockLocations                  StockLocation[]
+  paymentProviderConfigs          PaymentProviderConfig[]
+  velocityLimits                  VelocityLimit[]
+  suppliers                       Supplier[]
+  features                        StoreFeature[]
+}
+
+/// Test or live keys, from the secret key's prefix (sk_test_ / sk_live_).
+enum PaymentProviderMode {
+  TEST
+  LIVE
+}
+
+/// A payment provider's credentials for the store (P3-A.2). The secret key is AES-256-GCM encrypted with
+/// PAYMENT_CONFIG_ENCRYPTION_KEY under a random IV, bound to "<storeId>:<provider>"; reads show only its last 4.
+model PaymentProviderConfig {
+  id                 String              @id @default(cuid())
+  storeId            String
+  store              Store               @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  provider           PaymentProvider
+  mode               PaymentProviderMode
+  encryptedSecretKey String              @db.Text
+  secretKeyLast4     String              @db.Text
+  publicKey          String?             @db.Text
+  callbackUrl        String?             @db.Text
+  updatedById        String?
+  updatedBy          User?               @relation(fields: [updatedById], references: [id], onDelete: SetNull)
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
+
+  @@unique([storeId, provider])
+}
+
+/// A velocity rule (P3-E.1): one event counted per subject over a fixed window. The catalogue (event, subject, window,
+/// default limits) lives in src/fraud/velocity-rules.ts.
+enum VelocityRule {
+  ORDERS_PER_CUSTOMER_1H
+  ORDERS_PER_CUSTOMER_24H
+  ORDERS_PER_PHONE_24H
+  ORDERS_PER_IP_1H
+  ORDERS_PER_IP_24H
+  PAYMENT_ATTEMPTS_PER_CUSTOMER_1H
+  PAYMENT_ATTEMPTS_PER_IP_1H
+  FAILED_PAYMENTS_PER_CUSTOMER_24H
+  FAILED_PAYMENTS_PER_CARD_24H
+  REFERRALS_PER_REFERRER_24H
+}
+
+/// SOFT lets the action through and flags the order for review; HARD refuses it (or, where nothing is left to refuse,
+/// flags the order at HARD).
+enum VelocityLevel {
+  SOFT
+  HARD
+}
+
+/// The store's limits for one velocity rule, replacing the code default (P3-E.1). A rule fires when its count in the
+/// window goes above the limit. CHECKs: softLimit >= 1 and hardLimit >= softLimit.
+model VelocityLimit {
+  id          String       @id @default(cuid())
+  storeId     String
+  store       Store        @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  rule        VelocityRule
+  softLimit   Int
+  hardLimit   Int
+  updatedById String?      @db.Text
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+
+  @@unique([storeId, rule])
+}
+
+/// A velocity rule that fired on this order and needs staff review (P3-E.1). One open flag per order and rule. Holds
+/// the count and the limit only, never the subject (phone, IP, card).
+model OrderReviewFlag {
+  id          String        @id @default(cuid())
+  orderId     String
+  order       Order         @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  rule        VelocityRule
+  level       VelocityLevel
+  /// The count in the window when the rule fired
+  count       Int
+  /// The limit the count went above
+  limit       Int
+  createdAt   DateTime      @default(now())
+  clearedAt   DateTime?
+  clearedById String?       @db.Text
+  clearNote   String?       @db.Text
+
+  @@index([clearedAt, createdAt])
+  @@index([orderId])
+}
+
+/// Dispute lifecycle (P3-E.2); transitions in src/payment/disputes/dispute-status.ts. LOST and ACCEPTED (the merchant
+/// accepted the claim) both returned the money to the customer.
+enum DisputeStatus {
+  OPEN
+  AWAITING_EVIDENCE
+  UNDER_REVIEW
+  WON
+  LOST
+  ACCEPTED
+}
+
+enum DisputeSource {
+  PROVIDER
+  STAFF
+}
+
+/// A chargeback or dispute on a captured payment attempt (P3-E.2), from the provider's dispute webhooks or recorded
+/// by staff. A provider's dispute id is unique per provider (staff may record one without an id).
+model Dispute {
+  id                String          @id @default(cuid())
+  attemptId         String
+  attempt           PaymentAttempt  @relation(fields: [attemptId], references: [id], onDelete: Restrict)
+  orderId           String
+  order             Order           @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  provider          PaymentProvider
+  providerDisputeId String?
+  amount            Decimal         @db.Decimal(14, 2)
+  currency          String          @db.Text
+  category          String?         @db.Text
+  reason            String?         @db.Text
+  status            DisputeStatus   @default(OPEN)
+  source            DisputeSource
+  evidenceDueAt     DateTime?
+  openedAt          DateTime        @default(now())
+  resolvedAt        DateTime?
+  /// The staff user who recorded it by hand
+  createdById       String?         @db.Text
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt
+  notes             DisputeNote[]
+  events            DisputeEvent[]
+
+  @@unique([provider, providerDisputeId])
+  @@index([attemptId, status])
+  @@index([orderId])
+  @@index([status, openedAt])
+}
+
+/// A staff evidence note on a dispute. Append-only (a trigger refuses updates and direct deletes).
+model DisputeNote {
+  id        String   @id @default(cuid())
+  disputeId String
+  dispute   Dispute  @relation(fields: [disputeId], references: [id], onDelete: Cascade)
+  authorId  String   @db.Text
+  body      String   @db.Text
+  createdAt DateTime @default(now())
+
+  @@index([disputeId, createdAt])
+}
+
+/// One status change of a dispute, the first one opening it (fromStatus null). Append-only like DisputeNote.
+model DisputeEvent {
+  id             String         @id @default(cuid())
+  disputeId      String
+  dispute        Dispute        @relation(fields: [disputeId], references: [id], onDelete: Cascade)
+  fromStatus     DisputeStatus?
+  toStatus       DisputeStatus
+  source         DisputeSource
+  /// The staff user, for STAFF changes
+  actorId        String?        @db.Text
+  /// The provider's own status and resolution, for PROVIDER changes
+  providerStatus String?        @db.Text
+  /// The stored webhook delivery that caused a PROVIDER change
+  webhookEventId String?        @db.Text
+  note           String?        @db.Text
+  createdAt      DateTime       @default(now())
+
+  @@index([disputeId, createdAt])
+}
+
+/// A staff role (ADR-0013). Permissions are code constants (src/iam/authorization/permissions.ts); system roles are
+/// seeded by migration and immutable. Named StaffRole so it does not clash with the legacy Role enum.
+model StaffRole {
+  id          String            @id @default(cuid())
+  key         String            @unique
+  name        String            @db.Text
+  permissions Json?
+  isSystem    Boolean           @default(false)
+  mfaRequired Boolean           @default(false)
+  createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
+  memberships StoreMembership[]
+}
+
+/// A user's staff role in the store. Customers have none; one per user per store.
+model StoreMembership {
+  id        String    @id @default(cuid())
+  userId    String
+  storeId   String
+  roleId    String
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  store     Store     @relation(fields: [storeId], references: [id], onDelete: Restrict)
+  role      StaffRole @relation(fields: [roleId], references: [id], onDelete: Restrict)
+
+  @@unique([userId, storeId])
+  @@index([roleId])
+}
+
+model Tax {
+  id        String   @id @default(cuid())
+  name      String   @unique
+  rate      Decimal  @db.Decimal(9, 6)
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+enum StockLocationType {
+  WAREHOUSE
+  BRANCH
+  PICKUP_POINT
+}
+
+/// Where stock is held (ADR-0008). Each store has exactly one default location (created by migration, always active);
+/// an order is fulfilled from the first location of its shipping zone's or pickup point's list that can fill every
+/// line, or from the default when that list is empty (P4-A.1). An inactive location is never chosen.
+model StockLocation {
+  id              String                        @id @default(cuid())
+  storeId         String
+  name            String                        @db.Text
+  type            StockLocationType             @default(WAREHOUSE)
+  isActive        Boolean                       @default(true)
+  isDefault       Boolean                       @default(false)
+  createdAt       DateTime                      @default(now())
+  updatedAt       DateTime                      @updatedAt
+  store           Store                         @relation(fields: [storeId], references: [id], onDelete: Restrict)
+  levels          StockLevel[]
+  reservations    StockReservation[]
+  movements       StockMovement[]
+  stockTakes      StockTake[]
+  lowStockAlerts  LowStockAlert[]
+  shippingZones   ShippingZoneStockLocation[]
+  pickupLocations PickupLocationStockLocation[]
+  orders          Order[]
+  transfersOut    StockTransfer[]               @relation("StockTransferFrom")
+  transfersIn     StockTransfer[]               @relation("StockTransferTo")
+  lotStocks       LotStock[]
+  serialUnits     SerialUnit[]
+  purchaseOrders  PurchaseOrder[]
+}
+
+/// Stock of one variant (SKU) at one location. available = onHand - reserved. The database rejects a negative onHand
+/// or reserved and reserved > onHand; every change writes a StockMovement in the same transaction.
+model StockLevel {
+  id         String        @id @default(cuid())
+  variantId  String
+  locationId String
+  onHand     Int           @default(0)
+  reserved   Int           @default(0)
+  version    Int           @default(0)
+  createdAt  DateTime      @default(now())
+  updatedAt  DateTime      @updatedAt
+  variant    Variant       @relation(fields: [variantId], references: [id], onDelete: Restrict)
+  location   StockLocation @relation(fields: [locationId], references: [id], onDelete: Restrict)
+
+  @@unique([variantId, locationId])
+  @@index([locationId])
+}
+
+enum StockReservationStatus {
+  ACTIVE
+  CONSUMED
+  RELEASED
+}
+
+/// Stock held for an order line. ACTIVE counts in StockLevel.reserved; CONSUMED has left onHand (payment or dispatch);
+/// RELEASED has gone back (cancel or expiry). Each transition is a conditional update on the status.
+model StockReservation {
+  id          String                 @id @default(cuid())
+  variantId   String
+  locationId  String
+  orderId     String
+  orderItemId String
+  quantity    Int
+  status      StockReservationStatus @default(ACTIVE)
+  /// When the unpaid order becomes eligible for expiry; null for cash-on-delivery orders and migrated ones
+  expiresAt   DateTime?
+  createdAt   DateTime               @default(now())
+  updatedAt   DateTime               @updatedAt
+  variant     Variant                @relation(fields: [variantId], references: [id], onDelete: Restrict)
+  location    StockLocation          @relation(fields: [locationId], references: [id], onDelete: Restrict)
+  order       Order                  @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  orderItem   OrderItem              @relation(fields: [orderItemId], references: [id], onDelete: Cascade)
+
+  @@unique([orderItemId, locationId])
+  @@index([orderId])
+  @@index([variantId, locationId, status])
+}
+
+/// A stock location that fulfils deliveries to a shipping zone, tried in ascending priority (P4-A.1).
+model ShippingZoneStockLocation {
+  shippingZoneId String
+  locationId     String
+  priority       Int
+  shippingZone   ShippingZone  @relation(fields: [shippingZoneId], references: [id], onDelete: Cascade)
+  location       StockLocation @relation(fields: [locationId], references: [id], onDelete: Cascade)
+
+  @@id([shippingZoneId, locationId])
+  @@unique([shippingZoneId, priority])
+  @@index([locationId])
+}
+
+/// A stock location that fulfils orders collected at a pickup point, tried in ascending priority (P4-A.1).
+model PickupLocationStockLocation {
+  pickupLocationId String
+  locationId       String
+  priority         Int
+  pickupLocation   PickupLocation @relation(fields: [pickupLocationId], references: [id], onDelete: Cascade)
+  location         StockLocation  @relation(fields: [locationId], references: [id], onDelete: Cascade)
+
+  @@id([pickupLocationId, locationId])
+  @@unique([pickupLocationId, priority])
+  @@index([locationId])
+}
+
+enum StockTransferStatus {
+  DRAFT
+  DISPATCHED
+  RECEIVED
+  PARTIALLY_RECEIVED
+  CANCELLED
+}
+
+/// Stock moved between two locations (P4-A.2). Dispatch takes the lines off the source (TRANSFER movements); until
+/// received they are in transit here, at neither location. Receipt adds what arrived to the destination and records
+/// any shortfall on its line. Status changes are conditional updates (src/inventory/transfers/stock-transfer-rules.ts).
+model StockTransfer {
+  id             String              @id @default(cuid())
+  fromLocationId String
+  toLocationId   String
+  status         StockTransferStatus @default(DRAFT)
+  note           String?             @db.Text
+  createdById    String              @db.Text
+  dispatchedById String?             @db.Text
+  dispatchedAt   DateTime?
+  receivedById   String?             @db.Text
+  receivedAt     DateTime?
+  cancelledById  String?             @db.Text
+  cancelledAt    DateTime?
+  createdAt      DateTime            @default(now())
+  updatedAt      DateTime            @updatedAt
+  fromLocation   StockLocation       @relation("StockTransferFrom", fields: [fromLocationId], references: [id], onDelete: Restrict)
+  toLocation     StockLocation       @relation("StockTransferTo", fields: [toLocationId], references: [id], onDelete: Restrict)
+  lines          StockTransferLine[]
+
+  @@index([status, createdAt])
+  @@index([fromLocationId])
+  @@index([toLocationId])
+  @@index([createdAt])
+}
+
+/// One variant on a transfer. receivedQuantity is null until received; quantity - receivedQuantity is the variance.
+model StockTransferLine {
+  id               String        @id @default(cuid())
+  transferId       String
+  variantId        String
+  quantity         Int
+  receivedQuantity Int?
+  varianceNote     String?       @db.Text
+  transfer         StockTransfer @relation(fields: [transferId], references: [id], onDelete: Cascade)
+  variant          Variant       @relation(fields: [variantId], references: [id], onDelete: Restrict)
+
+  @@unique([transferId, variantId])
+  @@index([variantId])
+}
+
+enum StockMovementReason {
+  OPENING_BALANCE
+  RECEIPT
+  SALE
+  RETURN_RESTOCK
+  ADJUSTMENT
+  TRANSFER
+  RESERVE
+  RELEASE
+}
+
+/// Why staff adjusted stock (P4-B.1). STOCK_TAKE is set only by an approved stock-take, never by hand.
+enum StockAdjustmentReason {
+  DAMAGED
+  LOST
+  FOUND
+  EXPIRED
+  CORRECTION
+  STOCK_TAKE
+  OTHER
+}
+
+/// Append-only stock ledger (ADR-0008): one row per StockLevel change, in the same transaction. Per (variant,
+/// location), the sum of onHandDelta is onHand and the sum of reservedDelta is reserved. A trigger refuses updates
+/// and direct deletes.
+model StockMovement {
+  id               String                 @id @default(cuid())
+  variantId        String
+  locationId       String
+  onHandDelta      Int
+  reservedDelta    Int                    @default(0)
+  reason           StockMovementReason
+  /// What caused the movement, e.g. ("Order", orderId) or ("ReturnRequest", returnRequestId)
+  refType          String?
+  refId            String?
+  actorId          String?                @db.Text
+  note             String?                @db.Text
+  createdAt        DateTime               @default(now())
+  variant          Variant                @relation(fields: [variantId], references: [id], onDelete: Restrict)
+  location         StockLocation          @relation(fields: [locationId], references: [id], onDelete: Restrict)
+  /// Why staff adjusted (P4-B.1): set on ADJUSTMENT movements only (a CHECK refuses it elsewhere); null before P4-B.1
+  adjustmentReason StockAdjustmentReason?
+  /// The lot the units came from or went to (P4-C.1): set on every on-hand change of a lot-tracked variant, one
+  /// movement per lot; null for untracked variants and for RESERVE/RELEASE (a CHECK refuses it there)
+  lotId            String?
+  lot              Lot?                   @relation(fields: [lotId], references: [id], onDelete: Restrict)
+  /// What one unit cost (P4-E.1): set on RECEIPT movements of a purchase-order receipt only (a CHECK refuses it on
+  /// other reasons); null for every other movement
+  unitCost         Decimal?               @db.Decimal(14, 4)
+
+  @@index([variantId, createdAt])
+  @@index([lotId])
+  @@index([locationId])
+  @@index([refType, refId])
+  @@index([createdAt])
+}
+
+/// A batch of one variant with its expiry (P4-C.1), for products with trackLots; the lot number is unique per variant.
+/// Units of a lot past expiresAt are not sold; the hourly lot-expiry job writes them off (ADJUSTMENT, EXPIRED).
+model Lot {
+  id             String                     @id @default(cuid())
+  variantId      String
+  lotNumber      String                     @db.VarChar(100)
+  expiresAt      DateTime
+  manufacturedAt DateTime?
+  createdAt      DateTime                   @default(now())
+  variant        Variant                    @relation(fields: [variantId], references: [id], onDelete: Restrict)
+  stock          LotStock[]
+  movements      StockMovement[]
+  receiptLines   PurchaseOrderReceiptLine[]
+
+  @@unique([variantId, lotNumber])
+  @@index([expiresAt])
+}
+
+/// Units of a lot at one location (P4-C.1). For a lot-tracked variant the lots at a location add up to that
+/// StockLevel's onHand (checked by the stock reconciliation job). Changed only by StockLedgerService, with the lot's
+/// StockMovement in the same transaction; the database rejects a negative onHand.
+model LotStock {
+  id         String        @id @default(cuid())
+  lotId      String
+  locationId String
+  onHand     Int           @default(0)
+  createdAt  DateTime      @default(now())
+  updatedAt  DateTime      @updatedAt
+  lot        Lot           @relation(fields: [lotId], references: [id], onDelete: Cascade)
+  location   StockLocation @relation(fields: [locationId], references: [id], onDelete: Restrict)
+
+  @@unique([lotId, locationId])
+  @@index([locationId])
+}
+
+/// OPEN (counting) -> SUBMITTED (counts closed) -> APPROVED (variances posted), or CANCELLED before approval (P4-B.1).
+enum StockTakeStatus {
+  OPEN
+  SUBMITTED
+  APPROVED
+  CANCELLED
+}
+
+/// A stock count session at one location (P4-B.1): lines for a category's variants, a list of variants, or every
+/// variant. Approval posts each non-zero variance as an ADJUSTMENT (STOCK_TAKE) referencing the session. At most one
+/// OPEN or SUBMITTED stock-take per location.
+model StockTake {
+  id            String          @id @default(cuid())
+  locationId    String
+  status        StockTakeStatus @default(OPEN)
+  /// The category whose variants were counted; null for a list of variants or a full count
+  categoryId    String?         @db.Text
+  note          String?         @db.Text
+  openedById    String          @db.Text
+  openedAt      DateTime        @default(now())
+  submittedById String?         @db.Text
+  submittedAt   DateTime?
+  approvedById  String?         @db.Text
+  approvedAt    DateTime?
+  cancelledById String?         @db.Text
+  cancelledAt   DateTime?
+  cancelReason  String?         @db.Text
+  createdAt     DateTime        @default(now())
+  updatedAt     DateTime        @updatedAt
+  location      StockLocation   @relation(fields: [locationId], references: [id], onDelete: Restrict)
+  lines         StockTakeLine[]
+
+  @@index([status, openedAt])
+}
+
+/// One variant to count. Expected quantities are the units that should be on the shelf: onHand plus units sold but not
+/// yet dispatched. expectedAtOpen is read when the session opens; expectedQuantity when the count is recorded, so
+/// stock that moved during the count is not mistaken for a variance. variance = countedQuantity - expectedQuantity.
+model StockTakeLine {
+  id               String    @id @default(cuid())
+  stockTakeId      String
+  variantId        String
+  expectedAtOpen   Int
+  expectedQuantity Int?
+  countedQuantity  Int?
+  variance         Int?
+  countedById      String?   @db.Text
+  countedAt        DateTime?
+  /// The STOCK_TAKE adjustment posted on approval (none for a zero variance)
+  movementId       String?   @db.Text
+  stockTake        StockTake @relation(fields: [stockTakeId], references: [id], onDelete: Cascade)
+  variant          Variant   @relation(fields: [variantId], references: [id], onDelete: Restrict)
+
+  @@unique([stockTakeId, variantId])
+  @@index([variantId])
+}
+
+/// PENDING until the next low-stock digest; SENT once listed in one; DROPPED when the variant recovered first (P4-B.2).
+enum LowStockAlertStatus {
+  PENDING
+  SENT
+  DROPPED
+}
+
+/// A variant whose available stock at a location fell to its low-stock threshold (from inventory.low_stock.v1),
+/// waiting for the staff digest. At most one PENDING alert per variant and location; eventId makes a redelivered
+/// event a no-op.
+model LowStockAlert {
+  id                String              @id @default(cuid())
+  variantId         String
+  locationId        String
+  eventId           String              @unique
+  availableAtAlert  Int
+  status            LowStockAlertStatus @default(PENDING)
+  /// The digest that listed it, and the available stock it showed
+  digestId          String?
+  availableAtDigest Int?
+  createdAt         DateTime            @default(now())
+  resolvedAt        DateTime?
+  variant           Variant             @relation(fields: [variantId], references: [id], onDelete: Cascade)
+  location          StockLocation       @relation(fields: [locationId], references: [id], onDelete: Cascade)
+
+  @@index([status, createdAt])
+  @@index([digestId])
+  @@index([locationId])
+}
+
+enum PriceChangeField {
+  PRICE
+  BASE_PRICE
+}
+
+enum PriceChangeSource {
+  ADMIN_EDIT
+  VARIANT_CREATED
+  TAX_RATE_CHANGE
+  MIGRATION
+  /// A bulk import (P8-I): a PRICES import, or the first prices of variants a PRODUCTS import created
+  IMPORT
+}
+
+/// Append-only price history (ADR-0005 §6): one row per changed Variant.price or basePrice, written in the same
+/// transaction as the change. A trigger refuses updates and direct deletes; deleting the variant removes its rows.
+model PriceChange {
+  id        String            @id @default(cuid())
+  variantId String
+  field     PriceChangeField
+  /// Null for the variant's first price
+  oldValue  Decimal?          @db.Decimal(14, 2)
+  newValue  Decimal           @db.Decimal(14, 2)
+  currency  Currency
+  source    PriceChangeSource
+  reason    String?           @db.Text
+  actorId   String?           @db.Text
+  createdAt DateTime          @default(now())
+  variant   Variant           @relation(fields: [variantId], references: [id], onDelete: Cascade)
+
+  @@index([variantId, createdAt])
+}
+
+/// What a promotion targets (ADR-0005 §2): one kind of target per promotion, or the whole cart.
+enum PromotionScope {
+  SKU
+  PRODUCT
+  CATEGORY
+  BRAND
+  CART
+}
+
+/// How a promotion reduces the price.
+enum PromotionType {
+  /// value is a percentage (0-100) of the price
+  PERCENT
+  /// value comes off each targeted unit, or off the cart
+  AMOUNT_OFF
+  /// each targeted unit costs value (never more than its price); not for CART
+  FIXED_PRICE
+  /// buy buyQuantity units of the targets, get getQuantity of the reward targets value percent off (100 = free); not for CART
+  BXGY
+  /// tiers by targeted quantity (item scopes) or by spend (CART); the best reached tier applies as tierValueType
+  TIERED
+  /// the delivery fee: waived (no value) or value off it, never below zero; CART scope, optionally limited to zones
+  FREE_SHIPPING
+}
+
+/// One tier of a TIERED promotion: minimumQuantity (item scopes) or minimumSpend (CART), and its value.
+model PromotionTier {
+  id              String    @id @default(cuid())
+  promotionId     String
+  minimumQuantity Int?
+  minimumSpend    Decimal?  @db.Decimal(14, 2)
+  /// A percentage, an amount off or a fixed unit price, as the promotion's tierValueType says
+  value           Decimal   @db.Decimal(14, 2)
+  promotion       Promotion @relation(fields: [promotionId], references: [id], onDelete: Cascade)
+
+  @@index([promotionId])
+}
+
+/// A price reduction the pricing engine (src/pricing/price.ts) applies while it is active, in its schedule and its
+/// conditions hold. With requiresCoupon, only an order that enters one of its coupon codes gets it. Targets: variants
+/// for SKU, products for PRODUCT, categories for CATEGORY, brands for BRAND, none for CART.
+model Promotion {
+  id               String          @id @default(cuid())
+  name             String          @db.Text
+  description      String?         @db.Text
+  scope            PromotionScope
+  type             PromotionType
+  /// Null for TIERED (its tiers carry the values) and for a FREE_SHIPPING promotion that waives the whole fee
+  value            Decimal?        @db.Decimal(14, 2)
+  /// BXGY: units of the targets to buy per application
+  buyQuantity      Int?
+  /// BXGY: reward units per application
+  getQuantity      Int?
+  /// BXGY: most applications per order; null for no limit
+  maxApplications  Int?
+  /// TIERED: how each tier's value reduces the price (PERCENT, AMOUNT_OFF, or FIXED_PRICE for item scopes)
+  tierValueType    PromotionType?
+  tiers            PromotionTier[]
+  /// The order's merchandise must be worth at least this much (the engine says which subtotal)
+  minimumSpend     Decimal?        @db.Decimal(14, 2)
+  /// At least this many targeted units (any unit for CART) must be in the cart
+  minimumQuantity  Int?
+  startsAt         DateTime
+  /// Open-ended when null
+  endsAt           DateTime?
+  isActive         Boolean         @default(false)
+  /// Breaks ties between equal savings: the lowest number wins, then the oldest promotion
+  priority         Int             @default(0)
+  /// Within a group, per level (item or cart), only the promotion saving the most applies
+  stackingGroup    String          @default("default")
+  /// When it applies, no other promotion does
+  exclusive        Boolean         @default(false)
+  requiresCoupon   Boolean         @default(false)
+  /// Orders that may use it, across all customers; null for no limit
+  usageLimit       Int?
+  /// Reserved redemptions: taken when an order is placed, given back on cancel or expiry before payment
+  usedCount        Int             @default(0)
+  /// Units that may be sold at the promotional price across all orders (a flash sale); null for no cap
+  unitCap          Int?
+  /// Units sold at the promotional price by orders holding a RESERVED redemption (the sum of their units)
+  unitsUsed        Int             @default(0)
+  /// Orders each customer may use it on; null for no limit
+  perCustomerLimit Int?
+  /// Only for a customer without an earlier order that reached CONFIRMED (or later) or PAYMENT_REVIEW
+  firstOrderOnly   Boolean         @default(false)
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
+  variants         Variant[]       @relation("PromotionToVariant")
+  products         Product[]       @relation("ProductToPromotion")
+  categories       Category[]      @relation("CategoryToPromotion")
+  brands           Brand[]         @relation("BrandToPromotion")
+  /// BXGY reward targets, of the scope's kind; none means the targets themselves
+  rewardVariants   Variant[]       @relation("PromotionRewardVariants")
+  rewardProducts   Product[]       @relation("PromotionRewardProducts")
+  rewardCategories Category[]      @relation("PromotionRewardCategories")
+  rewardBrands     Brand[]         @relation("PromotionRewardBrands")
+  /// Only for members of one of these groups; empty for everyone
+  customerGroups   CustomerGroup[]
+  /// FREE_SHIPPING: only for deliveries to these zones; empty for every zone
+  shippingZones    ShippingZone[]
+  couponCodes      CouponCode[]
+  redemptions      Redemption[]
+
+  @@index([isActive, startsAt, endsAt])
+}
+
+/// A code a customer enters at checkout to unlock its promotion; one per order.
+model CouponCode {
+  id          String       @id @default(cuid())
+  /// Upper case (a CHECK enforces it), so codes are unique ignoring case
+  code        String       @unique @db.VarChar(50)
+  promotionId String
+  isActive    Boolean      @default(true)
+  /// Orders that may use this code; null for no limit (the promotion's limits still apply)
+  usageLimit  Int?
+  usedCount   Int          @default(0)
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+  promotion   Promotion    @relation(fields: [promotionId], references: [id], onDelete: Cascade)
+  redemptions Redemption[]
+  orders      Order[]
+
+  @@index([promotionId])
+}
+
+enum RedemptionStatus {
+  /// Counted against the limits since the order was placed
+  RESERVED
+  /// Given back: the order was cancelled or expired before payment
+  RELEASED
+}
+
+/// One promotion used by one order (ADR-0005 §5); the limits count RESERVED rows.
+model Redemption {
+  id           String           @id @default(cuid())
+  promotionId  String
+  couponCodeId String?
+  /// Null for a guest order's redemption (P6-G.1), until the order is attached to an account
+  customerId   String?
+  orderId      String
+  status       RedemptionStatus @default(RESERVED)
+  /// Units the order bought at the promotional price (0 for a cart promotion); counted in Promotion.unitsUsed while RESERVED
+  units        Int              @default(0)
+  createdAt    DateTime         @default(now())
+  releasedAt   DateTime?
+  promotion    Promotion        @relation(fields: [promotionId], references: [id], onDelete: Restrict)
+  couponCode   CouponCode?      @relation(fields: [couponCodeId], references: [id], onDelete: Restrict)
+  customer     User?            @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  order        Order            @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@unique([promotionId, customerId, orderId])
+  @@index([promotionId, customerId, status])
+  @@index([couponCodeId])
+  @@index([customerId])
+  @@index([orderId])
+}
+
+/// A named set of customers (P2-B.3). Generic: promotions and B2B price lists (P2-W) may be limited to groups.
+model CustomerGroup {
+  id          String                @id @default(cuid())
+  name        String                @unique @db.VarChar(100)
+  description String?               @db.Text
+  createdAt   DateTime              @default(now())
+  updatedAt   DateTime              @updatedAt
+  members     CustomerGroupMember[]
+  promotions  Promotion[]
+  priceLists  PriceList[]
+}
+
+/// A customer's membership of a group.
+model CustomerGroupMember {
+  groupId   String
+  userId    String
+  createdAt DateTime      @default(now())
+  group     CustomerGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  user      User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([groupId, userId])
+  @@index([userId])
+}
+
+/// B2B price list (P2-W.1, ADR-0005 §7): for members of its customer groups, while active and in its schedule, its
+/// entries replace their variants' normal price (the pricing engine picks the lowest across lists, never above normal).
+model PriceList {
+  id              String           @id @default(cuid())
+  name            String           @unique @db.VarChar(100)
+  description     String?          @db.Text
+  /// Always the store currency (checked on write)
+  currency        Currency         @default(GHS)
+  isActive        Boolean          @default(false)
+  /// Open from creation when null
+  startsAt        DateTime?
+  /// Open-ended when null
+  endsAt          DateTime?
+  /// Breaks ties between equal prices: the lowest number wins, then the oldest list
+  priority        Int              @default(0)
+  /// Promotions apply on top of this list's prices; when false its lines are left out of promotions entirely
+  allowPromotions Boolean          @default(false)
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+  customerGroups  CustomerGroup[]
+  entries         PriceListEntry[]
+
+  @@index([isActive])
+}
+
+/// A variant's price in a list: `price` (tax included, like Variant.price) from minQuantity units (the MOQ); below it the
+/// normal price applies. Tiers lower it for larger quantities.
+model PriceListEntry {
+  id          String          @id @default(cuid())
+  priceListId String
+  variantId   String
+  price       Decimal         @db.Decimal(14, 2)
+  minQuantity Int             @default(1)
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+  priceList   PriceList       @relation(fields: [priceListId], references: [id], onDelete: Cascade)
+  variant     Variant         @relation(fields: [variantId], references: [id], onDelete: Cascade)
+  tiers       PriceListTier[]
+
+  @@unique([priceListId, variantId])
+  @@index([variantId])
+}
+
+/// A quantity break of an entry: from minQuantity units (above the entry's), each unit costs price (never more than the
+/// break below it).
+model PriceListTier {
+  id          String         @id @default(cuid())
+  entryId     String
+  minQuantity Int
+  price       Decimal        @db.Decimal(14, 2)
+  entry       PriceListEntry @relation(fields: [entryId], references: [id], onDelete: Cascade)
+
+  @@unique([entryId, minQuantity])
+}
+
+enum CodBlacklistKind {
+  PHONE
+  GHANA_POST_GPS
+  STREET_ADDRESS
+}
+
+/// A phone or delivery address refused cash on delivery (P3-B.2). `value` is the normalised form the checkout compares
+/// (src/cod/cod-blacklist.ts): E.164 phone, GPS code without separators, or "street|city" in lower case.
+model CodBlacklistEntry {
+  id          String           @id @default(cuid())
+  kind        CodBlacklistKind
+  value       String           @db.VarChar(301)
+  reason      String           @db.Text
+  createdById String?
+  createdBy   User?            @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt   DateTime         @default(now())
+
+  @@unique([kind, value])
+}
+
+/// Where a serialised unit is (P4-D.1, src/inventory/serials/serial-rules.ts): IN_STOCK on a location's shelf, ASSIGNED
+/// to an order line at pick (still on the shelf), SOLD once dispatched, IN_TRANSIT on a stock transfer, WRITTEN_OFF
+/// (adjusted away, or missing when a transfer was received).
+enum SerialUnitStatus {
+  IN_STOCK
+  ASSIGNED
+  SOLD
+  IN_TRANSIT
+  WRITTEN_OFF
+}
+
+/// One physical unit of a variant of a trackSerials product (P4-D.1). The serial is stored normalised and is unique
+/// per variant. Per (variant, location), IN_STOCK + ASSIGNED units = StockLevel.onHand + units sold online whose order
+/// is not dispatched yet (checked nightly by the stock reconciliation). CHECKs tie location and order line to the
+/// status. Every change writes a SerialUnitEvent in the same transaction.
+model SerialUnit {
+  id               String            @id @default(cuid())
+  variantId        String
+  serial           String
+  status           SerialUnitStatus  @default(IN_STOCK)
+  /// Set while IN_STOCK or ASSIGNED
+  locationId       String?
+  /// Set while ASSIGNED or SOLD
+  orderItemId      String?
+  /// The shipment line the unit was picked for (P5-B.1); set while ASSIGNED or SOLD, a line of orderItemId
+  shipmentItemId   String?
+  receivedAt       DateTime          @default(now())
+  soldAt           DateTime?
+  /// Set at delivery when the product has a warranty
+  warrantyStartsAt DateTime?
+  warrantyEndsAt   DateTime?
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+  variant          Variant           @relation(fields: [variantId], references: [id], onDelete: Restrict)
+  location         StockLocation?    @relation(fields: [locationId], references: [id], onDelete: Restrict)
+  orderItem        OrderItem?        @relation(fields: [orderItemId], references: [id], onDelete: Restrict)
+  shipmentItem     ShipmentItem?     @relation(fields: [shipmentItemId], references: [id], onDelete: Restrict)
+  events           SerialUnitEvent[]
+
+  @@unique([variantId, serial])
+  @@index([serial])
+  @@index([orderItemId])
+  @@index([shipmentItemId])
+  @@index([variantId, locationId, status])
+}
+
+/// Append-only history of a serial unit (P4-D.1): one row per status change, with the stock movement that went with
+/// it (receipt, adjustment, transfer, return) and what caused it. Location, order line and movement are snapshots,
+/// not foreign keys. A trigger refuses updates and direct deletes.
+model SerialUnitEvent {
+  id           String            @id @default(cuid())
+  serialUnitId String
+  /// Null when the unit was first received
+  from         SerialUnitStatus?
+  to           SerialUnitStatus
+  locationId   String?           @db.Text
+  orderItemId  String?           @db.Text
+  movementId   String?           @db.Text
+  refType      String?
+  refId        String?
+  actorId      String?           @db.Text
+  note         String?           @db.Text
+  createdAt    DateTime          @default(now())
+  serialUnit   SerialUnit        @relation(fields: [serialUnitId], references: [id], onDelete: Cascade)
+
+  @@index([serialUnitId, createdAt])
+  @@index([refType, refId])
+}
+
+/// Who the store buys from (P4-E.1). The name is unique per store ignoring case (nameKey = trimmed, lower-cased name).
+/// A supplier a purchase order refers to cannot be deleted, only deactivated (no new purchase orders).
+model Supplier {
+  id             String          @id @default(cuid())
+  storeId        String
+  name           String          @db.VarChar(200)
+  nameKey        String          @db.VarChar(200)
+  contactName    String?         @db.VarChar(200)
+  phone          String?         @db.VarChar(50)
+  email          String?         @db.VarChar(320)
+  address        String?         @db.VarChar(1000)
+  notes          String?         @db.VarChar(2000)
+  /// The currency the supplier is paid in; only the store currency for now
+  currency       Currency
+  isActive       Boolean         @default(true)
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+  store          Store           @relation(fields: [storeId], references: [id], onDelete: Restrict)
+  purchaseOrders PurchaseOrder[]
+
+  @@unique([storeId, nameKey])
+}
+
+enum PurchaseOrderStatus {
+  DRAFT
+  SENT
+  PARTIALLY_RECEIVED
+  RECEIVED
+  CLOSED
+  CANCELLED
+}
+
+/// Goods ordered from a supplier for one stock location (P4-E.1). Lines change only in DRAFT; receipts add stock at
+/// the location (RECEIPT movements, refType PurchaseOrder) and update the weighted-average cost. Status changes are
+/// conditional updates through the pure table in src/purchasing/purchase-orders/purchase-order-status.ts.
+model PurchaseOrder {
+  id            String                 @id @default(cuid())
+  /// Shown as the reference "PO-00042"; a sequence, so a rolled-back creation leaves a gap
+  number        Int                    @unique @default(autoincrement())
+  supplierId    String
+  locationId    String
+  status        PurchaseOrderStatus    @default(DRAFT)
+  currency      Currency
+  expectedAt    DateTime?
+  note          String?                @db.VarChar(1000)
+  createdById   String                 @db.Text
+  sentById      String?                @db.Text
+  sentAt        DateTime?
+  closedById    String?                @db.Text
+  closedAt      DateTime?
+  closeReason   String?                @db.VarChar(500)
+  cancelledById String?                @db.Text
+  cancelledAt   DateTime?
+  cancelReason  String?                @db.VarChar(500)
+  createdAt     DateTime               @default(now())
+  updatedAt     DateTime               @updatedAt
+  supplier      Supplier               @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  location      StockLocation          @relation(fields: [locationId], references: [id], onDelete: Restrict)
+  lines         PurchaseOrderLine[]
+  receipts      PurchaseOrderReceipt[]
+
+  @@index([status, createdAt])
+  @@index([supplierId])
+  @@index([locationId])
+  @@index([createdAt])
+}
+
+/// One variant on a purchase order: units ordered at a tax-exclusive unit cost, and units received so far
+/// (CHECK 0 <= quantityReceived <= quantityOrdered).
+model PurchaseOrderLine {
+  id               String                     @id @default(cuid())
+  purchaseOrderId  String
+  variantId        String
+  quantityOrdered  Int
+  unitCost         Decimal                    @db.Decimal(14, 4)
+  quantityReceived Int                        @default(0)
+  purchaseOrder    PurchaseOrder              @relation(fields: [purchaseOrderId], references: [id], onDelete: Cascade)
+  variant          Variant                    @relation(fields: [variantId], references: [id], onDelete: Restrict)
+  receiptLines     PurchaseOrderReceiptLine[]
+
+  @@unique([purchaseOrderId, variantId])
+  @@index([variantId])
+}
+
+/// One delivery received against a purchase order (P4-E.1); a purchase order may have several.
+model PurchaseOrderReceipt {
+  id              String                     @id @default(cuid())
+  purchaseOrderId String
+  receivedById    String                     @db.Text
+  receivedAt      DateTime                   @default(now())
+  note            String?                    @db.VarChar(500)
+  purchaseOrder   PurchaseOrder              @relation(fields: [purchaseOrderId], references: [id], onDelete: Cascade)
+  lines           PurchaseOrderReceiptLine[]
+
+  @@index([purchaseOrderId])
+}
+
+/// Units of one purchase-order line in a receipt, at the line's unit cost, with the lot they went into (lot-tracked
+/// variants) and the first stock movement written for them.
+model PurchaseOrderReceiptLine {
+  id         String               @id @default(cuid())
+  receiptId  String
+  lineId     String
+  quantity   Int
+  unitCost   Decimal              @db.Decimal(14, 4)
+  lotId      String?
+  movementId String               @db.Text
+  receipt    PurchaseOrderReceipt @relation(fields: [receiptId], references: [id], onDelete: Cascade)
+  line       PurchaseOrderLine    @relation(fields: [lineId], references: [id], onDelete: Cascade)
+  lot        Lot?                 @relation(fields: [lotId], references: [id], onDelete: Cascade)
+
+  @@unique([receiptId, lineId])
+  @@index([lineId])
+  @@index([lotId])
+}
+
+enum CostChangeSource {
+  PURCHASE_ORDER
+  MANUAL
+}
+
+/// Every change of Variant.costPrice (P4-E.1), append-only (a trigger refuses updates and direct deletes; deleting
+/// the variant removes its rows). refType/refId name what caused it, e.g. ("PurchaseOrderReceipt", receiptId).
+model CostChange {
+  id        String           @id @default(cuid())
+  variantId String
+  /// Null when the cost was unknown before
+  oldValue  Decimal?         @db.Decimal(14, 4)
+  newValue  Decimal          @db.Decimal(14, 4)
+  currency  Currency
+  source    CostChangeSource
+  refType   String?          @db.Text
+  refId     String?          @db.Text
+  reason    String?          @db.VarChar(500)
+  actorId   String?          @db.Text
+  createdAt DateTime         @default(now())
+  variant   Variant          @relation(fields: [variantId], references: [id], onDelete: Restrict)
+
+  @@index([variantId, createdAt])
+}
+
+/// TWO_WAY: every term finds the others. ONE_WAY: term also finds synonyms, not the reverse (P6-S.4).
+enum SearchSynonymKind {
+  TWO_WAY
+  ONE_WAY
+}
+
+/// Staff-managed search synonyms, applied at query time by expanding the search text (P6-S.4).
+model SearchSynonym {
+  id        String            @id @default(cuid())
+  kind      SearchSynonymKind
+  /// ONE_WAY: the term searched for; null for TWO_WAY (CHECK)
+  term      String?           @db.VarChar(100)
+  /// TWO_WAY: 2-20 interchangeable terms; ONE_WAY: 1-20 terms the term also finds. Lower case, single-spaced.
+  synonyms  Json?
+  createdAt DateTime          @default(now())
+  updatedAt DateTime          @updatedAt
+}
+
+/// Why a notification is sent (P6-N.1): transactional messages (codes, receipts, order updates) always go out;
+/// marketing needs the customer's explicit opt-in per channel (Act 843).
+enum NotificationCategory {
+  TRANSACTIONAL
+  MARKETING
+}
+
+enum NotificationChannel {
+  EMAIL
+  SMS
+  IN_APP
+}
+
+/// QUEUED until the channel sender handles it; SKIPPED when it may not or cannot go out (errorCode: NO_CONSENT,
+/// NO_ADDRESS, NOT_CONFIGURED); FAILED after a failed attempt (the job retries, and a later success moves it on).
+enum NotificationStatus {
+  QUEUED
+  SENT
+  FAILED
+  SKIPPED
+}
+
+/// One message to one user on one channel (P6-N.1). Holds no rendered body. dedupeKey (job id + channel, or a key
+/// chosen when queued) makes a job that runs again find its row instead of sending twice.
+model Notification {
+  id                String               @id @default(cuid())
+  /// Null for a message to a guest (P6-G.1): refType/refId then name the guest order or cart (CHECK)
+  userId            String?
+  templateKey       String               @db.Text
+  templateVersion   Int
+  locale            String               @default("en")
+  category          NotificationCategory
+  channel           NotificationChannel
+  status            NotificationStatus   @default(QUEUED)
+  dedupeKey         String               @unique
+  providerMessageId String?              @db.Text
+  /// The provider's status code from the send response (P6-N.2; Hubtel: "0" = accepted), when it gives one
+  providerStatus    String?              @db.Text
+  errorCode         String?              @db.Text
+  attempts          Int                  @default(0)
+  sentAt            DateTime?
+  /// In-app feed only (P6-N.4): the text shown, what it is about (refType "Order" + refId) and when it was read
+  title             String?              @db.Text
+  body              String?              @db.Text
+  refType           String?
+  refId             String?
+  readAt            DateTime?
+  createdAt         DateTime             @default(now())
+  updatedAt         DateTime             @updatedAt
+  user              User?                @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@index([refType, refId])
+  @@index([createdAt])
+  @@index([userId, channel, createdAt(sort: Desc), id(sort: Desc)])
+}
+
+/// A customer's choice for a category and channel. No row = the default: transactional on, marketing off. Only
+/// marketing rows are written (a CHECK refuses a disabled transactional row); each change is also a ConsentEvent.
+model NotificationPreference {
+  userId    String
+  category  NotificationCategory
+  channel   NotificationChannel
+  enabled   Boolean
+  createdAt DateTime             @default(now())
+  updatedAt DateTime             @updatedAt
+  user      User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, category, channel])
+}
+
+enum ConsentAction {
+  GRANTED
+  WITHDRAWN
+}
+
+enum ConsentSource {
+  CHECKOUT
+  ACCOUNT_SETTINGS
+  STAFF_REQUEST
+  EMAIL_LINK
+  ACCOUNT_CLOSED
+}
+
+/// The consent ledger (P6-N.1), append-only (a trigger refuses updates and direct deletes; deleting the user removes
+/// their rows). actorId is the staff member for STAFF_REQUEST.
+model ConsentEvent {
+  id        String               @id @default(cuid())
+  userId    String
+  category  NotificationCategory
+  channel   NotificationChannel
+  action    ConsentAction
+  source    ConsentSource
+  actorId   String?              @db.Text
+  createdAt DateTime             @default(now())
+  user      User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+}
+
+/// A variant a customer moved out of their cart to buy later (P6-G.2); one row per customer and variant.
+model SavedCartItem {
+  id        String   @id @default(cuid())
+  userId    String
+  variantId String
+  /// CHECK > 0
+  quantity  Int
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  variant   Variant  @relation(fields: [variantId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, variantId])
+  @@index([variantId])
+}
+
+/// One abandoned-cart reminder (P6-G.2): the cart state it was about (cartStateHash: variants and quantities), unique
+/// per customer so a state is reminded about once; sentAt drives the one-reminder-per-7-days rule.
+model AbandonedCartReminder {
+  id            String   @id @default(cuid())
+  userId        String
+  cartStateHash String
+  sentAt        DateTime @default(now())
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, cartStateHash])
+  @@index([userId, sentAt])
+}
+
+/// What a loyalty transaction did to the customer's points (P6-L.1).
+enum LoyaltyTransactionType {
+  /// Earned by a COMPLETED order (one per order)
+  EARN
+  /// Spent at checkout (one per order)
+  REDEEM
+  /// Redeemed points given back: the order was cancelled or expired, or refunded
+  REDEEM_RETURN
+  /// Earned points taken back because the order was refunded
+  REVERSE
+  /// The unspent rest of an earned lot past its expiry
+  EXPIRE
+  /// A staff correction, with a reason (audited)
+  ADJUST
+  /// A referral reward (P6-L.2)
+  REFERRAL
+}
+
+/// A customer's loyalty points (P6-L.1): balance = the remaining points of their lots; points taken back when the
+/// balance could not cover them are owed (debt) and paid off by the next points credited. CHECKs: both >= 0.
+model LoyaltyAccount {
+  userId       String               @id
+  balance      Int                  @default(0)
+  debt         Int                  @default(0)
+  createdAt    DateTime             @default(now())
+  updatedAt    DateTime             @updatedAt
+  user         User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  lots         LoyaltyLot[]
+  transactions LoyaltyTransaction[]
+}
+
+/// Points credited together (an earn, a referral reward, a positive adjustment) and what is left of them; spent oldest
+/// expiry first. CHECK 0 <= remaining <= points.
+model LoyaltyLot {
+  id                   String             @id @default(cuid())
+  userId               String
+  transactionId        String             @unique
+  points               Int
+  remaining            Int
+  expiresAt            DateTime
+  /// When the customer was told these points expire soon (P10-K.3); reminded once per lot
+  expiryReminderSentAt DateTime?
+  createdAt            DateTime           @default(now())
+  account              LoyaltyAccount     @relation(fields: [userId], references: [userId], onDelete: Cascade)
+  transaction          LoyaltyTransaction @relation(fields: [transactionId], references: [id], onDelete: Cascade)
+
+  @@index([userId, expiresAt])
+  @@index([expiresAt])
+}
+
+/// The append-only loyalty ledger (a trigger refuses updates and direct deletes). `points` is the signed change to the
+/// balance, `debtChange` the signed change to the debt. orderId has no foreign key (kept when an order is deleted);
+/// one EARN and one REDEEM per order (partial unique indexes). REDEEM keeps the lots it drew from (`draws`).
+model LoyaltyTransaction {
+  id          String                 @id @default(cuid())
+  userId      String
+  type        LoyaltyTransactionType
+  points      Int
+  debtChange  Int                    @default(0)
+  orderId     String?
+  /// EXPIRE: the lot that expired
+  lotId       String?                @db.Text
+  /// REDEEM: [{ lotId, points, expiresAt }]
+  draws       Json?
+  /// REFERRAL and its REVERSE: the referral (P6-L.2); one REFERRAL per referral and account
+  referralId  String?
+  reason      String?                @db.VarChar(500)
+  actorId     String?                @db.Text
+  createdAt   DateTime               @default(now())
+  account     LoyaltyAccount         @relation(fields: [userId], references: [userId], onDelete: Cascade)
+  creditedLot LoyaltyLot?
+
+  @@index([userId, createdAt])
+  @@index([orderId])
+}
+
+enum ReferralStatus {
+  /// Waiting for the new customer's first order to complete
+  PENDING
+  /// Both were rewarded when that order completed
+  REWARDED
+  /// The rewards were taken back: the order was refunded in full within the return window
+  REVERSED
+  /// The first order completed without qualifying (see disqualifiedReason)
+  DISQUALIFIED
+}
+
+/// A new customer referred by an existing one (P6-L.2): one referrer per customer (refereeId unique), never themselves
+/// (CHECK). Rewards are credited as REFERRAL loyalty transactions when the new customer's first signed-in order
+/// completes; the points given are kept here so a reversal takes back exactly them.
+model Referral {
+  id                 String         @id @default(cuid())
+  referrerId         String
+  refereeId          String         @unique
+  status             ReferralStatus @default(PENDING)
+  /// The new customer's first completed order (no foreign key)
+  orderId            String?        @db.Text
+  disqualifiedReason String?        @db.VarChar(40)
+  /// The referrer's sign-ups went over the soft velocity limit when this one was entered
+  velocityFlagged    Boolean        @default(false)
+  referrerPoints     Int            @default(0)
+  refereePoints      Int            @default(0)
+  rewardedAt         DateTime?
+  reversedAt         DateTime?
+  createdAt          DateTime       @default(now())
+  updatedAt          DateTime       @updatedAt
+  referrer           User           @relation("ReferralReferrer", fields: [referrerId], references: [id], onDelete: Cascade)
+  referee            User           @relation("ReferralReferee", fields: [refereeId], references: [id], onDelete: Cascade)
+
+  @@index([referrerId, createdAt])
+}
+
+/// What a bulk import changes (P8-I): products and variants keyed by SKU, variant prices, or stock adjustments
+enum ImportKind {
+  PRODUCTS
+  PRICES
+  STOCK
+}
+
+enum ImportFileFormat {
+  CSV
+  XLSX
+}
+
+/// QUEUED → VALIDATING → VALIDATED (dry run) → APPLYING → COMPLETED; FAILED when the file cannot be read or the job
+/// runs out of attempts; CANCELLED before applying (pure table: src/imports/import-job-status.ts)
+enum ImportJobStatus {
+  QUEUED
+  VALIDATING
+  VALIDATED
+  APPLYING
+  COMPLETED
+  FAILED
+  CANCELLED
+}
+
+/// VALID or INVALID after validation; APPLIED, SKIPPED (nothing left to change) or FAILED (refused when applied) after
+enum ImportRowStatus {
+  VALID
+  INVALID
+  APPLIED
+  SKIPPED
+  FAILED
+}
+
+enum ImportRowAction {
+  CREATE
+  UPDATE
+  NONE
+}
+
+/// A bulk import (P8-I). The uploaded file is kept privately in `file` only until validation has parsed it into
+/// ImportRow rows (then cleared); the maintenance job `imports.purge` deletes finished jobs after 30 days.
+model ImportJob {
+  id                   String           @id @default(cuid())
+  kind                 ImportKind
+  status               ImportJobStatus  @default(QUEUED)
+  format               ImportFileFormat
+  fileName             String           @db.VarChar(255)
+  /// The Excel sheet to read; null: the first sheet (CSV has none)
+  sheetName            String?          @db.VarChar(100)
+  fileSize             Int
+  file                 Bytes?
+  /// Apply the valid rows as soon as validation finishes (upload without a dry run)
+  applyAfterValidation Boolean          @default(false)
+  /// Apply runs started, so a re-run after a failure gets its own queue job id
+  applyRuns            Int              @default(0)
+  totalRows            Int              @default(0)
+  validRows            Int              @default(0)
+  invalidRows          Int              @default(0)
+  appliedRows          Int              @default(0)
+  skippedRows          Int              @default(0)
+  failedRows           Int              @default(0)
+  /// Why the whole job failed (unreadable file, wrong columns, attempts spent)
+  error                String?          @db.VarChar(1000)
+  /// Staff member who uploaded it, and who last started applying it (no foreign keys, like order snapshots)
+  createdById          String           @db.Text
+  appliedById          String?          @db.Text
+  createdAt            DateTime         @default(now())
+  updatedAt            DateTime         @updatedAt
+  validatedAt          DateTime?
+  completedAt          DateTime?
+  cancelledAt          DateTime?
+  rows                 ImportRow[]
+
+  @@index([kind, createdAt])
+  @@index([status, createdAt])
+}
+
+/// One data row of an import file with its validation and apply outcome. `values` holds the row's cells by column
+/// (trimmed text); apply re-checks them against the catalogue as it is then. appliedAt is set exactly when APPLIED
+/// (CHECK), and a row leaves VALID once (conditional update), so a retried batch never applies it twice.
+model ImportRow {
+  id        String          @id @default(cuid())
+  jobId     String
+  rowNumber Int
+  sku       String?         @db.VarChar(255)
+  status    ImportRowStatus
+  action    ImportRowAction @default(NONE)
+  values    Json
+  errors    Json?
+  warnings  Json?
+  /// The product, variant or stock movement the row created or changed
+  entityId  String?         @db.Text
+  appliedAt DateTime?
+  job       ImportJob       @relation(fields: [jobId], references: [id], onDelete: Cascade)
+
+  @@unique([jobId, rowNumber])
+  @@index([jobId, status])
+}
+
+/// Which kind of catalogue page a slug belongs to (P8-C); slugs are unique per kind.
+enum SlugEntityType {
+  PRODUCT
+  CATEGORY
+  SUB_CATEGORY
+  BRAND
+  COLLECTION
+}
+
+/// An old slug of a product, category, sub-category, brand or collection (P8-C), so old links still resolve. Written
+/// by database triggers only: a slug change records the old one; a slug taken by a new owner drops its redirect. Points
+/// at the entity (exactly one link, of the kind entityType names; CHECKs), so a chain of changes collapses by itself.
+model SlugRedirect {
+  id            String         @id @default(cuid())
+  entityType    SlugEntityType
+  fromSlug      String         @db.VarChar(100)
+  productId     String?
+  categoryId    String?
+  subCategoryId String?
+  brandId       String?
+  collectionId  String?
+  createdAt     DateTime       @default(now())
+  product       Product?       @relation(fields: [productId], references: [id], onDelete: Cascade)
+  category      Category?      @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  subCategory   SubCategory?   @relation(fields: [subCategoryId], references: [id], onDelete: Cascade)
+  brand         Brand?         @relation(fields: [brandId], references: [id], onDelete: Cascade)
+  collection    Collection?    @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+
+  @@unique([entityType, fromSlug])
+  @@index([productId])
+  @@index([categoryId])
+  @@index([subCategoryId])
+  @@index([brandId])
+  @@index([collectionId])
+}
+
+enum CollectionType {
+  /// Staff pick the products and their order
+  MANUAL
+  /// Products matching the rules, found by the product search at read time
+  RULE
+}
+
+/// A merchandised product list with its own page (P8-C). Customers see it while active and inside its schedule.
+model Collection {
+  id              String              @id @default(cuid())
+  name            String              @db.VarChar(120)
+  /// See Product.slug
+  slug            String              @unique @default("") @db.VarChar(100)
+  description     String?             @db.MediumText
+  imageUrl        String?             @db.Text
+  type            CollectionType
+  /// RULE: the product filters (collection-rules.ts); null for MANUAL (CHECK)
+  rules           Json?
+  isActive        Boolean             @default(true)
+  startsAt        DateTime?
+  /// Open-ended when null
+  endsAt          DateTime?
+  metaTitle       String?             @db.VarChar(120)
+  metaDescription String?             @db.VarChar(320)
+  ogImageUrl      String?             @db.Text
+  createdAt       DateTime            @default(now())
+  updatedAt       DateTime            @updatedAt
+  products        CollectionProduct[]
+  slugRedirects   SlugRedirect[]
+  bannerLinks     Banner[]
+}
+
+/// A product of a MANUAL collection at its position (0 first).
+model CollectionProduct {
+  collectionId String
+  productId    String
+  position     Int
+  collection   Collection @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  product      Product    @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@id([collectionId, productId])
+  @@unique([collectionId, position])
+  @@index([productId])
+}
+
+/// A promotional image in a storefront slot (P8-C). Customers see it while active and inside its schedule, by position
+/// within its placement. At most one link (CHECK): a product, category, collection, internal path or https URL; a
+/// linked product, category or collection that is deleted leaves the banner without a link.
+/// Storefront content pages (P10-K.6, UAT-017): terms, privacy, returns, delivery, FAQ, about, read by path
+model ContentPage {
+  id              String    @id @default(cuid())
+  /// Internal storefront path without query or trailing "/", e.g. /terms
+  path            String    @unique @db.VarChar(500)
+  title           String    @db.VarChar(200)
+  /// Markdown under the RICH_TEXT rules (no HTML or images; internal or https links), at most 50,000 characters
+  body            String    @db.MediumText
+  metaTitle       String?   @db.VarChar(120)
+  metaDescription String?   @db.VarChar(320)
+  isActive        Boolean   @default(true)
+  startsAt        DateTime?
+  endsAt          DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+}
+
+model Banner {
+  id               String      @id @default(cuid())
+  title            String      @db.VarChar(120)
+  subtitle         String?     @db.VarChar(240)
+  altText          String?     @db.VarChar(240)
+  imageUrl         String      @db.Text
+  mobileImageUrl   String?     @db.Text
+  /// Storefront slot, e.g. HOME_HERO or CATEGORY_TOP (upper case, digits and underscores)
+  placement        String      @db.VarChar(50)
+  position         Int         @default(0)
+  isActive         Boolean     @default(true)
+  startsAt         DateTime?
+  endsAt           DateTime?
+  linkProductId    String?
+  linkCategoryId   String?
+  linkCollectionId String?
+  linkPath         String?     @db.VarChar(500)
+  linkUrl          String?     @db.VarChar(2000)
+  createdAt        DateTime    @default(now())
+  updatedAt        DateTime    @updatedAt
+  linkProduct      Product?    @relation(fields: [linkProductId], references: [id], onDelete: SetNull)
+  linkCategory     Category?   @relation(fields: [linkCategoryId], references: [id], onDelete: SetNull)
+  linkCollection   Collection? @relation(fields: [linkCollectionId], references: [id], onDelete: SetNull)
+
+  @@index([placement, position])
+  @@index([linkProductId])
+  @@index([linkCategoryId])
+  @@index([linkCollectionId])
+}
+
+enum HomepageSectionType {
+  /// Products of a collection
+  PRODUCT_CAROUSEL
+  /// Chosen categories
+  CATEGORY_GRID
+  /// The live banners of a placement
+  BANNER_STRIP
+  /// Plain text with limited markdown
+  RICH_TEXT
+  /// Chosen brands
+  BRAND_STRIP
+}
+
+/// A block of the storefront homepage (P8-C), shown by position while active and inside its schedule. `config` is
+/// checked per type by section-config.ts; the ids it names are resolved at read time (missing or hidden ones dropped).
+model HomepageSection {
+  id        String              @id @default(cuid())
+  type      HomepageSectionType
+  title     String?             @db.VarChar(120)
+  position  Int                 @default(0)
+  config    Json
+  isActive  Boolean             @default(true)
+  startsAt  DateTime?
+  endsAt    DateTime?
+  createdAt DateTime            @default(now())
+  updatedAt DateTime            @updatedAt
+
+  @@index([position])
+}
+
+/// A staff-entered storefront path redirect (P8-C): fromPath (unique) answers with statusCode (301 or 302) to toPath,
+/// both internal paths; the service refuses loops.
+model PathRedirect {
+  id         String   @id @default(cuid())
+  fromPath   String   @unique @db.VarChar(500)
+  toPath     String   @db.VarChar(500)
+  statusCode Int      @default(301)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+}
+
+/// Daily analytics rollups (P8-A), rebuilt by the analytics.rollup job and the rebuildAnalytics backfill: each run
+/// recomputes whole UTC days (= Africa/Accra), so re-running is idempotent. Reports read only these tables. A sale
+/// counts on the day its order was paid (first accepted payment: online capture or cash collected), a refund on the
+/// day it was processed (PROCESSED refunds of accepted payments), a restock on the day the units came back.
+model AnalyticsDailySales {
+  day                DateTime @id @db.Date
+  /// Orders whose first accepted payment fell on the day
+  paidOrders         Int
+  unitsSold          Int
+  /// Σ grandTotal of the paid orders
+  grossRevenue       Decimal  @db.Decimal(14, 2)
+  /// Σ what their lines were charged (lineTotal + orderAdjustmentShare), tax included
+  itemSales          Decimal  @db.Decimal(14, 2)
+  /// Product discounts (Σ unitDiscount x quantity)
+  itemDiscounts      Decimal  @db.Decimal(14, 2)
+  /// Cart promotions and coupons (order-level merchandise adjustments, loyalty points excluded)
+  orderDiscounts     Decimal  @db.Decimal(14, 2)
+  loyaltyDiscounts   Decimal  @db.Decimal(14, 2)
+  /// Σ shippingTotal (after free-shipping promotions)
+  shipping           Decimal  @db.Decimal(14, 2)
+  shippingDiscounts  Decimal  @db.Decimal(14, 2)
+  tax                Decimal  @db.Decimal(14, 2)
+  refundCount        Int
+  refunds            Decimal  @db.Decimal(14, 2)
+  refundedShipping   Decimal  @db.Decimal(14, 2)
+  refundedTax        Decimal  @db.Decimal(14, 2)
+  /// Refunded goods not attributed to order lines (refunds without lines, e.g. older return refunds)
+  unallocatedRefunds Decimal  @db.Decimal(14, 2)
+  /// Orders placed (created) on the day, paid or not
+  ordersPlaced       Int
+  /// Carts that got their first item, and checkout quotes given (counted in Redis, copied by the job)
+  cartsStarted       Int      @default(0)
+  checkoutQuotes     Int      @default(0)
+  computedAt         DateTime
+}
+
+/// Per day and variant (P8-A). Net sales are tax-exclusive and net of the line refunds processed on the day; cost of
+/// goods sold is units sold x the line's unitCost minus units restocked x that cost. Lines of unknown cost are kept
+/// apart (unknownCost*), never counted at zero cost.
+model AnalyticsDailyVariant {
+  day                 DateTime @db.Date
+  variantId           String
+  productId           String
+  unitsSold           Int
+  /// What the units sold were charged, tax included
+  sales               Decimal  @db.Decimal(14, 2)
+  unitsRefunded       Int
+  refunds             Decimal  @db.Decimal(14, 2)
+  unitsRestocked      Int
+  /// Tax-exclusive net sales of lines with a known cost
+  costedNetSales      Decimal  @db.Decimal(14, 2)
+  cogs                Decimal  @db.Decimal(16, 4)
+  unknownCostUnits    Int
+  unknownCostNetSales Decimal  @db.Decimal(14, 2)
+
+  @@id([day, variantId])
+  @@index([productId, day])
+}
+
+/// Per day, promotion and coupon code ('' for an automatic promotion) of the orders paid on the day (P8-A).
+model AnalyticsDailyPromotion {
+  day         DateTime @db.Date
+  promotionId String
+  couponCode  String   @default("")
+  orders      Int
+  /// Σ what the promotion took off (merchandise and delivery fee), positive
+  discount    Decimal  @db.Decimal(14, 2)
+  /// Σ grandTotal of those orders
+  revenue     Decimal  @db.Decimal(14, 2)
+  /// Units bought at the promotional price (Redemption.units)
+  units       Int
+
+  @@id([day, promotionId, couponCode])
+  @@index([promotionId, day])
+}
+
+/// Per day and customer (P8-A), for cohorts. customerKey is the user id, or for a guest order not attached to an
+/// account "guest:" + SHA-256 of its verified phone (never the phone itself).
+model AnalyticsDailyCustomer {
+  day         DateTime @db.Date
+  customerKey String
+  orders      Int
+  revenue     Decimal  @db.Decimal(14, 2)
+  refunds     Decimal  @db.Decimal(14, 2)
+
+  @@id([day, customerKey])
+  @@index([customerKey, day])
+}
+
+/// A store-level feature that can be switched off (P8-F). The catalogue (description, default, gated operations) is code:
+/// src/store-features/store-feature-registry.ts. No row = the registry default. CASH_ON_DELIVERY is listed for the
+/// feature view only; it lives in Store.cashOnDeliveryEnabled, so a CHECK keeps it out of this table.
+enum StoreFeatureKey {
+  GUEST_CHECKOUT
+  LOYALTY
+  REFERRALS
+  REVIEWS
+  PRODUCT_QA
+  RECENTLY_VIEWED
+  RETURNS
+  ABANDONED_CART_REMINDERS
+  SAVED_FOR_LATER
+  WISHLIST
+  CASH_ON_DELIVERY
+}
+
+/// The stored on/off value of one feature (P8-F); switching it off never deletes the feature's data.
+model StoreFeature {
+  id          String          @id @default(cuid())
+  storeId     String
+  store       Store           @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  key         StoreFeatureKey
+  enabled     Boolean
+  /// The staff member who last switched it (no foreign key, like VelocityLimit)
+  updatedById String?         @db.Text
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+
+  @@unique([storeId, key])
+}
+
+/// MySQL only (ADR-0018 §7): rows 0-4095, inserted by the MySQL baseline migration. A transaction lock takes the row
+/// its key hashes to FOR UPDATE (src/prisma/dialects/transaction-locks.ts), held until commit like PostgreSQL's
+/// pg_advisory_xact_lock.
+model TransactionLock {
+  id Int @id
+}

@@ -25,6 +25,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "audit:prod": "node scripts/check-prod-audit.js",
     "schema:generate": "ts-node --transpile-only scripts/generate-schema.ts",
+    "schema:mysql": "ts-node --transpile-only scripts/generate-mysql-schema.ts",
     "test": "node --experimental-vm-modules --disable-warning=ExperimentalWarning node_modules/jest/bin/jest.js",
     "test:watch": "node --experimental-vm-modules --disable-warning=ExperimentalWarning node_modules/jest/bin/jest.js --watch",
     "test:cov": "node --experimental-vm-modules --disable-warning=ExperimentalWarning node_modules/jest/bin/jest.js --coverage",
