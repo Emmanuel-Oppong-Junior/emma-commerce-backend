@@ -92,7 +92,7 @@ current_step=""
 on_exit() {
   local status=$?
   if ((status != 0)); then
-    [[ -z "$current_step" ]] || echo "FAIL $current_step" | tee -a "$report" >&2
+    echo "FAIL ${current_step:-the drill stopped} (exit code $status)" | tee -a "$report" >&2
     echo "Last lines of $full_log:" >&2
     tail -25 "$full_log" >&2 || true
   fi
@@ -111,7 +111,7 @@ trap on_exit EXIT
 : >"$full_log"
 log() { echo "$*" | tee -a "$report"; }
 fail() {
-  log "FAIL $*"
+  current_step=$*
   exit 1
 }
 now() { date +%s%N; }
@@ -264,7 +264,8 @@ check_state() {
 
 check_exposure() {
   local redirect published
-  redirect=$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' "http://localhost:$http_port/health/ready")
+  # No -o /dev/null: with MSYS_NO_PATHCONV a Windows curl would get that path as it is.
+  redirect=$(curl -s -w '\n%{http_code} %{redirect_url}' "http://localhost:$http_port/health/ready" | tail -n 1)
   [[ "$redirect" == 308\ https://* ]] || fail "plain HTTP should redirect to HTTPS, got: $redirect"
   published=$(docker ps --filter "label=com.docker.compose.project=$project" \
     --format '{{.Label "com.docker.compose.service"}} {{.Ports}}' | grep -- '->' | cut -d' ' -f1 | sort -u | tr '\n' ' ')
