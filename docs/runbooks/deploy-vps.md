@@ -225,3 +225,8 @@ publishes ports, creates the Owner, backs up, restores (timed; checks the dump's
 it is gone), deploys a second tag (the same image re-tagged), rolls back, and removes every container, volume, image
 and bundle it made (`--keep` leaves them, `--cleanup` removes them later). `--bundle <path>` skips the build. Report:
 `tmp/release-drill/drill-<stamp>.txt`.
+
+It needs about 3 GB of free memory for Docker. On Windows, a job that exhausts the host's RAM meanwhile (for example
+`npm test` with Jest's default of one worker per CPU, each committing over 2 GB on this repository) makes Windows page out
+Docker Desktop's VM: every container stalls while looking busy, and the drill fails on a health timeout. Run it when
+nothing else heavy is running.
