@@ -17,6 +17,7 @@ df4f23383579807ce53a6e448f84ea775e714792:src/payment/settings/payment-settings-d
 df4f23383579807ce53a6e448f84ea775e714792:src/payment/settings/payment-settings.service.spec.ts:stripe-access-token:10
 df4f23383579807ce53a6e448f84ea775e714792:src/payment/settings/payment-settings.service.spec.ts:stripe-access-token:11
 df4f23383579807ce53a6e448f84ea775e714792:test/e2e/payment-settings.e2e-spec.ts:stripe-access-token:15
+ec6c83538c497dcbf3b9179508ac9ae77d6245a0:src/prisma/dialects/driver-adapter.spec.ts:database-connection-string:26
 
 # Documentation placeholders (example tokens, NestJS README badge URL).
 3d221d5691155ac456e0743b82525a57b11ba187:FRONTEND_API_DOCUMENTATION.md:generic-api-key:3648
