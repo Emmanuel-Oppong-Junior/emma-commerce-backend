@@ -96,9 +96,9 @@ afterwards.
 
 Then the deploy, in order:
 
-1. checks `.env` with the new release's own startup validation (the same rules the API applies), so a missing or
-   placeholder value stops it before anything changes;
-2. loads the image, starts Postgres and Redis;
+1. loads the image and checks `.env` with that release's own startup validation (the same rules the API applies), so
+   a missing or placeholder value stops it before anything running changes;
+2. starts Postgres and Redis;
 3. dumps the database if it already holds a release (`backups/emma-<time>-predeploy-<tag>.dump`);
 4. applies the migrations; if they fail, nothing else changes, the running release keeps running, and the restore
    command for that dump is printed;
