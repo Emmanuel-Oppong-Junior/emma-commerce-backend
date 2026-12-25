@@ -9,16 +9,10 @@ import { BullBackgroundJobs } from './bullmq/bull-background-jobs';
 import { DatabaseBackgroundJobs } from './database/database-background-jobs';
 import { DatabaseJobsRepository } from './database/database-jobs.repository';
 
-/**
- * The job queue behind the BackgroundJobs port, as producers. Both roles import it; only the worker runs jobs (BullMQ
- * processors, or the DatabaseJobRunner), so the API never consumes them.
- */
+/** Both roles import it as producers; only the worker runs jobs, so the API never consumes them. */
 @Module({})
 export class JobsModule {
-  /**
-   * Chooses the backend once, from STATE_BACKEND after the env (and a .env file) is loaded: BullMQ queues on Redis
-   * (default), or the database queue (ADR-0019 rule 4), which registers no BullMQ module, connection or worker.
-   */
+  /** Waits for the env, so STATE_BACKEND from a .env file counts; database mode registers no BullMQ at all. */
   static async forRoot(): Promise<DynamicModule> {
     await ConfigModule.envVariablesLoaded;
     return selectStateBackend(process.env.STATE_BACKEND) === 'database' ? databaseJobs() : bullJobs();

@@ -2,10 +2,7 @@ export const STATE_BACKENDS = ['redis', 'database'] as const;
 
 export type StateBackend = (typeof STATE_BACKENDS)[number];
 
-/**
- * Where background jobs (and, from P12-R.2, the other shared state) live: Redis, or the database on hosts without it
- * (ADR-0019 rule 4). Explicit, never a fallback: unset is `redis`, anything else unknown stops startup.
- */
+// Explicit, never a fallback (ADR-0019 rule 4): an unknown value stops startup instead of picking a backend.
 export function selectStateBackend(value: string | undefined): StateBackend {
   const backend = value ?? 'redis';
   if (!(STATE_BACKENDS as readonly string[]).includes(backend)) {

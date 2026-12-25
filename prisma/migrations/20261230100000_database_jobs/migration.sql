@@ -1,6 +1,5 @@
--- The database job queue (P12-R.1, ADR-0019 rule 4): jobs and repeatable-job schedules when STATE_BACKEND=database,
--- for hosts without Redis. With the default STATE_BACKEND=redis both tables stay empty (BullMQ holds the jobs).
--- Nothing PostgreSQL-only: the MySQL schema is generated from the same models.
+-- The database job queue (P12-R.1, ADR-0019 rule 4) for hosts without Redis; with STATE_BACKEND=redis both tables stay
+-- empty. Nothing PostgreSQL-only, as the MySQL schema is generated from the same models.
 
 -- CreateEnum
 CREATE TYPE "BackgroundJobStatus" AS ENUM ('WAITING', 'ACTIVE', 'COMPLETED', 'FAILED');

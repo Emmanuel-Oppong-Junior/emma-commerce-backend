@@ -10,26 +10,22 @@ import { PaymentWebhookProcessor } from '../payment/payment-webhook.processor';
 import { ImportsProcessor } from '../imports/imports.processor';
 import { MaintenanceProcessor } from './maintenance.processor';
 
-/** Jobs run at once per queue in each process: one, like a BullMQ worker with its default concurrency. */
+// One job at a time per queue and process, like a BullMQ worker with its default concurrency.
 export const DATABASE_QUEUE_CONCURRENCY: Record<JobQueue, number> = {
   [JobQueue.NOTIFICATIONS]: 1,
   [JobQueue.WEBHOOKS]: 1,
   [JobQueue.MAINTENANCE]: 1,
   [JobQueue.IMPORTS]: 1,
 };
-/** Polls this often while it finds or runs jobs; each idle poll doubles the wait, up to IDLE_POLL_INTERVAL_MS. */
 export const BUSY_POLL_INTERVAL_MS = 1_000;
 export const IDLE_POLL_INTERVAL_MS = 5_000;
-/**
- * How often each process does the upkeep around the claims, at most: due schedule ticks are whole minutes, a lapsed
- * lease has already waited a minute, and finished jobs are kept for days. A busy queue then costs only its claims.
- */
+// Upkeep runs at most this often, so a busy queue pays only for its claims: ticks are whole minutes, a lapsed lease
+// has already waited a minute and finished jobs are kept for days.
 export const SCHEDULE_CHECK_INTERVAL_MS = 1_000;
 export const LEASE_CHECK_INTERVAL_MS = 5_000;
 export const PURGE_INTERVAL_MS = 60 * 60 * 1000;
 const CONTEXT = 'DatabaseJobRunner';
 
-/** The wait before the next poll after `idlePolls` polls in a row found nothing to do. */
 export function pollDelayMs(idlePolls: number, busyMs: number, idleMs: number): number {
   return Math.min(idleMs, busyMs * 2 ** idlePolls);
 }
@@ -56,10 +52,8 @@ const jobLabel = (job: { queue?: string; queueName?: string; name: string; id?: 
   `queue: ${job.queue ?? job.queueName} | name: ${job.name} | id: ${job.id}`;
 
 /**
- * Worker-only, with STATE_BACKEND=database (ADR-0019 rule 4): claims due jobs from the database and runs them with the
- * processor instances BullMQ runs through @Processor, one per queue. It renews the leases of the jobs it runs, takes
- * back jobs whose lease ran out, adds the jobs of due schedule ticks and purges finished jobs past their retention.
- * The repository is provided only in that mode; with BullMQ the runner does nothing.
+ * Worker-only. Runs the @Processor instances on database jobs when STATE_BACKEND=database; the repository exists only
+ * in that mode, so with BullMQ (which runs the processors itself) the runner does nothing.
  */
 @Injectable()
 export class DatabaseJobRunner implements OnApplicationBootstrap, OnModuleDestroy {
@@ -101,7 +95,7 @@ export class DatabaseJobRunner implements OnApplicationBootstrap, OnModuleDestro
     );
   }
 
-  /** Graceful shutdown: claims nothing more and waits for the jobs in flight, still renewing their leases. */
+  /** Claims nothing more and waits for the jobs in flight, still renewing their leases. */
   async onModuleDestroy(): Promise<void> {
     this.stopping = true;
     this.wake?.();
@@ -110,11 +104,6 @@ export class DatabaseJobRunner implements OnApplicationBootstrap, OnModuleDestro
     if (this.renewal) clearInterval(this.renewal);
   }
 
-  /**
-   * One pass: takes back lapsed leases, adds the jobs of due schedule ticks and purges old jobs (each when its interval
-   * has passed), then claims as many due jobs per queue as there is room for and starts them. The loop calls it; it
-   * returns how many it started.
-   */
   async pollOnce(now = new Date()): Promise<number> {
     const repository = this.repository;
     if (!repository) return 0;
@@ -147,7 +136,7 @@ export class DatabaseJobRunner implements OnApplicationBootstrap, OnModuleDestro
     }
   }
 
-  /** Waits `ms`, or less when a job finishes (its queue has room again) or shutdown starts. */
+  /** Cut short when a job finishes (its queue has room again) or shutdown starts. */
   private sleep(ms: number): Promise<void> {
     if (this.stopping) return Promise.resolve();
     return new Promise((resolve) => {
@@ -222,7 +211,7 @@ export class DatabaseJobRunner implements OnApplicationBootstrap, OnModuleDestro
     await this.handleFailure(processor, { ...toQueueJob(job), attemptsMade: outcome.attemptsMade }, error);
   }
 
-  /** The processor's handling of BullMQ's `failed` event, after every failed attempt: log, Sentry, staff alerts. */
+  /** After every failed attempt, as BullMQ emits `failed`: the processor logs, reports and alerts. */
   private async handleFailure(processor: JobProcessor, job: QueueJob, error: Error): Promise<void> {
     try {
       await processor.onFailed(job, error);

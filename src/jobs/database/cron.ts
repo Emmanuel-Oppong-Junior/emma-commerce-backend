@@ -1,13 +1,11 @@
-/** A 5-field cron pattern (minute hour day-of-month month day-of-week), read in UTC. */
 export interface CronPattern {
   source: string;
   minutes: ReadonlySet<number>;
   hours: ReadonlySet<number>;
   daysOfMonth: ReadonlySet<number>;
   months: ReadonlySet<number>;
-  /** 0 = Sunday; a 7 in the pattern is read as 0. */
   daysOfWeek: ReadonlySet<number>;
-  /** Both day fields restricted (neither starts with `*`): cron runs on a day matching either, not both. */
+  // Cron's rule: with both day fields restricted (neither starts with `*`), a day matching either one fires.
   dayMatchesEither: boolean;
 }
 
@@ -30,10 +28,7 @@ const MINUTE_MS = 60_000;
 const SEARCH_LIMIT_MS = 8 * 366 * 24 * 60 * MINUTE_MS;
 const ITEM_PATTERN = /^(\*|(\d+)(?:-(\d+))?)(?:\/(\d+))?$/;
 
-/**
- * Each field takes `*`, a number or a range `a-b`, optionally followed by a step `/n` (a number with a step runs to
- * the field's maximum), and comma-separated lists of those.
- */
+// Each field: `*`, n or a-b, each with an optional /step (n/step runs to the maximum), comma-separated. 7 is Sunday.
 export function parseCron(pattern: string): CronPattern {
   const fields = pattern.trim().split(/\s+/);
   if (fields.length !== FIELDS.length) {
@@ -72,7 +67,6 @@ function parseField(field: string, range: FieldRange, pattern: string): Set<numb
   return values;
 }
 
-/** Whether the pattern fires in the UTC minute of `time`. */
 export function cronMatches(cron: CronPattern, time: Date): boolean {
   return (
     cron.minutes.has(time.getUTCMinutes()) &&
@@ -88,10 +82,7 @@ function dayMatches(cron: CronPattern, time: Date): boolean {
   return cron.dayMatchesEither ? dayOfMonth || dayOfWeek : dayOfMonth && dayOfWeek;
 }
 
-/**
- * The first minute strictly after `after` that the pattern fires in (UTC, seconds zero). Skips a whole month, day or
- * hour at a time when that field cannot match, so a search takes at most a few thousand steps.
- */
+// Strictly after `after`; skips a whole month, day or hour that cannot match, so a search is a few thousand steps.
 export function nextCronTime(cron: CronPattern, after: Date): Date {
   let time = Math.floor(after.getTime() / MINUTE_MS) * MINUTE_MS + MINUTE_MS;
   const limit = after.getTime() + SEARCH_LIMIT_MS;

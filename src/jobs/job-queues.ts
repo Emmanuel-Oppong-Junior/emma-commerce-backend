@@ -5,24 +5,18 @@ export enum JobQueue {
   IMPORTS = 'imports',
 }
 
-/** How long a finished job is kept, as BullMQ reads it: true removes it at once; age (seconds) and count keep some. */
+// BullMQ's retention of a finished job: true removes it at once, age is in seconds.
 export type KeepJobs = boolean | { age: number; count?: number } | { age?: number; count: number };
 
-/** Options of one job, laid over its queue's defaults; the subset of BullMQ's options both job backends support. */
+// The subset of BullMQ's job options both backends support, so the BullMQ adapter passes them through unchanged.
 export interface JobOptions {
-  /** Makes adding idempotent: an id the queue still holds (kept after it finished, see removeOnComplete) is a no-op. */
   jobId?: string;
-  /** Milliseconds before it may run. */
   delay?: number;
   attempts?: number;
-  /** Retry n waits delay × 2^(n-1) ms; without it a failed attempt is retried at once. */
   backoff?: { type: 'exponential'; delay: number };
   removeOnComplete?: KeepJobs;
   removeOnFail?: KeepJobs;
-  /**
-   * At most one job per id and ttl milliseconds; later adds are no-ops. BullMQ counts the ttl from the job it added,
-   * the database queue in fixed windows.
-   */
+  // BullMQ counts the ttl from the job it added; the database queue uses fixed windows, the same one job per ttl.
   deduplication?: { id: string; ttl: number };
 }
 

@@ -19,10 +19,7 @@ function snapshot(row: JobSnapshotRow, now: Date): JobSnapshot {
   };
 }
 
-/**
- * The job queue in the database (STATE_BACKEND=database, ADR-0019 rule 4), for hosts without Redis: jobs are
- * BackgroundJob rows and schedules JobSchedule rows; the worker's DatabaseJobRunner claims and runs them.
- */
+/** For hosts without Redis (ADR-0019 rule 4); the worker's DatabaseJobRunner runs the jobs. */
 @Injectable()
 export class DatabaseBackgroundJobs extends BackgroundJobs {
   constructor(private readonly repository: DatabaseJobsRepository) {

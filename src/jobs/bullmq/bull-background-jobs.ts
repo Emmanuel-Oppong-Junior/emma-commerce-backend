@@ -17,7 +17,6 @@ function snapshot(job: Job, state: string): JobSnapshot {
   };
 }
 
-/** The job queue on Redis (STATE_BACKEND=redis, the default): BullMQ queues, run by the worker's @Processor classes. */
 @Injectable()
 export class BullBackgroundJobs extends BackgroundJobs {
   private readonly queues: Record<JobQueue, Queue>;
@@ -52,7 +51,7 @@ export class BullBackgroundJobs extends BackgroundJobs {
     return jobs.map((job) => snapshot(job, 'failed'));
   }
 
-  /** BullMQ refuses (throws) to retry a job that left the failed set. */
+  /** BullMQ itself throws for a job that left the failed set. */
   async retryFailed(queue: JobQueue, id: string): Promise<boolean> {
     const job = await this.queues[queue].getJob(id);
     if (!job) return false;
@@ -71,10 +70,7 @@ export class BullBackgroundJobs extends BackgroundJobs {
     return this.queues[queue].getJobCounts(...states);
   }
 
-  /**
-   * Upserts a job scheduler per schedule (keyed and named by the job), then removes the queue's other schedulers:
-   * they would keep producing ticks no processor knows. Both are idempotent, so every worker can do it at startup.
-   */
+  /** Removes the other schedulers: they would keep producing ticks no processor knows. */
   async replaceSchedules(queue: JobQueue, schedules: Record<string, CronSchedule>): Promise<string[]> {
     for (const [name, schedule] of Object.entries(schedules)) {
       await this.queues[queue].upsertJobScheduler(name, schedule, { name });

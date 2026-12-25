@@ -24,7 +24,7 @@ const RECLAIM_BATCH = 50;
 const SCHEDULE_BATCH = 50;
 export const LEASE_EXPIRED_REASON = 'Lease expired: the process running the job stopped before it finished';
 
-/** A job as operators see it: everything but its data. */
+// Never the data: it can hold addresses and tokens.
 const SNAPSHOT_FIELDS = {
   id: true,
   name: true,
@@ -53,7 +53,6 @@ const CLAIMED_FIELDS = {
   leaseToken: true,
 } satisfies Prisma.BackgroundJobSelect;
 
-/** A job a runner holds: its row as claimed, under the claim's lease token. */
 export interface ClaimedJob {
   queue: JobQueue;
   id: string;
@@ -69,9 +68,7 @@ export interface ClaimedJob {
 }
 
 export interface ReclaimedJobs {
-  /** Back to waiting, to run again at once. */
   requeued: ClaimedJob[];
-  /** Out of attempts: failed for good, `attemptsMade` counting the lost one. */
   failed: ClaimedJob[];
 }
 
@@ -99,15 +96,13 @@ function toClaimedJob(row: Prisma.BackgroundJobGetPayload<{ select: typeof CLAIM
 }
 
 /**
- * Every read and write of the database job queue (STATE_BACKEND=database): BackgroundJob and JobSchedule. Claims use
- * FOR UPDATE SKIP LOCKED, which PostgreSQL, MySQL 8 and MariaDB 10.6 share; statuses are inline literals and times
- * parameters, so the SQL needs no PostgreSQL casts.
+ * Raw SQL runs on PostgreSQL, MySQL 8 and MariaDB 10.6 alike: FOR UPDATE SKIP LOCKED, statuses as inline literals (no
+ * PostgreSQL enum cast) and times as parameters.
  */
 @Injectable()
 export class DatabaseJobsRepository {
   constructor(private readonly prisma: PrismaService) {}
 
-  /** Stores the job unless the queue already holds its id: adding again is a no-op. */
   async insert(job: NewJob): Promise<void> {
     await this.prisma.backgroundJob.createMany({ data: [createInput(job)], skipDuplicates: true });
   }
@@ -125,7 +120,6 @@ export class DatabaseJobsRepository {
     });
   }
 
-  /** Moves a failed job back to waiting, due now, with its attempts and error cleared; false if it was not failed. */
   async retryFailed(queue: JobQueue, id: string, now: Date): Promise<boolean> {
     const { count } = await this.prisma.backgroundJob.updateMany({
       where: { queue, id, status: FAILED },
@@ -139,7 +133,6 @@ export class DatabaseJobsRepository {
     return count === 1;
   }
 
-  /** Jobs per stored status, and how many of the waiting ones are not due yet. */
   async countByStatus(
     queue: JobQueue,
     now: Date,
@@ -151,12 +144,7 @@ export class DatabaseJobsRepository {
     return { byStatus: Object.fromEntries(groups.map((group) => [group.status, group._count._all])), notDue };
   }
 
-  /**
-   * Makes the queue's schedules exactly `patterns` (job name → cron pattern): adds the missing ones with their next
-   * tick after `now`, restarts one whose pattern changed from `now`, and deletes the others. An unchanged schedule
-   * keeps its next tick, so a restart skips none. Safe to run from several workers at once.
-   * @returns the names deleted.
-   */
+  /** An unchanged schedule keeps its next tick, so a worker restart skips none; every write is safe to race. */
   async replaceSchedules(queue: JobQueue, patterns: Record<string, string>, now: Date): Promise<string[]> {
     const schedules = Object.entries(patterns).map(([name, pattern]) => ({
       name,
@@ -180,10 +168,6 @@ export class DatabaseJobsRepository {
     return names;
   }
 
-  /**
-   * Claims up to `limit` of the queue's due jobs, oldest due first, under one new lease: locked rows (another process
-   * claiming them) are skipped, not waited for.
-   */
   claim(queue: JobQueue, limit: number, now: Date): Promise<ClaimedJob[]> {
     return this.prisma.$transaction(async (tx) => {
       const due = await tx.$queryRaw<{ id: string }[]>`
@@ -203,7 +187,6 @@ export class DatabaseJobsRepository {
     });
   }
 
-  /** Extends the leases of the claims a runner still holds. */
   async renewLeases(leaseTokens: string[], now: Date): Promise<void> {
     await this.prisma.backgroundJob.updateMany({
       where: { status: ACTIVE, leaseToken: { in: leaseTokens } },
@@ -211,7 +194,7 @@ export class DatabaseJobsRepository {
     });
   }
 
-  /** Records a successful run, kept as its retention says; false when the claim had lost the job (lease ran out). */
+  /** False when the claim had lost the job: its lease ran out and another run took it. */
   async complete(job: ClaimedJob, now: Date): Promise<boolean> {
     const held = heldBy(job);
     const retention = retentionWhenFinished(job.removeOnComplete as KeepJobs | null, now);
@@ -233,20 +216,13 @@ export class DatabaseJobsRepository {
     return count === 1;
   }
 
-  /**
-   * Records a failed run: back to waiting after the backoff, or failed for good once out of attempts.
-   * @returns the outcome, or null when the claim had lost the job (lease ran out).
-   */
+  /** Null when the claim had lost the job: its lease ran out and another run took it. */
   async fail(job: ClaimedJob, error: string, now: Date): Promise<AttemptOutcome | null> {
     const outcome = afterFailedAttempt(job, now);
     return (await this.recordOutcome(this.prisma, job, outcome, error, now)) ? outcome : null;
   }
 
-  /**
-   * Takes back running jobs whose lease ran out, except the claims in `ownLeaseTokens` (this process still runs them
-   * and renews their leases). The lost attempt counts: a job with attempts left waits to run again at once, the
-   * others fail for good.
-   */
+  /** Leaves the claims in `ownLeaseTokens`: this process still runs them, so their renewal only failed for a while. */
   reclaimExpired(now: Date, ownLeaseTokens: ReadonlySet<string>): Promise<ReclaimedJobs> {
     return this.prisma.$transaction(async (tx) => {
       const expired = await tx.$queryRaw<{ queue: string; id: string; leaseToken: string }[]>`
@@ -272,11 +248,7 @@ export class DatabaseJobsRepository {
     });
   }
 
-  /**
-   * Adds one job per due schedule tick and moves each schedule to its next tick after `now`, in one transaction: a
-   * tick missed while no worker ran fires once, late. The job id names the tick, so it runs once across processes.
-   * @returns the ids of the jobs added.
-   */
+  /** One transaction, so a tick's job and the schedule's move commit together; a missed tick fires once, late. */
   enqueueDueSchedules(now: Date): Promise<string[]> {
     return this.prisma.$transaction(async (tx) => {
       const due = await tx.$queryRaw<DueSchedule[]>`
@@ -303,7 +275,6 @@ export class DatabaseJobsRepository {
     });
   }
 
-  /** Deletes finished jobs whose retention has run out. */
   async purgeExpired(now: Date): Promise<number> {
     return (await this.prisma.backgroundJob.deleteMany({ where: { expiresAt: { lt: now } } })).count;
   }
@@ -336,7 +307,6 @@ export class DatabaseJobsRepository {
     return count === 1;
   }
 
-  /** Deletes the queue's finished jobs of `status` beyond the newest `count` (BullMQ's count retention). */
   private async keepNewest(db: Db, queue: JobQueue, status: BackgroundJobStatus, count: number): Promise<void> {
     const oldestKept = await db.backgroundJob.findFirst({
       where: { queue, status },
@@ -349,7 +319,7 @@ export class DatabaseJobsRepository {
   }
 }
 
-/** The job while the claim still holds it: a lease that ran out and was taken back no longer matches. */
+// A lease that ran out and was taken back no longer matches, so a late result is dropped.
 function heldBy(job: ClaimedJob): Prisma.BackgroundJobWhereInput {
   return { queue: job.queue, id: job.id, status: ACTIVE, leaseToken: job.leaseToken };
 }
