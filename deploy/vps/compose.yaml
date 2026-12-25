@@ -1,0 +1,175 @@
+# One store on one server, driven by emma.sh (it sets EMMA_TAG and migrates before starting a release); plain
+# `docker compose ps`, `logs` and `exec` work here too. Runbook: docs/runbooks/deploy-vps.md in the backend repository.
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: '5'
+
+x-app: &app
+  # Without EMMA_TAG the tag names the fix: `docker compose up` by hand fails to find the image and changes nothing.
+  image: emma-backend:${EMMA_TAG:-start-it-with-emma.sh}
+  env_file: .env
+  environment: &app-env
+    NODE_ENV: production
+    DATABASE_URL: postgresql://emma:${POSTGRES_PASSWORD:?run emma.sh init}@postgres:5432/emma
+    REDIS_HOST: redis
+    REDIS_PORT: '6379'
+    # Caddy is the only proxy in front, so the client address is one hop back (2 behind Cloudflare: see the runbook).
+    TRUST_PROXY: ${TRUST_PROXY:-1}
+    SENTRY_RELEASE: ${EMMA_TAG:-}
+  depends_on:
+    postgres:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+  healthcheck:
+    test:
+      - CMD
+      - node
+      - -e
+      - "fetch('http://127.0.0.1:3000/health/ready').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"
+    interval: 30s
+    timeout: 5s
+    retries: 3
+    start_period: 120s
+    start_interval: 2s
+  restart: unless-stopped
+  logging: *logging
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: emma
+      # Read only when the volume is first created: changing it later in .env does not change the database's password.
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run emma.sh init}
+      POSTGRES_DB: emma
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    # Docker's 64 MB default /dev/shm fails parallel queries with "could not resize shared memory segment".
+    shm_size: 256m
+    healthcheck:
+      # -h 127.0.0.1: during first-time initialisation the server listens on its socket only, and is not ready yet.
+      test: ['CMD-SHELL', 'pg_isready -q -h 127.0.0.1 -U emma -d emma']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+      start_interval: 1s
+    restart: unless-stopped
+    logging: *logging
+
+  redis:
+    image: redis:7-alpine
+    # BullMQ needs noeviction. Redis rewrites its process title, so the password does not show in `ps`.
+    command:
+      - redis-server
+      - --appendonly
+      - 'yes'
+      - --maxmemory-policy
+      - noeviction
+      - --requirepass
+      - ${REDIS_PASSWORD:?run emma.sh init}
+    environment:
+      REDISCLI_AUTH: ${REDIS_PASSWORD:?run emma.sh init}
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ['CMD-SHELL', 'redis-cli ping | grep -q PONG']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+      start_interval: 1s
+    restart: unless-stopped
+    logging: *logging
+
+  migrate:
+    image: emma-backend:${EMMA_TAG:-start-it-with-emma.sh}
+    profiles: [release]
+    command: ['npx', 'prisma', 'migrate', 'deploy']
+    environment:
+      DATABASE_URL: postgresql://emma:${POSTGRES_PASSWORD:?run emma.sh init}@postgres:5432/emma
+    depends_on:
+      postgres:
+        condition: service_healthy
+    logging: *logging
+
+  api:
+    <<: *app
+    environment:
+      <<: *app-env
+      ROLE: api
+
+  worker:
+    <<: *app
+    environment:
+      <<: *app-env
+      ROLE: worker
+
+  caddy:
+    image: caddy:2-alpine
+    ports:
+      - '${HTTP_PORT:-80}:80'
+      - '${HTTPS_PORT:-443}:443'
+      - '${HTTPS_PORT:-443}:443/udp'
+    environment:
+      API_DOMAIN: ${API_DOMAIN:?run emma.sh init}
+      CADDY_TRUSTED_PROXIES: ${CADDY_TRUSTED_PROXIES:-127.0.0.1/32}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      - api
+    restart: unless-stopped
+    logging: *logging
+
+  backup:
+    image: postgres:16-alpine
+    # tini as PID 1, so crond stops on SIGTERM instead of waiting for the kill timeout.
+    init: true
+    command:
+      - sh
+      - -c
+      - >-
+        echo "0 2 * * * su-exec $$BACKUP_OWNER sh /usr/local/bin/emma-backup nightly >/proc/1/fd/1 2>&1"
+        >/etc/crontabs/root && exec crond -f -l 8
+    environment:
+      PGHOST: postgres
+      PGUSER: emma
+      PGDATABASE: emma
+      PGPASSWORD: ${POSTGRES_PASSWORD:?run emma.sh init}
+      # The server user that owns this directory (written by emma.sh init), so it can read and copy the dumps.
+      BACKUP_OWNER: ${BACKUP_OWNER:?run emma.sh init}
+    configs:
+      - source: backup-script
+        target: /usr/local/bin/emma-backup
+    volumes:
+      - ./backups:/backups
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+    logging: *logging
+
+configs:
+  backup-script:
+    content: |
+      set -eu
+      umask 077
+      file="/backups/emma-$$(date -u +%Y%m%dT%H%M%SZ)-$${1:-manual}.dump"
+      trap 'rm -f "$$file.partial"' EXIT
+      pg_dump --format=custom --compress=6 --file="$$file.partial"
+      pg_restore --list "$$file.partial" >/dev/null
+      mv "$$file.partial" "$$file"
+      find /backups -maxdepth 1 -name 'emma-*.dump' -mtime +30 -delete
+      echo "$$file"
+
+volumes:
+  postgres-data:
+  redis-data:
+  caddy-data:
+  caddy-config:

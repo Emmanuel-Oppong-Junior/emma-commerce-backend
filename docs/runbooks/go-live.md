@@ -10,6 +10,10 @@ Related: [environments](../roadmap/environments.md) (variables, observability), 
 
 ## 1. Environment and database
 
+On one Linux server, [deploy on a VPS](deploy-vps.md) does this whole section with two commands from Windows
+(`npm run release -- vps`, then `npm run deploy -- vps <user@host>`): environment, migrations, API, worker and nightly
+backups. Then continue with §2; `~/emma/emma.sh owner` on the server runs its step 1.
+
 1. Set the production environment (`.env.example` lists every variable; `NODE_ENV=production` refuses to start without
    `ALLOWED_ORIGINS`, `RESEND_API_KEY` + `RESEND_FROM_EMAIL`, an https `FRONTEND_URL`, the three `CLOUDINARY_*`, and
    rejects placeholder or reused secrets). Generate `MFA_ENCRYPTION_KEY` and `PAYMENT_CONFIG_ENCRYPTION_KEY` as two

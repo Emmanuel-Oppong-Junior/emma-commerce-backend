@@ -92,6 +92,11 @@ psql "$DATABASE_URL" -f scripts/reports/brand-names-migration-report.sql  # Bran
 bash scripts/dr/restore-drill.sh        # Restore drill in throwaway Docker containers: seed + fixture, pg_dump, pg_restore, checks, timed report (exit 1 on mismatch)
 psql "$DATABASE_URL" -X -f scripts/dr/verify.sql  # Integrity checks of a (restored) database: stock/lot/serial ledger, payment ledger, sequences, append-only triggers (rolled back; exit 3 on FAIL)
 psql "$DATABASE_URL" -X -At -f scripts/dr/fingerprint.sql  # Per-table row counts + checksums and the schema objects, to diff a restore against its source
+
+# Release and deploy to one Linux server (P12-V; runbook docs/runbooks/deploy-vps.md; server side in deploy/vps/)
+npm run release -- vps [--platform linux/arm64] [--allow-dirty]  # Build the image, write release/emma-backend-<tag>-vps.tar (tag UTC YYYYMMDD-HHMM-<sha>); refused with uncommitted changes
+npm run deploy -- vps <user@host> [--dir ~/emma] [--bundle <path>] [--port <n>] [--ssh-config <file>]  # scp the newest bundle to <dir>/releases/, ssh -t emma.sh deploy (first deploy asks for the settings)
+bash scripts/release/drill.sh [--bundle <path>] [--keep|--cleanup]  # Release drill: deploy over real ssh to a throwaway Ubuntu container, Caddy checks, backup, timed restore, update, rollback
 ```
 
 ## Non-negotiables
