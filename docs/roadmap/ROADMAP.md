@@ -23,7 +23,7 @@ Legend: `- [x]` done (commit in brackets) · `- [ ] 🔄` in progress · `- [ ]`
 | Phase | Done | Status |
 |---|---|---|
 | 0 — Stabilise | 46 / 46 | ✅ complete |
-| 1 — Foundations | 30 / 33 | 🔄 in progress |
+| 1 — Foundations | 30 / 30 | ✅ complete (P1-K.2–K.4 moved to P12-V, 2026-12-24) |
 | 2 — Pricing & tax engine | 10 / 15 | 🔄 in progress |
 | 3 — Payments & Ghana methods | 8 / 11 | 🔄 in progress |
 | 4 — Inventory | 7 / 7 | ✅ complete |
@@ -34,7 +34,8 @@ Legend: `- [x]` done (commit in brackets) · `- [ ] 🔄` in progress · `- [ ]`
 | 9 — Scale & hardening | 3 / 5 | ✅ done except T, M (parked on their triggers) |
 | 10 — UAT fixes | 33 / 33 | ✅ complete (2026-12-18) |
 | 11 — UAT round 2 fixes | 24 / 24 | ✅ complete 2026-12-23 |
-| **All** | **178 / 211** | |
+| 12 — Deployment targets | 0 / 17 | 🔄 in progress (wave 1 P12-V, wave 2 P12-D.1 ∥ P12-R.1) |
+| **All** | **178 / 225** | |
 
 ---
 
@@ -54,6 +55,7 @@ Legend: `- [x]` done (commit in brackets) · `- [ ] 🔄` in progress · `- [ ]`
 | **9 — Scale & hardening** | Load tests to targets, caching/CDN, DR rehearsal, pooled multi-tenancy (if chosen) | all | L | 🟥 load test + DR before first promo / ⬜ pooling |
 | **10 — UAT fixes** | Fix the 85 findings of the user acceptance test (`docs/uat/FINDINGS.md`): money and data loss, stuck records, security, missing everyday operations, error contract | all | XL | 🟥 S1/S2 / 🟧 rest |
 | **11 — UAT round 2 fixes** | Fix the 50 findings of the second user acceptance test (`docs/uat/FINDINGS.md`, UAT-086 to UAT-135): counter money, cash refunds, guest payment, sign-in lockout, staff tools, messages | 10 | L | 🟥 S2 and security / 🟧 rest |
+| **12 — Deployment targets** | One command builds a release for a VPS (Docker, PostgreSQL) or cPanel shared hosting (MySQL/MariaDB), with the database port and shared-hosting runtime cPanel needs (ADR-0018, ADR-0019) | 1, 9 | XL | 🟥 |
 
 ```mermaid
 flowchart LR
@@ -230,12 +232,12 @@ A first real client can go live when **Phase 0 + Phase 1 + the 🟥 parts of Pha
 - The frontend breaks at the `Money` type change.
 - Mitigations: expand/contract, deprecation windows, reconciliation queries.
 
-### P1-K — CI/CD & deploy  🔄 in progress
+### P1-K — CI/CD & deploy  ✅ complete (K.2–K.4 moved to Phase 12)
 > Accept: Gates block bad PRs; restore rehearsed · Run: ∥ · L · 🟥
 - [x] **P1-K.1** `prisma migrate diff --exit-code` gate + `graphql-inspector` breaking-change gate (`13c25c2`)
-- [ ] **P1-K.2** Image build + push; staging deploy; `migrate deploy` release job per client DB (silo, ADR-0001)
-- [ ] **P1-K.3** IaC for one client environment (managed Postgres with PITR, Redis, object storage)
-- [ ] **P1-K.4** Backup restore rehearsal runbook (timed)
+- **P1-K.2** Image build + push; staging deploy; `migrate deploy` release job per client DB → moved to **P12-V.1** (2026-12-24: hosting chosen, a VPS with Docker; bundle shipped over SSH instead of a registry)
+- **P1-K.3** IaC for one client environment (managed Postgres with PITR, Redis, object storage) → moved to **P12-V.1** (a compose stack on the VPS; nightly dumps instead of PITR)
+- **P1-K.4** Backup restore rehearsal runbook (timed) → moved to **P12-V.2**
 
 ### P1-P — Prisma 7 (ADR-0017)  ✅ complete
 > Accept: All tests green on Prisma 7 · Run: → first schema work · M · 🟥
@@ -645,6 +647,42 @@ A first real client can go live when **Phase 0 + Phase 1 + the 🟥 parts of Pha
 ### P11-T — Testability & seed ✅ complete
 > Lane: `prisma/seeders/`, `src/commons/` Cloudinary config, `.env.example` · 🟧
 - [x] **P11-T.1** Wave 1 · S · Demo customers get a default address; locally, Cloudinary values that cannot work fall back to the upload stub (or fail at startup with a clear message), so uploads can be tested (UAT-086, UAT-103) (5d1e151)
+
+## Phase 12 — Deployment targets: VPS (PostgreSQL) and cPanel (MySQL, no Redis) 🔄 in progress
+> Added 2026-12-24 (Emmanuel: a deployment pipeline for a VPS with Docker and PostgreSQL and for cPanel shared hosting with MySQL, one command per target; "Include MySQL port"; "Accept, start wave 2"; "cpanel does not provide redis, should not be required for cpanel deployment"). Decisions: [ADR-0018](ADRs/0018-database-portability.md) (database portability, Accepted) and [ADR-0019](ADRs/0019-shared-hosting-runtime.md) (shared-hosting runtime without Redis, Accepted with Emmanuel's change). P1-K.2–K.4 moved here.
+>
+> **Waves:** 1 VPS target · 2 MySQL toolchain ∥ database job queue · 3 MySQL baseline and e2e harness ∥ security state without Redis · 4 MySQL guards and trigger replacements ∥ MySQL search ∥ the rest without Redis · 5 raw SQL: inventory ∥ orders and payments ∥ analytics and imports · 6 raw SQL: the rest ∥ one-process role · 7 CI on three databases → cPanel bundle → first deploy on Emmanuel's host.
+>
+> **From wave 3 on, a task is done only when its e2e subset passes on PostgreSQL 16 with Redis, and on MySQL 8.4 and MariaDB 10.11 with `STATE_BACKEND=database`** (once those exist), and every schema change ships in both migration histories.
+
+### P12-V — VPS target (Docker, PostgreSQL, Redis)
+> Lane: `deploy/vps/`, `scripts/release/`, `docs/runbooks/deploy-vps.md`, `package.json` scripts · 🟥
+- [ ] 🔄 **P12-V.1** Wave 1 · M · `npm run release -- vps` builds one bundle: image, compose stack (PostgreSQL 16, Redis 7, migrate step, API, worker, Caddy with automatic HTTPS, nightly dumps), server script. `npm run deploy -- vps <user@host>` ships it over SSH: pre-deploy dump, migrations, restart, health wait, rollback. The first run generates every internal secret (was P1-K.2, P1-K.3)
+- [ ] 🔄 **P12-V.2** Wave 1 · S · Timed restore from the VPS dumps (`emma.sh restore`), rehearsed by a committed drill (was P1-K.4)
+
+### P12-D — Database portability (ADR-0018)
+> Lane: `prisma/`, `src/prisma/`, test harness (D.1–D.3), then one lane per module group (D.4–D.8) · 🟥 for cPanel
+- [ ] 🔄 **P12-D.1** Wave 2 · L · ∥ MySQL toolchain, and the code compiles against both clients. Schema transform (pure, tested) writes `prisma/mysql/schema.prisma` (`npm run schema:mysql`); MySQL Prisma config and client generation; `@prisma/adapter-mariadb` chosen by `DATABASE_URL`, with the MySQL session settings. `src/prisma/dialects/`: build dialect, case-insensitive filters, list accessors (PostgreSQL keeps native arrays), transaction locks (the 18 advisory-lock sites move to it). Every MySQL-client type error fixed (lists, `has` permission filters, insensitive filters, `createManyAndReturn`/`updateManyAndReturn`). PostgreSQL behaviour unchanged; the generated MySQL DDL applies cleanly to MySQL 8.4 and MariaDB 10.11
+- [ ] **P12-D.2** Wave 3 · L · → MySQL baseline migration (Prisma DDL; CHECKs; generated-column uniques for the partial indexes; FULLTEXT; the rows PostgreSQL migrations seed; `TransactionLock` rows), the MySQL drift check with its emulation list, and the e2e harness on MySQL 8.4 and MariaDB 10.11 (containers, `scripts/e2e/run.sh` dialect option, test helpers). First full e2e run on MySQL recorded as the failure baseline for D.3–D.8 · Depends: D.1
+- [ ] **P12-D.3** Wave 4 · M · ∥ MySQL guard-trigger SQL and its installer (reports when the host refuses triggers). Application implementations, used on MySQL, of the value-producing triggers: slugs and redirects, product search text, invoice and credit-note numbers, phone verification · Depends: D.2
+- [ ] **P12-D.4** Wave 5 · M · ∥ Raw SQL portable: inventory (stock ledger, lots, stock-takes, low stock, locations, serials, transfers, awaiting dispatch)
+- [ ] **P12-D.5** Wave 5 · L · ∥ Raw SQL portable: orders, payments, cash, refunds and returns, loyalty, promotions, referrals, COD, fraud
+- [ ] **P12-D.6** Wave 4 · M · ∥ MySQL `ProductSearch` adapter: search, facets, suggestions, synonyms (FULLTEXT and a `LIKE` fallback) · Depends: D.2
+- [ ] **P12-D.7** Wave 5 · M · ∥ Raw SQL portable: analytics rollups and reports, imports
+- [ ] **P12-D.8** Wave 6 · M · ∥ Raw SQL portable: everything else (users and staff, reviews, Q&A, recently viewed, purchasing, MFA, brands, tax, support threads, store, slots, related products, loaders, price history, owner bootstrap, outbox relay, notifications, data protection, redirects, abandoned carts, addresses, variants, seeders)
+- [ ] **P12-D.9** Wave 7 · M · CI: generated MySQL schema fresh, typecheck against the MySQL client, MySQL drift, e2e on MySQL 8.4 and MariaDB 10.11 with `STATE_BACKEND=database` (sharded). `CLAUDE.md` dialect rules and the definition of done (both histories, three e2e runs)
+
+### P12-R — Running without Redis (ADR-0019 rule 4)
+> Lane: `src/jobs/`, `src/worker/`, `src/outbox/`, the four processors and the enqueue sites (R.1); `src/iam/`, `src/phone-verification/`, `src/delivery/code/`, `src/fraud/`, `src/guest-checkout/` (R.2); throttler, caches, APQ, store features, analytics counters, CDN, dev outbox, health, config (R.3) · 🟥 for cPanel
+- [ ] 🔄 **P12-R.1** Wave 2 · L · ∥ Database job queue behind a `JobQueue` port (BullMQ adapter unchanged by default; `STATE_BACKEND=database` selects the database adapter): `BackgroundJob` and `JobSchedule` tables, idempotent enqueue, delays, attempts with backoff, `SKIP LOCKED` claims with leases, schedules from the existing cron patterns (pure matcher), failed jobs kept 30 days with `failedJobs`/`retryFailedJob`/`dismissFailedJob` and staff alerts, outbox relay and every enqueue site through the port. Built and tested on PostgreSQL; MySQL once D.2 lands
+- [ ] **P12-R.2** Wave 3 · M · ∥ Security state in the database when `STATE_BACKEND=database`: session revocations and generations, step-up verifications, SMS codes and limits, delivery codes, sign-in attempts, gates, known networks and lockout notices, guest-link counters, velocity counters. Same rules and lifetimes; expired rows purged by a maintenance job
+- [ ] **P12-R.3** Wave 4 · M · ∥ The rest without Redis: database rate-limit storage, in-memory caches (response cache, persisted queries, store features), database funnel counters, CDN purges and the dev outbox off, health checks; `REDIS_HOST` not required when `STATE_BACKEND=database`; the e2e suite runs in database mode · Depends: R.1, R.2
+
+### P12-C — cPanel target (ADR-0019)
+> Lane: `src/main.ts`, `src/process-role.ts`, `deploy/cpanel/`, `scripts/release/` (cpanel target), `docs/runbooks/deploy-cpanel.md` · 🟥 for cPanel
+- [ ] **P12-C.1** Wave 6 · S · ∥ `ROLE=all` (API and worker in one process, one health listener), Passenger entry file, metrics off there
+- [ ] **P12-C.2** Wave 7 · M · `npm run release -- cpanel` (RHEL-compatible build container, MySQL client, Linux native modules, one zip), `deploy/cpanel/check-host.sh`, the cPanel runbook (database and user, Node app, environment, upload, migrations, guards, keep-alive cron) and a drill: the bundle with `ROLE=all` and `STATE_BACKEND=database` against MySQL, no Redis · Depends: D.9, R.3, C.1
+- [ ] **P12-C.3** Wave 7 · S · First deploy on Emmanuel's cPanel host: host check, store reachable, a test order placed, emails and scheduled jobs run · Needs: host access from Emmanuel
 
 ---
 

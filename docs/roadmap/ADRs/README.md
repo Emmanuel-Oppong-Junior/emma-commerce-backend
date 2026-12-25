@@ -1,6 +1,6 @@
 # Architecture Decision Records
 
-All 17 ADRs are **Accepted** (0007 on 2026-11-17, the rest on 2026-11-18). ADR-0006 implementation waits for a Ghanaian tax adviser; ADR-0016 pharmacy deployments wait for legal sign-off. New ADRs start **Proposed**; once Emmanuel approves one, change its status line to `Accepted (YYYY-MM-DD)`. Superseded ADRs keep their file and get `Superseded by ADR-NNNN`.
+ADRs 0001–0017 are **Accepted** (0007 on 2026-11-17, the rest on 2026-11-18); 0018 is **Accepted** and 0019 **Accepted with Emmanuel's change** (no Redis on cPanel) on 2026-12-24. ADR-0006 implementation waits for a Ghanaian tax adviser; ADR-0016 pharmacy deployments wait for legal sign-off. New ADRs start **Proposed**; once Emmanuel approves one, change its status line to `Accepted (YYYY-MM-DD)`. Superseded ADRs keep their file and get `Superseded by ADR-NNNN`.
 
 | ADR | Decision | Reversibility | Needed before |
 |---|---|---|---|
@@ -21,3 +21,5 @@ All 17 ADRs are **Accepted** (0007 on 2026-11-17, the rest on 2026-11-18). ADR-0
 | [0015](0015-notifications.md) | Notification service with templates, preferences and channels (email, SMS, WhatsApp, in-app) on the job queue | Cheap | Phase 1/5 |
 | [0016](0016-hosting-and-data-residency.md) | Hosting region per client deployment; pharmacy data hosted in Ghana | Expensive | Before launch |
 | [0017](0017-prisma-upgrade-and-migration-baseline.md) | Upgrade to Prisma 7 right after Phase 0 and re-baseline migrations once (done: P1-P.1/P.2) | Moderate | Phase 1 start |
+| [0018](0018-database-portability.md) | PostgreSQL stays the reference (VPS); MySQL/MariaDB for shared hosting through a generated schema, a second migration history, portable SQL plus a dialect module; the app works without triggers on MySQL | Moderate | Phase 12 wave 2 |
+| [0019](0019-shared-hosting-runtime.md) | cPanel: one process for API + worker (`ROLE=all`) under Passenger, keep-alive cron, **no Redis** (`STATE_BACKEND=database`: database job queue, security state and rate limits in the database, caches in memory), bundle built for the host's Linux | Moderate | Phase 12 wave 2 (jobs) |
