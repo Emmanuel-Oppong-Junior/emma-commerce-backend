@@ -34,8 +34,8 @@ Legend: `- [x]` done (commit in brackets) · `- [ ] 🔄` in progress · `- [ ]`
 | 9 — Scale & hardening | 3 / 5 | ✅ done except T, M (parked on their triggers) |
 | 10 — UAT fixes | 33 / 33 | ✅ complete (2026-12-18) |
 | 11 — UAT round 2 fixes | 24 / 24 | ✅ complete 2026-12-23 |
-| 12 — Deployment targets | 1 / 17 | 🔄 in progress (wave 1 P12-V, wave 2 P12-R.1 running; P12-D.1 done) |
-| **All** | **179 / 225** | |
+| 12 — Deployment targets | 3 / 17 | 🔄 in progress (P12-V and P12-D.1 done; wave 2 P12-R.1 running) |
+| **All** | **181 / 225** | |
 
 ---
 
@@ -655,10 +655,10 @@ A first real client can go live when **Phase 0 + Phase 1 + the 🟥 parts of Pha
 >
 > **From wave 3 on, a task is done only when its e2e subset passes on PostgreSQL 16 with Redis, and on MySQL 8.4 and MariaDB 10.11 with `STATE_BACKEND=database`** (once those exist), and every schema change ships in both migration histories.
 
-### P12-V — VPS target (Docker, PostgreSQL, Redis)
+### P12-V — VPS target (Docker, PostgreSQL, Redis) ✅ complete
 > Lane: `deploy/vps/`, `scripts/release/`, `docs/runbooks/deploy-vps.md`, `package.json` scripts · 🟥
-- [ ] 🔄 **P12-V.1** Wave 1 · M · `npm run release -- vps` builds one bundle: image, compose stack (PostgreSQL 16, Redis 7, migrate step, API, worker, Caddy with automatic HTTPS, nightly dumps), server script. `npm run deploy -- vps <user@host>` ships it over SSH: pre-deploy dump, migrations, restart, health wait, rollback. The first run generates every internal secret (was P1-K.2, P1-K.3)
-- [ ] 🔄 **P12-V.2** Wave 1 · S · Timed restore from the VPS dumps (`emma.sh restore`), rehearsed by a committed drill (was P1-K.4)
+- [x] **P12-V.1** (75356e3) Wave 1 · M · `npm run release -- vps` builds one bundle: image, compose stack (PostgreSQL 16, Redis 7, migrate step, API, worker, Caddy with automatic HTTPS, nightly dumps), server script. `npm run deploy -- vps <user@host>` ships it over SSH: pre-deploy dump, migrations, restart, health wait, rollback. The first run generates every internal secret (was P1-K.2, P1-K.3)
+- [x] **P12-V.2** (75356e3) Wave 1 · S · Timed restore from the VPS dumps (`emma.sh restore`), rehearsed by a committed drill (was P1-K.4)
 
 ### P12-D — Database portability (ADR-0018)
 > Lane: `prisma/`, `src/prisma/`, test harness (D.1–D.3), then one lane per module group (D.4–D.8) · 🟥 for cPanel
