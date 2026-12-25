@@ -34,8 +34,8 @@ Legend: `- [x]` done (commit in brackets) · `- [ ] 🔄` in progress · `- [ ]`
 | 9 — Scale & hardening | 3 / 5 | ✅ done except T, M (parked on their triggers) |
 | 10 — UAT fixes | 33 / 33 | ✅ complete (2026-12-18) |
 | 11 — UAT round 2 fixes | 24 / 24 | ✅ complete 2026-12-23 |
-| 12 — Deployment targets | 0 / 17 | 🔄 in progress (wave 1 P12-V, wave 2 P12-D.1 ∥ P12-R.1) |
-| **All** | **178 / 225** | |
+| 12 — Deployment targets | 1 / 17 | 🔄 in progress (wave 1 P12-V, wave 2 P12-R.1 running; P12-D.1 done) |
+| **All** | **179 / 225** | |
 
 ---
 
@@ -662,15 +662,15 @@ A first real client can go live when **Phase 0 + Phase 1 + the 🟥 parts of Pha
 
 ### P12-D — Database portability (ADR-0018)
 > Lane: `prisma/`, `src/prisma/`, test harness (D.1–D.3), then one lane per module group (D.4–D.8) · 🟥 for cPanel
-- [ ] 🔄 **P12-D.1** Wave 2 · L · ∥ MySQL toolchain, and the code compiles against both clients. Schema transform (pure, tested) writes `prisma/mysql/schema.prisma` (`npm run schema:mysql`); MySQL Prisma config and client generation; `@prisma/adapter-mariadb` chosen by `DATABASE_URL`, with the MySQL session settings. `src/prisma/dialects/`: build dialect, case-insensitive filters, list accessors (PostgreSQL keeps native arrays), transaction locks (the 18 advisory-lock sites move to it). Every MySQL-client type error fixed (lists, `has` permission filters, insensitive filters, `createManyAndReturn`/`updateManyAndReturn`). PostgreSQL behaviour unchanged; the generated MySQL DDL applies cleanly to MySQL 8.4 and MariaDB 10.11
-- [ ] **P12-D.2** Wave 3 · L · → MySQL baseline migration (Prisma DDL; CHECKs; generated-column uniques for the partial indexes; FULLTEXT; the rows PostgreSQL migrations seed; `TransactionLock` rows), the MySQL drift check with its emulation list, and the e2e harness on MySQL 8.4 and MariaDB 10.11 (containers, `scripts/e2e/run.sh` dialect option, test helpers). First full e2e run on MySQL recorded as the failure baseline for D.3–D.8 · Depends: D.1
+- [x] **P12-D.1** (cf21ada) Wave 2 · L · ∥ MySQL toolchain, and the code compiles against both clients. Schema transform (pure, tested) writes `prisma/mysql/schema.prisma` (`npm run schema:mysql`); MySQL Prisma config and client generation; `@prisma/adapter-mariadb` chosen by `DATABASE_URL`, with the MySQL session settings. `src/prisma/dialects/`: build dialect, case-insensitive filters, list accessors (PostgreSQL keeps native arrays), transaction locks (the 18 advisory-lock sites move to it). Every MySQL-client type error fixed (lists, `has` permission filters, insensitive filters, `createManyAndReturn`/`updateManyAndReturn`). PostgreSQL behaviour unchanged; the generated MySQL DDL applies cleanly to MySQL 8.4 and MariaDB 10.11
+- [ ] **P12-D.2** Wave 3 · L · → MySQL baseline migration (Prisma DDL; CHECKs; generated-column uniques for the partial indexes; FULLTEXT; the rows PostgreSQL migrations seed; `TransactionLock` rows), the MySQL drift check with its emulation list, and the e2e harness on MySQL 8.4 and MariaDB 10.11 (containers, `scripts/e2e/run.sh` dialect option, test helpers). First full e2e run on MySQL recorded as the failure baseline for D.3–D.8. From D.1: the baseline sets the binary collation (Prisma's DDL uses `utf8mb4_unicode_ci`) and case-insensitive collations on the columns read through `caseInsensitive`; raw inserts supply JSON defaults (Prisma fills them, the DDL has none); MySQL 8 over plain TCP needs `allowPublicKeyRetrieval=true` or TLS in `DATABASE_URL`; the mariadb driver turns on IGNORE_SPACE (built-in function names become reserved); `Tag.name`/`Tax.name` have no DTO length limit and are capped at 191 on MySQL; InnoDB lock waits time out after 50 s · Depends: D.1
 - [ ] **P12-D.3** Wave 4 · M · ∥ MySQL guard-trigger SQL and its installer (reports when the host refuses triggers). Application implementations, used on MySQL, of the value-producing triggers: slugs and redirects, product search text, invoice and credit-note numbers, phone verification · Depends: D.2
 - [ ] **P12-D.4** Wave 5 · M · ∥ Raw SQL portable: inventory (stock ledger, lots, stock-takes, low stock, locations, serials, transfers, awaiting dispatch)
 - [ ] **P12-D.5** Wave 5 · L · ∥ Raw SQL portable: orders, payments, cash, refunds and returns, loyalty, promotions, referrals, COD, fraud
 - [ ] **P12-D.6** Wave 4 · M · ∥ MySQL `ProductSearch` adapter: search, facets, suggestions, synonyms (FULLTEXT and a `LIKE` fallback) · Depends: D.2
 - [ ] **P12-D.7** Wave 5 · M · ∥ Raw SQL portable: analytics rollups and reports, imports
 - [ ] **P12-D.8** Wave 6 · M · ∥ Raw SQL portable: everything else (users and staff, reviews, Q&A, recently viewed, purchasing, MFA, brands, tax, support threads, store, slots, related products, loaders, price history, owner bootstrap, outbox relay, notifications, data protection, redirects, abandoned carts, addresses, variants, seeders)
-- [ ] **P12-D.9** Wave 7 · M · CI: generated MySQL schema fresh, typecheck against the MySQL client, MySQL drift, e2e on MySQL 8.4 and MariaDB 10.11 with `STATE_BACKEND=database` (sharded). `CLAUDE.md` dialect rules and the definition of done (both histories, three e2e runs)
+- [ ] **P12-D.9** Wave 7 · M · CI: generated MySQL schema fresh (`npm run schema:mysql && git diff --exit-code prisma/mysql/schema.prisma`), typecheck against the MySQL client, MySQL drift, e2e on MySQL 8.4 and MariaDB 10.11 with `STATE_BACKEND=database` (sharded). `CLAUDE.md` dialect rules and the definition of done (both histories, three e2e runs)
 
 ### P12-R — Running without Redis (ADR-0019 rule 4)
 > Lane: `src/jobs/`, `src/worker/`, `src/outbox/`, the four processors and the enqueue sites (R.1); `src/iam/`, `src/phone-verification/`, `src/delivery/code/`, `src/fraud/`, `src/guest-checkout/` (R.2); throttler, caches, APQ, store features, analytics counters, CDN, dev outbox, health, config (R.3) · 🟥 for cPanel
