@@ -20,6 +20,7 @@ import { FOR_SALE, VariantForSale } from '../cart/cart.repository';
 import { findExpiredLotUnits } from '../inventory/lots/lot-stock.repository';
 import { ExpiredLotUnits } from '../inventory/lots/lots';
 import { PrismaService } from '../prisma/prisma.service';
+import { TransactionLocks } from '../prisma/dialects/transaction-locks';
 import { NamedQuote, NamedQuoteLine } from './promotion-names';
 import { TransitionContext, transitionOrder } from './order-transition';
 import { isDispatch, PRE_DISPATCH_STATUSES } from './shipment-status';
@@ -566,16 +567,14 @@ export class OrdersRepository {
   }
 
   /**
-   * Runs `fn` only when no other process holds the Postgres advisory lock `lockKey`; returns null otherwise.
+   * Runs `fn` only when no other process holds the transaction lock `lockKey` (TransactionLocks); returns null
+   * otherwise.
    * The lock belongs to a transaction kept open while `fn` runs, so it is released even if the process dies.
    */
   async runWithAdvisoryLock<T>(lockKey: number, maxDurationMs: number, fn: () => Promise<T>): Promise<T | null> {
     return this.prisma.$transaction(
       async (tx) => {
-        const [{ locked }] = await tx.$queryRaw<
-          { locked: boolean }[]
-        >`SELECT pg_try_advisory_xact_lock(${lockKey}::bigint) AS locked`;
-        return locked ? fn() : null;
+        return (await TransactionLocks.tryLock(tx, { id: lockKey })) ? fn() : null;
       },
       { timeout: maxDurationMs },
     );

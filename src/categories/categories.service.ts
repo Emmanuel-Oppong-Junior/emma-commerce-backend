@@ -6,6 +6,7 @@ import { CreateCategoryInput } from './dto/create-category.input';
 import { UpdateCategoryInput } from './dto/update-category.input';
 import { Category, Prisma } from '../generated/prisma/client';
 import { CategoriesRepository } from './categories.repository';
+import { caseInsensitive } from '../prisma/dialects/case-insensitive';
 import { SlugsService } from '../seo/slugs.service';
 import { conflict, Refusal } from '../commons/refusals';
 
@@ -120,7 +121,7 @@ export class CategoriesService {
    * @returns A promise resolving to the category or null if not found.
    */
   async findCategoryByName(name: string): Promise<Category | null> {
-    return this.categoriesRepository.findFirst({ name: { mode: 'insensitive', equals: name } });
+    return this.categoriesRepository.findFirst({ name: caseInsensitive({ equals: name }) });
   }
 
   /**

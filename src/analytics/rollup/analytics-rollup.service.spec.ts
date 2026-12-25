@@ -4,14 +4,14 @@ import { AnalyticsCounter } from '../counters/analytics-counters';
 const day = (text: string) => new Date(`${text}T00:00:00Z`);
 
 describe('AnalyticsRollupService', () => {
-  const tx = { $executeRaw: jest.fn() };
+  const tx = { $queryRaw: jest.fn() };
   let prisma: { $transaction: jest.Mock };
   let repository: { rebuild: jest.Mock; setCounter: jest.Mock };
   let counters: { read: jest.Mock };
   let service: AnalyticsRollupService;
 
   beforeEach(() => {
-    tx.$executeRaw.mockReset();
+    tx.$queryRaw.mockReset();
     prisma = { $transaction: jest.fn(async (work: (client: typeof tx) => Promise<void>) => work(tx)) };
     repository = { rebuild: jest.fn(), setCounter: jest.fn() };
     counters = { read: jest.fn(async (_counter: AnalyticsCounter, days: Date[]) => days.map(() => null)) };
@@ -46,7 +46,7 @@ describe('AnalyticsRollupService', () => {
       { from: day('2026-03-04'), to: day('2026-03-05') },
     ]);
     expect(prisma.$transaction).toHaveBeenCalledTimes(3);
-    expect(tx.$executeRaw).toHaveBeenCalledTimes(3);
+    expect(tx.$queryRaw).toHaveBeenCalledTimes(3);
   });
 
   it('copies the Redis counters of each day, keeping the stored count when a counter is gone', async () => {

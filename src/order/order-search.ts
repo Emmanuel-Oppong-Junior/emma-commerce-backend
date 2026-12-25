@@ -1,5 +1,6 @@
 import { FulfillmentType, OrderStatus, PaymentMethod, Prisma, ShipmentStatus } from '../generated/prisma/client';
 import { normaliseGhanaPhone } from '../commons/phone/ghana-phone';
+import { caseInsensitive } from '../prisma/dialects/case-insensitive';
 
 /** The staff order search (P10-O.2): every criterion given must match. */
 export interface OrderSearch {
@@ -77,7 +78,7 @@ export function orderSearchWhere(search: OrderSearch): Prisma.OrderWhereInput {
     const email = search.email.trim().toLowerCase();
     conditions.push({
       OR: [
-        { contactEmail: { equals: email, mode: 'insensitive' } },
+        { contactEmail: caseInsensitive({ equals: email }) },
         // Account emails are stored lower case.
         { user: { is: { email } } },
       ],
@@ -88,8 +89,8 @@ export function orderSearchWhere(search: OrderSearch): Prisma.OrderWhereInput {
     const name = search.name.trim().replace(/[\\%_]/g, '\\$&');
     conditions.push({
       OR: [
-        { contactName: { contains: name, mode: 'insensitive' } },
-        { user: { is: { name: { contains: name, mode: 'insensitive' } } } },
+        { contactName: caseInsensitive({ contains: name }) },
+        { user: { is: { name: caseInsensitive({ contains: name }) } } },
       ],
     });
   }

@@ -1,6 +1,7 @@
 import { INestApplication } from '@nestjs/common';
 import { FulfillmentType, PaymentStatus } from '../../src/generated/prisma/client';
 import { PrismaService } from '../../src/prisma/prisma.service';
+import { TransactionLocks } from '../../src/prisma/dialects/transaction-locks';
 import { ORDER_EXPIRY_LOCK_KEY, OrdersService } from '../../src/order/order.service';
 import { createTestApp } from '../helpers/app.helper';
 import {
@@ -135,9 +136,7 @@ describe('Abandoned order expiry (e2e)', () => {
     const orderId = await placeAbandonedOrder(1);
 
     const [held, whileLocked] = await prisma.$transaction(async (tx) => {
-      const [{ locked }] = await tx.$queryRaw<
-        { locked: boolean }[]
-      >`SELECT pg_try_advisory_xact_lock(${ORDER_EXPIRY_LOCK_KEY}::bigint) AS locked`;
+      const locked = await TransactionLocks.tryLock(tx, { id: ORDER_EXPIRY_LOCK_KEY });
       return [locked, await orders.expireAbandonedOrders(1)] as const;
     });
 

@@ -753,23 +753,27 @@ describe('NotificationSender', () => {
       { id: 'owner1', email: 'owner@store.example' },
       { id: 'manager1', email: 'manager@store.example' },
     ];
+    const roles = {
+      owner1: { key: 'OWNER', permissions: [] },
+      manager1: { key: 'MANAGER', permissions: ['order.refund'] },
+    };
 
     it('emails every active staff member who can send refunds, one row each', async () => {
       const { sender, dispatcher, prisma } = buildSender();
       prisma.refund.findUnique.mockResolvedValueOnce(PENDING_REFUND);
-      prisma.user.findMany.mockResolvedValueOnce(STAFF);
+      prisma.user.findMany.mockResolvedValueOnce([
+        ...STAFF.map((staff) => ({ ...staff, storeMemberships: [{ role: roles[staff.id as keyof typeof roles] }] })),
+        {
+          id: 'cashier1',
+          email: 'cashier@store.example',
+          storeMemberships: [{ role: { key: 'CASHIER', permissions: [] } }],
+        },
+      ]);
 
       await sender.send('refund.awaiting_staff.v1', event({ orderId: 'order1', refundId: 'rf9' }), 'evt7');
 
       expect(prisma.user.findMany).toHaveBeenCalledWith(
-        expect.objectContaining({
-          where: {
-            isActive: true,
-            storeMemberships: {
-              some: { role: { OR: [{ key: 'OWNER' }, { permissions: { has: 'order.refund' } }] } },
-            },
-          },
-        }),
+        expect.objectContaining({ where: { isActive: true, storeMemberships: { some: {} } } }),
       );
       const data = {
         orderNumber: 10042,

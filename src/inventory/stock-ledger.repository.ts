@@ -8,6 +8,7 @@ import {
   StockReservationStatus,
 } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { TransactionLocks } from '../prisma/dialects/transaction-locks';
 import { StockCounts, StockEffect } from './stock';
 import { LedgerTotals, LotTotals } from './stock-reconciliation';
 import { expiredLotUnitsSql } from './lots/lot-stock.repository';
@@ -286,16 +287,13 @@ export class StockLedgerRepository {
   }
 
   /**
-   * Runs `fn` only when no other process holds the Postgres advisory lock `lockKey`; returns null otherwise. The lock
-   * belongs to a transaction kept open while `fn` runs, so it is released even if the process dies.
+   * Runs `fn` only when no other process holds the transaction lock `lockKey` (TransactionLocks); returns null
+   * otherwise. The lock belongs to a transaction kept open while `fn` runs, so it is released even if the process dies.
    */
   async runWithAdvisoryLock<T>(lockKey: number, maxDurationMs: number, fn: () => Promise<T>): Promise<T | null> {
     return this.prisma.$transaction(
       async (tx) => {
-        const [{ locked }] = await tx.$queryRaw<
-          { locked: boolean }[]
-        >`SELECT pg_try_advisory_xact_lock(${lockKey}::bigint) AS locked`;
-        return locked ? fn() : null;
+        return (await TransactionLocks.tryLock(tx, { id: lockKey })) ? fn() : null;
       },
       { timeout: maxDurationMs },
     );

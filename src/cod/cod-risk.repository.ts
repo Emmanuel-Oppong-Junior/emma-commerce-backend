@@ -1,6 +1,7 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { CodBlacklistEntry, OrderStatus, PaymentMethod, Prisma, ShippingZone } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { TransactionLocks } from '../prisma/dialects/transaction-locks';
 import { CodBlacklistKey } from './cod-blacklist';
 import { CodRiskSettings } from './cod-risk';
 
@@ -50,7 +51,7 @@ export class CodRiskRepository {
    * see room under the open-order cap.
    */
   async lockPhone(tx: Prisma.TransactionClient, phone: string): Promise<void> {
-    await tx.$queryRaw`SELECT 1 AS locked FROM pg_advisory_xact_lock(hashtextextended(${`cod-phone:${phone}`}, 0))`;
+    await TransactionLocks.lock(tx, { hashtextextended: `cod-phone:${phone}` });
   }
 
   /** Open COD orders placed under the phone, and the account's own (older orders did not record the phone). */

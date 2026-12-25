@@ -56,6 +56,26 @@ describe('envValidationSchema', () => {
     });
   });
 
+  describe('DATABASE_URL', () => {
+    it.each([
+      'postgresql://shop:pass@localhost:5432/emma',
+      'postgres://shop@db/emma',
+      'mysql://shop:pass@localhost:3306/emma',
+      'mariadb://shop:pass@localhost/emma',
+    ])('accepts %s', (url) => {
+      expect(validate({ ...baseEnv, NODE_ENV: 'development', DATABASE_URL: url }).error).toBeUndefined();
+    });
+
+    it('refuses another database without echoing the URL, which holds the password', () => {
+      const message = messageOf({
+        ...baseEnv,
+        NODE_ENV: 'development',
+        DATABASE_URL: 'sqlserver://sa:hunter2@db/emma',
+      });
+      expect(message).toBe('"DATABASE_URL" must start with postgresql://, postgres://, mysql://, mariadb://');
+    });
+  });
+
   describe('Redis', () => {
     it.each(['development', 'test', 'production'])('requires REDIS_HOST when NODE_ENV=%s', (nodeEnv) => {
       const env = { ...productionEnv, NODE_ENV: nodeEnv, REDIS_HOST: undefined };

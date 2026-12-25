@@ -6,7 +6,7 @@ import { Request } from 'express';
 import { REQUEST_USER_KEY } from '../../iam.constants';
 import { UsersService } from '../../../users/users.service';
 import { getRequest } from '../../../commons/request-context';
-import { staffAccessFor } from '../../authorization/staff-access';
+import { staffAccessFor, withPermissionList } from '../../authorization/staff-access';
 import { AccessTokenClaims, SessionRevocations } from '../session-revocations';
 
 @Injectable()
@@ -32,7 +32,8 @@ export class AccessTokenGuard implements CanActivate {
       if (!found || !found.isActive) throw new UnauthorizedException();
       const { storeMemberships, ...user } = found;
       request[REQUEST_USER_KEY] = user;
-      request.access = staffAccessFor(storeMemberships[0]?.role);
+      const role = storeMemberships[0]?.role;
+      request.access = staffAccessFor(role && withPermissionList(role));
       request.sessionId = authenticatedUser.sid;
     } catch {
       throw new UnauthorizedException();

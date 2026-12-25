@@ -4,7 +4,13 @@ import { Prisma, StaffRole } from '../../generated/prisma/client';
 import { AuditService } from '../../commons/audit.service';
 import { PrismaService } from '../../prisma/prisma.service';
 import { OWNER_ROLE_KEY, PERMISSION_CATALOGUE } from '../../iam/authorization/permissions';
-import { effectivePermissions, StaffAccess, unknownPermissions } from '../../iam/authorization/staff-access';
+import {
+  effectivePermissions,
+  StaffAccess,
+  unknownPermissions,
+  WithPermissionList,
+  withPermissionList,
+} from '../../iam/authorization/staff-access';
 import {
   assertHoldsPermissions,
   assertMayGrantRole,
@@ -25,7 +31,7 @@ export const LAST_OWNER_MESSAGE = 'The store must keep at least one active Owner
 
 /** The role as the API shows it: the Owner's permissions are always the whole catalogue. */
 export function toStaffRoleEntity(role: StaffRole): StaffRoleEntity {
-  return { ...role, permissions: effectivePermissions(role) };
+  return { ...role, permissions: effectivePermissions(withPermissionList(role)) };
 }
 
 @Injectable()
@@ -55,7 +61,7 @@ export class StaffService {
       const role = await this.findRoleOrThrow(roleKey, tx);
       await this.findUserOrThrow(userId, tx);
       const current = await this.staffRepository.findMembership(userId, tx);
-      assertMayManageStaff(actor.access, current?.role, 'changed');
+      assertMayManageStaff(actor.access, current && withPermissionList(current.role), 'changed');
       assertMayGrantRole(actor.access, role);
       if (current?.role.key === OWNER_ROLE_KEY && role.key !== OWNER_ROLE_KEY) {
         await this.assertAnotherOwnerRemains(tx, userId);
@@ -81,7 +87,7 @@ export class StaffService {
     return this.prisma.$transaction(async (tx) => {
       const current = await this.staffRepository.findMembership(userId, tx);
       if (!current) throw new NotFoundException('This user has no staff role');
-      assertMayManageStaff(actor.access, current.role, 'removed');
+      assertMayManageStaff(actor.access, withPermissionList(current.role), 'removed');
       if (current.role.key === OWNER_ROLE_KEY) await this.assertAnotherOwnerRemains(tx, userId);
       await this.staffRepository.removeRole(tx, userId);
       await this.auditService.log(
@@ -216,10 +222,10 @@ export class StaffService {
       throw badRequest('UNKNOWN_PERMISSION', `Unknown permissions: ${unknown.join(', ')}`, { permissions: unknown });
   }
 
-  private async findRoleOrThrow(key: string, tx: Prisma.TransactionClient): Promise<StaffRole> {
+  private async findRoleOrThrow(key: string, tx: Prisma.TransactionClient): Promise<WithPermissionList<StaffRole>> {
     const role = await this.staffRepository.findRoleByKey(key, tx);
     if (!role) throw new NotFoundException(`Staff role ${key} not found`);
-    return role;
+    return withPermissionList(role);
   }
 
   private async findUserOrThrow(userId: string, tx: Prisma.TransactionClient) {

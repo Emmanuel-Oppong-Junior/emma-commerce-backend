@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma, StockLocation, StockLocationType } from '../../generated/prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
+import { TransactionLocks } from '../../prisma/dialects/transaction-locks';
 import { FulfilmentListEntry, StockAtLocation } from '../fulfilment-location';
 import { SERVING_LOCATION_SQL } from './serving-locations';
 import { expiredLotUnitsSql } from '../lots/lot-stock.repository';
@@ -55,7 +56,7 @@ export class StockLocationsRepository {
 
   /** Serialises location naming, so two requests cannot both take a free name. */
   async lockNames(db: Db): Promise<void> {
-    await db.$queryRaw`SELECT 1 AS locked FROM pg_advisory_xact_lock(hashtext('stock-location-names'))`;
+    await TransactionLocks.lock(db, { hashtext: 'stock-location-names' });
   }
 
   /** Another location whose name equals this one ignoring case and spacing. */

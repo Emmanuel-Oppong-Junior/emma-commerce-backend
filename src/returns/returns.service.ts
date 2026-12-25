@@ -14,6 +14,7 @@ import {
   SerialUnitStatus,
 } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { stringList } from '../prisma/dialects/list-columns';
 import { AuditService } from '../commons/audit.service';
 import { StoreFeaturesService } from '../store-features/store-features.service';
 import { CloudinaryService } from '../commons/cloudinary.service';
@@ -884,7 +885,9 @@ export class ReturnsService {
       quantity: line.quantity,
       reason: line.reason,
       note: line.note,
-      photoUrls: line.photoPublicIds.map((publicId) => this.cloudinary.urlFor(publicId)),
+      photoUrls: stringList(line.photoPublicIds, 'ReturnLine.photoPublicIds').map((publicId) =>
+        this.cloudinary.urlFor(publicId),
+      ),
       exchangeVariantId: line.exchangeVariantId,
       receivedQuantity: line.receivedQuantity,
     };
@@ -921,7 +924,7 @@ export class ReturnsService {
       replacementOrderId: request.replacementOrderId,
       lines: request.lines.map((line): StaffReturnLine => ({
         ...this.lineView(line),
-        photoPublicIds: line.photoPublicIds,
+        photoPublicIds: stringList(line.photoPublicIds, 'ReturnLine.photoPublicIds'),
         restockQuantity: line.restockQuantity,
         writeOffQuantity: line.writeOffQuantity,
       })),

@@ -5,6 +5,7 @@ import { parse } from 'csv-parse/sync';
 import writeXlsxFile from 'write-excel-file/node';
 import { ImportJobStatus } from '../../src/generated/prisma/client';
 import { PrismaService } from '../../src/prisma/prisma.service';
+import { stringList } from '../../src/prisma/dialects/list-columns';
 import { REDIS_CLIENT } from '../../src/redis/redis.module';
 import { ImportApplier } from '../../src/imports/import-applier';
 import { ImportValidator } from '../../src/imports/import-validator';
@@ -78,7 +79,12 @@ describe('Bulk imports and exports (P8-I, e2e)', () => {
     return waitForJob(res.body.id, statuses);
   };
 
-  const rowsOf = (jobId: string) => prisma.importRow.findMany({ where: { jobId }, orderBy: { rowNumber: 'asc' } });
+  const rowsOf = async (jobId: string) =>
+    (await prisma.importRow.findMany({ where: { jobId }, orderBy: { rowNumber: 'asc' } })).map((row) => ({
+      ...row,
+      errors: stringList(row.errors, 'ImportRow.errors'),
+      warnings: stringList(row.warnings, 'ImportRow.warnings'),
+    }));
 
   const staffMember = async (email: string, roleKey: string): Promise<string> => {
     const { accessToken } = await signUpUser(app, { email, password: 'Str0ng!Passw0rd', name: email.split('@')[0] });

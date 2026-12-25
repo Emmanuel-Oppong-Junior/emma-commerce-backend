@@ -1,9 +1,20 @@
+import type { Prisma } from '../../generated/prisma/client';
+import { stringList } from '../../prisma/dialects/list-columns';
 import { ALL_PERMISSIONS, isPermission, OWNER_ROLE_KEY, Permission } from './permissions';
 
 export interface StaffRoleGrant {
   key: string;
   permissions: readonly string[];
   mfaRequired: boolean;
+}
+
+export type WithPermissionList<R> = Omit<R, 'permissions'> & { permissions: string[] };
+
+/** A stored staff role with its permissions read as a list (StaffRole.permissions is a JSON array on MySQL). */
+export function withPermissionList<R extends { permissions: readonly string[] | Prisma.JsonValue }>(
+  role: R,
+): WithPermissionList<R> {
+  return { ...role, permissions: stringList(role.permissions, 'StaffRole.permissions') };
 }
 
 /** What the signed-in user may do, resolved once per request from their staff membership. */

@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { ImportJobStatus } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { TransactionLocks } from '../prisma/dialects/transaction-locks';
 import { LoggerService } from '../commons/logger.service';
 
 export const IMPORT_RETENTION_LOCK_KEY = 70_418_001;
@@ -19,10 +20,7 @@ export class ImportRetentionTask {
 
   async purge(now = new Date()): Promise<number | null> {
     const deleted = await this.prisma.$transaction(async (tx) => {
-      const [{ locked }] = await tx.$queryRaw<
-        { locked: boolean }[]
-      >`SELECT pg_try_advisory_xact_lock(${IMPORT_RETENTION_LOCK_KEY}::bigint) AS locked`;
-      if (!locked) return null;
+      if (!(await TransactionLocks.tryLock(tx, { id: IMPORT_RETENTION_LOCK_KEY }))) return null;
       const result = await tx.importJob.deleteMany({
         where: {
           createdAt: { lt: new Date(now.getTime() - IMPORT_RETENTION_DAYS * DAY_MS) },

@@ -16,8 +16,10 @@ import { StaffRepository } from './staff/staff.repository';
 import { NotificationsService } from '../notifications/notifications.service';
 import { assertMayGrantRole, assertMayManageStaff } from '../iam/authorization/staff-rules';
 import { MANAGER_ROLE_KEY, OWNER_ROLE_KEY } from '../iam/authorization/permissions';
+import { withPermissionList } from '../iam/authorization/staff-access';
 import { SessionRevocations } from '../iam/authentication/session-revocations';
 import { nameFilter, phoneNumberFilter } from './user-search';
+import { caseInsensitive } from '../prisma/dialects/case-insensitive';
 
 /** A closed account (P10-K.5) had its personal data erased: staff must not bring it back or refill it. */
 function assertNotClosed(user: User, action: string): void {
@@ -75,7 +77,7 @@ export class UsersService {
         if (user.role === Role.ADMIN) {
           const manager = await this.staffRepository.findRoleByKey(MANAGER_ROLE_KEY, tx);
           if (!manager) throw new NotFoundException(`Staff role ${MANAGER_ROLE_KEY} not found`);
-          assertMayGrantRole(actor.access, manager);
+          assertMayGrantRole(actor.access, withPermissionList(manager));
           await this.staffRepository.assignRole(tx, user.id, manager, Role.ADMIN);
         }
         return user;
@@ -213,7 +215,7 @@ export class UsersService {
     const { email, phoneNumber, role, isActive, name, createdAfter } = filter;
     return {
       role: { not: Role.SUPER_ADMIN, ...(role && { equals: role }) },
-      ...(email && { email: { contains: email, mode: 'insensitive' as const } }),
+      ...(email && { email: caseInsensitive({ contains: email }) }),
       ...(phoneNumber && phoneNumberFilter(phoneNumber)),
       ...(isActive !== undefined && { isActive }),
       ...(name && nameFilter(name)),
@@ -440,7 +442,7 @@ export class UsersService {
   /** Applies the staff-account rules to the target's membership and returns its role (null for a customer). */
   private async ensureActorMayManage(target: User, actor: StaffActor, action: string) {
     const membership = await this.staffRepository.findMembership(target.id);
-    assertMayManageStaff(actor.access, membership?.role, action);
+    assertMayManageStaff(actor.access, membership && withPermissionList(membership.role), action);
     return membership?.role ?? null;
   }
 }

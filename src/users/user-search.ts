@@ -1,5 +1,6 @@
 import { Prisma } from '../generated/prisma/client';
 import { normaliseGhanaPhone } from '../commons/phone/ghana-phone';
+import { caseInsensitive } from '../prisma/dialects/case-insensitive';
 
 // Staff customer search (P11-C.1): the users filter as a caller types it.
 
@@ -19,7 +20,7 @@ export function nameFilter(name: string): Prisma.UserWhereInput {
     .split(/\s+/)
     .filter(Boolean)
     .map((word) => word.replace(/[\\%_]/g, '\\$&'));
-  const contains = (word: string): Prisma.UserWhereInput => ({ name: { contains: word, mode: 'insensitive' } });
+  const contains = (word: string): Prisma.UserWhereInput => ({ name: caseInsensitive({ contains: word }) });
   if (words.length <= 1) return contains(words[0] ?? name);
   return { AND: words.map(contains) };
 }

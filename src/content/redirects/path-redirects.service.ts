@@ -1,6 +1,7 @@
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { PathRedirect } from '../../generated/prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
+import { TransactionLocks } from '../../prisma/dialects/transaction-locks';
 import { AuditService, fieldValues } from '../../commons/audit.service';
 import { internalPathProblem, normalisePath } from '../links';
 import { chainStatus, MAX_REDIRECT_HOPS, redirectKey, wouldLoop } from './path-redirect-rules';
@@ -36,7 +37,7 @@ export class PathRedirectsService {
     const toPath = normalisePath(input.toPath);
     return this.audit.record(
       async (tx) => {
-        await tx.$executeRaw`SELECT pg_advisory_xact_lock(${PATH_REDIRECT_LOCK})`;
+        await TransactionLocks.lock(tx, { id: PATH_REDIRECT_LOCK });
         if (await tx.pathRedirect.findUnique({ where: { fromPath } })) {
           throw conflict(Refusal.ALREADY_EXISTS, `"${fromPath}" already redirects; delete that redirect first`, {
             fields: ['fromPath'],

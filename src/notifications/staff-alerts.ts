@@ -1,8 +1,9 @@
 import { Injectable } from '@nestjs/common';
-import { NotificationChannel, Prisma, ShipmentStatus } from '../generated/prisma/client';
+import { NotificationChannel, ShipmentStatus } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { LoggerService } from '../commons/logger.service';
-import { OWNER_ROLE_KEY, Permission } from '../iam/authorization/permissions';
+import { Permission } from '../iam/authorization/permissions';
+import { activePermissionHolders } from '../iam/authorization/permission-holders';
 import { DomainEventJobData } from '../outbox/domain-events';
 import { NotificationDispatcher } from './notification-dispatcher';
 import { NotificationRef } from './notifications.repository';
@@ -168,13 +169,6 @@ export class StaffAlerts {
 
   /** Active users whose staff role holds `permission` (the Owner holds every permission). */
   private recipients(permission: Permission): Promise<{ id: string; email: string }[]> {
-    const holdsAlerts: Prisma.StaffRoleWhereInput = {
-      OR: [{ key: OWNER_ROLE_KEY }, { permissions: { has: permission } }],
-    };
-    return this.prisma.user.findMany({
-      where: { isActive: true, storeMemberships: { some: { role: holdsAlerts } } },
-      select: { id: true, email: true },
-      orderBy: { id: 'asc' },
-    });
+    return activePermissionHolders(this.prisma, permission);
   }
 }

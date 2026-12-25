@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { NotificationChannel } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { TransactionLocks } from '../prisma/dialects/transaction-locks';
 import { LoggerService } from '../commons/logger.service';
 
 export const NOTIFICATION_RETENTION_LOCK_KEY = 70_412_008;
@@ -26,10 +27,7 @@ export class NotificationRetentionTask {
 
   async purge(now = new Date()): Promise<RetentionRun | null> {
     const run = await this.prisma.$transaction(async (tx) => {
-      const [{ locked }] = await tx.$queryRaw<
-        { locked: boolean }[]
-      >`SELECT pg_try_advisory_xact_lock(${NOTIFICATION_RETENTION_LOCK_KEY}::bigint) AS locked`;
-      if (!locked) return null;
+      if (!(await TransactionLocks.tryLock(tx, { id: NOTIFICATION_RETENTION_LOCK_KEY }))) return null;
       const inApp = await tx.notification.deleteMany({
         where: {
           channel: NotificationChannel.IN_APP,

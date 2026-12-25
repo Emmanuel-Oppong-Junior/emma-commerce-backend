@@ -1,9 +1,9 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma, ShipmentStatus } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
-import { OWNER_ROLE_KEY } from '../iam/authorization/permissions';
+import { withPermissionList } from '../iam/authorization/staff-access';
 import { DeliveryRider } from './entities/rider-delivery.entity';
-import { RIDE_PERMISSION, RiderFacts } from './rider-assignment';
+import { isRiderRole, RiderFacts } from './rider-assignment';
 import { RIDER_DELIVERY_SELECT, RiderDeliveryRow } from './rider-delivery';
 
 type Tx = Prisma.TransactionClient;
@@ -28,21 +28,20 @@ export class RidersRepository {
       },
     });
     if (!user) return null;
-    return { isActive: user.isActive, role: user.storeMemberships[0]?.role ?? null };
+    const role = user.storeMemberships[0]?.role;
+    return { isActive: user.isActive, role: role ? withPermissionList(role) : null };
   }
 
-  /** Active riders (isRider), by name. */
+  /** Active riders (isRider), by name. Permissions are a JSON array on MySQL, so the few staff are filtered here. */
   async findRiders(): Promise<DeliveryRider[]> {
-    return this.prisma.user.findMany({
-      where: {
-        isActive: true,
-        storeMemberships: {
-          some: { role: { permissions: { has: RIDE_PERMISSION }, key: { not: OWNER_ROLE_KEY } } },
-        },
-      },
-      select: RIDER_SELECT,
+    const staff = await this.prisma.user.findMany({
+      where: { isActive: true, storeMemberships: { some: {} } },
+      select: { ...RIDER_SELECT, storeMemberships: { select: { role: { select: { key: true, permissions: true } } } } },
       orderBy: [{ name: 'asc' }, { id: 'asc' }],
     });
+    return staff
+      .filter(({ storeMemberships }) => storeMemberships.some(({ role }) => isRiderRole(withPermissionList(role))))
+      .map(({ id, name, phoneNumber }) => ({ id, name, phoneNumber }));
   }
 
   async findRidersByIds(ids: readonly string[]): Promise<DeliveryRider[]> {

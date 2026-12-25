@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '../generated/prisma/client';
 import { GENERAL_PRODUCT_TYPE_ID } from '../products/products.service';
+import { withAllowedValueList } from '../product-types/product-types.repository';
 import { CatalogueFacts, ExistingProduct, ExistingVariant } from './kinds/products-import';
 import { VariantPriceFacts } from './kinds/prices-import';
 import { LocationFacts, StockLevelFacts, StockVariantFacts } from './kinds/stock-import';
@@ -93,7 +94,11 @@ export class ImportFactsRepository {
       db.tag.findMany({ select: { id: true, name: true } }),
     ]);
     return {
-      productTypes: productTypes.map((type) => ({ id: type.id, key: type.key, attributes: type.attributes })),
+      productTypes: productTypes.map((type) => ({
+        id: type.id,
+        key: type.key,
+        attributes: type.attributes.map(withAllowedValueList),
+      })),
       defaultProductTypeId: GENERAL_PRODUCT_TYPE_ID,
       categories,
       subcategories,

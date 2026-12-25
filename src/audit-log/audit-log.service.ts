@@ -1,12 +1,13 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { caseInsensitive } from '../prisma/dialects/case-insensitive';
 import { badRequest } from '../commons/refusals';
 import { RangeRefusal } from '../analytics/domain/report-range';
 import { AUDIT_ACTIONS } from '../commons/audit.service';
 import { AuditLogArgs, AuditLogNames, AuditLogPage } from './audit-log.entities';
 
-const ignoringCase = (value: string) => ({ equals: value.trim(), mode: Prisma.QueryMode.insensitive });
+const ignoringCase = (value: string) => caseInsensitive({ equals: value.trim() });
 
 /** The filters as a Prisma condition: names and the actor's email ignoring case (UAT-120); `from` inclusive, `to` exclusive. */
 export function auditLogWhere(args: Omit<AuditLogArgs, 'first' | 'after'>): Prisma.AuditLogWhereInput {

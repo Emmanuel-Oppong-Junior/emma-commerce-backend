@@ -7,6 +7,7 @@ import {
   Prisma,
 } from '../../generated/prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
+import { TransactionLocks } from '../../prisma/dialects/transaction-locks';
 import { intentAllowedFrom } from '../../payment/payment-intent-status';
 import { PLACEMENT_TRANSACTION } from '../placement-transaction';
 import {
@@ -35,7 +36,7 @@ export class CounterSalesRepository {
 
   /** Serialises the sales recorded under one (cashier-scoped) idempotency key until the transaction ends. */
   async lockSaleKey(tx: Tx, key: string): Promise<void> {
-    await tx.$queryRaw`SELECT 1 AS locked FROM pg_advisory_xact_lock(hashtextextended(${key}, 0))`;
+    await TransactionLocks.lock(tx, { hashtextextended: key });
   }
 
   /** Product name and serial tracking of the variants named, by variant id (unknown ids are left out). */

@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma, Role, StaffRole } from '../../generated/prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
+import { TransactionLocks } from '../../prisma/dialects/transaction-locks';
 import { OWNER_ROLE_KEY } from '../../iam/authorization/permissions';
 
 // Every change that can drop an Owner takes this lock first, so two such changes never both pass the last-Owner check.
@@ -43,7 +44,7 @@ export class StaffRepository {
 
   /** Locks Owner changes for the rest of the transaction and counts the active Owners other than `userId`. */
   async lockOwnersAndCountOthers(tx: Prisma.TransactionClient, userId: string): Promise<number> {
-    await tx.$queryRaw`SELECT 1 AS locked FROM pg_advisory_xact_lock(hashtext(${OWNERS_LOCK}))`;
+    await TransactionLocks.lock(tx, { hashtext: OWNERS_LOCK });
     return tx.storeMembership.count({
       where: { userId: { not: userId }, role: { key: OWNER_ROLE_KEY }, user: { isActive: true } },
     });
@@ -85,7 +86,7 @@ export class StaffRepository {
 
   /** Serialises role naming, so two requests cannot both take a free name. */
   async lockRoleNames(tx: Prisma.TransactionClient): Promise<void> {
-    await tx.$queryRaw`SELECT 1 AS locked FROM pg_advisory_xact_lock(hashtext('staff-role-names'))`;
+    await TransactionLocks.lock(tx, { hashtext: 'staff-role-names' });
   }
 
   /** Another role whose name equals this one ignoring case and spacing. */

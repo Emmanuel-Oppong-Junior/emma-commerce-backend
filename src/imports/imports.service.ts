@@ -10,6 +10,7 @@ import {
   Prisma,
 } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { stringList } from '../prisma/dialects/list-columns';
 import { AuditService } from '../commons/audit.service';
 import { badRequest, conflict, Refusal } from '../commons/refusals';
 import { LoggerService } from '../commons/logger.service';
@@ -241,8 +242,8 @@ export class ImportsService {
       row.sku,
       row.status,
       row.action,
-      row.errors.join('; '),
-      row.warnings.join('; '),
+      stringList(row.errors, 'ImportRow.errors').join('; '),
+      stringList(row.warnings, 'ImportRow.warnings').join('; '),
       row.entityId,
     ]);
     return toSpreadsheet(format, header, lines, 'Report');

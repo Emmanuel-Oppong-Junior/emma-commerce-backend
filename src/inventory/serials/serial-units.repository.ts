@@ -94,22 +94,34 @@ export class SerialUnitsRepository {
     return db.serialUnit.findMany({ where: { variantId, serial: { in: [...serials] } } });
   }
 
+  /** Creates the units, in the order of `serials`; a serial the variant already has fails the insert (unique key). */
   async createUnits(db: Db, variantId: string, locationId: string, serials: readonly string[]): Promise<SerialUnit[]> {
-    return db.serialUnit.createManyAndReturn({
+    if (serials.length === 0) return [];
+    await db.serialUnit.createMany({
       data: serials.map((serial) => ({ variantId, serial, locationId, status: SerialUnitStatus.IN_STOCK })),
     });
+    const created = await db.serialUnit.findMany({ where: { variantId, serial: { in: [...serials] } } });
+    const bySerial = new Map(created.map((unit) => [unit.serial, unit]));
+    return serials.map((serial) => bySerial.get(serial)!);
   }
 
   /**
-   * Moves the units matching `where` to the new state in one conditional statement (the status in `where` is the
-   * guard, so a unit another request moved first is left out) and returns the units moved.
+   * Moves the units matching `where` to the new state and returns the units moved. Each unit moves by its own
+   * conditional update (`where` is the guard), so a unit another request moved first is left out and the units
+   * returned are exactly those this call moved; MySQL has no UPDATE ... RETURNING to do it in one statement.
    */
   async moveUnits(
     db: Db,
     where: Prisma.SerialUnitWhereInput,
     data: Prisma.SerialUnitUncheckedUpdateManyInput,
   ): Promise<SerialUnit[]> {
-    return db.serialUnit.updateManyAndReturn({ where, data });
+    const candidates = await db.serialUnit.findMany({ where, select: { id: true }, orderBy: { id: 'asc' } });
+    const moved: string[] = [];
+    for (const { id } of candidates) {
+      const { count } = await db.serialUnit.updateMany({ where: { AND: [where, { id }] }, data });
+      if (count === 1) moved.push(id);
+    }
+    return moved.length === 0 ? [] : db.serialUnit.findMany({ where: { id: { in: moved } }, orderBy: { id: 'asc' } });
   }
 
   async insertEvents(db: Db, events: NewSerialEvent[]): Promise<void> {

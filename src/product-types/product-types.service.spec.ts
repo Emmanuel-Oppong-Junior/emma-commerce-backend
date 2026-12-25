@@ -1,13 +1,12 @@
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
-import { AttributeDefinition } from '../generated/prisma/client';
 import { ProductTypesService } from './product-types.service';
-import { ProductTypeWithAttributes } from './product-types.repository';
+import { AttributeDefinitionRow, ProductTypeWithAttributes } from './product-types.repository';
 import { AttributeDataTypeEnum } from './enums/attribute-data-type.enum';
 import { AUDIT_TX, createAuditServiceMock, withoutUndefined } from '../../test/helpers/audit.helper';
 
 const at = new Date('2026-11-20T00:00:00.000Z');
 
-function attribute(overrides: Partial<AttributeDefinition> = {}): AttributeDefinition {
+function attribute(overrides: Partial<AttributeDefinitionRow> = {}): AttributeDefinitionRow {
   return {
     id: 'attr-storage',
     productTypeId: 'type-phone',

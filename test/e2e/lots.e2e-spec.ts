@@ -1,6 +1,7 @@
 import { BadRequestException, INestApplication } from '@nestjs/common';
 import { FulfillmentType, PaymentMethod } from '../../src/generated/prisma/client';
 import { PrismaService } from '../../src/prisma/prisma.service';
+import { jsonPath } from '../../src/prisma/dialects/json-path';
 import { OrdersService } from '../../src/order/order.service';
 import { PaymentRepository } from '../../src/payment/payment.repository';
 import { decideVerification } from '../../src/payment/payment-verification';
@@ -333,7 +334,11 @@ describe('Lots with expiry (P4-C.1, e2e)', () => {
     expect(found.data.adjustVariantStock).toMatchObject({ onHandDelta: 2, lotId: soon.id });
     expect([await lotOnHand(soon.id), await lotOnHand(late.id)]).toEqual([2, 0]);
     const audit = await prisma.auditLog.findFirstOrThrow({
-      where: { entity: 'Variant', entityId: variantId, details: { path: ['adjustmentReason'], equals: 'LOST' } },
+      where: {
+        entity: 'Variant',
+        entityId: variantId,
+        details: { path: jsonPath(['adjustmentReason']), equals: 'LOST' },
+      },
     });
     expect(audit.details).toMatchObject({ onHandDelta: -4, lots: [{ lotId: soon.id }, { lotId: late.id }] });
   });

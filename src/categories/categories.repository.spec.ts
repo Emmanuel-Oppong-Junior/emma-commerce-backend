@@ -2,6 +2,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { ConflictException, NotFoundException } from '@nestjs/common';
 import { CategoriesRepository } from './categories.repository';
 import { PrismaService } from '../prisma/prisma.service';
+import { caseInsensitive } from '../prisma/dialects/case-insensitive';
 import { Category, Prisma } from '../generated/prisma/client';
 
 const mockCategory: Category = {
@@ -103,7 +104,7 @@ describe('CategoriesRepository', () => {
     it('should find a category by where clause', async () => {
       mockPrismaCategory.findFirst.mockResolvedValue(mockCategory);
 
-      const result = await repository.findFirst({ name: { equals: 'Electronics', mode: 'insensitive' } });
+      const result = await repository.findFirst({ name: caseInsensitive({ equals: 'Electronics' }) });
 
       expect(result).toEqual(mockCategory);
     });
