@@ -6,6 +6,7 @@
     "dist",
     "prisma",
     "prisma.config.ts",
+    "prisma.mysql.config.ts",
     "scripts",
     "ops",
     "tmp",
