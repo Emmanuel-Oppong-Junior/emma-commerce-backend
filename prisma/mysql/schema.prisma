@@ -1,5 +1,7 @@
 // Generated from prisma/schema.prisma by `npm run schema:mysql` (src/prisma/dialects/mysql-schema.ts). Do not edit.
 //
+// Relations get onUpdate: Restrict, so the MySQL migrations can keep the CHECK constraints on foreign key columns.
+//
 // Partial unique indexes of prisma/schema.prisma, left for the MySQL migrations to emulate (ADR-0018 §5):
 //   Address_one_default_per_user
 //   LowStockAlert_one_pending_per_variant_location
@@ -111,7 +113,7 @@ model MfaRecoveryCode {
   codeHash  String    @unique
   usedAt    DateTime?
   createdAt DateTime  @default(now())
-  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Restrict)
 
   @@index([userId])
 }
@@ -125,7 +127,7 @@ model RefreshToken {
   /// Set when the token was exchanged for a new one (only then is presenting it again theft). CHECK: implies revoked.
   rotatedAt DateTime?
   createdAt DateTime  @default(now())
-  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Restrict)
 
   @@index([userId])
 }
@@ -135,7 +137,7 @@ model AuthProvider {
   userId     String
   provider   String
   providerId String   @unique
-  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Restrict)
   createdAt  DateTime @default(now())
 
   @@unique([provider, providerId])
@@ -158,7 +160,7 @@ model Address {
   zipCode       String?      @db.Text
   country       String       @db.Text
   userId        String
-  user          User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user          User         @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Restrict)
   /// The address checkout preselects (P10-K.1, UAT-033): at most one per user, kept while the user has addresses
   isDefault     Boolean      @default(false)
   createdAt     DateTime     @default(now())
@@ -214,7 +216,7 @@ model SubCategory {
   description     String?        @db.MediumText
   image           String?        @db.Text
   categoryId      String
-  category        Category       @relation(fields: [categoryId], references: [id])
+  category        Category       @relation(fields: [categoryId], references: [id], onUpdate: Restrict)
   products        Product[]
   /// URL key (P8-C): unique, lower-case ASCII words joined by hyphens; filled from the name by a database trigger when
   /// not given; a change leaves a SlugRedirect from the old slug
@@ -276,7 +278,7 @@ model Variant {
   heightMm          Int?
   image             String?             @db.Text
   productId         String
-  product           Product             @relation(fields: [productId], references: [id], onDelete: Cascade)
+  product           Product             @relation(fields: [productId], references: [id], onDelete: Cascade, onUpdate: Restrict)
   cartItem          CartItem[]
   orderItem         OrderItem[]
   promotions        Promotion[]         @relation("PromotionToVariant")
@@ -341,7 +343,7 @@ model AttributeDefinition {
   position      Int               @default(0)
   createdAt     DateTime          @default(now())
   updatedAt     DateTime          @updatedAt
-  productType   ProductType       @relation(fields: [productTypeId], references: [id], onDelete: Cascade)
+  productType   ProductType       @relation(fields: [productTypeId], references: [id], onDelete: Cascade, onUpdate: Restrict)
 
   @@unique([productTypeId, key])
 }
@@ -401,7 +403,7 @@ model Product {
 
   /// Defaults to the seeded General type
   productTypeId String      @default("product_type_general")
-  productType   ProductType @relation(fields: [productTypeId], references: [id], onDelete: Restrict)
+  productType   ProductType @relation(fields: [productTypeId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   /// Values for the product type's non-axis attributes (ADR-0002), checked by attribute-validation.ts
   attributes    Json        @default("{}")
 
@@ -440,9 +442,9 @@ model Product {
   createdAt        DateTime                @default(now())
   updatedAt        DateTime                @updatedAt
   categoryId       String?
-  category         Category?               @relation(fields: [categoryId], references: [id])
+  category         Category?               @relation(fields: [categoryId], references: [id], onUpdate: Restrict)
   subcategoryId    String?
-  subcategory      SubCategory?            @relation(fields: [subcategoryId], references: [id])
+  subcategory      SubCategory?            @relation(fields: [subcategoryId], references: [id], onUpdate: Restrict)
   tags             Tag[]
   reviews          Review[]
   variants         Variant[]
@@ -455,7 +457,7 @@ model Product {
   recentlyViewedBy RecentlyViewedProduct[]
   relations        ProductRelation[]       @relation("ProductRelations")
   relatedBy        ProductRelation[]       @relation("ProductRelatedBy")
-  brand            Brand?                  @relation(fields: [brandId], references: [id], onDelete: Restrict)
+  brand            Brand?                  @relation(fields: [brandId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   brandId          String?
   /// Search text of the product for the MySQL product search (ADR-0018 §8), kept by the application
   searchText       String?                 @db.MediumText
@@ -475,8 +477,8 @@ model ProductRelation {
   relatedProductId String
   position         Int
   createdAt        DateTime            @default(now())
-  product          Product             @relation("ProductRelations", fields: [productId], references: [id], onDelete: Cascade)
-  relatedProduct   Product             @relation("ProductRelatedBy", fields: [relatedProductId], references: [id], onDelete: Cascade)
+  product          Product             @relation("ProductRelations", fields: [productId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  relatedProduct   Product             @relation("ProductRelatedBy", fields: [relatedProductId], references: [id], onDelete: Cascade, onUpdate: Restrict)
 
   @@id([productId, kind, relatedProductId])
   @@unique([productId, kind, position])
@@ -520,7 +522,7 @@ model Review {
   verifiedPurchase Boolean          @default(false)
   /// The delivered order line that made the purchase verified
   orderItemId      String?
-  orderItem        OrderItem?       @relation(fields: [orderItemId], references: [id], onDelete: SetNull)
+  orderItem        OrderItem?       @relation(fields: [orderItemId], references: [id], onDelete: SetNull, onUpdate: Restrict)
   /// Why staff hid it (staff only); set while HIDDEN
   hiddenReason     String?          @db.Text
   hiddenAt         DateTime?
@@ -529,8 +531,8 @@ model Review {
   repliedAt        DateTime?
   /// When its author last changed it
   editedAt         DateTime?
-  user             User             @relation(fields: [userId], references: [id], onDelete: Cascade)
-  product          Product          @relation(fields: [productId], references: [id], onDelete: Cascade)
+  user             User             @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  product          Product          @relation(fields: [productId], references: [id], onDelete: Cascade, onUpdate: Restrict)
   photos           ReviewPhoto[]
   reports          ReviewReport[]
   createdAt        DateTime         @default(now())
@@ -551,7 +553,7 @@ enum ModerationStatus {
 model ReviewPhoto {
   id        String   @id @default(cuid())
   reviewId  String
-  review    Review   @relation(fields: [reviewId], references: [id], onDelete: Cascade)
+  review    Review   @relation(fields: [reviewId], references: [id], onDelete: Cascade, onUpdate: Restrict)
   publicId  String   @db.Text
   url       String   @db.Text
   createdAt DateTime @default(now())
@@ -572,9 +574,9 @@ enum ContentReportReason {
 model ReviewReport {
   id         String              @id @default(cuid())
   reviewId   String
-  review     Review              @relation(fields: [reviewId], references: [id], onDelete: Cascade)
+  review     Review              @relation(fields: [reviewId], references: [id], onDelete: Cascade, onUpdate: Restrict)
   reporterId String
-  reporter   User                @relation(fields: [reporterId], references: [id], onDelete: Cascade)
+  reporter   User                @relation(fields: [reporterId], references: [id], onDelete: Cascade, onUpdate: Restrict)
   reason     ContentReportReason
   note       String?             @db.VarChar(500)
   resolvedAt DateTime?
@@ -588,9 +590,9 @@ model ReviewReport {
 model ProductQuestion {
   id           String                  @id @default(cuid())
   productId    String
-  product      Product                 @relation(fields: [productId], references: [id], onDelete: Cascade)
+  product      Product                 @relation(fields: [productId], references: [id], onDelete: Cascade, onUpdate: Restrict)
   userId       String
-  user         User                    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user         User                    @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Restrict)
   body         String                  @db.VarChar(1000)
   /// The store's answer (staff with review.moderate); the question is public once answered
   answer       String?                 @db.VarChar(2000)
@@ -611,9 +613,9 @@ model ProductQuestion {
 model ProductQuestionReport {
   id         String              @id @default(cuid())
   questionId String
-  question   ProductQuestion     @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  question   ProductQuestion     @relation(fields: [questionId], references: [id], onDelete: Cascade, onUpdate: Restrict)
   reporterId String
-  reporter   User                @relation(fields: [reporterId], references: [id], onDelete: Cascade)
+  reporter   User                @relation(fields: [reporterId], references: [id], onDelete: Cascade, onUpdate: Restrict)
   reason     ContentReportReason
   note       String?             @db.VarChar(500)
   resolvedAt DateTime?
@@ -641,10 +643,10 @@ enum SupportMessageAuthor {
 model SupportThread {
   id                    String              @id @default(cuid())
   customerId            String
-  customer              User                @relation("SupportThreadCustomer", fields: [customerId], references: [id], onDelete: Cascade)
+  customer              User                @relation("SupportThreadCustomer", fields: [customerId], references: [id], onDelete: Cascade, onUpdate: Restrict)
   /// One of the customer's own orders; null for a general question or once the order is deleted
   orderId               String?
-  order                 Order?              @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  order                 Order?              @relation(fields: [orderId], references: [id], onDelete: SetNull, onUpdate: Restrict)
   subject               String              @db.VarChar(120)
   status                SupportThreadStatus @default(OPEN)
   lastCustomerMessageAt DateTime
@@ -667,10 +669,10 @@ model SupportThread {
 model SupportMessage {
   id               String               @id @default(cuid())
   threadId         String
-  thread           SupportThread        @relation(fields: [threadId], references: [id], onDelete: Cascade)
+  thread           SupportThread        @relation(fields: [threadId], references: [id], onDelete: Cascade, onUpdate: Restrict)
   authorType       SupportMessageAuthor
   staffId          String?
-  staff            User?                @relation("SupportMessageStaffAuthor", fields: [staffId], references: [id], onDelete: Restrict)
+  staff            User?                @relation("SupportMessageStaffAuthor", fields: [staffId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   /// What the customer sees as the author of a staff message: the staff member's first name, else the store's name
   staffDisplayName String?              @db.VarChar(100)
   body             String               @db.VarChar(2000)
@@ -683,9 +685,9 @@ model SupportMessage {
 /// The products a signed-in user viewed (P6-G.3): one row per product, the latest RECENTLY_VIEWED_LIMIT kept
 model RecentlyViewedProduct {
   userId    String
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Restrict)
   productId String
-  product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade, onUpdate: Restrict)
   viewedAt  DateTime
 
   @@id([userId, productId])
@@ -697,7 +699,7 @@ model Cart {
   id                   String     @id @default(cuid())
   /// Null for a guest cart (P6-G.1), which has a token instead (CHECK: exactly one of the two)
   userId               String?    @unique
-  user                 User?      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user                 User?      @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Restrict)
   createdAt            DateTime   @default(now())
   updatedAt            DateTime   @updatedAt
   items                CartItem[]
@@ -718,9 +720,9 @@ model CartItem {
   productId     String
   variantId     String
   quantity      Int      @default(1)
-  cart          Cart     @relation(fields: [cartId], references: [id], onDelete: Cascade)
-  product       Product  @relation(fields: [productId], references: [id], onDelete: Restrict)
-  variant       Variant  @relation(fields: [variantId], references: [id], onDelete: Restrict)
+  cart          Cart     @relation(fields: [cartId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  product       Product  @relation(fields: [productId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  variant       Variant  @relation(fields: [variantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   originalPrice Decimal? @db.Decimal(14, 2)
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
@@ -734,7 +736,7 @@ model Order {
   orderNumber             Int                   @unique
   /// Null for a guest order (P6-G.1) until it is attached to the account that verifies its phone
   userId                  String?
-  user                    User?                 @relation(fields: [userId], references: [id], onDelete: Restrict)
+  user                    User?                 @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   currency                Currency
   /// 1 for orders priced and snapshotted by createOrder since P1-O.1; 0 for older orders, whose totals are copied
   /// from what they stored (null where unknown) and which have no tax lines
@@ -751,14 +753,14 @@ model Order {
   status                  OrderStatus           @default(PLACED)
   fulfillmentType         FulfillmentType       @default(DELIVERY)
   shippingAddressId       String?
-  shippingAddress         Address?              @relation(fields: [shippingAddressId], references: [id], onDelete: Restrict)
+  shippingAddress         Address?              @relation(fields: [shippingAddressId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   pickupLocationId        String?
-  pickupLocation          PickupLocation?       @relation(fields: [pickupLocationId], references: [id], onDelete: Restrict)
+  pickupLocation          PickupLocation?       @relation(fields: [pickupLocationId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   shippingAddressSnapshot Json?
   pickupLocationSnapshot  Json?
   /// The coupon code entered at checkout
   couponCodeId            String?
-  couponCode              CouponCode?           @relation(fields: [couponCodeId], references: [id])
+  couponCode              CouponCode?           @relation(fields: [couponCodeId], references: [id], onUpdate: Restrict)
   paymentMethod           PaymentMethod         @default(ONLINE)
   /// Optional for guest orders only (CHECK)
   contactEmail            String?               @db.Text
@@ -766,7 +768,7 @@ model Order {
   contactPhone            String?
   /// The cashier who sold it at the counter (P10-W.1); set exactly on IN_STORE orders (CHECK)
   placedById              String?
-  placedBy                User?                 @relation("OrderPlacedBy", fields: [placedById], references: [id], onDelete: Restrict)
+  placedBy                User?                 @relation("OrderPlacedBy", fields: [placedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
   createdAt               DateTime              @default(now())
   updatedAt               DateTime              @updatedAt
   deleted                 Boolean               @default(false)
@@ -789,7 +791,7 @@ model Order {
   /// Where the order's stock is reserved and fulfilled from, chosen at placement (P4-A.1); null for orders without
   /// reservations
   stockLocationId         String?
-  stockLocation           StockLocation?        @relation(fields: [stockLocationId], references: [id], onDelete: Restrict)
+  stockLocation           StockLocation?        @relation(fields: [stockLocationId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   /// Delivery snapshot (P5-A.1), null for pickup and older orders. Ids without foreign keys: the zone or rule may
   /// change or be deleted later
   shippingZoneId          String?               @db.Text
@@ -860,9 +862,9 @@ model OrderItem {
   /// Null = cost unknown then, or not consumed yet (costRecordedAt null)
   unitCost             Decimal?           @db.Decimal(14, 4)
   costRecordedAt       DateTime?
-  order                Order              @relation(fields: [orderId], references: [id], onDelete: Cascade)
-  product              Product            @relation(fields: [productId], references: [id], onDelete: Restrict)
-  variant              Variant            @relation(fields: [variantId], references: [id], onDelete: Restrict)
+  order                Order              @relation(fields: [orderId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  product              Product            @relation(fields: [productId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  variant              Variant            @relation(fields: [variantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   createdAt            DateTime           @default(now())
   reservations         StockReservation[]
   adjustments          OrderAdjustment[]
@@ -896,8 +898,8 @@ model OrderAdjustment {
   promotionName String?               @db.Text
   amount        Decimal               @db.Decimal(14, 2)
   createdAt     DateTime              @default(now())
-  order         Order                 @relation(fields: [orderId], references: [id], onDelete: Cascade)
-  orderItem     OrderItem?            @relation(fields: [orderItemId], references: [id], onDelete: Cascade)
+  order         Order                 @relation(fields: [orderId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  orderItem     OrderItem?            @relation(fields: [orderItemId], references: [id], onDelete: Cascade, onUpdate: Restrict)
 
   @@index([orderId])
   @@index([orderItemId])
@@ -929,7 +931,7 @@ model OrderLineTax {
   base        Decimal   @db.Decimal(14, 2)
   amount      Decimal   @db.Decimal(14, 2)
   createdAt   DateTime  @default(now())
-  orderItem   OrderItem @relation(fields: [orderItemId], references: [id], onDelete: Cascade)
+  orderItem   OrderItem @relation(fields: [orderItemId], references: [id], onDelete: Cascade, onUpdate: Restrict)
 
   @@index([orderItemId])
 }
@@ -937,7 +939,7 @@ model OrderLineTax {
 model PaymentIntent {
   id        String              @id @default(cuid())
   orderId   String              @unique
-  order     Order               @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  order     Order               @relation(fields: [orderId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   amount    Decimal             @db.Decimal(14, 2)
   currency  String              @default("GHS")
   status    PaymentIntentStatus @default(PENDING)
@@ -949,7 +951,7 @@ model PaymentIntent {
 model PaymentAttempt {
   id               String               @id @default(cuid())
   intentId         String
-  intent           PaymentIntent        @relation(fields: [intentId], references: [id], onDelete: Restrict)
+  intent           PaymentIntent        @relation(fields: [intentId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   provider         PaymentProvider
   reference        String?              @unique
   amount           Decimal              @db.Decimal(14, 2)
@@ -981,9 +983,9 @@ model PaymentAttempt {
 model Refund {
   id                 String            @id @default(cuid())
   attemptId          String
-  attempt            PaymentAttempt    @relation(fields: [attemptId], references: [id], onDelete: Restrict)
+  attempt            PaymentAttempt    @relation(fields: [attemptId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   returnRequestId    String?           @unique
-  returnRequest      ReturnRequest?    @relation(fields: [returnRequestId], references: [id], onDelete: Restrict)
+  returnRequest      ReturnRequest?    @relation(fields: [returnRequestId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   amount             Decimal           @db.Decimal(14, 2)
   /// Tax included in the amount, read from the order's stored tax lines in proportion; null when the order has no
   /// tax snapshot (placed before P1-O.1) or the refund returns a charge that never paid the order
@@ -1025,16 +1027,16 @@ model Refund {
 model CashRefundPayout {
   id           String          @id @default(cuid())
   refundId     String          @unique
-  refund       Refund          @relation(fields: [refundId], references: [id], onDelete: Restrict)
+  refund       Refund          @relation(fields: [refundId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   /// The staff member who paid the cash out (default: whoever recorded the refund)
   paidOutById  String
-  paidOutBy    User            @relation("CashRefundPayoutPayer", fields: [paidOutById], references: [id], onDelete: Restrict)
+  paidOutBy    User            @relation("CashRefundPayoutPayer", fields: [paidOutById], references: [id], onDelete: Restrict, onUpdate: Restrict)
   amount       Decimal         @db.Decimal(14, 2)
   currency     String          @db.Text
   paidOutAt    DateTime        @default(now())
   createdAt    DateTime        @default(now())
   remittanceId String?
-  remittance   CashRemittance? @relation(fields: [remittanceId], references: [id], onDelete: Restrict)
+  remittance   CashRemittance? @relation(fields: [remittanceId], references: [id], onDelete: Restrict, onUpdate: Restrict)
 
   @@index([paidOutById, paidOutAt])
   @@index([remittanceId])
@@ -1044,9 +1046,9 @@ model CashRefundPayout {
 model RefundLine {
   id          String    @id @default(cuid())
   refundId    String
-  refund      Refund    @relation(fields: [refundId], references: [id], onDelete: Restrict)
+  refund      Refund    @relation(fields: [refundId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   orderItemId String
-  orderItem   OrderItem @relation(fields: [orderItemId], references: [id], onDelete: Restrict)
+  orderItem   OrderItem @relation(fields: [orderItemId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   quantity    Int
   /// What these units were charged: their share of the line total and of the order-level adjustments
   amount      Decimal   @db.Decimal(14, 2)
@@ -1074,12 +1076,12 @@ model WebhookEvent {
 model CashCollection {
   id             String          @id @default(cuid())
   orderId        String
-  order          Order           @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  order          Order           @relation(fields: [orderId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   attemptId      String?         @unique
-  attempt        PaymentAttempt? @relation(fields: [attemptId], references: [id], onDelete: Restrict)
+  attempt        PaymentAttempt? @relation(fields: [attemptId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   /// The staff member who took the cash (P3-B.3); null on collections recorded before riders were tracked
   riderId        String?
-  rider          User?           @relation("CashCollectionRider", fields: [riderId], references: [id], onDelete: Restrict)
+  rider          User?           @relation("CashCollectionRider", fields: [riderId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   recordedById   String?         @db.Text
   amount         Decimal         @db.Decimal(14, 2)
   /// Counter sales (P10-W.1): the cash the customer handed over; change = amountTendered - amount (CHECK >= amount)
@@ -1089,7 +1091,7 @@ model CashCollection {
   createdAt      DateTime        @default(now())
   /// Set once, when the rider hands the cash to the store; a trigger refuses any other update
   remittanceId   String?
-  remittance     CashRemittance? @relation(fields: [remittanceId], references: [id], onDelete: Restrict)
+  remittance     CashRemittance? @relation(fields: [remittanceId], references: [id], onDelete: Restrict, onUpdate: Restrict)
 
   @@index([orderId])
   @@index([riderId, collectedAt])
@@ -1102,9 +1104,9 @@ model CashCollection {
 model CashRemittance {
   id             String             @id @default(cuid())
   riderId        String
-  rider          User               @relation("CashRemittanceRider", fields: [riderId], references: [id], onDelete: Restrict)
+  rider          User               @relation("CashRemittanceRider", fields: [riderId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   receivedById   String
-  receivedBy     User               @relation("CashRemittanceReceiver", fields: [receivedById], references: [id], onDelete: Restrict)
+  receivedBy     User               @relation("CashRemittanceReceiver", fields: [receivedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
   amount         Decimal            @db.Decimal(14, 2)
   /// The sum of the collections it covers
   expectedAmount Decimal            @db.Decimal(14, 2)
@@ -1123,7 +1125,7 @@ model CashRemittance {
 model WishList {
   id        String    @id @default(cuid())
   userId    String    @unique
-  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Restrict)
   products  Product[]
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt
@@ -1205,7 +1207,7 @@ model AuditLog {
   entityId  String
   action    String   @db.Text
   userId    String?
-  user      User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  user      User?    @relation(fields: [userId], references: [id], onDelete: SetNull, onUpdate: Restrict)
   details   Json?
   createdAt DateTime @default(now())
 
@@ -1335,12 +1337,12 @@ model Shipment {
   cancelledAt    DateTime?
   /// The rider delivering it (P5-C.1): an active staff member whose role holds delivery.ride; delivery orders only
   riderId        String?
-  rider          User?                 @relation("ShipmentRider", fields: [riderId], references: [id], onDelete: Restrict)
+  rider          User?                 @relation("ShipmentRider", fields: [riderId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   /// When the current rider was assigned
   assignedAt     DateTime?
   createdAt      DateTime              @default(now())
   updatedAt      DateTime              @updatedAt
-  order          Order                 @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  order          Order                 @relation(fields: [orderId], references: [id], onDelete: Cascade, onUpdate: Restrict)
   events         ShipmentStatusEvent[]
   items          ShipmentItem[]
   proof          ProofOfDelivery?
@@ -1360,13 +1362,13 @@ enum ProofOfDeliveryMethod {
 model ProofOfDelivery {
   id             String                @id @default(cuid())
   shipmentId     String                @unique
-  shipment       Shipment              @relation(fields: [shipmentId], references: [id], onDelete: Cascade)
+  shipment       Shipment              @relation(fields: [shipmentId], references: [id], onDelete: Cascade, onUpdate: Restrict)
   method         ProofOfDeliveryMethod
   /// Required for OVERRIDE (CHECK), null for CODE
   overrideReason String?               @db.Text
   /// The rider or staff member who confirmed it (for an override, the staff member who overrode)
   deliveredById  String
-  deliveredBy    User                  @relation("ProofOfDeliveryActor", fields: [deliveredById], references: [id], onDelete: Restrict)
+  deliveredBy    User                  @relation("ProofOfDeliveryActor", fields: [deliveredById], references: [id], onDelete: Restrict, onUpdate: Restrict)
   deliveredAt    DateTime
   photoUrl       String?               @db.Text
   photoPublicId  String?               @db.Text
@@ -1385,8 +1387,8 @@ model ShipmentItem {
   orderItemId String
   quantity    Int
   createdAt   DateTime     @default(now())
-  shipment    Shipment     @relation(fields: [shipmentId], references: [id], onDelete: Cascade)
-  orderItem   OrderItem    @relation(fields: [orderItemId], references: [id], onDelete: Cascade)
+  shipment    Shipment     @relation(fields: [shipmentId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  orderItem   OrderItem    @relation(fields: [orderItemId], references: [id], onDelete: Cascade, onUpdate: Restrict)
   serialUnits SerialUnit[]
 
   @@unique([shipmentId, orderItemId])
@@ -1404,7 +1406,7 @@ model OrderStatusEvent {
   actorId   String?      @db.Text
   reason    String?      @db.Text
   createdAt DateTime     @default(now())
-  order     Order        @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  order     Order        @relation(fields: [orderId], references: [id], onDelete: Cascade, onUpdate: Restrict)
 
   @@index([orderId, createdAt])
 }
@@ -1417,7 +1419,7 @@ model ShipmentStatusEvent {
   actorId    String?         @db.Text
   reason     String?         @db.Text
   createdAt  DateTime        @default(now())
-  shipment   Shipment        @relation(fields: [shipmentId], references: [id], onDelete: Cascade)
+  shipment   Shipment        @relation(fields: [shipmentId], references: [id], onDelete: Cascade, onUpdate: Restrict)
 
   @@index([shipmentId, createdAt])
 }
@@ -1481,12 +1483,12 @@ model ReturnRequest {
   createdById          String?             @db.Text
   /// The replacement order an exchange created
   replacementOrderId   String?             @unique
-  replacementOrder     Order?              @relation("ReturnReplacement", fields: [replacementOrderId], references: [id], onDelete: Restrict)
+  replacementOrder     Order?              @relation("ReturnReplacement", fields: [replacementOrderId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   createdAt            DateTime            @default(now())
   updatedAt            DateTime            @updatedAt
   refund               Refund?
-  order                Order               @relation(fields: [orderId], references: [id], onDelete: Restrict)
-  user                 User?               @relation(fields: [userId], references: [id], onDelete: Restrict)
+  order                Order               @relation(fields: [orderId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  user                 User?               @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   lines                ReturnLine[]
   events               ReturnStatusEvent[]
 
@@ -1518,9 +1520,9 @@ model ReturnLine {
   restockQuantity   Int?
   writeOffQuantity  Int?
   createdAt         DateTime      @default(now())
-  returnRequest     ReturnRequest @relation(fields: [returnRequestId], references: [id], onDelete: Cascade)
-  orderItem         OrderItem     @relation(fields: [orderItemId], references: [id], onDelete: Restrict)
-  exchangeVariant   Variant?      @relation(fields: [exchangeVariantId], references: [id], onDelete: Restrict)
+  returnRequest     ReturnRequest @relation(fields: [returnRequestId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  orderItem         OrderItem     @relation(fields: [orderItemId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  exchangeVariant   Variant?      @relation(fields: [exchangeVariantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
 
   @@unique([returnRequestId, orderItemId])
   @@index([orderItemId])
@@ -1540,7 +1542,7 @@ model ReturnStatusEvent {
   /// Staff's note or the reason given; never shown to the customer
   note            String?       @db.MediumText
   createdAt       DateTime      @default(now())
-  returnRequest   ReturnRequest @relation(fields: [returnRequestId], references: [id], onDelete: Cascade)
+  returnRequest   ReturnRequest @relation(fields: [returnRequestId], references: [id], onDelete: Cascade, onUpdate: Restrict)
 
   @@index([returnRequestId, createdAt])
 }
@@ -1575,7 +1577,7 @@ model PickupLocation {
 /// When a pickup point is open on a weekday, minutes from midnight in Africa/Accra (= UTC).
 model PickupOpeningHours {
   pickupLocationId String
-  pickupLocation   PickupLocation @relation(fields: [pickupLocationId], references: [id], onDelete: Cascade)
+  pickupLocation   PickupLocation @relation(fields: [pickupLocationId], references: [id], onDelete: Cascade, onUpdate: Restrict)
   weekday          Weekday
   opensMinute      Int
   closesMinute     Int
@@ -1619,7 +1621,7 @@ enum ZoneAreaLevel {
 model ZoneArea {
   id       String        @id @default(cuid())
   zoneId   String
-  zone     ShippingZone  @relation(fields: [zoneId], references: [id], onDelete: Cascade)
+  zone     ShippingZone  @relation(fields: [zoneId], references: [id], onDelete: Cascade, onUpdate: Restrict)
   level    ZoneAreaLevel
   region   GhanaRegion?
   /// Normalised (zone-matching.ts normalisePlaceName); matchKey is built from it
@@ -1644,7 +1646,7 @@ enum DeliveryServiceLevel {
 model RateRule {
   id           String               @id @default(cuid())
   zoneId       String
-  zone         ShippingZone         @relation(fields: [zoneId], references: [id], onDelete: Cascade)
+  zone         ShippingZone         @relation(fields: [zoneId], references: [id], onDelete: Cascade, onUpdate: Restrict)
   serviceLevel DeliveryServiceLevel
   baseFee      Decimal              @db.Decimal(14, 2)
   freeAbove    Decimal?             @db.Decimal(14, 2)
@@ -1672,7 +1674,7 @@ enum Weekday {
 model DeliverySlot {
   id          String                @id @default(cuid())
   zoneId      String
-  zone        ShippingZone          @relation(fields: [zoneId], references: [id], onDelete: Cascade)
+  zone        ShippingZone          @relation(fields: [zoneId], references: [id], onDelete: Cascade, onUpdate: Restrict)
   weekday     Weekday
   startMinute Int
   endMinute   Int
@@ -1691,7 +1693,7 @@ model DeliverySlot {
 model DeliverySlotBooking {
   id     String       @id @default(cuid())
   slotId String
-  slot   DeliverySlot @relation(fields: [slotId], references: [id], onDelete: Restrict)
+  slot   DeliverySlot @relation(fields: [slotId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   date   DateTime     @db.Date
   booked Int          @default(0)
 
@@ -1702,7 +1704,7 @@ model DeliverySlotBooking {
 model DeliveryClosure {
   id     String       @id @default(cuid())
   zoneId String
-  zone   ShippingZone @relation(fields: [zoneId], references: [id], onDelete: Cascade)
+  zone   ShippingZone @relation(fields: [zoneId], references: [id], onDelete: Cascade, onUpdate: Restrict)
   date   DateTime     @db.Date
   reason String?      @db.Text
 
@@ -1713,7 +1715,7 @@ model DeliveryClosure {
 model RateWeightBand {
   id         String   @id @default(cuid())
   rateRuleId String
-  rateRule   RateRule @relation(fields: [rateRuleId], references: [id], onDelete: Cascade)
+  rateRule   RateRule @relation(fields: [rateRuleId], references: [id], onDelete: Cascade, onUpdate: Restrict)
   fromGrams  Int
   fee        Decimal  @db.Decimal(14, 2)
 
@@ -1792,7 +1794,7 @@ enum PaymentProviderMode {
 model PaymentProviderConfig {
   id                 String              @id @default(cuid())
   storeId            String
-  store              Store               @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  store              Store               @relation(fields: [storeId], references: [id], onDelete: Cascade, onUpdate: Restrict)
   provider           PaymentProvider
   mode               PaymentProviderMode
   encryptedSecretKey String              @db.Text
@@ -1800,7 +1802,7 @@ model PaymentProviderConfig {
   publicKey          String?             @db.Text
   callbackUrl        String?             @db.Text
   updatedById        String?
-  updatedBy          User?               @relation(fields: [updatedById], references: [id], onDelete: SetNull)
+  updatedBy          User?               @relation(fields: [updatedById], references: [id], onDelete: SetNull, onUpdate: Restrict)
   createdAt          DateTime            @default(now())
   updatedAt          DateTime            @updatedAt
 
@@ -1834,7 +1836,7 @@ enum VelocityLevel {
 model VelocityLimit {
   id          String       @id @default(cuid())
   storeId     String
-  store       Store        @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  store       Store        @relation(fields: [storeId], references: [id], onDelete: Cascade, onUpdate: Restrict)
   rule        VelocityRule
   softLimit   Int
   hardLimit   Int
@@ -1850,7 +1852,7 @@ model VelocityLimit {
 model OrderReviewFlag {
   id          String        @id @default(cuid())
   orderId     String
-  order       Order         @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  order       Order         @relation(fields: [orderId], references: [id], onDelete: Cascade, onUpdate: Restrict)
   rule        VelocityRule
   level       VelocityLevel
   /// The count in the window when the rule fired
@@ -1887,9 +1889,9 @@ enum DisputeSource {
 model Dispute {
   id                String          @id @default(cuid())
   attemptId         String
-  attempt           PaymentAttempt  @relation(fields: [attemptId], references: [id], onDelete: Restrict)
+  attempt           PaymentAttempt  @relation(fields: [attemptId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   orderId           String
-  order             Order           @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  order             Order           @relation(fields: [orderId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   provider          PaymentProvider
   providerDisputeId String?
   amount            Decimal         @db.Decimal(14, 2)
@@ -1918,7 +1920,7 @@ model Dispute {
 model DisputeNote {
   id        String   @id @default(cuid())
   disputeId String
-  dispute   Dispute  @relation(fields: [disputeId], references: [id], onDelete: Cascade)
+  dispute   Dispute  @relation(fields: [disputeId], references: [id], onDelete: Cascade, onUpdate: Restrict)
   authorId  String   @db.Text
   body      String   @db.Text
   createdAt DateTime @default(now())
@@ -1930,7 +1932,7 @@ model DisputeNote {
 model DisputeEvent {
   id             String         @id @default(cuid())
   disputeId      String
-  dispute        Dispute        @relation(fields: [disputeId], references: [id], onDelete: Cascade)
+  dispute        Dispute        @relation(fields: [disputeId], references: [id], onDelete: Cascade, onUpdate: Restrict)
   fromStatus     DisputeStatus?
   toStatus       DisputeStatus
   source         DisputeSource
@@ -1968,9 +1970,9 @@ model StoreMembership {
   roleId    String
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt
-  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
-  store     Store     @relation(fields: [storeId], references: [id], onDelete: Restrict)
-  role      StaffRole @relation(fields: [roleId], references: [id], onDelete: Restrict)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  store     Store     @relation(fields: [storeId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  role      StaffRole @relation(fields: [roleId], references: [id], onDelete: Restrict, onUpdate: Restrict)
 
   @@unique([userId, storeId])
   @@index([roleId])
@@ -2003,7 +2005,7 @@ model StockLocation {
   isDefault       Boolean                       @default(false)
   createdAt       DateTime                      @default(now())
   updatedAt       DateTime                      @updatedAt
-  store           Store                         @relation(fields: [storeId], references: [id], onDelete: Restrict)
+  store           Store                         @relation(fields: [storeId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   levels          StockLevel[]
   reservations    StockReservation[]
   movements       StockMovement[]
@@ -2030,8 +2032,8 @@ model StockLevel {
   version    Int           @default(0)
   createdAt  DateTime      @default(now())
   updatedAt  DateTime      @updatedAt
-  variant    Variant       @relation(fields: [variantId], references: [id], onDelete: Restrict)
-  location   StockLocation @relation(fields: [locationId], references: [id], onDelete: Restrict)
+  variant    Variant       @relation(fields: [variantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  location   StockLocation @relation(fields: [locationId], references: [id], onDelete: Restrict, onUpdate: Restrict)
 
   @@unique([variantId, locationId])
   @@index([locationId])
@@ -2057,10 +2059,10 @@ model StockReservation {
   expiresAt   DateTime?
   createdAt   DateTime               @default(now())
   updatedAt   DateTime               @updatedAt
-  variant     Variant                @relation(fields: [variantId], references: [id], onDelete: Restrict)
-  location    StockLocation          @relation(fields: [locationId], references: [id], onDelete: Restrict)
-  order       Order                  @relation(fields: [orderId], references: [id], onDelete: Cascade)
-  orderItem   OrderItem              @relation(fields: [orderItemId], references: [id], onDelete: Cascade)
+  variant     Variant                @relation(fields: [variantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  location    StockLocation          @relation(fields: [locationId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  order       Order                  @relation(fields: [orderId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  orderItem   OrderItem              @relation(fields: [orderItemId], references: [id], onDelete: Cascade, onUpdate: Restrict)
 
   @@unique([orderItemId, locationId])
   @@index([orderId])
@@ -2072,8 +2074,8 @@ model ShippingZoneStockLocation {
   shippingZoneId String
   locationId     String
   priority       Int
-  shippingZone   ShippingZone  @relation(fields: [shippingZoneId], references: [id], onDelete: Cascade)
-  location       StockLocation @relation(fields: [locationId], references: [id], onDelete: Cascade)
+  shippingZone   ShippingZone  @relation(fields: [shippingZoneId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  location       StockLocation @relation(fields: [locationId], references: [id], onDelete: Cascade, onUpdate: Restrict)
 
   @@id([shippingZoneId, locationId])
   @@unique([shippingZoneId, priority])
@@ -2085,8 +2087,8 @@ model PickupLocationStockLocation {
   pickupLocationId String
   locationId       String
   priority         Int
-  pickupLocation   PickupLocation @relation(fields: [pickupLocationId], references: [id], onDelete: Cascade)
-  location         StockLocation  @relation(fields: [locationId], references: [id], onDelete: Cascade)
+  pickupLocation   PickupLocation @relation(fields: [pickupLocationId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  location         StockLocation  @relation(fields: [locationId], references: [id], onDelete: Cascade, onUpdate: Restrict)
 
   @@id([pickupLocationId, locationId])
   @@unique([pickupLocationId, priority])
@@ -2119,8 +2121,8 @@ model StockTransfer {
   cancelledAt    DateTime?
   createdAt      DateTime            @default(now())
   updatedAt      DateTime            @updatedAt
-  fromLocation   StockLocation       @relation("StockTransferFrom", fields: [fromLocationId], references: [id], onDelete: Restrict)
-  toLocation     StockLocation       @relation("StockTransferTo", fields: [toLocationId], references: [id], onDelete: Restrict)
+  fromLocation   StockLocation       @relation("StockTransferFrom", fields: [fromLocationId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  toLocation     StockLocation       @relation("StockTransferTo", fields: [toLocationId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   lines          StockTransferLine[]
 
   @@index([status, createdAt])
@@ -2137,8 +2139,8 @@ model StockTransferLine {
   quantity         Int
   receivedQuantity Int?
   varianceNote     String?       @db.Text
-  transfer         StockTransfer @relation(fields: [transferId], references: [id], onDelete: Cascade)
-  variant          Variant       @relation(fields: [variantId], references: [id], onDelete: Restrict)
+  transfer         StockTransfer @relation(fields: [transferId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  variant          Variant       @relation(fields: [variantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
 
   @@unique([transferId, variantId])
   @@index([variantId])
@@ -2182,14 +2184,14 @@ model StockMovement {
   actorId          String?                @db.Text
   note             String?                @db.Text
   createdAt        DateTime               @default(now())
-  variant          Variant                @relation(fields: [variantId], references: [id], onDelete: Restrict)
-  location         StockLocation          @relation(fields: [locationId], references: [id], onDelete: Restrict)
+  variant          Variant                @relation(fields: [variantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  location         StockLocation          @relation(fields: [locationId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   /// Why staff adjusted (P4-B.1): set on ADJUSTMENT movements only (a CHECK refuses it elsewhere); null before P4-B.1
   adjustmentReason StockAdjustmentReason?
   /// The lot the units came from or went to (P4-C.1): set on every on-hand change of a lot-tracked variant, one
   /// movement per lot; null for untracked variants and for RESERVE/RELEASE (a CHECK refuses it there)
   lotId            String?
-  lot              Lot?                   @relation(fields: [lotId], references: [id], onDelete: Restrict)
+  lot              Lot?                   @relation(fields: [lotId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   /// What one unit cost (P4-E.1): set on RECEIPT movements of a purchase-order receipt only (a CHECK refuses it on
   /// other reasons); null for every other movement
   unitCost         Decimal?               @db.Decimal(14, 4)
@@ -2210,7 +2212,7 @@ model Lot {
   expiresAt      DateTime
   manufacturedAt DateTime?
   createdAt      DateTime                   @default(now())
-  variant        Variant                    @relation(fields: [variantId], references: [id], onDelete: Restrict)
+  variant        Variant                    @relation(fields: [variantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   stock          LotStock[]
   movements      StockMovement[]
   receiptLines   PurchaseOrderReceiptLine[]
@@ -2229,8 +2231,8 @@ model LotStock {
   onHand     Int           @default(0)
   createdAt  DateTime      @default(now())
   updatedAt  DateTime      @updatedAt
-  lot        Lot           @relation(fields: [lotId], references: [id], onDelete: Cascade)
-  location   StockLocation @relation(fields: [locationId], references: [id], onDelete: Restrict)
+  lot        Lot           @relation(fields: [lotId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  location   StockLocation @relation(fields: [locationId], references: [id], onDelete: Restrict, onUpdate: Restrict)
 
   @@unique([lotId, locationId])
   @@index([locationId])
@@ -2265,7 +2267,7 @@ model StockTake {
   cancelReason  String?         @db.Text
   createdAt     DateTime        @default(now())
   updatedAt     DateTime        @updatedAt
-  location      StockLocation   @relation(fields: [locationId], references: [id], onDelete: Restrict)
+  location      StockLocation   @relation(fields: [locationId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   lines         StockTakeLine[]
 
   @@index([status, openedAt])
@@ -2286,8 +2288,8 @@ model StockTakeLine {
   countedAt        DateTime?
   /// The STOCK_TAKE adjustment posted on approval (none for a zero variance)
   movementId       String?   @db.Text
-  stockTake        StockTake @relation(fields: [stockTakeId], references: [id], onDelete: Cascade)
-  variant          Variant   @relation(fields: [variantId], references: [id], onDelete: Restrict)
+  stockTake        StockTake @relation(fields: [stockTakeId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  variant          Variant   @relation(fields: [variantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
 
   @@unique([stockTakeId, variantId])
   @@index([variantId])
@@ -2315,8 +2317,8 @@ model LowStockAlert {
   availableAtDigest Int?
   createdAt         DateTime            @default(now())
   resolvedAt        DateTime?
-  variant           Variant             @relation(fields: [variantId], references: [id], onDelete: Cascade)
-  location          StockLocation       @relation(fields: [locationId], references: [id], onDelete: Cascade)
+  variant           Variant             @relation(fields: [variantId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  location          StockLocation       @relation(fields: [locationId], references: [id], onDelete: Cascade, onUpdate: Restrict)
 
   @@index([status, createdAt])
   @@index([digestId])
@@ -2351,7 +2353,7 @@ model PriceChange {
   reason    String?           @db.Text
   actorId   String?           @db.Text
   createdAt DateTime          @default(now())
-  variant   Variant           @relation(fields: [variantId], references: [id], onDelete: Cascade)
+  variant   Variant           @relation(fields: [variantId], references: [id], onDelete: Cascade, onUpdate: Restrict)
 
   @@index([variantId, createdAt])
 }
@@ -2389,7 +2391,7 @@ model PromotionTier {
   minimumSpend    Decimal?  @db.Decimal(14, 2)
   /// A percentage, an amount off or a fixed unit price, as the promotion's tierValueType says
   value           Decimal   @db.Decimal(14, 2)
-  promotion       Promotion @relation(fields: [promotionId], references: [id], onDelete: Cascade)
+  promotion       Promotion @relation(fields: [promotionId], references: [id], onDelete: Cascade, onUpdate: Restrict)
 
   @@index([promotionId])
 }
@@ -2474,7 +2476,7 @@ model CouponCode {
   usedCount   Int          @default(0)
   createdAt   DateTime     @default(now())
   updatedAt   DateTime     @updatedAt
-  promotion   Promotion    @relation(fields: [promotionId], references: [id], onDelete: Cascade)
+  promotion   Promotion    @relation(fields: [promotionId], references: [id], onDelete: Cascade, onUpdate: Restrict)
   redemptions Redemption[]
   orders      Order[]
 
@@ -2501,10 +2503,10 @@ model Redemption {
   units        Int              @default(0)
   createdAt    DateTime         @default(now())
   releasedAt   DateTime?
-  promotion    Promotion        @relation(fields: [promotionId], references: [id], onDelete: Restrict)
-  couponCode   CouponCode?      @relation(fields: [couponCodeId], references: [id], onDelete: Restrict)
-  customer     User?            @relation(fields: [customerId], references: [id], onDelete: Cascade)
-  order        Order            @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  promotion    Promotion        @relation(fields: [promotionId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  couponCode   CouponCode?      @relation(fields: [couponCodeId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  customer     User?            @relation(fields: [customerId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  order        Order            @relation(fields: [orderId], references: [id], onDelete: Cascade, onUpdate: Restrict)
 
   @@unique([promotionId, customerId, orderId])
   @@index([promotionId, customerId, status])
@@ -2530,8 +2532,8 @@ model CustomerGroupMember {
   groupId   String
   userId    String
   createdAt DateTime      @default(now())
-  group     CustomerGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
-  user      User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  group     CustomerGroup @relation(fields: [groupId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  user      User          @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Restrict)
 
   @@id([groupId, userId])
   @@index([userId])
@@ -2572,8 +2574,8 @@ model PriceListEntry {
   minQuantity Int             @default(1)
   createdAt   DateTime        @default(now())
   updatedAt   DateTime        @updatedAt
-  priceList   PriceList       @relation(fields: [priceListId], references: [id], onDelete: Cascade)
-  variant     Variant         @relation(fields: [variantId], references: [id], onDelete: Cascade)
+  priceList   PriceList       @relation(fields: [priceListId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  variant     Variant         @relation(fields: [variantId], references: [id], onDelete: Cascade, onUpdate: Restrict)
   tiers       PriceListTier[]
 
   @@unique([priceListId, variantId])
@@ -2587,7 +2589,7 @@ model PriceListTier {
   entryId     String
   minQuantity Int
   price       Decimal        @db.Decimal(14, 2)
-  entry       PriceListEntry @relation(fields: [entryId], references: [id], onDelete: Cascade)
+  entry       PriceListEntry @relation(fields: [entryId], references: [id], onDelete: Cascade, onUpdate: Restrict)
 
   @@unique([entryId, minQuantity])
 }
@@ -2606,7 +2608,7 @@ model CodBlacklistEntry {
   value       String           @db.VarChar(301)
   reason      String           @db.Text
   createdById String?
-  createdBy   User?            @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  createdBy   User?            @relation(fields: [createdById], references: [id], onDelete: SetNull, onUpdate: Restrict)
   createdAt   DateTime         @default(now())
 
   @@unique([kind, value])
@@ -2645,10 +2647,10 @@ model SerialUnit {
   warrantyEndsAt   DateTime?
   createdAt        DateTime          @default(now())
   updatedAt        DateTime          @updatedAt
-  variant          Variant           @relation(fields: [variantId], references: [id], onDelete: Restrict)
-  location         StockLocation?    @relation(fields: [locationId], references: [id], onDelete: Restrict)
-  orderItem        OrderItem?        @relation(fields: [orderItemId], references: [id], onDelete: Restrict)
-  shipmentItem     ShipmentItem?     @relation(fields: [shipmentItemId], references: [id], onDelete: Restrict)
+  variant          Variant           @relation(fields: [variantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  location         StockLocation?    @relation(fields: [locationId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  orderItem        OrderItem?        @relation(fields: [orderItemId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  shipmentItem     ShipmentItem?     @relation(fields: [shipmentItemId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   events           SerialUnitEvent[]
 
   @@unique([variantId, serial])
@@ -2675,7 +2677,7 @@ model SerialUnitEvent {
   actorId      String?           @db.Text
   note         String?           @db.Text
   createdAt    DateTime          @default(now())
-  serialUnit   SerialUnit        @relation(fields: [serialUnitId], references: [id], onDelete: Cascade)
+  serialUnit   SerialUnit        @relation(fields: [serialUnitId], references: [id], onDelete: Cascade, onUpdate: Restrict)
 
   @@index([serialUnitId, createdAt])
   @@index([refType, refId])
@@ -2698,7 +2700,7 @@ model Supplier {
   isActive       Boolean         @default(true)
   createdAt      DateTime        @default(now())
   updatedAt      DateTime        @updatedAt
-  store          Store           @relation(fields: [storeId], references: [id], onDelete: Restrict)
+  store          Store           @relation(fields: [storeId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   purchaseOrders PurchaseOrder[]
 
   @@unique([storeId, nameKey])
@@ -2737,8 +2739,8 @@ model PurchaseOrder {
   cancelReason  String?                @db.VarChar(500)
   createdAt     DateTime               @default(now())
   updatedAt     DateTime               @updatedAt
-  supplier      Supplier               @relation(fields: [supplierId], references: [id], onDelete: Restrict)
-  location      StockLocation          @relation(fields: [locationId], references: [id], onDelete: Restrict)
+  supplier      Supplier               @relation(fields: [supplierId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  location      StockLocation          @relation(fields: [locationId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   lines         PurchaseOrderLine[]
   receipts      PurchaseOrderReceipt[]
 
@@ -2757,8 +2759,8 @@ model PurchaseOrderLine {
   quantityOrdered  Int
   unitCost         Decimal                    @db.Decimal(14, 4)
   quantityReceived Int                        @default(0)
-  purchaseOrder    PurchaseOrder              @relation(fields: [purchaseOrderId], references: [id], onDelete: Cascade)
-  variant          Variant                    @relation(fields: [variantId], references: [id], onDelete: Restrict)
+  purchaseOrder    PurchaseOrder              @relation(fields: [purchaseOrderId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  variant          Variant                    @relation(fields: [variantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   receiptLines     PurchaseOrderReceiptLine[]
 
   @@unique([purchaseOrderId, variantId])
@@ -2772,7 +2774,7 @@ model PurchaseOrderReceipt {
   receivedById    String                     @db.Text
   receivedAt      DateTime                   @default(now())
   note            String?                    @db.VarChar(500)
-  purchaseOrder   PurchaseOrder              @relation(fields: [purchaseOrderId], references: [id], onDelete: Cascade)
+  purchaseOrder   PurchaseOrder              @relation(fields: [purchaseOrderId], references: [id], onDelete: Cascade, onUpdate: Restrict)
   lines           PurchaseOrderReceiptLine[]
 
   @@index([purchaseOrderId])
@@ -2788,9 +2790,9 @@ model PurchaseOrderReceiptLine {
   unitCost   Decimal              @db.Decimal(14, 4)
   lotId      String?
   movementId String               @db.Text
-  receipt    PurchaseOrderReceipt @relation(fields: [receiptId], references: [id], onDelete: Cascade)
-  line       PurchaseOrderLine    @relation(fields: [lineId], references: [id], onDelete: Cascade)
-  lot        Lot?                 @relation(fields: [lotId], references: [id], onDelete: Cascade)
+  receipt    PurchaseOrderReceipt @relation(fields: [receiptId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  line       PurchaseOrderLine    @relation(fields: [lineId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  lot        Lot?                 @relation(fields: [lotId], references: [id], onDelete: Cascade, onUpdate: Restrict)
 
   @@unique([receiptId, lineId])
   @@index([lineId])
@@ -2817,7 +2819,7 @@ model CostChange {
   reason    String?          @db.VarChar(500)
   actorId   String?          @db.Text
   createdAt DateTime         @default(now())
-  variant   Variant          @relation(fields: [variantId], references: [id], onDelete: Restrict)
+  variant   Variant          @relation(fields: [variantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
 
   @@index([variantId, createdAt])
 }
@@ -2889,7 +2891,7 @@ model Notification {
   readAt            DateTime?
   createdAt         DateTime             @default(now())
   updatedAt         DateTime             @updatedAt
-  user              User?                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user              User?                @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Restrict)
 
   @@index([userId, createdAt])
   @@index([refType, refId])
@@ -2906,7 +2908,7 @@ model NotificationPreference {
   enabled   Boolean
   createdAt DateTime             @default(now())
   updatedAt DateTime             @updatedAt
-  user      User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user      User                 @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Restrict)
 
   @@id([userId, category, channel])
 }
@@ -2935,7 +2937,7 @@ model ConsentEvent {
   source    ConsentSource
   actorId   String?              @db.Text
   createdAt DateTime             @default(now())
-  user      User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user      User                 @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Restrict)
 
   @@index([userId, createdAt])
 }
@@ -2949,8 +2951,8 @@ model SavedCartItem {
   quantity  Int
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  variant   Variant  @relation(fields: [variantId], references: [id], onDelete: Cascade)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  variant   Variant  @relation(fields: [variantId], references: [id], onDelete: Cascade, onUpdate: Restrict)
 
   @@unique([userId, variantId])
   @@index([variantId])
@@ -2963,7 +2965,7 @@ model AbandonedCartReminder {
   userId        String
   cartStateHash String
   sentAt        DateTime @default(now())
-  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Restrict)
 
   @@unique([userId, cartStateHash])
   @@index([userId, sentAt])
@@ -2995,7 +2997,7 @@ model LoyaltyAccount {
   debt         Int                  @default(0)
   createdAt    DateTime             @default(now())
   updatedAt    DateTime             @updatedAt
-  user         User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user         User                 @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Restrict)
   lots         LoyaltyLot[]
   transactions LoyaltyTransaction[]
 }
@@ -3012,8 +3014,8 @@ model LoyaltyLot {
   /// When the customer was told these points expire soon (P10-K.3); reminded once per lot
   expiryReminderSentAt DateTime?
   createdAt            DateTime           @default(now())
-  account              LoyaltyAccount     @relation(fields: [userId], references: [userId], onDelete: Cascade)
-  transaction          LoyaltyTransaction @relation(fields: [transactionId], references: [id], onDelete: Cascade)
+  account              LoyaltyAccount     @relation(fields: [userId], references: [userId], onDelete: Cascade, onUpdate: Restrict)
+  transaction          LoyaltyTransaction @relation(fields: [transactionId], references: [id], onDelete: Cascade, onUpdate: Restrict)
 
   @@index([userId, expiresAt])
   @@index([expiresAt])
@@ -3038,7 +3040,7 @@ model LoyaltyTransaction {
   reason      String?                @db.VarChar(500)
   actorId     String?                @db.Text
   createdAt   DateTime               @default(now())
-  account     LoyaltyAccount         @relation(fields: [userId], references: [userId], onDelete: Cascade)
+  account     LoyaltyAccount         @relation(fields: [userId], references: [userId], onDelete: Cascade, onUpdate: Restrict)
   creditedLot LoyaltyLot?
 
   @@index([userId, createdAt])
@@ -3075,8 +3077,8 @@ model Referral {
   reversedAt         DateTime?
   createdAt          DateTime       @default(now())
   updatedAt          DateTime       @updatedAt
-  referrer           User           @relation("ReferralReferrer", fields: [referrerId], references: [id], onDelete: Cascade)
-  referee            User           @relation("ReferralReferee", fields: [refereeId], references: [id], onDelete: Cascade)
+  referrer           User           @relation("ReferralReferrer", fields: [referrerId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  referee            User           @relation("ReferralReferee", fields: [refereeId], references: [id], onDelete: Cascade, onUpdate: Restrict)
 
   @@index([referrerId, createdAt])
 }
@@ -3174,7 +3176,7 @@ model ImportRow {
   /// The product, variant or stock movement the row created or changed
   entityId  String?         @db.Text
   appliedAt DateTime?
-  job       ImportJob       @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  job       ImportJob       @relation(fields: [jobId], references: [id], onDelete: Cascade, onUpdate: Restrict)
 
   @@unique([jobId, rowNumber])
   @@index([jobId, status])
@@ -3202,11 +3204,11 @@ model SlugRedirect {
   brandId       String?
   collectionId  String?
   createdAt     DateTime       @default(now())
-  product       Product?       @relation(fields: [productId], references: [id], onDelete: Cascade)
-  category      Category?      @relation(fields: [categoryId], references: [id], onDelete: Cascade)
-  subCategory   SubCategory?   @relation(fields: [subCategoryId], references: [id], onDelete: Cascade)
-  brand         Brand?         @relation(fields: [brandId], references: [id], onDelete: Cascade)
-  collection    Collection?    @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  product       Product?       @relation(fields: [productId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  category      Category?      @relation(fields: [categoryId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  subCategory   SubCategory?   @relation(fields: [subCategoryId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  brand         Brand?         @relation(fields: [brandId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  collection    Collection?    @relation(fields: [collectionId], references: [id], onDelete: Cascade, onUpdate: Restrict)
 
   @@unique([entityType, fromSlug])
   @@index([productId])
@@ -3253,8 +3255,8 @@ model CollectionProduct {
   collectionId String
   productId    String
   position     Int
-  collection   Collection @relation(fields: [collectionId], references: [id], onDelete: Cascade)
-  product      Product    @relation(fields: [productId], references: [id], onDelete: Cascade)
+  collection   Collection @relation(fields: [collectionId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  product      Product    @relation(fields: [productId], references: [id], onDelete: Cascade, onUpdate: Restrict)
 
   @@id([collectionId, productId])
   @@unique([collectionId, position])
@@ -3301,9 +3303,9 @@ model Banner {
   linkUrl          String?     @db.VarChar(2000)
   createdAt        DateTime    @default(now())
   updatedAt        DateTime    @updatedAt
-  linkProduct      Product?    @relation(fields: [linkProductId], references: [id], onDelete: SetNull)
-  linkCategory     Category?   @relation(fields: [linkCategoryId], references: [id], onDelete: SetNull)
-  linkCollection   Collection? @relation(fields: [linkCollectionId], references: [id], onDelete: SetNull)
+  linkProduct      Product?    @relation(fields: [linkProductId], references: [id], onDelete: SetNull, onUpdate: Restrict)
+  linkCategory     Category?   @relation(fields: [linkCategoryId], references: [id], onDelete: SetNull, onUpdate: Restrict)
+  linkCollection   Collection? @relation(fields: [linkCollectionId], references: [id], onDelete: SetNull, onUpdate: Restrict)
 
   @@index([placement, position])
   @@index([linkProductId])
@@ -3462,7 +3464,7 @@ enum StoreFeatureKey {
 model StoreFeature {
   id          String          @id @default(cuid())
   storeId     String
-  store       Store           @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  store       Store           @relation(fields: [storeId], references: [id], onDelete: Cascade, onUpdate: Restrict)
   key         StoreFeatureKey
   enabled     Boolean
   /// The staff member who last switched it (no foreign key, like VelocityLimit)
