@@ -1,13 +1,12 @@
 import { INestApplication } from '@nestjs/common';
-import { Redis } from 'ioredis';
 import * as request from 'supertest';
 import { PrismaService } from '../../src/prisma/prisma.service';
 import { PaystackClient } from '../../src/payment/paystack.client';
-import { REDIS_CLIENT } from '../../src/redis/redis.module';
 import { createTestApp } from '../helpers/app.helper';
 import { gqlRequest } from '../helpers/graphql.helper';
 import { signInAdmin, signInSuperAdmin, signInUser } from '../helpers/auth.helper';
 import { relaxVelocityLimits, resetDb, seedMinimal, setStock, takeOrderNumber } from '../helpers/db.helper';
+import { stateProbe } from '../helpers/shared-state.helper';
 
 const PHONE = '+233244000001';
 const NATIONAL_PHONE = '0244000001';
@@ -15,7 +14,6 @@ const NATIONAL_PHONE = '0244000001';
 describe('Velocity checks (P3-E.1, e2e)', () => {
   let app: INestApplication;
   let prisma: PrismaService;
-  let redis: Redis;
   let ownerToken: string;
   let managerToken: string;
   let customerToken: string;
@@ -61,16 +59,7 @@ describe('Velocity checks (P3-E.1, e2e)', () => {
       reviewFlags: { rule: string; level: string; count: number; limit: number }[];
     }[];
 
-  const velocityKeys = async () => {
-    const keys: string[] = [];
-    let cursor = '0';
-    do {
-      const [next, batch] = await redis.scan(cursor, 'MATCH', 'velocity:*', 'COUNT', 1000);
-      keys.push(...batch);
-      cursor = next;
-    } while (cursor !== '0');
-    return keys;
-  };
+  const velocityKeys = () => stateProbe(app).keys('velocity:');
 
   let orderCount = 0;
   const unpaidOrder = async () => {
@@ -96,7 +85,6 @@ describe('Velocity checks (P3-E.1, e2e)', () => {
 
   beforeAll(async () => {
     ({ app, prisma } = await createTestApp((builder) => builder.overrideProvider(PaystackClient).useValue(paystack)));
-    redis = app.get(REDIS_CLIENT);
     await resetDb(prisma);
     await seedMinimal(prisma);
     await setStock(prisma, 'seed_var1', 100);
@@ -116,8 +104,7 @@ describe('Velocity checks (P3-E.1, e2e)', () => {
   });
 
   beforeEach(async () => {
-    const keys = await velocityKeys();
-    if (keys.length) await redis.del(...keys);
+    await stateProbe(app).deletePrefix('velocity:');
     await relaxVelocityLimits(prisma);
     await prisma.orderReviewFlag.deleteMany();
   });
@@ -218,7 +205,7 @@ describe('Velocity checks (P3-E.1, e2e)', () => {
       ]);
     });
 
-    it('counts the phone and IP under SHA-256 keys: no raw phone number, IP address or customer id in Redis', async () => {
+    it('counts the phone and IP under SHA-256 keys: no raw phone number, IP address or customer id in a key', async () => {
       await placeOrder();
 
       const keys = await velocityKeys();
@@ -234,8 +221,8 @@ describe('Velocity checks (P3-E.1, e2e)', () => {
         for (const raw of [PHONE, NATIONAL_PHONE, '233244000001', '127.0.0.1', '::1', 'seed_user']) {
           expect(key).not.toContain(raw);
         }
-        expect(await redis.get(key)).toBe('1');
-        expect(await redis.ttl(key)).toBeGreaterThan(0);
+        expect(await stateProbe(app).value(key)).toBe('1');
+        expect(await stateProbe(app).msLeft(key)).toBeGreaterThan(0);
       }
     });
   });

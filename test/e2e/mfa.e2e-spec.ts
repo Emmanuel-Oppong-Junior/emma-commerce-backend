@@ -1,11 +1,10 @@
 import { INestApplication } from '@nestjs/common';
-import { Redis } from 'ioredis';
 import { PrismaService } from '../../src/prisma/prisma.service';
-import { REDIS_CLIENT } from '../../src/redis/redis.module';
 import { base32Decode, hotp, timeStep, totp } from '../../src/iam/mfa/totp';
 import { createTestApp } from '../helpers/app.helper';
 import { gqlRequest } from '../helpers/graphql.helper';
 import { resetDb, seedMinimal } from '../helpers/db.helper';
+import { stateProbe } from '../helpers/shared-state.helper';
 import {
   allowTotpReuse,
   signInSuperAdmin,
@@ -20,7 +19,6 @@ const PASSWORD = 'Passw0rd!x';
 describe('Two-factor authentication and step-up (e2e)', () => {
   let app: INestApplication;
   let prisma: PrismaService;
-  let redis: Redis;
   let ownerToken: string;
 
   const gql = (query: string, token?: string, variables?: Record<string, unknown>) =>
@@ -37,10 +35,7 @@ describe('Two-factor authentication and step-up (e2e)', () => {
     );
   const stepUp = (token: string, code: string) =>
     gql('mutation S($code: String!) { stepUp(code: $code) { validUntil } }', token, { code });
-  const forgetStepUps = async () => {
-    const keys = await redis.keys('mfa:step-up:*');
-    if (keys.length > 0) await redis.del(...keys);
-  };
+  const forgetStepUps = () => stateProbe(app).deletePrefix('mfa:step-up:');
   const reasonOf = (res: { body: { errors?: { extensions: { reason?: string } }[] } }) =>
     res.body.errors?.[0].extensions.reason;
 
@@ -76,7 +71,6 @@ describe('Two-factor authentication and step-up (e2e)', () => {
 
   beforeAll(async () => {
     ({ app, prisma } = await createTestApp());
-    redis = app.get(REDIS_CLIENT);
     await resetDb(prisma);
     await seedMinimal(prisma);
     await prisma.store.update({ where: { singleton: true }, data: { tradingName: 'Ama Shop' } });
@@ -265,7 +259,7 @@ describe('Two-factor authentication and step-up (e2e)', () => {
           });
         }
         expect(locked.body.errors[0].extensions.retryAfterSeconds).toBeGreaterThan(55 * 60);
-        const keys = await redis.keys('auth:attempts:*');
+        const keys = await stateProbe(app).keys('auth:attempts:');
         expect(keys.some((key) => key.includes(address))).toBe(false);
       });
     });

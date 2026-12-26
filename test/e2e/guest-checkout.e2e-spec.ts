@@ -1,9 +1,7 @@
 import { INestApplication, INestApplicationContext } from '@nestjs/common';
 import { setTimeout as sleep } from 'node:timers/promises';
 import * as request from 'supertest';
-import { Redis } from 'ioredis';
 import { PrismaService } from '../../src/prisma/prisma.service';
-import { REDIS_CLIENT } from '../../src/redis/redis.module';
 import { PaystackClient, PaystackRequestRejected } from '../../src/payment/paystack.client';
 import { SMS_PROVIDER } from '../../src/notifications/sms/sms-provider.port';
 import { EmailService } from '../../src/notifications/email/email.service';
@@ -14,6 +12,7 @@ import { clearQueues, createTestWorker, waitForWorkerIdle } from '../helpers/wor
 import { gqlRequest } from '../helpers/graphql.helper';
 import { signInAdmin, signInUser } from '../helpers/auth.helper';
 import { relaxVelocityLimits, resetDb, seedMinimal, setStock } from '../helpers/db.helper';
+import { stateProbe } from '../helpers/shared-state.helper';
 
 interface GqlResult {
   data?: Record<string, any>;
@@ -37,7 +36,6 @@ describe('Guest checkout with phone verification (P6-G.1, e2e)', () => {
   let app: INestApplication;
   let worker: INestApplicationContext;
   let prisma: PrismaService;
-  let redis: Redis;
 
   const sms = {
     send: jest.fn<Promise<{ messageId: string }>, [string, string]>(async () => ({ messageId: 'fake-msg' })),
@@ -136,12 +134,8 @@ describe('Guest checkout with phone verification (P6-G.1, e2e)', () => {
     ({ app, prisma } = await createTestApp((builder) => builder.overrideProvider(PaystackClient).useValue(paystack)));
     worker = await createTestWorker((builder) => builder.overrideProvider(SMS_PROVIDER).useValue(sms));
     jest.spyOn(worker.get(EmailService), 'send').mockImplementation(emailSend);
-    redis = app.get(REDIS_CLIENT);
     await clearQueues(worker);
-    for (const pattern of ['otp:*', 'velocity:*']) {
-      const keys = await redis.keys(pattern);
-      if (keys.length > 0) await redis.del(...keys);
-    }
+    for (const prefix of ['otp:', 'velocity:']) await stateProbe(app).deletePrefix(prefix);
     await resetDb(prisma);
     await seedMinimal(prisma);
     await setStock(prisma, 'seed_var2', 1000);
@@ -211,7 +205,7 @@ describe('Guest checkout with phone verification (P6-G.1, e2e)', () => {
     });
 
     it('verifies the phone with the texted code, refusing a wrong one', async () => {
-      await redis.del(otpKeys(guestOtpSubject((await cartIdOf(token))!), PHONE).cooldown);
+      await stateProbe(app).delete([otpKeys(guestOtpSubject((await cartIdOf(token))!), PHONE).cooldown]);
       const code = await receiveCode(() => requestCode(token, PHONE), PHONE);
       const wrong = code === '000000' ? '111111' : '000000';
 
@@ -434,7 +428,7 @@ describe('Guest checkout with phone verification (P6-G.1, e2e)', () => {
       const phone = '+233244777003';
       const { token, cartId } = await createCart();
       const code = await receiveCode(() => requestCode(token, phone), phone);
-      await redis.del(otpKeys(guestOtpSubject(cartId), phone).code);
+      await stateProbe(app).delete([otpKeys(guestOtpSubject(cartId), phone).code]);
 
       expect(errorOf(await verifyCode(token, code))).toMatchObject({ code: 'BAD_REQUEST', reason: 'OTP_EXPIRED' });
     });
