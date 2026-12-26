@@ -17,15 +17,16 @@ function build(deletedPerBatch: (number | null)[]) {
 }
 
 describe('StatePurgeTask', () => {
-  it('deletes expired rows batch by batch, each under the purge lock, until a batch comes back short', async () => {
-    const { task, prisma, entries, logger } = build([STATE_PURGE_BATCH, 3]);
+  it('deletes expired rows batch by batch, each under the purge lock, until a batch deletes nothing', async () => {
+    // The second batch deletes fewer than it found: steps refreshed some of its rows meanwhile, more may be left.
+    const { task, prisma, entries, logger } = build([STATE_PURGE_BATCH, 3, 997, 0]);
 
-    await expect(task.purge(NOW)).resolves.toBe(STATE_PURGE_BATCH + 3);
+    await expect(task.purge(NOW)).resolves.toBe(STATE_PURGE_BATCH + 1_000);
 
-    expect(prisma.$transaction).toHaveBeenCalledTimes(2);
+    expect(prisma.$transaction).toHaveBeenCalledTimes(4);
     expect(entries.purgeExpired).toHaveBeenCalledWith(expect.anything(), NOW, STATE_PURGE_BATCH);
     expect(logger.log).toHaveBeenCalledWith(
-      `Expired state purged | entries: ${STATE_PURGE_BATCH + 3}`,
+      `Expired state purged | entries: ${STATE_PURGE_BATCH + 1_000}`,
       'StatePurgeTask',
     );
   });
