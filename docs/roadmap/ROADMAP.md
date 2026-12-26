@@ -34,8 +34,8 @@ Legend: `- [x]` done (commit in brackets) · `- [ ] 🔄` in progress · `- [ ]`
 | 9 — Scale & hardening | 3 / 5 | ✅ done except T, M (parked on their triggers) |
 | 10 — UAT fixes | 33 / 33 | ✅ complete (2026-12-18) |
 | 11 — UAT round 2 fixes | 24 / 24 | ✅ complete 2026-12-23 |
-| 12 — Deployment targets | 3 / 17 | 🔄 in progress (P12-V and P12-D.1 done; wave 2 P12-R.1 running) |
-| **All** | **181 / 225** | |
+| 12 — Deployment targets | 4 / 17 | 🔄 in progress (waves 1-2 done; next wave 3 P12-D.2 ∥ P12-R.2) |
+| **All** | **182 / 225** | |
 
 ---
 
@@ -674,7 +674,7 @@ A first real client can go live when **Phase 0 + Phase 1 + the 🟥 parts of Pha
 
 ### P12-R — Running without Redis (ADR-0019 rule 4)
 > Lane: `src/jobs/`, `src/worker/`, `src/outbox/`, the four processors and the enqueue sites (R.1); `src/iam/`, `src/phone-verification/`, `src/delivery/code/`, `src/fraud/`, `src/guest-checkout/` (R.2); throttler, caches, APQ, store features, analytics counters, CDN, dev outbox, health, config (R.3) · 🟥 for cPanel
-- [ ] 🔄 **P12-R.1** Wave 2 · L · ∥ Database job queue behind a `JobQueue` port (BullMQ adapter unchanged by default; `STATE_BACKEND=database` selects the database adapter): `BackgroundJob` and `JobSchedule` tables, idempotent enqueue, delays, attempts with backoff, `SKIP LOCKED` claims with leases, schedules from the existing cron patterns (pure matcher), failed jobs kept 30 days with `failedJobs`/`retryFailedJob`/`dismissFailedJob` and staff alerts, outbox relay and every enqueue site through the port. Built and tested on PostgreSQL; MySQL once D.2 lands
+- [x] **P12-R.1** (5ca92b5) Wave 2 · L · ∥ Database job queue behind a `BackgroundJobs` port (BullMQ adapter unchanged by default; `STATE_BACKEND=database` selects the database adapter): `BackgroundJob` and `JobSchedule` tables, idempotent enqueue, delays, attempts with backoff, `SKIP LOCKED` claims with leases, schedules from the existing cron patterns (pure matcher), failed jobs kept 30 days with `failedJobs`/`retryFailedJob`/`dismissFailedJob` and staff alerts, outbox relay and every enqueue site through the port. Built and tested on PostgreSQL; MySQL once D.2 lands
 - [ ] **P12-R.2** Wave 3 · M · ∥ Security state in the database when `STATE_BACKEND=database`: session revocations and generations, step-up verifications, SMS codes and limits, delivery codes, sign-in attempts, gates, known networks and lockout notices, guest-link counters, velocity counters. Same rules and lifetimes; expired rows purged by a maintenance job
 - [ ] **P12-R.3** Wave 4 · M · ∥ The rest without Redis: database rate-limit storage, in-memory caches (response cache, persisted queries, store features), database funnel counters, CDN purges and the dev outbox off, health checks; `REDIS_HOST` not required when `STATE_BACKEND=database`; the e2e suite runs in database mode · Depends: R.1, R.2
 
