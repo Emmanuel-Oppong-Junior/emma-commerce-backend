@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { parseMfaKey, sealSecret } from '../../src/iam/mfa/mfa-crypto';
 import { TEST_TOTP_SEED } from './staff.helper';
 import { ALL_VELOCITY_RULES } from '../../src/fraud/velocity-rules';
+import { BUILD_DIALECT } from '../../src/prisma/dialects/build-dialect';
 
 const STAFF_ROLES_MIGRATION = join(__dirname, '../../prisma/migrations/20261120100000_staff_roles/migration.sql');
 
@@ -23,7 +24,8 @@ export function staffMembershipBackfillSql(): string {
  * whose role requires two-factor authentication are enrolled with TEST_TOTP_SEED (see signInWithPassword).
  */
 export async function prepareStaffAccounts(prisma: PrismaService): Promise<void> {
-  await prisma.$executeRawUnsafe(staffMembershipBackfillSql());
+  if (BUILD_DIALECT === 'postgresql') await prisma.$executeRawUnsafe(staffMembershipBackfillSql());
+  else await backfillStaffMemberships(prisma);
   const key = parseMfaKey(process.env.MFA_ENCRYPTION_KEY ?? '');
   const unenrolled = await prisma.user.findMany({
     where: { mfaEnabledAt: null, storeMemberships: { some: { role: { mfaRequired: true } } } },
@@ -35,6 +37,25 @@ export async function prepareStaffAccounts(prisma: PrismaService): Promise<void>
       data: { mfaSecret: sealSecret(key, TEST_TOTP_SEED, id), mfaEnabledAt: new Date(), mfaLastUsedStep: null },
     });
   }
+}
+
+/** The staff_roles backfill for MySQL, whose migrations start after it: the same memberships, through the client. */
+async function backfillStaffMemberships(prisma: PrismaService): Promise<void> {
+  const store = await prisma.store.findFirstOrThrow({ where: { singleton: true }, select: { id: true } });
+  const owner = await prisma.staffRole.findUniqueOrThrow({ where: { key: 'OWNER' }, select: { id: true } });
+  const manager = await prisma.staffRole.findUniqueOrThrow({ where: { key: 'MANAGER' }, select: { id: true } });
+  const users = await prisma.user.findMany({
+    where: { role: { in: [Role.ADMIN, Role.SUPER_ADMIN] }, storeMemberships: { none: { storeId: store.id } } },
+    select: { id: true, role: true },
+  });
+  await prisma.storeMembership.createMany({
+    data: users.map((user) => ({
+      id: `membership_${user.id}`,
+      userId: user.id,
+      storeId: store.id,
+      roleId: user.role === Role.SUPER_ADMIN ? owner.id : manager.id,
+    })),
+  });
 }
 
 /**
@@ -157,9 +178,20 @@ export async function resetDb(prisma: PrismaService): Promise<void> {
  * deleting the variant). The ledger refuses direct deletes, and TRUNCATE does not fire row-level delete triggers.
  */
 export async function clearStockHistory(prisma: PrismaService): Promise<void> {
-  await prisma.$executeRawUnsafe(
-    'TRUNCATE "StockMovement", "StockReservation", "StockLevel", "LotStock", "PurchaseOrderReceiptLine", "Lot", "SerialUnitEvent", "SerialUnit", "CostChange", "StockTransferLine", "StockTakeLine", "PurchaseOrderLine"',
-  );
+  await emptyTables(prisma, [
+    'StockMovement',
+    'StockReservation',
+    'StockLevel',
+    'LotStock',
+    'PurchaseOrderReceiptLine',
+    'Lot',
+    'SerialUnitEvent',
+    'SerialUnit',
+    'CostChange',
+    'StockTransferLine',
+    'StockTakeLine',
+    'PurchaseOrderLine',
+  ]);
 }
 
 /**
@@ -167,9 +199,39 @@ export async function clearStockHistory(prisma: PrismaService): Promise<void> {
  * row-level delete triggers, so tests clear these tables with TRUNCATE.
  */
 export async function clearPaymentLedger(prisma: PrismaService): Promise<void> {
-  await prisma.$executeRawUnsafe(
-    'TRUNCATE "DisputeNote", "DisputeEvent", "Dispute", "RefundLine", "CashRefundPayout", "Refund", "CashCollection", "CashRemittance", "PaymentAttempt", "PaymentIntent", "WebhookEvent"',
-  );
+  await emptyTables(prisma, [
+    'DisputeNote',
+    'DisputeEvent',
+    'Dispute',
+    'RefundLine',
+    'CashRefundPayout',
+    'Refund',
+    'CashCollection',
+    'CashRemittance',
+    'PaymentAttempt',
+    'PaymentIntent',
+    'WebhookEvent',
+  ]);
+}
+
+/**
+ * Empties the tables (each list holds every table that refers to one in it): TRUNCATE on PostgreSQL. MySQL has none of
+ * the delete-refusing triggers (P12-D.3 adds them where the host allows) and its TRUNCATE is DDL taking seconds per
+ * table, so there the rows are deleted in one transaction with foreign key checks off.
+ */
+async function emptyTables(prisma: PrismaService, tables: readonly string[]): Promise<void> {
+  if (BUILD_DIALECT === 'postgresql') {
+    await prisma.$executeRawUnsafe(`TRUNCATE ${tables.map((table) => `"${table}"`).join(', ')}`);
+    return;
+  }
+  await prisma.$transaction(async (tx) => {
+    await tx.$executeRawUnsafe('SET FOREIGN_KEY_CHECKS = 0');
+    try {
+      for (const table of tables) await tx.$executeRawUnsafe(`DELETE FROM "${table}"`);
+    } finally {
+      await tx.$executeRawUnsafe('SET FOREIGN_KEY_CHECKS = 1');
+    }
+  });
 }
 
 /**
@@ -220,12 +282,14 @@ export async function createRider(prisma: PrismaService, id: string, phoneNumber
   });
 }
 
-/** Takes the store's next order number the way OrdersRepository does, for orders inserted directly by a test. */
+/** Takes the store's next order number in one update, like OrdersRepository, for orders inserted directly by a test. */
 export async function takeOrderNumber(prisma: PrismaService): Promise<number> {
-  const [{ orderNumber }] = await prisma.$queryRaw<{ orderNumber: number }[]>`
-    UPDATE "Store" SET "nextOrderNumber" = "nextOrderNumber" + 1 WHERE "singleton"
-    RETURNING "nextOrderNumber" - 1 AS "orderNumber"`;
-  return orderNumber;
+  const { nextOrderNumber } = await prisma.store.update({
+    where: { singleton: true },
+    data: { nextOrderNumber: { increment: 1 } },
+    select: { nextOrderNumber: true },
+  });
+  return nextOrderNumber - 1;
 }
 
 /** Inserts a payment attempt (and the order's payment intent if it has none) directly into the database. */

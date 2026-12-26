@@ -1,13 +1,21 @@
 #!/usr/bin/env bash
-# Runs the e2e suite in Linux (node:24) against the local emma-e2e-pg (5433) and emma-e2e-redis (6380) containers.
-# Usage, from the repo root or a worktree: bash scripts/e2e/run.sh <database ending in _test> <redis db 0-15> [jest filters...]
+# Runs the e2e suite in Linux (node:24) against a local e2e database container and emma-e2e-redis (6380).
+# Usage, from the repo root or a worktree:
+#   [E2E_DB=postgres|mysql84|mariadb1011] bash scripts/e2e/run.sh <database ending in _test> <redis db 0-15> [jest filters...]
+# E2E_DB picks the database (ADR-0018): postgres (default) runs on emma-e2e-pg (5433) with the PostgreSQL client and
+# migrations; mysql84 and mariadb1011 run on emma-e2e-mysql84 (3307) and emma-e2e-mariadb1011 (3308), started here when
+# missing, with the MySQL client, prisma/mysql/migrations, the MySQL drift check and STATE_BACKEND=database. The runner
+# reaches them over the emma-e2e network: Prisma takes more round trips per write on MySQL, and a round trip through
+# the published port costs about 3 ms against 0.4 ms there.
 # The database is recreated and the Redis DB flushed first. node_modules comes from a runner image built once per
-# package-lock.json, so a run skips `npm ci`. Full output goes to tmp/e2e-<database>.txt.
+# package-lock.json, so a run skips `npm ci`. Full output goes to tmp/e2e-<database>.txt (postgres) or
+# tmp/e2e-<E2E_DB>-<database>.txt.
 set -euo pipefail
 
 db="${1:?database name ending in _test}"
 redis_db="${2:?Redis DB index 0-15}"
 shift 2
+dialect="${E2E_DB:-postgres}"
 [[ "$db" =~ ^[a-z0-9_]+_test$ ]] || { echo "Database name must match [a-z0-9_]+_test, got '$db'" >&2; exit 1; }
 [[ "$redis_db" =~ ^([0-9]|1[0-5])$ ]] || { echo "Redis DB must be 0-15, got '$redis_db'" >&2; exit 1; }
 
@@ -18,24 +26,81 @@ if ! docker image inspect "$image" >/dev/null 2>&1; then
   tar -cf - package.json package-lock.json -C scripts/e2e Dockerfile | docker build -q -t "$image" - >/dev/null
 fi
 
-docker exec emma-e2e-pg psql -U e2e -d postgres -qc "DROP DATABASE IF EXISTS $db" -c "CREATE DATABASE $db" 2>&1 | grep -v NOTICE || true
+# Throwaway local credentials, like emma-e2e-pg's. Server default utf8mb4_bin, as the MySQL migrations expect. Commits
+# reach the disk once a second, not with an fsync each: throwaway data, and fsync is slow on Docker's disk.
+start_mysql() {
+  local name=$1 port=$2 server=$3 client=$4 env=$5
+  docker network inspect emma-e2e >/dev/null 2>&1 || docker network create emma-e2e >/dev/null
+  if [ "$(docker inspect -f '{{.State.Running}}' "$name" 2>/dev/null)" != true ]; then
+    if docker inspect "$name" >/dev/null 2>&1; then
+      docker start "$name" >/dev/null
+    else
+      echo "Starting $name ($server on port $port)"
+      docker run -d --name "$name" --network emma-e2e -p "$port:3306" \
+        -e "${env}_ROOT_PASSWORD=e2e" -e "${env}_USER=e2e" -e "${env}_PASSWORD=e2e" "$server" \
+        --character-set-server=utf8mb4 --collation-server=utf8mb4_bin --innodb-flush-log-at-trx-commit=2 --sync-binlog=0 \
+        >/dev/null
+    fi
+  fi
+  docker inspect -f '{{range $net, $_ := .NetworkSettings.Networks}}{{$net}} {{end}}' "$name" | grep -qw emma-e2e ||
+    docker network connect emma-e2e "$name"
+  # Over TCP: the image's first-start setup runs a server without networking, then restarts it.
+  for _ in $(seq 90); do
+    docker exec -e MYSQL_PWD=e2e "$name" "$client" -h127.0.0.1 -uroot -e 'SELECT 1' >/dev/null 2>&1 && break
+    sleep 2
+  done
+  docker exec -e MYSQL_PWD=e2e "$name" "$client" -h127.0.0.1 -uroot \
+    -e "DROP DATABASE IF EXISTS $db; CREATE DATABASE $db; GRANT ALL ON $db.* TO 'e2e'@'%';"
+}
+
+runner_network=()
+case "$dialect" in
+  postgres)
+    docker exec emma-e2e-pg psql -U e2e -d postgres -qc "DROP DATABASE IF EXISTS $db" -c "CREATE DATABASE $db" 2>&1 | grep -v NOTICE || true
+    url="postgresql://e2e:e2e@host.docker.internal:5433/$db"
+    out="tmp/e2e-$db.txt"
+    ;;
+  mysql84)
+    start_mysql emma-e2e-mysql84 3307 mysql:8.4 mysql MYSQL
+    runner_network=(--network emma-e2e)
+    # MySQL 8 signs in with caching_sha2_password, which over plain TCP needs the server's public key
+    url="mysql://e2e:e2e@emma-e2e-mysql84:3306/$db?allowPublicKeyRetrieval=true"
+    out="tmp/e2e-$dialect-$db.txt"
+    ;;
+  mariadb1011)
+    start_mysql emma-e2e-mariadb1011 3308 mariadb:10.11 mariadb MARIADB
+    runner_network=(--network emma-e2e)
+    url="mysql://e2e:e2e@emma-e2e-mariadb1011:3306/$db"
+    out="tmp/e2e-$dialect-$db.txt"
+    ;;
+  *)
+    echo "E2E_DB must be postgres, mysql84 or mariadb1011, got '$dialect'" >&2
+    exit 1
+    ;;
+esac
 docker exec emma-e2e-redis redis-cli -n "$redis_db" FLUSHDB >/dev/null
 
 mkdir -p tmp
-out="tmp/e2e-$db.txt"
-url="postgresql://e2e:e2e@host.docker.internal:5433/$db"
 set +e
 tar -cf - --exclude=node_modules --exclude=.git --exclude=dist --exclude=tmp --exclude=logs --exclude=.claude \
   --exclude='.env*' --exclude=src/generated . |
-  MSYS_NO_PATHCONV=1 docker run -i --rm --add-host=host.docker.internal:host-gateway \
-    -e U="$url" -e R="redis://host.docker.internal:6380/$redis_db" "$image" sh -c '
-      tar -x -C /app && npx prisma generate >/dev/null &&
-      node scripts/write-test-env.js "$U" "$R" >/dev/null &&
-      DATABASE_URL="$U" npx prisma migrate deploy 2>&1 | tail -1 | sed "s/^/migrate: /" &&
-      (DATABASE_URL="$U" npx prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code >/dev/null 2>&1; echo "drift exit $?") &&
+  MSYS_NO_PATHCONV=1 docker run -i --rm "${runner_network[@]}" --add-host=host.docker.internal:host-gateway \
+    -e D="$dialect" -e U="$url" -e R="redis://host.docker.internal:6380/$redis_db" "$image" sh -c '
+      tar -x -C /app &&
+      if [ "$D" = postgres ]; then
+        npx prisma generate >/dev/null &&
+        node scripts/write-test-env.js "$U" "$R" >/dev/null &&
+        DATABASE_URL="$U" npx prisma migrate deploy 2>&1 | tail -1 | sed "s/^/migrate: /" &&
+        (DATABASE_URL="$U" npx prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code >/dev/null 2>&1; echo "drift exit $?")
+      else
+        npm run -s generate:mysql >/dev/null &&
+        node scripts/write-test-env.js "$U" "$R" database >/dev/null &&
+        DATABASE_URL="$U" npx prisma migrate deploy --config prisma.mysql.config.ts 2>&1 | tail -1 | sed "s/^/migrate: /" &&
+        (DATABASE_URL="$U" npm run -s drift:mysql >/tmp/drift.txt 2>&1; echo "drift exit $?"; grep "^drift: " /tmp/drift.txt || true)
+      fi &&
       npm run test:e2e -- "$@" 2>&1' sh "$@" >"$out" 2>&1
 status=$?
 set -e
-grep -E '^migrate: |drift exit|^Tests:' "$out" || tail -20 "$out"
+grep -E '^migrate: |^drift|^Tests:' "$out" || tail -20 "$out"
 grep -E '^FAIL|● ' "$out" | head -20 || true
 exit $status

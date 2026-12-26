@@ -37,4 +37,11 @@ describe('assertTestDatabaseUrl', () => {
       assertTestDatabaseUrl('postgresql://u:p@localhost:5432/emma_commerce_test?schema=public'),
     ).not.toThrow();
   });
+
+  it('accepts a MySQL or MariaDB test database and refuses another one', () => {
+    expect(() =>
+      assertTestDatabaseUrl('mysql://u:p@localhost:3307/emma_commerce_test?allowPublicKeyRetrieval=true'),
+    ).not.toThrow();
+    expect(() => assertTestDatabaseUrl('mysql://u:p@localhost:3308/emma_commerce')).toThrow('emma_commerce');
+  });
 });
