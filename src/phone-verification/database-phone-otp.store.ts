@@ -68,8 +68,9 @@ export function verifyCode(live: LiveValues, codeKey: string, codeHash: string):
   const code = JSON.parse(stored.value) as StoredCode;
   if (code.hash === codeHash) return { result: { result: 'MATCH' }, writes: new Map([[codeKey, null]]) };
   const attempts = code.attempts + 1;
-  if (attempts >= OTP_MAX_ATTEMPTS)
+  if (attempts >= OTP_MAX_ATTEMPTS) {
     return { result: { result: 'ATTEMPTS_EXCEEDED' }, writes: new Map([[codeKey, null]]) };
+  }
   const counted: StoredValue = { value: JSON.stringify({ ...code, attempts }), expiresAt: stored.expiresAt };
   return {
     result: { result: 'MISMATCH', attemptsLeft: OTP_MAX_ATTEMPTS - attempts },

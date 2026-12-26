@@ -13,9 +13,8 @@ export function countAttempt(
 ): StateChange<{ count: number; ttlMs: number }> {
   const current = live.get(key);
   const count = counterOf(current) + 1;
-  const restart = count === 1 || count === limit.maxAttempts || !current?.expiresAt;
-  const expiresAt = restart ? expiresAfter(now, limit.cooldownMs) : current!.expiresAt;
-  const stored = { value: String(count), expiresAt };
+  const kept = count !== 1 && count !== limit.maxAttempts ? current?.expiresAt : null;
+  const stored = { value: String(count), expiresAt: kept ?? expiresAfter(now, limit.cooldownMs) };
   return { result: { count, ttlMs: msLeft(stored, now) }, writes: new Map([[key, stored]]) };
 }
 
