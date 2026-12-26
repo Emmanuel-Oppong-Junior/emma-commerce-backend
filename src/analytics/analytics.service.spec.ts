@@ -3,6 +3,7 @@ import { Prisma } from '../generated/prisma/client';
 import { AnalyticsService } from './analytics.service';
 import { ReportBucket } from './domain/report-range';
 import { ANALYTICS_REBUILD_JOB } from './rollup/analytics-rollup.service';
+import { JobQueue } from '../jobs/job-queues';
 
 const d = (value: string) => new Prisma.Decimal(value);
 
@@ -50,7 +51,7 @@ describe('AnalyticsService', () => {
       $queryRaw: jest.fn().mockResolvedValue([{ count: 0 }]),
     };
     audit = { log: jest.fn() };
-    queue = { add: jest.fn().mockResolvedValue({ id: '42' }) };
+    queue = { add: jest.fn().mockResolvedValue('42') };
     service = new AnalyticsService(prisma as never, audit as never, queue as never);
   });
 
@@ -118,7 +119,10 @@ describe('AnalyticsService', () => {
     it('queues the rebuild of the half-open range on the maintenance queue, then audits who asked', async () => {
       const result = await service.requestRebuild('2026-01-01', '2026-01-31', 'admin1');
 
-      expect(queue.add).toHaveBeenCalledWith(ANALYTICS_REBUILD_JOB, { from: '2026-01-01', to: '2026-02-01' });
+      expect(queue.add).toHaveBeenCalledWith(JobQueue.MAINTENANCE, ANALYTICS_REBUILD_JOB, {
+        from: '2026-01-01',
+        to: '2026-02-01',
+      });
       expect(audit.log).toHaveBeenCalledWith({
         entity: 'AnalyticsRollup',
         entityId: '42',
@@ -139,7 +143,10 @@ describe('AnalyticsService', () => {
       expect(audit.log).not.toHaveBeenCalled();
 
       await service.requestRebuild('2026-12-20', '2026-12-23', 'admin1', now);
-      expect(queue.add).toHaveBeenCalledWith(ANALYTICS_REBUILD_JOB, { from: '2026-12-20', to: '2026-12-24' });
+      expect(queue.add).toHaveBeenCalledWith(JobQueue.MAINTENANCE, ANALYTICS_REBUILD_JOB, {
+        from: '2026-12-20',
+        to: '2026-12-24',
+      });
     });
 
     it('queues nothing for a range over two years', async () => {

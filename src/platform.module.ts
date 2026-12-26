@@ -8,7 +8,10 @@ import { PrismaModule } from './prisma/prisma.module';
 import { JobsModule } from './jobs/jobs.module';
 import { ObservabilityModule } from './observability/observability.module';
 
-/** Global infrastructure both processes need: validated config, Redis (cache, shared client, queues), Prisma, metrics. */
+/**
+ * Global infrastructure both processes need: validated config, Redis (cache, shared client), Prisma, the job queue
+ * (BullMQ or the database, by STATE_BACKEND), metrics.
+ */
 @Module({
   imports: [
     ConfigModule.forRoot({
@@ -21,7 +24,7 @@ import { ObservabilityModule } from './observability/observability.module';
     CacheModule.registerAsync(cacheConfig),
     RedisModule,
     PrismaModule,
-    JobsModule,
+    JobsModule.forRoot(),
     ObservabilityModule,
   ],
 })

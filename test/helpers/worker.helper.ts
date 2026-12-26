@@ -10,6 +10,8 @@ import { WorkerHealthServer } from '../../src/worker/worker-health.server';
 import { MaintenanceScheduler } from '../../src/worker/maintenance.scheduler';
 import { LoggerService } from '../../src/commons/logger.service';
 import { JobQueue } from '../../src/jobs/job-queues';
+import { BackgroundJobs } from '../../src/jobs/background-jobs';
+import { DatabaseBackgroundJobs } from '../../src/jobs/database/database-background-jobs';
 import { PrismaService } from '../../src/prisma/prisma.service';
 import { setTimeout as sleep } from 'node:timers/promises';
 
@@ -37,9 +39,20 @@ export function getQueue(app: INestApplicationContext, name: JobQueue): Queue {
   return app.get<Queue>(getQueueToken(name));
 }
 
+/** STATE_BACKEND=database: jobs are BackgroundJob rows and there are no BullMQ queues. */
+export function usesDatabaseQueue(app: INestApplicationContext): boolean {
+  return app.get(BackgroundJobs) instanceof DatabaseBackgroundJobs;
+}
+
 /** Empties every queue (waiting, delayed, completed, failed and job schedulers) so suites start from nothing. */
 export async function clearQueues(app: INestApplicationContext): Promise<void> {
-  for (const name of Object.values(JobQueue)) await getQueue(app, name).obliterate({ force: true });
+  if (usesDatabaseQueue(app)) {
+    const prisma = app.get(PrismaService);
+    await prisma.backgroundJob.deleteMany();
+    await prisma.jobSchedule.deleteMany();
+  } else {
+    for (const name of Object.values(JobQueue)) await getQueue(app, name).obliterate({ force: true });
+  }
   // obliterate restarts job ids at 1, so an earlier suite's sent marker would make a new job look already sent.
   const redis = app.get<Redis>(REDIS_CLIENT);
   const markers = await scanKeys(redis, `${SENT_MARKER_PREFIX}:*`);
@@ -63,8 +76,12 @@ async function scanKeys(redis: Redis, pattern: string): Promise<string[]> {
  */
 export async function waitForWorkerIdle(app: INestApplicationContext, timeoutMs = 20_000): Promise<void> {
   const prisma = app.get(PrismaService);
+  const databaseQueue = usesDatabaseQueue(app);
   const isIdle = async () => {
     if ((await prisma.outboxEvent.count({ where: { publishedAt: null } })) > 0) return false;
+    if (databaseQueue) {
+      return (await prisma.backgroundJob.count({ where: { status: { in: ['WAITING', 'ACTIVE'] } } })) === 0;
+    }
     for (const name of Object.values(JobQueue)) {
       const counts = await getQueue(app, name).getJobCounts('waiting', 'active', 'delayed', 'prioritized');
       if (Object.values(counts).some((count) => count > 0)) return false;

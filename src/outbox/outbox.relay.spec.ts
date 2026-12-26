@@ -1,3 +1,4 @@
+import { JobQueue } from '../jobs/job-queues';
 import { OutboxRelay, RELAY_MAX_ATTEMPTS } from './outbox.relay';
 
 interface Row {
@@ -9,24 +10,15 @@ interface Row {
   requestId?: string | null;
 }
 
-function buildRelay(rows: Row[], add = jest.fn().mockResolvedValue({})) {
+function buildRelay(rows: Row[], add = jest.fn().mockResolvedValue('job-id')) {
   const tx = {
     $queryRaw: jest.fn().mockResolvedValue(rows),
     outboxEvent: { updateMany: jest.fn().mockResolvedValue({ count: rows.length }), update: jest.fn() },
   };
   const prisma = { $transaction: jest.fn((fn: (client: typeof tx) => Promise<unknown>) => fn(tx)) };
   const logger = { log: jest.fn(), warn: jest.fn(), error: jest.fn() };
-  const notifications = { add };
-  const other = { add: jest.fn() };
-  const relay = new OutboxRelay(
-    prisma as never,
-    logger as never,
-    notifications as never,
-    other as never,
-    other as never,
-    other as never,
-  );
-  return { relay, tx, add, logger, other };
+  const relay = new OutboxRelay(prisma as never, logger as never, { add } as never);
+  return { relay, tx, add, logger };
 }
 
 const placed = (id: string, attempts = 0): Row => ({
@@ -39,23 +31,39 @@ const placed = (id: string, attempts = 0): Row => ({
 
 describe('OutboxRelay.publishBatch', () => {
   it('adds one job per event to its queue with the event id as job id, then marks them published', async () => {
-    const { relay, tx, add, other } = buildRelay([placed('e1'), placed('e2')]);
+    const { relay, tx, add } = buildRelay([placed('e1'), placed('e2')]);
 
     await expect(relay.publishBatch()).resolves.toBe(2);
 
     expect(add).toHaveBeenNthCalledWith(
       1,
+      JobQueue.NOTIFICATIONS,
       'order.placed.v1',
       { eventId: 'e1', aggregateId: 'order_e1', payload: { orderId: 'order_e1' } },
       { jobId: 'e1' },
     );
-    expect(add).toHaveBeenNthCalledWith(2, 'order.placed.v1', expect.objectContaining({ eventId: 'e2' }), {
-      jobId: 'e2',
-    });
-    expect(other.add).not.toHaveBeenCalled();
+    expect(add).toHaveBeenNthCalledWith(
+      2,
+      JobQueue.NOTIFICATIONS,
+      'order.placed.v1',
+      expect.objectContaining({ eventId: 'e2' }),
+      { jobId: 'e2' },
+    );
+    expect(add).toHaveBeenCalledTimes(2);
     expect(tx.outboxEvent.updateMany).toHaveBeenCalledWith({
       where: { id: { in: ['e1', 'e2'] } },
       data: { publishedAt: expect.any(Date), attempts: { increment: 1 }, lastError: null },
+    });
+  });
+
+  it("adds each event to its type's queue", async () => {
+    const changed = { ...placed('e1'), type: 'catalogue.changed.v1', payload: { reason: 'product', ids: ['p1'] } };
+    const { relay, add } = buildRelay([changed]);
+
+    await relay.publishBatch();
+
+    expect(add).toHaveBeenCalledWith(JobQueue.MAINTENANCE, 'catalogue.changed.v1', expect.anything(), {
+      jobId: 'e1',
     });
   });
 
@@ -69,11 +77,12 @@ describe('OutboxRelay.publishBatch', () => {
 
     expect(add).toHaveBeenNthCalledWith(
       1,
+      JobQueue.NOTIFICATIONS,
       'order.placed.v1',
       { eventId: 'e1', aggregateId: 'order_e1', payload: { orderId: 'order_e1' }, meta: { requestId: 'req-1' } },
       { jobId: 'e1' },
     );
-    expect(add.mock.calls[1][1]).not.toHaveProperty('meta');
+    expect(add.mock.calls[1][2]).not.toHaveProperty('meta');
   });
 
   it('locks only unpublished rows under the attempt cap, skipping rows other relays hold', async () => {
@@ -90,7 +99,7 @@ describe('OutboxRelay.publishBatch', () => {
   });
 
   it('records a failed add on that event and still publishes the rest of the batch', async () => {
-    const add = jest.fn().mockRejectedValueOnce(new Error('Redis down')).mockResolvedValue({});
+    const add = jest.fn().mockRejectedValueOnce(new Error('Redis down')).mockResolvedValue('job-id');
     const { relay, tx, logger } = buildRelay([placed('e1'), placed('e2')], add);
 
     await expect(relay.publishBatch()).resolves.toBe(1);

@@ -90,6 +90,27 @@ describe('envValidationSchema', () => {
     it.each(['16', '-1', '1.5', 'one'])('rejects REDIS_DB=%s', (db) => {
       expect(messageOf({ ...baseEnv, NODE_ENV: 'test', REDIS_DB: db })).toContain('"REDIS_DB"');
     });
+
+    it('still requires REDIS_HOST with the database job queue (P12-R.1 moves only the jobs)', () => {
+      const env = { ...baseEnv, NODE_ENV: 'test', STATE_BACKEND: 'database', REDIS_HOST: undefined };
+      expect(messageOf(env)).toContain('"REDIS_HOST" is required');
+    });
+  });
+
+  describe('STATE_BACKEND', () => {
+    it('defaults to redis', () => {
+      expect(validate({ ...baseEnv, NODE_ENV: 'test' }).value.STATE_BACKEND).toBe('redis');
+    });
+
+    it('accepts database', () => {
+      expect(validate({ ...baseEnv, NODE_ENV: 'test', STATE_BACKEND: 'database' }).error).toBeUndefined();
+    });
+
+    it('rejects an unknown backend', () => {
+      expect(messageOf({ ...baseEnv, NODE_ENV: 'test', STATE_BACKEND: 'postgres' })).toContain(
+        '"STATE_BACKEND" must be one of [redis, database]',
+      );
+    });
   });
 
   describe('TRUST_PROXY', () => {

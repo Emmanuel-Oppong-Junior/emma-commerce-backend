@@ -1,4 +1,4 @@
-import { JobsOptions } from 'bullmq';
+import { JobOptions } from '../jobs/job-queues';
 import type { SecurityChange } from './templates/templates';
 
 /**
@@ -27,5 +27,5 @@ export type EmailJobName = keyof EmailJobData;
 
 const DAY_SECONDS = 24 * 60 * 60;
 
-/** Token-bearing jobs leave Redis once sent, and soon after a final failure (the tokens expire within a day). */
-export const TOKEN_EMAIL_JOB_OPTIONS: JobsOptions = { removeOnComplete: true, removeOnFail: { age: 2 * DAY_SECONDS } };
+/** Token-bearing jobs leave the queue once sent, and soon after a final failure (the tokens expire within a day). */
+export const TOKEN_EMAIL_JOB_OPTIONS: JobOptions = { removeOnComplete: true, removeOnFail: { age: 2 * DAY_SECONDS } };

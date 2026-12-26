@@ -1,14 +1,15 @@
-import { Queue } from 'bullmq';
 import { Redis } from 'ioredis';
+import { JobQueue } from '../jobs/job-queues';
+import { BackgroundJobs } from '../jobs/background-jobs';
 import { CdnPurger } from './cdn-purger';
 import { CDN_FLUSH_JOB, CdnPurges, PENDING_PURGES_KEY } from './cdn-purges';
 import { PURGE_WINDOW_MS } from './purge-plan';
 
 describe('CdnPurges', () => {
   const redis = { sadd: jest.fn(), spop: jest.fn() };
-  const queue = { add: jest.fn() };
+  const jobs = { add: jest.fn() };
   const purger: jest.Mocked<CdnPurger> = { purge: jest.fn() };
-  const purges = new CdnPurges(redis as unknown as Redis, queue as unknown as Queue, purger);
+  const purges = new CdnPurges(redis as unknown as Redis, jobs as unknown as BackgroundJobs, purger);
 
   beforeEach(() => jest.resetAllMocks());
 
@@ -22,7 +23,8 @@ describe('CdnPurges', () => {
         'product|products',
         'product|slugs',
       );
-      expect(queue.add).toHaveBeenCalledWith(
+      expect(jobs.add).toHaveBeenCalledWith(
+        JobQueue.MAINTENANCE,
         CDN_FLUSH_JOB,
         {},
         expect.objectContaining({
@@ -30,7 +32,7 @@ describe('CdnPurges', () => {
           deduplication: { id: CDN_FLUSH_JOB, ttl: PURGE_WINDOW_MS },
         }),
       );
-      const [, , options] = queue.add.mock.calls[0];
+      const [, , , options] = jobs.add.mock.calls[0];
       expect(options.delay).toBeGreaterThan(PURGE_WINDOW_MS);
     });
 

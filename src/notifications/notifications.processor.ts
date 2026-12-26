@@ -1,6 +1,5 @@
 import { Inject } from '@nestjs/common';
 import { OnWorkerEvent, Processor, WorkerHost } from '@nestjs/bullmq';
-import { Job } from 'bullmq';
 import { Redis } from 'ioredis';
 import { REDIS_CLIENT } from '../redis/redis.module';
 import { LoggerService } from '../commons/logger.service';
@@ -8,6 +7,7 @@ import { JobQueue } from '../jobs/job-queues';
 import { logFailedJob } from '../jobs/failed-job-log';
 import { FailedJobAlerts } from '../jobs/failed-job-alerts';
 import { runJobInContext } from '../jobs/job-context';
+import { QueueJob } from '../jobs/background-jobs';
 import { reportFailedJob } from '../observability/error-reporting';
 import { AppMetrics } from '../observability/metrics';
 import { NotificationSender } from './notification-sender';
@@ -34,11 +34,11 @@ export class NotificationsProcessor extends WorkerHost {
     super();
   }
 
-  process(job: Job): Promise<void> {
+  process(job: QueueJob): Promise<void> {
     return runJobInContext(job, () => this.metrics.observeJob(job, () => this.send(job)));
   }
 
-  private async send(job: Job): Promise<void> {
+  private async send(job: QueueJob): Promise<void> {
     const jobId = job.id;
     if (!jobId) throw new Error(`Notification job "${job.name}" has no id`);
     const marker = `${SENT_MARKER_PREFIX}:${jobId}`;
@@ -51,7 +51,7 @@ export class NotificationsProcessor extends WorkerHost {
   }
 
   @OnWorkerEvent('failed')
-  onFailed(job: Job | undefined, error: Error): void {
+  onFailed(job: QueueJob | undefined, error: Error): void {
     logFailedJob(this.logger, CONTEXT, job, error);
     reportFailedJob(job, error);
     this.failedJobAlerts.onFailed(job);

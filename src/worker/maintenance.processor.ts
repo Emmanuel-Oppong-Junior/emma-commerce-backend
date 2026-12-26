@@ -1,10 +1,10 @@
 import { OnWorkerEvent, Processor, WorkerHost } from '@nestjs/bullmq';
-import { Job } from 'bullmq';
 import { LoggerService } from '../commons/logger.service';
 import { JobQueue } from '../jobs/job-queues';
 import { logFailedJob } from '../jobs/failed-job-log';
 import { FailedJobAlerts } from '../jobs/failed-job-alerts';
 import { runJobInContext } from '../jobs/job-context';
+import { QueueJob } from '../jobs/background-jobs';
 import { retryTransientDatabaseErrors } from '../jobs/transient-retry';
 import { reportFailedJob } from '../observability/error-reporting';
 import { AppMetrics } from '../observability/metrics';
@@ -63,7 +63,7 @@ export class MaintenanceProcessor extends WorkerHost {
 
   retryDelaysMs = TRANSIENT_RETRY_DELAYS_MS;
 
-  process(job: Job): Promise<void> {
+  process(job: QueueJob): Promise<void> {
     return runJobInContext(job, () =>
       this.metrics.observeJob(job, () =>
         retryTransientDatabaseErrors(() => this.run(job), {
@@ -78,7 +78,7 @@ export class MaintenanceProcessor extends WorkerHost {
     );
   }
 
-  private async run(job: Job): Promise<void> {
+  private async run(job: QueueJob): Promise<void> {
     // A one-off job (rebuildAnalytics), not a schedule.
     if (job.name === ANALYTICS_REBUILD_JOB) return this.analyticsRollup.rebuildJob(job.data as RebuildJobData);
     // CDN invalidation (P9-C): an outbox event, then the flush it schedules.
@@ -123,7 +123,7 @@ export class MaintenanceProcessor extends WorkerHost {
   }
 
   @OnWorkerEvent('failed')
-  onFailed(job: Job | undefined, error: Error): void {
+  onFailed(job: QueueJob | undefined, error: Error): void {
     logFailedJob(this.logger, CONTEXT, job, error);
     reportFailedJob(job, error);
     this.failedJobAlerts.onFailed(job);

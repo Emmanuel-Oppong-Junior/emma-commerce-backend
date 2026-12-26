@@ -1,13 +1,11 @@
-import { InjectQueue } from '@nestjs/bullmq';
 import { Injectable, OnApplicationBootstrap, OnModuleDestroy } from '@nestjs/common';
-import { Queue } from 'bullmq';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { LoggerService } from '../commons/logger.service';
 import { describeErrorForLog } from '../commons/filters/error-classification';
 import { runWithCorrelation } from '../commons/correlation';
-import { JobQueue } from '../jobs/job-queues';
+import { BackgroundJobs } from '../jobs/background-jobs';
 import { DOMAIN_EVENT_QUEUES, DomainEventJobData, isDomainEventType } from './domain-events';
 
 export const RELAY_BATCH_SIZE = 50;
@@ -28,31 +26,20 @@ interface UnpublishedEvent {
 }
 
 /**
- * Worker-only. Moves committed outbox rows to BullMQ: locks a batch with FOR UPDATE SKIP LOCKED (so several workers
- * share the work without double-publishing), adds one job per event with jobId = event id (a repeat add is a no-op),
- * then marks the rows published in the same transaction.
+ * Worker-only. Moves committed outbox rows to the job queue (BullMQ, or the database queue): locks a batch with FOR
+ * UPDATE SKIP LOCKED (so several workers share the work without double-publishing), adds one job per event with jobId
+ * = event id (a repeat add is a no-op), then marks the rows published in the same transaction.
  */
 @Injectable()
 export class OutboxRelay implements OnApplicationBootstrap, OnModuleDestroy {
-  private readonly queues: Record<JobQueue, Queue>;
   private running: Promise<void> | null = null;
   private readonly stop = new AbortController();
 
   constructor(
     private readonly prisma: PrismaService,
     private readonly logger: LoggerService,
-    @InjectQueue(JobQueue.NOTIFICATIONS) notifications: Queue,
-    @InjectQueue(JobQueue.WEBHOOKS) webhooks: Queue,
-    @InjectQueue(JobQueue.MAINTENANCE) maintenance: Queue,
-    @InjectQueue(JobQueue.IMPORTS) imports: Queue,
-  ) {
-    this.queues = {
-      [JobQueue.NOTIFICATIONS]: notifications,
-      [JobQueue.WEBHOOKS]: webhooks,
-      [JobQueue.MAINTENANCE]: maintenance,
-      [JobQueue.IMPORTS]: imports,
-    };
-  }
+    private readonly jobs: BackgroundJobs,
+  ) {}
 
   onApplicationBootstrap(): void {
     this.running = this.pollUntilStopped();
@@ -103,7 +90,7 @@ export class OutboxRelay implements OnApplicationBootstrap, OnModuleDestroy {
       payload: event.payload as unknown as DomainEventJobData['payload'],
       ...(event.requestId ? { meta: { requestId: event.requestId } } : {}),
     };
-    await this.queues[DOMAIN_EVENT_QUEUES[event.type]].add(event.type, data, { jobId: event.id });
+    await this.jobs.add(DOMAIN_EVENT_QUEUES[event.type], event.type, data, { jobId: event.id });
   }
 
   private async recordFailure(tx: Prisma.TransactionClient, event: UnpublishedEvent, reason: string): Promise<void> {

@@ -1,7 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { Counter, Histogram, Meter } from '@opentelemetry/api';
-import { Job } from 'bullmq';
 import { errorCodeForStatus } from '../commons/filters/error-classification';
+import type { QueueJob } from '../jobs/background-jobs';
 
 /** The OpenTelemetry Meter the app records with (the global one, which src/telemetry.ts wires to Prometheus). */
 export const METER = Symbol('METER');
@@ -139,8 +139,8 @@ export class AppMetrics {
     for (const code of errorCodes) this.errors.add(1, { transport: 'graphql', code });
   }
 
-  /** Runs one job attempt, timing it and counting a failure; the failure is rethrown for BullMQ to retry. */
-  async observeJob<T>(job: Job, work: () => Promise<T>): Promise<T> {
+  /** Runs one job attempt, timing it and counting a failure; the failure is rethrown for the queue to retry. */
+  async observeJob<T>(job: QueueJob, work: () => Promise<T>): Promise<T> {
     const labels = { queue: job.queueName, name: job.name };
     const start = performance.now();
     try {

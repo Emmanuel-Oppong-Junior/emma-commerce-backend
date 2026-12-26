@@ -1,5 +1,3 @@
-import { DefaultJobOptions } from 'bullmq';
-
 export enum JobQueue {
   NOTIFICATIONS = 'notifications',
   WEBHOOKS = 'webhooks',
@@ -7,11 +5,28 @@ export enum JobQueue {
   IMPORTS = 'imports',
 }
 
+// BullMQ's retention of a finished job: true removes it at once, age is in seconds.
+export type KeepJobs = boolean | { age: number; count?: number } | { age?: number; count: number };
+
+// The subset of BullMQ's job options both backends support, so the BullMQ adapter passes them through unchanged.
+export interface JobOptions {
+  jobId?: string;
+  delay?: number;
+  attempts?: number;
+  backoff?: { type: 'exponential'; delay: number };
+  removeOnComplete?: KeepJobs;
+  removeOnFail?: KeepJobs;
+  // BullMQ counts the ttl from the job it added; the database queue uses fixed windows, the same one job per ttl.
+  deduplication?: { id: string; ttl: number };
+}
+
+export type QueueJobDefaults = Pick<JobOptions, 'attempts' | 'backoff' | 'removeOnComplete' | 'removeOnFail'>;
+
 const DAY_SECONDS = 24 * 60 * 60;
 
 // Completed jobs are kept for a week so a re-add with the same jobId (outbox event id, webhook id) stays a no-op;
 // failed jobs are kept for a month so they can be listed and retried.
-export const JOB_QUEUE_DEFAULTS: Record<JobQueue, DefaultJobOptions> = {
+export const JOB_QUEUE_DEFAULTS: Record<JobQueue, QueueJobDefaults> = {
   [JobQueue.NOTIFICATIONS]: {
     attempts: 6,
     backoff: { type: 'exponential', delay: 5_000 },
@@ -38,3 +53,7 @@ export const JOB_QUEUE_DEFAULTS: Record<JobQueue, DefaultJobOptions> = {
     removeOnFail: { age: 30 * DAY_SECONDS },
   },
 };
+
+export function isJobQueue(value: string): value is JobQueue {
+  return (Object.values(JobQueue) as string[]).includes(value);
+}

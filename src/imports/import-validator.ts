@@ -1,12 +1,11 @@
-import { InjectQueue } from '@nestjs/bullmq';
 import { Injectable } from '@nestjs/common';
-import { Queue } from 'bullmq';
 import { ImportJobStatus, ImportKind, ImportRowStatus } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../commons/audit.service';
 import { LoggerService } from '../commons/logger.service';
 import { TaxService } from '../tax/tax.service';
 import { JobQueue } from '../jobs/job-queues';
+import { BackgroundJobs } from '../jobs/background-jobs';
 import { withJobMeta } from '../jobs/job-context';
 import { ImportFileError } from './spreadsheet/file-format';
 import { readTable, Table } from './spreadsheet/table-reader';
@@ -32,7 +31,7 @@ export class ImportValidator {
     private readonly taxService: TaxService,
     private readonly auditService: AuditService,
     private readonly logger: LoggerService,
-    @InjectQueue(JobQueue.IMPORTS) private readonly queue: Queue,
+    private readonly jobs: BackgroundJobs,
   ) {}
 
   async validate(importJobId: string): Promise<void> {
@@ -136,7 +135,9 @@ export class ImportValidator {
       }),
     );
     const data: ImportQueueJobData = { importJobId };
-    await this.queue.add(IMPORT_APPLY_JOB, withJobMeta(data), { jobId: applyQueueJobId(importJobId, run) });
+    await this.jobs.add(JobQueue.IMPORTS, IMPORT_APPLY_JOB, withJobMeta(data), {
+      jobId: applyQueueJobId(importJobId, run),
+    });
   }
 
   /**
@@ -153,7 +154,9 @@ export class ImportValidator {
       return;
     }
     const data: ImportQueueJobData = { importJobId };
-    await this.queue.add(IMPORT_APPLY_JOB, withJobMeta(data), { jobId: applyQueueJobId(importJobId, job.applyRuns) });
+    await this.jobs.add(JobQueue.IMPORTS, IMPORT_APPLY_JOB, withJobMeta(data), {
+      jobId: applyQueueJobId(importJobId, job.applyRuns),
+    });
     this.logger.log(`Import job ${importJobId} was already applying; its apply run is queued`, CONTEXT);
   }
 

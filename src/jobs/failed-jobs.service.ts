@@ -1,9 +1,8 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
-import { InjectQueue } from '@nestjs/bullmq';
-import { Job, Queue } from 'bullmq';
 import { AuditService } from '../commons/audit.service';
 import { conflict, Refusal } from '../commons/refusals';
 import { JobQueue } from './job-queues';
+import { BackgroundJobs, JobSnapshot } from './background-jobs';
 import { FailedJob } from './entities/failed-job.entity';
 
 const FAILED_REASON_MAX_LENGTH = 500;
@@ -14,41 +13,29 @@ export function sanitizeFailedReason(reason: string | undefined): string {
   return (reason ?? '').replace(EMAIL_PATTERN, '[email]').slice(0, FAILED_REASON_MAX_LENGTH);
 }
 
-export function toFailedJob(queue: JobQueue, job: Job): FailedJob {
+export function toFailedJob(queue: JobQueue, job: JobSnapshot): FailedJob {
   return {
     queue,
-    id: String(job.id),
+    id: job.id,
     name: job.name,
     attemptsMade: job.attemptsMade,
-    maxAttempts: job.opts.attempts ?? 1,
+    maxAttempts: job.maxAttempts,
     failedReason: sanitizeFailedReason(job.failedReason),
-    createdAt: new Date(job.timestamp),
-    failedAt: job.finishedOn ? new Date(job.finishedOn) : null,
+    createdAt: job.createdAt,
+    failedAt: job.finishedAt,
   };
 }
 
 /** Failed-job visibility for operators: list a queue's failed set and send one job back for another full run. */
 @Injectable()
 export class FailedJobsService {
-  private readonly queues: Record<JobQueue, Queue>;
-
   constructor(
     private readonly auditService: AuditService,
-    @InjectQueue(JobQueue.NOTIFICATIONS) notifications: Queue,
-    @InjectQueue(JobQueue.WEBHOOKS) webhooks: Queue,
-    @InjectQueue(JobQueue.MAINTENANCE) maintenance: Queue,
-    @InjectQueue(JobQueue.IMPORTS) imports: Queue,
-  ) {
-    this.queues = {
-      [JobQueue.NOTIFICATIONS]: notifications,
-      [JobQueue.WEBHOOKS]: webhooks,
-      [JobQueue.MAINTENANCE]: maintenance,
-      [JobQueue.IMPORTS]: imports,
-    };
-  }
+    private readonly jobs: BackgroundJobs,
+  ) {}
 
   async list(queue: JobQueue, first: number, actorId: string): Promise<FailedJob[]> {
-    const jobs = await this.queues[queue].getFailed(0, first - 1);
+    const jobs = await this.jobs.failed(queue, first);
     await this.auditService.log({
       entity: 'FailedJob',
       entityId: queue,
@@ -65,15 +52,14 @@ export class FailedJobsService {
    * @throws NotFoundException if the job does not exist; ConflictException if it is not in the failed set.
    */
   async retry(queue: JobQueue, jobId: string, actorId: string): Promise<FailedJob> {
-    const job = await this.failedJob(queue, jobId, 'retried');
-    const failed = toFailedJob(queue, job);
-    await job.retry('failed', { resetAttemptsMade: true });
+    const failed = toFailedJob(queue, await this.failedJob(queue, jobId, 'retried'));
+    if (!(await this.jobs.retryFailed(queue, jobId))) throw noLongerFailed(jobId, 'retried');
     await this.auditService.log({
       entity: 'FailedJob',
       entityId: `${queue}:${jobId}`,
       action: 'RETRY',
       userId: actorId,
-      details: { name: job.name, attemptsMade: failed.attemptsMade },
+      details: { name: failed.name, attemptsMade: failed.attemptsMade },
     });
     return failed;
   }
@@ -83,28 +69,36 @@ export class FailedJobsService {
    * @throws NotFoundException if the job does not exist; ConflictException if it is not in the failed set.
    */
   async dismiss(queue: JobQueue, jobId: string, actorId: string): Promise<FailedJob> {
-    const job = await this.failedJob(queue, jobId, 'dismissed');
-    const failed = toFailedJob(queue, job);
-    await job.remove();
+    const failed = toFailedJob(queue, await this.failedJob(queue, jobId, 'dismissed'));
+    if (!(await this.jobs.removeFailed(queue, jobId))) throw noLongerFailed(jobId, 'dismissed');
     await this.auditService.log({
       entity: 'FailedJob',
       entityId: `${queue}:${jobId}`,
       action: 'DISMISS',
       userId: actorId,
-      details: { name: job.name, attemptsMade: failed.attemptsMade, failedReason: failed.failedReason },
+      details: { name: failed.name, attemptsMade: failed.attemptsMade, failedReason: failed.failedReason },
     });
     return failed;
   }
 
-  private async failedJob(queue: JobQueue, jobId: string, verb: string): Promise<Job> {
-    const job = await this.queues[queue].getJob(jobId);
+  private async failedJob(queue: JobQueue, jobId: string, verb: string): Promise<JobSnapshot> {
+    const job = await this.jobs.find(queue, jobId);
     if (!job) throw new NotFoundException(`Job "${jobId}" not found in queue ${queue}`);
-    const state = await job.getState();
-    if (state !== 'failed') {
-      throw conflict(Refusal.INVALID_STATUS_TRANSITION, `Job "${jobId}" is ${state}; only failed jobs can be ${verb}`, {
-        status: state,
-      });
+    if (job.state !== 'failed') {
+      throw conflict(
+        Refusal.INVALID_STATUS_TRANSITION,
+        `Job "${jobId}" is ${job.state}; only failed jobs can be ${verb}`,
+        { status: job.state },
+      );
     }
     return job;
   }
+}
+
+/** Another request retried or dismissed it between the check and the change. */
+function noLongerFailed(jobId: string, verb: string) {
+  return conflict(
+    Refusal.INVALID_STATUS_TRANSITION,
+    `Job "${jobId}" is no longer failed; only failed jobs can be ${verb}`,
+  );
 }

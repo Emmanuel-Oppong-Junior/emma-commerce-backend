@@ -1,6 +1,4 @@
 import { Injectable } from '@nestjs/common';
-import { InjectQueue } from '@nestjs/bullmq';
-import { Queue } from 'bullmq';
 import { Decimal } from '@prisma/client/runtime/client';
 import { AnalyticsDailySales, Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
@@ -8,6 +6,7 @@ import { AuditService } from '../commons/audit.service';
 import { badRequest } from '../commons/refusals';
 import { roundHalfUp } from '../commons/money/money';
 import { JobQueue } from '../jobs/job-queues';
+import { BackgroundJobs } from '../jobs/background-jobs';
 import { DEFAULT_LOW_STOCK_THRESHOLD } from '../inventory/stock';
 import { DashboardSummary } from './entities/dashboard-summary.entity';
 import {
@@ -97,7 +96,7 @@ export class AnalyticsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly auditService: AuditService,
-    @InjectQueue(JobQueue.MAINTENANCE) private readonly maintenance: Queue,
+    private readonly jobs: BackgroundJobs,
   ) {}
 
   async salesReport(firstDay: string, lastDay: string, bucket: ReportBucket): Promise<SalesReport> {
@@ -373,15 +372,15 @@ export class AnalyticsService {
       );
     }
     const data: RebuildJobData = { from: dayKey(range.from), to: dayKey(range.to) };
-    const job = await this.maintenance.add(ANALYTICS_REBUILD_JOB, data);
+    const jobId = await this.jobs.add(JobQueue.MAINTENANCE, ANALYTICS_REBUILD_JOB, data);
     await this.auditService.log({
       entity: 'AnalyticsRollup',
-      entityId: String(job.id),
+      entityId: jobId,
       action: 'CREATE',
       userId: actorId,
       details: { firstDay, lastDay, days: daysIn(range) },
     });
-    return { jobId: String(job.id), firstDay, lastDay };
+    return { jobId, firstDay, lastDay };
   }
 
   /** Every day of the range, a day not computed yet as zeros, and how many were computed. */

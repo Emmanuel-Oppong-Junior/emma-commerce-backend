@@ -1,9 +1,8 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { InjectQueue } from '@nestjs/bullmq';
-import { Queue } from 'bullmq';
 import { Redis } from 'ioredis';
 import { REDIS_CLIENT } from '../redis/redis.module';
 import { JobQueue } from '../jobs/job-queues';
+import { BackgroundJobs } from '../jobs/background-jobs';
 import { DomainEventPayloads } from '../outbox/domain-events';
 import { CDN_PURGER, CdnPurger } from './cdn-purger';
 import { PURGE_WINDOW_MS, pendingPurge, planPurges } from './purge-plan';
@@ -26,7 +25,7 @@ type CatalogueChange = DomainEventPayloads['catalogue.changed.v1'];
 export class CdnPurges {
   constructor(
     @Inject(REDIS_CLIENT) private readonly redis: Redis,
-    @InjectQueue(JobQueue.MAINTENANCE) private readonly maintenance: Queue,
+    private readonly jobs: BackgroundJobs,
     @Inject(CDN_PURGER) private readonly purger: CdnPurger,
   ) {}
 
@@ -35,7 +34,8 @@ export class CdnPurges {
     const keys = purgeKeysFor(reason, ids);
     await this.redis.sadd(PENDING_PURGES_KEY, ...keys.map((key) => pendingPurge(reason, key)));
     // Deduplicated for the window: the first change of a window schedules its flush, later ones join it.
-    await this.maintenance.add(
+    await this.jobs.add(
+      JobQueue.MAINTENANCE,
       CDN_FLUSH_JOB,
       {},
       {

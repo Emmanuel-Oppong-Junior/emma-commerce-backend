@@ -1,3 +1,4 @@
+import { JobQueue } from '../jobs/job-queues';
 import { NotificationsService } from './notifications.service';
 import { TOKEN_EMAIL_JOB_OPTIONS } from './email-jobs';
 import { PHONE_OTP_JOB_OPTIONS } from './sms/sms-jobs';
@@ -6,7 +7,7 @@ import { runWithCorrelation } from '../commons/correlation';
 const flushPromises = () => new Promise((resolve) => setImmediate(resolve));
 
 function buildNotificationsService() {
-  const queue = { add: jest.fn().mockResolvedValue({ id: 'job-1' }) };
+  const queue = { add: jest.fn().mockResolvedValue('job-1') };
   const repository = {
     findOrCreate: jest.fn().mockResolvedValue({ id: 'notif-1' }),
     markFailed: jest.fn().mockResolvedValue(undefined),
@@ -69,7 +70,12 @@ describe('NotificationsService', () => {
       expect(repository.findOrCreate).toHaveBeenCalledWith({ ...DIRECT, template, channel: 'EMAIL' });
       const { dedupeKey } = repository.findOrCreate.mock.calls[0][0] as { dedupeKey: string };
       expect(queue.add).toHaveBeenCalledTimes(1);
-      expect(queue.add).toHaveBeenCalledWith(jobName, { ...data, userId: 'user1', dedupeKey }, opts);
+      expect(queue.add).toHaveBeenCalledWith(
+        JobQueue.NOTIFICATIONS,
+        jobName,
+        { ...data, userId: 'user1', dedupeKey },
+        opts,
+      );
     },
   );
 
@@ -80,13 +86,14 @@ describe('NotificationsService', () => {
     await flushPromises();
 
     expect(queue.add).toHaveBeenCalledWith(
+      JobQueue.NOTIFICATIONS,
       'email.welcome.v1',
       { to: 'kwame@gmail.com', name: 'Kwame', ...DIRECT, meta: { requestId: 'req-1' } },
       undefined,
     );
   });
 
-  it('removes token-bearing jobs from Redis once sent', () => {
+  it('removes token-bearing jobs from the queue once sent', () => {
     expect(TOKEN_EMAIL_JOB_OPTIONS.removeOnComplete).toBe(true);
   });
 
@@ -117,6 +124,7 @@ describe('NotificationsService', () => {
     await service.queuePhoneOtpSms('user1', '+233244123456', '123456', 10);
     expect(repository.findOrCreate).toHaveBeenCalledWith({ ...DIRECT, template: 'account.phone_otp', channel: 'SMS' });
     expect(queue.add).toHaveBeenCalledWith(
+      JobQueue.NOTIFICATIONS,
       'sms.phone_otp.v1',
       { to: '+233244123456', code: '123456', expiresInMinutes: 10, ...DIRECT },
       PHONE_OTP_JOB_OPTIONS,

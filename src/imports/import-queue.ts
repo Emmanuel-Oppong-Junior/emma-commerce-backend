@@ -36,6 +36,6 @@ export const IMPORT_JOB_FIELDS = {
 
 export type ImportJobRecord = Prisma.ImportJobGetPayload<{ select: typeof IMPORT_JOB_FIELDS }>;
 
-/** BullMQ job ids: one validation per import, one id per apply run (a re-run after a failure is a new job). */
+/** Queue job ids: one validation per import, one id per apply run (a re-run after a failure is a new job). */
 export const validateQueueJobId = (importJobId: string) => `${importJobId}-validate`;
 export const applyQueueJobId = (importJobId: string, run: number) => `${importJobId}-apply-${run}`;

@@ -1,5 +1,6 @@
 import { BadRequestException, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { createHmac } from 'node:crypto';
+import { JobQueue } from '../jobs/job-queues';
 import { PAYSTACK_WEBHOOK_JOB, PaymentWebhookService } from './payment-webhook.service';
 import { runWithCorrelation } from '../commons/correlation';
 import { providerRegistryWith } from '../../test/helpers/payment-providers.helper';
@@ -46,7 +47,7 @@ describe('PaymentWebhookService', () => {
     jest.clearAllMocks();
     webhookEvents.record.mockResolvedValue({ created: true, event: storedEvent() });
     paymentService.verifyPayment.mockResolvedValue({ id: 'pay1' });
-    queue.add.mockResolvedValue({ id: 'evt1' });
+    queue.add.mockResolvedValue('evt1');
   });
 
   it('tags the processing job with the delivery request id', async () => {
@@ -55,6 +56,7 @@ describe('PaymentWebhookService', () => {
     await runWithCorrelation({ requestId: 'req-1' }, () => service.handlePaystackWebhook(raw, signed(raw)));
 
     expect(queue.add).toHaveBeenCalledWith(
+      JobQueue.WEBHOOKS,
       PAYSTACK_WEBHOOK_JOB,
       { webhookEventId: 'evt1', meta: { requestId: 'req-1' } },
       { jobId: 'evt1' },
@@ -73,7 +75,12 @@ describe('PaymentWebhookService', () => {
       reference: 'ref1',
       payload: { event: 'charge.success', data: { id: 42, reference: 'ref1' } },
     });
-    expect(queue.add).toHaveBeenCalledWith(PAYSTACK_WEBHOOK_JOB, { webhookEventId: 'evt1' }, { jobId: 'evt1' });
+    expect(queue.add).toHaveBeenCalledWith(
+      JobQueue.WEBHOOKS,
+      PAYSTACK_WEBHOOK_JOB,
+      { webhookEventId: 'evt1' },
+      { jobId: 'evt1' },
+    );
     expect(webhookEvents.record.mock.invocationCallOrder[0]).toBeLessThan(queue.add.mock.invocationCallOrder[0]);
     expect(paymentService.verifyPayment).not.toHaveBeenCalled();
     expect(webhookEvents.markProcessed).not.toHaveBeenCalled();
@@ -116,7 +123,12 @@ describe('PaymentWebhookService', () => {
 
     await service.handlePaystackWebhook(raw, signed(raw));
 
-    expect(queue.add).toHaveBeenCalledWith(PAYSTACK_WEBHOOK_JOB, { webhookEventId: 'evt1' }, { jobId: 'evt1' });
+    expect(queue.add).toHaveBeenCalledWith(
+      JobQueue.WEBHOOKS,
+      PAYSTACK_WEBHOOK_JOB,
+      { webhookEventId: 'evt1' },
+      { jobId: 'evt1' },
+    );
   });
 
   it('stores and acknowledges an event it does not handle, without contacting Paystack', async () => {
@@ -169,7 +181,12 @@ describe('PaymentWebhookService', () => {
           payload: { event: 'refund.processed', refund: expect.anything() },
         }),
       );
-      expect(queue.add).toHaveBeenCalledWith(PAYSTACK_WEBHOOK_JOB, { webhookEventId: 'evt1' }, { jobId: 'evt1' });
+      expect(queue.add).toHaveBeenCalledWith(
+        JobQueue.WEBHOOKS,
+        PAYSTACK_WEBHOOK_JOB,
+        { webhookEventId: 'evt1' },
+        { jobId: 'evt1' },
+      );
     });
 
     it('stores a refund still in flight (refund.pending) without processing it', async () => {
