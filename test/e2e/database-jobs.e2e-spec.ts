@@ -1,7 +1,6 @@
 import '../helpers/database-state-backend';
 import { INestApplication, INestApplicationContext } from '@nestjs/common';
 import { getQueueToken } from '@nestjs/bullmq';
-import { Redis } from 'ioredis';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { PrismaService } from '../../src/prisma/prisma.service';
 import { DatabaseJobRunner } from '../../src/worker/database-job-runner';
@@ -13,12 +12,12 @@ import { NotificationsProcessor } from '../../src/notifications/notifications.pr
 import { PaymentWebhookProcessor } from '../../src/payment/payment-webhook.processor';
 import { ImportRetentionTask } from '../../src/imports/import-retention.task';
 import { OutboxService } from '../../src/outbox/outbox.service';
-import { REDIS_CLIENT } from '../../src/redis/redis.module';
 import { createTestApp } from '../helpers/app.helper';
 import { clearQueues, createTestWorker, waitForWorkerIdle } from '../helpers/worker.helper';
 import { gqlRequest } from '../helpers/graphql.helper';
 import { signInSuperAdmin } from '../helpers/auth.helper';
 import { resetDb, seedMinimal } from '../helpers/db.helper';
+import { stateProbe } from '../helpers/shared-state.helper';
 
 const FAILED_JOBS = `query ($queue: JobQueue!) {
   failedJobs(queue: $queue) { queue id name attemptsMade maxAttempts failedReason createdAt failedAt }
@@ -168,7 +167,7 @@ describe('Database job queue, STATE_BACKEND=database (e2e)', () => {
 
   it('retries a failing job with backoff, fails it, alerts the staff, and lists, retries and dismisses it', async () => {
     const since = new Date();
-    await app.get<Redis>(REDIS_CLIENT).del('jobs:failed-alert:webhooks');
+    await stateProbe(app).delete(['jobs:failed-alert:webhooks']);
     const attemptTimes: number[] = [];
     onProcess(PaymentWebhookProcessor, async () => {
       attemptTimes.push(Date.now());
