@@ -1,6 +1,5 @@
-import { Inject, Injectable } from '@nestjs/common';
-import { Redis } from 'ioredis';
-import { REDIS_CLIENT } from '../redis/redis.module';
+import { Injectable } from '@nestjs/common';
+import { ExpiringKeys } from '../shared-state/expiring-keys';
 import { LoggerService } from '../commons/logger.service';
 import { StaffAlerts } from '../notifications/staff-alerts';
 import { QueueJob } from './background-jobs';
@@ -16,7 +15,7 @@ const CONTEXT = 'FailedJobAlerts';
 @Injectable()
 export class FailedJobAlerts {
   constructor(
-    @Inject(REDIS_CLIENT) private readonly redis: Redis,
+    private readonly keys: ExpiringKeys,
     private readonly staffAlerts: StaffAlerts,
     private readonly logger: LoggerService,
   ) {}
@@ -38,12 +37,10 @@ export class FailedJobAlerts {
   async alertIfExhausted(job: QueueJob | undefined, now = Date.now()): Promise<void> {
     if (!job || job.attemptsMade < (job.opts.attempts ?? 1)) return;
     const windowStart = now - (now % FAILED_JOB_ALERT_WINDOW_MS);
-    const claimed = await this.redis.set(
+    const claimed = await this.keys.setIfAbsent(
       `jobs:failed-alert:${job.queueName}`,
       String(windowStart),
-      'PX',
       FAILED_JOB_ALERT_WINDOW_MS,
-      'NX',
     );
     if (!claimed) return;
     await this.staffAlerts.jobsFailed(

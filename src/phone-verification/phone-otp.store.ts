@@ -61,14 +61,25 @@ export type VerifyOutcome =
   | { result: 'ATTEMPTS_EXCEEDED' }
   | { result: 'MISMATCH'; attemptsLeft: number };
 
+/**
+ * One-time phone codes: hashed code with its attempt count, resend cooldown and daily send caps, shared by every
+ * instance: in Redis, or StateEntry rows with STATE_BACKEND=database (DatabasePhoneOtpStore).
+ */
+export abstract class PhoneOtpStore {
+  /** Stores a new code (replacing any earlier one for the account and phone) unless a limit refuses it. */
+  abstract issue(userId: string, phone: string, codeHash: string): Promise<IssueOutcome>;
+
+  abstract verify(userId: string, phone: string, codeHash: string): Promise<VerifyOutcome>;
+}
+
 const LIMITS: Record<number, OtpLimit> = { 1: OtpLimit.COOLDOWN, 2: OtpLimit.PHONE_DAILY, 3: OtpLimit.ACCOUNT_DAILY };
 
-/** One-time phone codes in Redis: hashed code with its attempt count, resend cooldown and daily send caps. */
 @Injectable()
-export class PhoneOtpStore {
-  constructor(@Inject(REDIS_CLIENT) private readonly redis: Redis) {}
+export class RedisPhoneOtpStore extends PhoneOtpStore {
+  constructor(@Inject(REDIS_CLIENT) private readonly redis: Redis) {
+    super();
+  }
 
-  /** Stores a new code (replacing any earlier one for the account and phone) unless a limit refuses it. */
   async issue(userId: string, phone: string, codeHash: string): Promise<IssueOutcome> {
     const keys = otpKeys(userId, phone);
     const [status, ttlMs] = (await this.redis.eval(

@@ -1,4 +1,5 @@
 import { isStepUpFresh, STEP_UP_WINDOW_MS, StepUpStore } from './step-up.store';
+import { RedisExpiringKeys } from '../../shared-state/redis-expiring-keys';
 
 describe('step-up window', () => {
   const now = 1_700_000_000_000;
@@ -21,7 +22,7 @@ describe('step-up window', () => {
 
 describe('StepUpStore', () => {
   const redis = { set: jest.fn(), get: jest.fn() };
-  const store = new StepUpStore(redis as never);
+  const store = new StepUpStore(new RedisExpiringKeys(redis as never));
 
   it('stores the verification per user and session, expiring with the window', async () => {
     await store.markVerified('u1', 's1', 123);

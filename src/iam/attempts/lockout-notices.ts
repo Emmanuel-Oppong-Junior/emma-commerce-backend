@@ -1,7 +1,6 @@
-import { Inject, Injectable } from '@nestjs/common';
-import { Redis } from 'ioredis';
+import { Injectable } from '@nestjs/common';
 import { createHash } from 'node:crypto';
-import { REDIS_CLIENT } from '../../redis/redis.module';
+import { ExpiringKeys } from '../../shared-state/expiring-keys';
 import { NotificationsService } from '../../notifications/notifications.service';
 import { SignInAudit } from '../authentication/sign-in-audit';
 
@@ -14,7 +13,7 @@ export type LockoutKind = 'SIGN_IN_LOCKED' | 'SECOND_FACTOR_LOCKED';
 @Injectable()
 export class LockoutNotices {
   constructor(
-    @Inject(REDIS_CLIENT) private readonly redis: Redis,
+    private readonly keys: ExpiringKeys,
     private readonly notifications: NotificationsService,
     private readonly signInAudit: SignInAudit,
   ) {}
@@ -26,7 +25,7 @@ export class LockoutNotices {
   async notify(userId: string, email: string, kind: LockoutKind): Promise<void> {
     await this.signInAudit.record(userId, kind);
     const key = `auth:lockout-notice:${kind}:${createHash('sha256').update(userId).digest('hex')}`;
-    if (await this.redis.set(key, '1', 'PX', LOCKOUT_NOTICE_WINDOW_MS, 'NX')) {
+    if (await this.keys.setIfAbsent(key, '1', LOCKOUT_NOTICE_WINDOW_MS)) {
       this.notifications.sendSecurityNotice(userId, email, kind);
     }
   }

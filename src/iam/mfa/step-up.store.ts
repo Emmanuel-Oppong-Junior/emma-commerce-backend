@@ -1,6 +1,5 @@
-import { Inject, Injectable } from '@nestjs/common';
-import { Redis } from 'ioredis';
-import { REDIS_CLIENT } from '../../redis/redis.module';
+import { Injectable } from '@nestjs/common';
+import { ExpiringKeys } from '../../shared-state/expiring-keys';
 
 /** How long an MFA verification lets a session perform sensitive actions (ADR-0013 step-up). */
 export const STEP_UP_WINDOW_MS = 10 * 60 * 1000;
@@ -10,17 +9,21 @@ export function isStepUpFresh(verifiedAtMs: number | null, nowMs: number): boole
   return verifiedAtMs !== null && nowMs >= verifiedAtMs && nowMs - verifiedAtMs < STEP_UP_WINDOW_MS;
 }
 
-/** Per-session record of the last MFA verification, in Redis so every API instance sees it; it expires with the window. */
+/**
+ * Per-session record of the last MFA verification, a shared key (Redis, or a StateEntry row with
+ * STATE_BACKEND=database) so every API instance sees it; it expires with the window.
+ */
 @Injectable()
 export class StepUpStore {
-  constructor(@Inject(REDIS_CLIENT) private readonly redis: Redis) {}
+  constructor(private readonly keys: ExpiringKeys) {}
 
   async markVerified(userId: string, sessionId: string, verifiedAtMs: number): Promise<void> {
-    await this.redis.set(this.key(userId, sessionId), String(verifiedAtMs), 'PX', STEP_UP_WINDOW_MS);
+    await this.keys.set(this.key(userId, sessionId), String(verifiedAtMs), STEP_UP_WINDOW_MS);
   }
 
+  /** One round trip, or one query on the primary key. */
   async lastVerifiedAt(userId: string, sessionId: string): Promise<number | null> {
-    const value = await this.redis.get(this.key(userId, sessionId));
+    const value = await this.keys.get(this.key(userId, sessionId));
     return value === null ? null : Number(value);
   }
 

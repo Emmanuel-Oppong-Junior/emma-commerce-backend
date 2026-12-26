@@ -1,5 +1,6 @@
 import { Job } from 'bullmq';
 import { NotificationsProcessor, SENT_MARKER_PREFIX } from './notifications.processor';
+import { RedisExpiringKeys } from '../shared-state/redis-expiring-keys';
 
 function buildProcessor(alreadySent = false) {
   const sender = { send: jest.fn().mockResolvedValue(undefined) };
@@ -9,7 +10,7 @@ function buildProcessor(alreadySent = false) {
   const failedJobAlerts = { onFailed: jest.fn() };
   const processor = new NotificationsProcessor(
     sender as never,
-    redis as never,
+    new RedisExpiringKeys(redis as never),
     logger as never,
     metrics as never,
     failedJobAlerts as never,
@@ -35,7 +36,7 @@ describe('NotificationsProcessor', () => {
     await processor.process(job());
 
     expect(sender.send).toHaveBeenCalledWith('order.placed.v1', job().data, 'evt1');
-    expect(redis.set).toHaveBeenCalledWith(`${SENT_MARKER_PREFIX}:evt1`, '1', 'EX', expect.any(Number));
+    expect(redis.set).toHaveBeenCalledWith(`${SENT_MARKER_PREFIX}:evt1`, '1', 'PX', 30 * 24 * 60 * 60 * 1000);
     expect(sender.send.mock.invocationCallOrder[0]).toBeLessThan(redis.set.mock.invocationCallOrder[0]);
   });
 

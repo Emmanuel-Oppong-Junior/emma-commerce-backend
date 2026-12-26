@@ -1,7 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { ConfigType } from '@nestjs/config';
-import { Redis } from 'ioredis';
-import { REDIS_CLIENT } from '../../redis/redis.module';
+import { ExpiringKeys } from '../../shared-state/expiring-keys';
 import jwtConfig from '../config/jwt.config';
 
 export interface AccessTokenClaims {
@@ -23,34 +22,35 @@ export function isAccessTokenRevoked(claims: AccessTokenClaims, sessionRevoked: 
 
 /**
  * Ended sessions, so an access token stops working at sign-out, refresh-token reuse, password change or reset and email
- * change, not when it expires. In Redis so every API instance sees it at once. A signed-out session's key lives as
- * long as an access token can; the per-user generation has no expiry (one small key per user who ever ended every
- * session), since an expired counter would restart at 0 and refuse that user's current tokens. Losing Redis signs those
- * users out once.
+ * change, not when it expires. Shared keys (Redis, or StateEntry rows with STATE_BACKEND=database) so every API
+ * instance sees it at once. A signed-out session's key lives as long as an access token can; the per-user generation
+ * has no expiry (one small key per user who ever ended every session), since an expired counter would restart at 0 and
+ * refuse that user's current tokens. Losing Redis signs those users out once.
  */
 @Injectable()
 export class SessionRevocations {
   constructor(
-    @Inject(REDIS_CLIENT) private readonly redis: Redis,
+    private readonly keys: ExpiringKeys,
     @Inject(jwtConfig.KEY) private readonly jwt: ConfigType<typeof jwtConfig>,
   ) {}
 
   async revokeSession(sessionId: string): Promise<void> {
-    await this.redis.set(this.sessionKey(sessionId), '1', 'EX', this.jwt.accessTokenTtl);
+    await this.keys.set(this.sessionKey(sessionId), '1', this.jwt.accessTokenTtl * 1000);
   }
 
   async revokeAllSessions(userId: string): Promise<void> {
-    await this.redis.incr(this.generationKey(userId));
+    await this.keys.increment([{ key: this.generationKey(userId) }]);
   }
 
   /** The generation to put in a new access token (`sgen`). */
   async generation(userId: string): Promise<number> {
-    return Number((await this.redis.get(this.generationKey(userId))) ?? 0);
+    return Number((await this.keys.get(this.generationKey(userId))) ?? 0);
   }
 
+  /** Every request's check: one round trip (MGET), or one query on the primary key. */
   async isRevoked(claims: AccessTokenClaims): Promise<boolean> {
     const keys = [this.generationKey(claims.sub), ...(claims.sid ? [this.sessionKey(claims.sid)] : [])];
-    const [generation, session = null] = await this.redis.mget(...keys);
+    const [generation, session = null] = await this.keys.getMany(keys);
     return isAccessTokenRevoked(claims, session !== null, Number(generation ?? 0));
   }
 
