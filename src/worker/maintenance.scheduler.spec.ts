@@ -39,6 +39,7 @@ describe('MaintenanceScheduler', () => {
       [MaintenanceJob.ExpireLoyaltyPoints]: { pattern: '50 0 * * *', tz: 'UTC' },
       [MaintenanceJob.PurgeImports]: { pattern: '25 4 * * *', tz: 'UTC' },
       [MaintenanceJob.RollupAnalytics]: { pattern: '*/15 * * * *', tz: 'UTC' },
+      [MaintenanceJob.PurgeExpiredState]: { pattern: '40 * * * *', tz: 'UTC' },
     });
   });
 

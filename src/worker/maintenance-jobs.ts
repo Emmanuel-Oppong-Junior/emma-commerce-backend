@@ -14,6 +14,7 @@ export enum MaintenanceJob {
   ExpireLoyaltyPoints = 'loyalty.expire-points',
   PurgeImports = 'imports.purge',
   RollupAnalytics = 'analytics.rollup',
+  PurgeExpiredState = 'state.purge-expired',
 }
 
 // Same cadence the in-process crons had. Each tick is one job for the whole cluster (BullMQ, or the database queue).
@@ -34,4 +35,6 @@ export const MAINTENANCE_SCHEDULES: Record<MaintenanceJob, CronSchedule> = {
   [MaintenanceJob.PurgeImports]: { pattern: '25 4 * * *', tz: 'UTC' },
   // Report rollups of today and the 7 days before: reports lag sales by at most 15 minutes.
   [MaintenanceJob.RollupAnalytics]: { pattern: '*/15 * * * *', tz: 'UTC' },
+  // Hourly; readers already ignore expired StateEntry rows (STATE_BACKEND=database), this keeps the table small.
+  [MaintenanceJob.PurgeExpiredState]: { pattern: '40 * * * *', tz: 'UTC' },
 };

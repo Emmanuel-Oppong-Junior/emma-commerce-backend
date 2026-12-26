@@ -40,6 +40,7 @@ describe('cron matcher', () => {
       [MaintenanceJob.ExpireLoyaltyPoints]: ['2026-12-25T00:50', '2026-12-26T00:50', '2026-12-27T00:50'],
       [MaintenanceJob.PurgeImports]: ['2026-12-25T04:25', '2026-12-26T04:25', '2026-12-27T04:25'],
       [MaintenanceJob.RollupAnalytics]: ['2026-12-24T10:15', '2026-12-24T10:30', '2026-12-24T10:45'],
+      [MaintenanceJob.PurgeExpiredState]: ['2026-12-24T10:40', '2026-12-24T11:40', '2026-12-24T12:40'],
     };
 
     it.each(Object.values(MaintenanceJob))('%s fires at its cadence in UTC', (job) => {
