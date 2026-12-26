@@ -1,5 +1,5 @@
 import { Prisma } from '../../generated/prisma/client';
-import { StateEntriesRepository } from './state-entries.repository';
+import { STATE_KEY_MAX_LENGTH, StateEntriesRepository } from './state-entries.repository';
 import { StoredValue } from './stored-value';
 
 const NOW = new Date('2026-12-26T10:00:00.000Z');
@@ -185,22 +185,47 @@ describe('StateEntriesRepository', () => {
     });
   });
 
-  it('purges expired rows in key order, in batches, keeping a row a step refreshed meanwhile', async () => {
+  it('purges a batch of expired rows it locks, skipping the rows steps hold, in portable SQL', async () => {
     const { prisma, repository } = build();
-    prisma.stateEntry.findMany.mockResolvedValue([{ key: 'a' }, { key: 'b' }]);
+    prisma.$queryRaw.mockResolvedValue([{ key: 'a' }, { key: 'b' }]);
     prisma.stateEntry.deleteMany.mockResolvedValue({ count: 2 });
 
     await expect(repository.purgeExpired(prisma as never, NOW, 500)).resolves.toBe(2);
 
-    expect(prisma.stateEntry.findMany).toHaveBeenCalledWith({
-      where: { expiresAt: { lt: NOW } },
-      orderBy: { key: 'asc' },
-      take: 500,
-      select: { key: true },
-    });
+    const { sql, params } = rawQuery(prisma);
+    expect(sql.replace(/\s+/g, ' ').trim()).toBe(
+      'SELECT "key" FROM "StateEntry" WHERE "expiresAt" < ? ORDER BY "key" LIMIT ? FOR UPDATE SKIP LOCKED',
+    );
+    expect(params).toEqual([NOW, 500]);
+    expect(sql).not.toMatch(/RETURNING|ON CONFLICT|::|ILIKE|NOW\(\)/i);
     expect(prisma.stateEntry.deleteMany).toHaveBeenCalledWith({
       where: { key: { in: ['a', 'b'] }, expiresAt: { lt: NOW } },
     });
+
+    prisma.$queryRaw.mockResolvedValue([]);
+    prisma.stateEntry.deleteMany.mockClear();
+    await expect(repository.purgeExpired(prisma as never, NOW, 500)).resolves.toBe(0);
+    expect(prisma.stateEntry.deleteMany).not.toHaveBeenCalled();
+  });
+
+  it('refuses a key longer than the MySQL key column holds before any statement, rather than store it cut short', async () => {
+    const { prisma, repository } = build();
+    const fits = `velocity:rule:${'a'.repeat(STATE_KEY_MAX_LENGTH - 'velocity:rule:'.length)}`;
+    const tooLong = `${fits}b`;
+    const stored = { value: '1', expiresAt: later(60_000) };
+    prisma.$queryRaw.mockResolvedValue([locked(fits, { value: '1', expiresAt: null })]);
+
+    await expect(repository.put(tooLong, stored)).rejects.toThrow(
+      `A state key of ${STATE_KEY_MAX_LENGTH + 1} characters ("velocity:…") is longer than the ${STATE_KEY_MAX_LENGTH}`,
+    );
+    await expect(repository.putIfAbsent(tooLong, stored, NOW)).rejects.toThrow('is longer than');
+    await expect(repository.change(['a', tooLong], NOW, () => ({ result: null }))).rejects.toThrow('is longer than');
+    expect(prisma.stateEntry.createMany).not.toHaveBeenCalled();
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+
+    await repository.put(fits, stored);
+    await repository.change([fits], NOW, () => ({ result: null }));
+    expect(prisma.stateEntry.createMany).toHaveBeenCalledTimes(2);
   });
 
   it('deletes keys (DEL)', async () => {

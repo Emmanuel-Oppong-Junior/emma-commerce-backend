@@ -12,8 +12,8 @@ const CONTEXT = 'StatePurgeTask';
 /**
  * Repeatable job (hourly): deletes expired StateEntry rows (STATE_BACKEND=database; with Redis the table is empty).
  * Readers already treat them as absent; this only keeps the table small. Each batch takes the lock, so two runs never
- * delete side by side; the run that finds it taken stops. A batch can delete fewer rows than it found (a step wrote
- * some meanwhile), so only an empty batch ends the run.
+ * delete side by side; the run that finds it taken stops. A batch skips the rows steps hold and can come out short, so
+ * only an empty batch ends the run.
  */
 @Injectable()
 export class StatePurgeTask {

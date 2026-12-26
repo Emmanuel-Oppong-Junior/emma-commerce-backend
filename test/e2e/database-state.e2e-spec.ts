@@ -1,6 +1,7 @@
 import '../helpers/database-state-backend';
 import { INestApplication, INestApplicationContext } from '@nestjs/common';
 import { Express } from 'express';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { PrismaService } from '../../src/prisma/prisma.service';
 import { ExpiringKeys } from '../../src/shared-state/expiring-keys';
 import { DatabaseExpiringKeys } from '../../src/shared-state/database/database-expiring-keys';
@@ -145,5 +146,46 @@ describe('Security state in the database, STATE_BACKEND=database (e2e)', () => {
     });
     expect(left.map(({ key }) => key)).toEqual(['test:purge:generation', 'test:purge:live']);
     expect(await prisma.stateEntry.count({ where: { expiresAt: { lt: new Date() } } })).toBe(0);
+  });
+
+  it('skips an expired row a step holds instead of waiting for it, and takes it on the next run', async () => {
+    const past = new Date(Date.now() - 1_000);
+    const held = 'test:purge-held:a';
+    await prisma.stateEntry.createMany({
+      data: [
+        { key: held, value: '1', expiresAt: past },
+        { key: 'test:purge-held:b', value: '1', expiresAt: past },
+      ],
+    });
+    let release!: () => void;
+    const released = new Promise<void>((resolve) => (release = resolve));
+    let holding!: () => void;
+    const rowHeld = new Promise<void>((resolve) => (holding = resolve));
+    const step = prisma.$transaction(
+      async (tx) => {
+        await tx.$queryRaw`SELECT "key" FROM "StateEntry" WHERE "key" = ${held} FOR UPDATE`;
+        holding();
+        await released;
+      },
+      { timeout: 60_000 },
+    );
+    await rowHeld;
+
+    const purge = worker.get(StatePurgeTask).purge();
+    try {
+      await expect(Promise.race([purge.then(() => 'purged'), sleep(5_000).then(() => 'waited')])).resolves.toBe(
+        'purged',
+      );
+    } finally {
+      release();
+      await step;
+      // A purge that waited may have outlived its transaction; the assertion above already says it waited.
+      await purge.catch(() => undefined);
+    }
+    const left = await prisma.stateEntry.findMany({ where: { key: { startsWith: 'test:purge-held:' } } });
+    expect(left.map(({ key }) => key)).toEqual([held]);
+
+    await worker.get(StatePurgeTask).purge();
+    expect(await prisma.stateEntry.count({ where: { key: { startsWith: 'test:purge-held:' } } })).toBe(0);
   });
 });

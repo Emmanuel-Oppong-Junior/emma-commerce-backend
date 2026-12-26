@@ -8,13 +8,24 @@ const LOCKABLE_PLACEHOLDER = { value: '', expiresAt: new Date(0) };
 // Rounds before giving up on a key whose row keeps vanishing (the purge deleting it between two statements).
 const MAX_ROUNDS = 3;
 const RETRY = Symbol('retry');
-
-type Db = Prisma.TransactionClient | PrismaService;
+// The key column on MySQL is VARCHAR(191), where INSERT IGNORE (createMany with skipDuplicates) would silently cut a
+// longer key short; every backend refuses one instead.
+export const STATE_KEY_MAX_LENGTH = 191;
 
 interface LockedRow {
   key: string;
   value: string;
   expiresAt: Date | null;
+}
+
+function assertKeysFit(keys: readonly string[]): void {
+  const tooLong = keys.find((key) => key.length > STATE_KEY_MAX_LENGTH);
+  if (tooLong !== undefined) {
+    throw new Error(
+      `A state key of ${tooLong.length} characters ("${tooLong.split(':')[0]}:…") is longer than the ` +
+        `${STATE_KEY_MAX_LENGTH} a StateEntry key holds`,
+    );
+  }
 }
 
 /**
@@ -38,6 +49,7 @@ export class StateEntriesRepository {
 
   /** SET: the key holds this value, whatever it held. Of two concurrent writes the later one stays. */
   async put(key: string, stored: StoredValue): Promise<void> {
+    assertKeysFit([key]);
     for (let round = 0; round < MAX_ROUNDS; round++) {
       const inserted = await this.prisma.stateEntry.createMany({ data: [{ key, ...stored }], skipDuplicates: true });
       if (inserted.count === 1) return;
@@ -49,6 +61,7 @@ export class StateEntriesRepository {
 
   /** SET NX: written only when the key holds no live value; of two concurrent takers exactly one gets it. */
   async putIfAbsent(key: string, stored: StoredValue, now: Date): Promise<boolean> {
+    assertKeysFit([key]);
     const inserted = await this.prisma.stateEntry.createMany({ data: [{ key, ...stored }], skipDuplicates: true });
     if (inserted.count === 1) return true;
     const taken = await this.prisma.stateEntry.updateMany({ where: { key, expiresAt: { lte: now } }, data: stored });
@@ -66,6 +79,7 @@ export class StateEntriesRepository {
    * retried when the purge deleted a row before it was locked.
    */
   async change<T>(keys: readonly string[], now: Date, step: (live: LiveValues) => StateChange<T>): Promise<T> {
+    assertKeysFit(keys);
     const locked = [...new Set(keys)].sort();
     for (let round = 0; round < MAX_ROUNDS; round++) {
       // A missing row cannot be locked. The placeholders are inserted outside the transaction: inside it, MySQL's shared
@@ -96,18 +110,19 @@ export class StateEntriesRepository {
   }
 
   /**
-   * Deletes up to `limit` rows expired before `now`, in key order like the steps' locks, so a purge never deadlocks
-   * with them; a row a step wrote in the meantime is no longer expired and stays.
+   * Deletes up to `limit` rows expired before `now`, on the caller's transaction. It locks them first and skips the
+   * rows a step holds rather than wait for them (a later run takes those): the database may delete in any order, so
+   * waiting could deadlock with a step that locked several keys.
    */
-  async purgeExpired(db: Db, now: Date, limit: number): Promise<number> {
-    const expired = await db.stateEntry.findMany({
-      where: { expiresAt: { lt: now } },
-      orderBy: { key: 'asc' },
-      take: limit,
-      select: { key: true },
-    });
+  async purgeExpired(tx: Prisma.TransactionClient, now: Date, limit: number): Promise<number> {
+    const expired = await tx.$queryRaw<{ key: string }[]>`
+      SELECT "key" FROM "StateEntry"
+      WHERE "expiresAt" < ${now}
+      ORDER BY "key"
+      LIMIT ${limit}
+      FOR UPDATE SKIP LOCKED`;
     if (expired.length === 0) return 0;
-    const { count } = await db.stateEntry.deleteMany({
+    const { count } = await tx.stateEntry.deleteMany({
       where: { key: { in: expired.map(({ key }) => key) }, expiresAt: { lt: now } },
     });
     return count;
