@@ -1199,6 +1199,20 @@ model JobSchedule {
   @@index([nextRunAt])
 }
 
+/// A key of the shared short-lived state when STATE_BACKEND=database (ADR-0019 rule 4): what Redis holds otherwise
+/// (session revocations, step-up verifications, SMS and delivery codes, attempt and velocity counters, alert and sent
+/// markers), under the same keys, so secrets and personal data appear only as hashes. A row past expiresAt is absent to
+/// every reader; the state.purge-expired job deletes it (src/shared-state/).
+model StateEntry {
+  key       String    @id
+  /// A string as Redis holds it: a counter in decimal, a code entry as JSON
+  value     String
+  /// Null: never expires (session generations)
+  expiresAt DateTime?
+
+  @@index([expiresAt])
+}
+
 model AuditLog {
   id        String   @id @default(cuid())
   entity    String
