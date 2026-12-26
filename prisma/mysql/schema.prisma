@@ -1129,8 +1129,8 @@ model WishList {
   updatedAt DateTime  @updatedAt
 }
 
-/// Transactional outbox (ADR-0009): written in the same transaction as the state change, published to BullMQ by the
-/// worker's relay. `type` is a versioned event name such as `order.placed.v1`.
+/// Transactional outbox (ADR-0009): written in the same transaction as the state change, published to the job queue
+/// (BullMQ, or BackgroundJob rows) by the worker's relay. `type` is a versioned event name such as `order.placed.v1`.
 model OutboxEvent {
   id          String    @id @default(cuid())
   type        String    @db.Text
@@ -1144,6 +1144,59 @@ model OutboxEvent {
   requestId   String?   @db.Text
 
   @@index([publishedAt, createdAt])
+}
+
+/// WAITING → ACTIVE (under a lease) → COMPLETED, or back to WAITING for a retry, or FAILED (src/jobs/database/job-rules.ts)
+enum BackgroundJobStatus {
+  WAITING
+  ACTIVE
+  COMPLETED
+  FAILED
+}
+
+/// A background job when STATE_BACKEND=database (ADR-0019 rule 4); with Redis, BullMQ holds the jobs instead.
+model BackgroundJob {
+  queue            String
+  /// The caller's job id or a uuid: adding an id the queue holds is a no-op
+  id               String
+  name             String              @db.Text
+  data             Json
+  status           BackgroundJobStatus @default(WAITING)
+  /// A lease that ran out counts as an attempt
+  attemptsMade     Int                 @default(0)
+  maxAttempts      Int
+  /// Null: a failed attempt is retried at once
+  backoffDelayMs   Int?
+  /// BullMQ's retention options, applied when the job finishes
+  removeOnComplete Json?
+  removeOnFail     Json?
+  runAt            DateTime
+  /// Results are recorded only while this claim still holds the job
+  leaseToken       String?             @db.Text
+  leaseUntil       DateTime?
+  lastError        String?             @db.Text
+  finishedAt       DateTime?
+  expiresAt        DateTime?
+  createdAt        DateTime            @default(now())
+  updatedAt        DateTime            @updatedAt
+
+  @@id([queue, id])
+  @@index([queue, status, runAt])
+  @@index([status, leaseUntil])
+  @@index([expiresAt])
+}
+
+/// A repeatable job when STATE_BACKEND=database: a 5-field UTC cron pattern and its next tick
+model JobSchedule {
+  name      String    @id
+  queue     String    @db.Text
+  pattern   String    @db.Text
+  nextRunAt DateTime
+  lastRunAt DateTime?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  @@index([nextRunAt])
 }
 
 model AuditLog {
