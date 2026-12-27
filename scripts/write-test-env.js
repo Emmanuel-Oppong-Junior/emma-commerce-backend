@@ -5,15 +5,23 @@ const path = require('node:path');
 const target = path.resolve(__dirname, '..', '.env.test');
 const databaseUrl = process.argv[2];
 const redisUrl = process.argv[3] ?? 'redis://localhost:6379/0';
+// STATE_BACKEND (ADR-0019): left to its default, redis, unless given.
+const stateBackend = process.argv[4];
 
 if (!databaseUrl) {
-  console.error('Usage: node scripts/write-test-env.js <DATABASE_URL ending in _test> [redis://host:port/db]');
+  console.error(
+    'Usage: node scripts/write-test-env.js <DATABASE_URL ending in _test> [redis://host:port/db] [redis|database]',
+  );
   process.exit(1);
 }
 const redis = new URL(redisUrl);
 const redisDb = redis.pathname.replace('/', '') || '0';
 if (redis.protocol !== 'redis:' || !redis.hostname || !/^([0-9]|1[0-5])$/.test(redisDb)) {
   console.error(`Expected a Redis URL like redis://localhost:6379/0, got "${redisUrl}"`);
+  process.exit(1);
+}
+if (stateBackend !== undefined && !['redis', 'database'].includes(stateBackend)) {
+  console.error(`Expected the state backend redis or database, got "${stateBackend}"`);
   process.exit(1);
 }
 if (existsSync(target)) {
@@ -48,6 +56,7 @@ const values = {
   FRONTEND_URL: 'http://localhost:3001',
   // Tests start their own metrics server on a free port where they need one (test/helpers/metrics.helper.ts).
   METRICS_ENABLED: 'false',
+  ...(stateBackend && { STATE_BACKEND: stateBackend }),
 };
 
 writeFileSync(

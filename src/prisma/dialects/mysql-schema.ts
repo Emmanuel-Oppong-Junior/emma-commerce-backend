@@ -129,7 +129,7 @@ export function toMysqlSchema(postgresSchema: string): string {
       }
       if (!isScalarOrEnum(field.type, schema)) {
         checkReferentialActions(field, where, problems);
-        addConstraintNames(model, field, output, field.attributes);
+        addConstraintNames(model, field, output, withKeysNotCascadingOnUpdate(field.attributes));
         continue;
       }
       if (field.list) {
@@ -185,6 +185,8 @@ function header(partial: string[], postgresOnly: string[]): string {
   const list = (names: string[]) => [...names].sort().map((name) => `//   ${name}`);
   return [
     '// Generated from prisma/schema.prisma by `npm run schema:mysql` (src/prisma/dialects/mysql-schema.ts). Do not edit.',
+    '//',
+    '// Relations get onUpdate: Restrict, so the MySQL migrations can keep the CHECK constraints on foreign key columns.',
     '//',
     '// Partial unique indexes of prisma/schema.prisma, left for the MySQL migrations to emulate (ADR-0018 §5):',
     ...list(partial),
@@ -481,9 +483,23 @@ function renderField(field: Field, type: string, list: boolean, optional: boolea
   return `  ${[`${field.name} ${type}${list ? '[]' : ''}${optional ? '?' : ''}`, ...rendered].join(' ')}`;
 }
 
+/**
+ * A foreign key that cascades updates (Prisma's default) or sets null on delete writes its columns, and MySQL and
+ * MariaDB refuse a CHECK constraint on such a column. Ids never change, so on MySQL keys do not cascade on update.
+ */
+function withKeysNotCascadingOnUpdate(attributes: Attribute[]): Attribute[] {
+  return attributes.map((attribute) => {
+    if (attribute.name !== 'relation' || !attribute.args) return attribute;
+    const parts = splitTopLevel(attribute.args);
+    const owning = relationColumns(attribute.args, 'fields').length > 0;
+    if (!owning || parts.some((part) => /^onUpdate\s*:/.test(part))) return attribute;
+    return { ...attribute, args: [...parts, 'onUpdate: Restrict'].join(', ') };
+  });
+}
+
 /** Explicit names for a field's unique index and foreign key when Prisma's default would pass 64 characters. */
 function addConstraintNames(model: Model, field: Field, output: string[], attributes: Attribute[]): void {
-  let changed = false;
+  let changed = JSON.stringify(attributes) !== JSON.stringify(field.attributes);
   const named = attributes.map((attribute) => {
     if (attribute.name === 'unique' && !/\bmap\s*:/.test(attribute.args ?? '')) {
       const name = shortenedName(`${model.name}_${field.name}_key`);

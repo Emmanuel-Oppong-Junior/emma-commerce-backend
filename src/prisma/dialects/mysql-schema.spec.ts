@@ -283,6 +283,43 @@ model StockLocationWithAVeryLongName {
     ).toEqual([`Tag: "${name}" is longer than MySQL's 64 characters`]);
   });
 
+  describe('relations', () => {
+    const output = toMysqlSchema(
+      schemaWith(`model Address {
+  id     String  @id
+  userId String
+  user   User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  zoneId String?
+  zone   Zone?   @relation("AddressZone", fields: [zoneId], references: [id], onUpdate: Cascade)
+}
+
+model User {
+  id        String    @id
+  addresses Address[]
+}
+
+model Zone {
+  id        String    @id
+  addresses Address[] @relation("AddressZone")
+}
+`),
+    );
+
+    it('stop keys cascading on update, which MySQL refuses next to a CHECK on the column', () => {
+      expect(modelLines(output, 'Address')).toContain(
+        'user User @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Restrict)',
+      );
+    });
+
+    it('keep an explicit onUpdate and leave the other side alone', () => {
+      expect(modelLines(output, 'Address')).toContain(
+        'zone Zone? @relation("AddressZone", fields: [zoneId], references: [id], onUpdate: Cascade)',
+      );
+      expect(modelLines(output, 'User')).toContain('addresses Address[]');
+      expect(modelLines(output, 'Zone')).toContain('addresses Address[] @relation("AddressZone")');
+    });
+  });
+
   it('reports a referential action InnoDB cannot do', () => {
     const schema = schemaWith(`model Order {
   id     String  @id

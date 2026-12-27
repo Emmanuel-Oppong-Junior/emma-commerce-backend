@@ -1,0 +1,437 @@
+{
+  "$comment": "What the MySQL migrations create that Prisma cannot model (ADR-0018 §5). `npm run drift:mysql` (scripts/mysql/drift-check.ts) fails when a database migrated with prisma/mysql/migrations differs from prisma/mysql/schema.prisma in anything but these, or lacks one of them. A MySQL migration that adds or drops one of them updates this file in the same commit.",
+  "binaryCollation": "utf8mb4_bin",
+  "caseInsensitiveCollation": "utf8mb4_unicode_520_ci",
+  "caseInsensitiveColumns": {
+    "AuditLog": [
+      "action",
+      "entity"
+    ],
+    "Category": [
+      "name"
+    ],
+    "Order": [
+      "contactEmail",
+      "contactName"
+    ],
+    "SubCategory": [
+      "name"
+    ],
+    "Supplier": [
+      "contactName",
+      "email",
+      "name",
+      "phone"
+    ],
+    "User": [
+      "email",
+      "name"
+    ],
+    "Variant": [
+      "sku"
+    ]
+  },
+  "generatedColumns": {
+    "Address": [
+      "isDefaultUnique"
+    ],
+    "LowStockAlert": [
+      "pendingUnique"
+    ],
+    "LoyaltyTransaction": [
+      "earnUnique",
+      "redeemUnique",
+      "referralUnique"
+    ],
+    "OrderReviewFlag": [
+      "openUnique"
+    ],
+    "RateRule": [
+      "activeUnique"
+    ],
+    "StockLocation": [
+      "isDefaultUnique"
+    ],
+    "StockTake": [
+      "openUnique"
+    ],
+    "Variant": [
+      "activeOptionsKeyHash"
+    ]
+  },
+  "uniqueIndexes": {
+    "Address": [
+      "Address_one_default_per_user"
+    ],
+    "LowStockAlert": [
+      "LowStockAlert_one_pending_per_variant_location"
+    ],
+    "LoyaltyTransaction": [
+      "LoyaltyTransaction_earn_per_order_key",
+      "LoyaltyTransaction_redeem_per_order_key",
+      "LoyaltyTransaction_referral_per_account_key"
+    ],
+    "OrderReviewFlag": [
+      "OrderReviewFlag_one_open_per_rule"
+    ],
+    "RateRule": [
+      "RateRule_one_active_per_zone_level"
+    ],
+    "StockLocation": [
+      "StockLocation_one_default_per_store"
+    ],
+    "StockTake": [
+      "StockTake_one_open_per_location"
+    ],
+    "Variant": [
+      "Variant_productId_optionsKey_key"
+    ]
+  },
+  "fulltextIndexes": {
+    "Product": [
+      "Product_searchText_idx"
+    ]
+  },
+  "checkConstraints": {
+    "Banner": [
+      "Banner_placement_check",
+      "Banner_schedule_check"
+    ],
+    "Brand": [
+      "Brand_slug_check"
+    ],
+    "Cart": [
+      "Cart_guest_phone_verified",
+      "Cart_owner_or_guest"
+    ],
+    "CashCollection": [
+      "CashCollection_amountTendered_check"
+    ],
+    "CashRefundPayout": [
+      "CashRefundPayout_amount_positive"
+    ],
+    "CashRemittance": [
+      "CashRemittance_amounts_not_negative",
+      "CashRemittance_discrepancy",
+      "CashRemittance_discrepancy_note"
+    ],
+    "Category": [
+      "Category_slug_check"
+    ],
+    "Collection": [
+      "Collection_rules_check",
+      "Collection_schedule_check",
+      "Collection_slug_check"
+    ],
+    "CollectionProduct": [
+      "CollectionProduct_position_check"
+    ],
+    "ConsentEvent": [
+      "ConsentEvent_marketing_channel"
+    ],
+    "ContentPage": [
+      "ContentPage_body_check",
+      "ContentPage_path_check",
+      "ContentPage_schedule_check"
+    ],
+    "CostChange": [
+      "CostChange_values_not_negative"
+    ],
+    "CouponCode": [
+      "CouponCode_code_upper_case",
+      "CouponCode_counts_valid"
+    ],
+    "DeliverySlot": [
+      "DeliverySlot_values_check"
+    ],
+    "DeliverySlotBooking": [
+      "DeliverySlotBooking_booked_check"
+    ],
+    "Dispute": [
+      "Dispute_amount_not_negative",
+      "Dispute_resolved_at"
+    ],
+    "HomepageSection": [
+      "HomepageSection_schedule_check"
+    ],
+    "ImportJob": [
+      "ImportJob_counts_non_negative"
+    ],
+    "ImportRow": [
+      "ImportRow_applied_at_iff_applied"
+    ],
+    "Lot": [
+      "Lot_lot_number_not_blank",
+      "Lot_manufactured_before_expiry"
+    ],
+    "LotStock": [
+      "LotStock_onHand_non_negative"
+    ],
+    "LowStockAlert": [
+      "LowStockAlert_resolution"
+    ],
+    "LoyaltyAccount": [
+      "LoyaltyAccount_balance_check",
+      "LoyaltyAccount_debt_check"
+    ],
+    "LoyaltyLot": [
+      "LoyaltyLot_remaining_check"
+    ],
+    "LoyaltyTransaction": [
+      "LoyaltyTransaction_adjust_reason_check",
+      "LoyaltyTransaction_change_check"
+    ],
+    "Notification": [
+      "Notification_in_app_text",
+      "Notification_read_in_app",
+      "Notification_user_or_ref"
+    ],
+    "NotificationPreference": [
+      "NotificationPreference_transactional_on"
+    ],
+    "Order": [
+      "Order_contact_email",
+      "Order_contact_phone",
+      "Order_delivery_slot_check",
+      "Order_grand_total_not_negative",
+      "Order_guest_paid_online",
+      "Order_guest_phone_verified",
+      "Order_guest_verified_phone",
+      "Order_in_store_pickup",
+      "Order_in_store_placed_by",
+      "Order_loyaltyPointsRedeemed_check",
+      "Order_priced_totals_complete"
+    ],
+    "OrderAdjustment": [
+      "OrderAdjustment_reduction_not_positive",
+      "OrderAdjustment_shipping_not_on_line"
+    ],
+    "OrderItem": [
+      "OrderItem_unitCost_recorded"
+    ],
+    "OrderLineTax": [
+      "OrderLineTax_amounts_not_negative"
+    ],
+    "OrderReviewFlag": [
+      "OrderReviewFlag_cleared_by",
+      "OrderReviewFlag_count_above_limit"
+    ],
+    "PathRedirect": [
+      "PathRedirect_paths_check",
+      "PathRedirect_statusCode_check"
+    ],
+    "PaymentAttempt": [
+      "PaymentAttempt_channel_check"
+    ],
+    "PaymentProviderConfig": [
+      "PaymentProviderConfig_provider_online"
+    ],
+    "PickupLocationStockLocation": [
+      "PickupLocationStockLocation_priority_non_negative"
+    ],
+    "PickupOpeningHours": [
+      "PickupOpeningHours_minutes_check"
+    ],
+    "PriceList": [
+      "PriceList_schedule_valid"
+    ],
+    "PriceListEntry": [
+      "PriceListEntry_valid"
+    ],
+    "PriceListTier": [
+      "PriceListTier_valid"
+    ],
+    "Product": [
+      "Product_attributes_object",
+      "Product_rating",
+      "Product_shelfLifeDays_positive",
+      "Product_slug_check",
+      "Product_warrantyMonths_range"
+    ],
+    "ProductQuestion": [
+      "ProductQuestion_answer",
+      "ProductQuestion_body",
+      "ProductQuestion_hidden"
+    ],
+    "ProductRelation": [
+      "ProductRelation_not_self",
+      "ProductRelation_position_non_negative"
+    ],
+    "ProductType": [
+      "ProductType_return_window_days_range"
+    ],
+    "Promotion": [
+      "Promotion_bxgy_valid",
+      "Promotion_counts_valid",
+      "Promotion_fixed_price_not_cart",
+      "Promotion_free_shipping_valid",
+      "Promotion_tiers_valid",
+      "Promotion_unit_cap_not_cart",
+      "Promotion_units_valid",
+      "Promotion_value_valid"
+    ],
+    "PromotionTier": [
+      "PromotionTier_valid"
+    ],
+    "ProofOfDelivery": [
+      "ProofOfDelivery_override_reason",
+      "ProofOfDelivery_photo",
+      "ProofOfDelivery_position"
+    ],
+    "PurchaseOrder": [
+      "PurchaseOrder_status_stamps"
+    ],
+    "PurchaseOrderLine": [
+      "PurchaseOrderLine_quantity_positive",
+      "PurchaseOrderLine_received_within_ordered",
+      "PurchaseOrderLine_unit_cost_not_negative"
+    ],
+    "PurchaseOrderReceiptLine": [
+      "PurchaseOrderReceiptLine_quantity_positive",
+      "PurchaseOrderReceiptLine_unit_cost_not_negative"
+    ],
+    "RateRule": [
+      "RateRule_fees_check"
+    ],
+    "RateWeightBand": [
+      "RateWeightBand_values_check"
+    ],
+    "Redemption": [
+      "Redemption_units_valid"
+    ],
+    "Referral": [
+      "Referral_not_self_check",
+      "Referral_points_check",
+      "Referral_status_check"
+    ],
+    "RefreshToken": [
+      "RefreshToken_rotated_is_revoked_check"
+    ],
+    "Refund": [
+      "Refund_credit_note_shape",
+      "Refund_shippingAmount_check"
+    ],
+    "RefundLine": [
+      "RefundLine_amount_check",
+      "RefundLine_quantity_check"
+    ],
+    "ReturnLine": [
+      "ReturnLine_disposition_adds_up",
+      "ReturnLine_note_for_other",
+      "ReturnLine_photos_at_most_3",
+      "ReturnLine_quantity_positive",
+      "ReturnLine_received_within_quantity"
+    ],
+    "Review": [
+      "Review_hidden",
+      "Review_reply",
+      "Review_score_range"
+    ],
+    "SavedCartItem": [
+      "SavedCartItem_quantity_positive"
+    ],
+    "SearchSynonym": [
+      "SearchSynonym_synonym_count",
+      "SearchSynonym_term_by_kind"
+    ],
+    "SerialUnit": [
+      "SerialUnit_location_by_status",
+      "SerialUnit_order_item_by_status",
+      "SerialUnit_serial_length",
+      "SerialUnit_shipment_item_by_status",
+      "SerialUnit_sold_at_by_status",
+      "SerialUnit_warranty"
+    ],
+    "Shipment": [
+      "Shipment_cancelled_at_by_status",
+      "Shipment_rider_assigned_at"
+    ],
+    "ShipmentItem": [
+      "ShipmentItem_quantity_positive"
+    ],
+    "ShippingZoneStockLocation": [
+      "ShippingZoneStockLocation_priority_non_negative"
+    ],
+    "SlugRedirect": [
+      "SlugRedirect_entity_check",
+      "SlugRedirect_fromSlug_check"
+    ],
+    "StockLevel": [
+      "StockLevel_onHand_non_negative",
+      "StockLevel_reserved_non_negative",
+      "StockLevel_reserved_within_on_hand"
+    ],
+    "StockLocation": [
+      "StockLocation_default_is_active"
+    ],
+    "StockMovement": [
+      "StockMovement_adjustment_reason_only_on_adjustments",
+      "StockMovement_lot_only_on_on_hand_changes",
+      "StockMovement_other_adjustment_note",
+      "StockMovement_unit_cost_on_receipt"
+    ],
+    "StockReservation": [
+      "StockReservation_quantity_positive"
+    ],
+    "StockTake": [
+      "StockTake_status_stamps"
+    ],
+    "StockTakeLine": [
+      "StockTakeLine_count_complete",
+      "StockTakeLine_quantities_not_negative",
+      "StockTakeLine_variance"
+    ],
+    "StockTransfer": [
+      "StockTransfer_two_locations"
+    ],
+    "StockTransferLine": [
+      "StockTransferLine_quantity_positive",
+      "StockTransferLine_received_within_quantity"
+    ],
+    "Store": [
+      "Store_abandoned_cart_delay_range",
+      "Store_address_complete",
+      "Store_cardPaymentProvider_online",
+      "Store_codMaxOpenOrdersPerPhone_check",
+      "Store_codMaxOrderTotal_check",
+      "Store_loyalty_settings_check",
+      "Store_mobileMoneyPaymentProvider_online",
+      "Store_nextCreditNoteNumber_positive",
+      "Store_nextInvoiceNumber_positive",
+      "Store_nextOrderNumber_positive",
+      "Store_referral_points_check",
+      "Store_return_window_days_range",
+      "Store_singleton_true"
+    ],
+    "StoreFeature": [
+      "StoreFeature_not_cash_on_delivery"
+    ],
+    "SubCategory": [
+      "SubCategory_slug_check"
+    ],
+    "SupportMessage": [
+      "SupportMessage_author",
+      "SupportMessage_body"
+    ],
+    "SupportThread": [
+      "SupportThread_closed",
+      "SupportThread_subject"
+    ],
+    "User": [
+      "User_closed_is_inactive"
+    ],
+    "Variant": [
+      "Variant_basePrice_non_negative",
+      "Variant_cost_price_not_negative",
+      "Variant_optionValues_object",
+      "Variant_physical_sizes_positive"
+    ],
+    "VelocityLimit": [
+      "VelocityLimit_limits_valid"
+    ],
+    "ZoneArea": [
+      "ZoneArea_shape_check"
+    ]
+  },
+  "transactionLockRows": 4096
+}

@@ -11,6 +11,7 @@ export default defineConfig({
   migrations: {
     path: 'prisma/mysql/migrations',
   },
-  // process.env rather than env(): `prisma generate` runs without a database URL.
-  datasource: { url: process.env.DATABASE_URL },
+  // process.env rather than env(): `prisma generate` runs without a database URL. A new MySQL migration is diffed
+  // from the migrations, replayed in SHADOW_DATABASE_URL (an empty scratch database), to the schema (CLAUDE.md).
+  datasource: { url: process.env.DATABASE_URL, shadowDatabaseUrl: process.env.SHADOW_DATABASE_URL },
 });
