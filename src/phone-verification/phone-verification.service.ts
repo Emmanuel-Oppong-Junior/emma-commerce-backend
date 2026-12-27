@@ -42,8 +42,9 @@ function refusal(reason: Reason, message: string, extra: Record<string, unknown>
 /**
  * Verifies the account's phone number with a one-time SMS code (P3-B.1, ADR-0015), which cash on delivery requires,
  * and a guest checkout's phone (P6-G.1) with the same codes, limits and storage, the code bound to the guest cart.
- * Codes live hashed in Redis (PhoneOtpStore) and the SMS goes out from the worker; the code and the full number are
- * never logged. An account that verifies its phone takes over the guest orders placed with it (GuestOrderClaims).
+ * Codes live hashed in the PhoneOtpStore (Redis, or the database) and the SMS goes out from the worker; the code and the
+ * full number are never logged. An account that verifies its phone takes over the guest orders placed with it
+ * (GuestOrderClaims).
  */
 @Injectable()
 export class PhoneVerificationService {

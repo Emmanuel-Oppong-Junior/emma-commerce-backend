@@ -1,14 +1,13 @@
 import { INestApplication, INestApplicationContext } from '@nestjs/common';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { Redis } from 'ioredis';
 import { PrismaService } from '../../src/prisma/prisma.service';
-import { REDIS_CLIENT } from '../../src/redis/redis.module';
 import { LoggerService } from '../../src/commons/logger.service';
 import { AppMetrics } from '../../src/observability/metrics';
 import { SMS_PROVIDER } from '../../src/notifications/sms/sms-provider.port';
 import { otpKeys } from '../../src/phone-verification/phone-otp';
 import { createTestApp } from '../helpers/app.helper';
-import { clearQueues, createTestWorker, getQueue } from '../helpers/worker.helper';
+import { clearQueues, createTestWorker, queuedJobNames } from '../helpers/worker.helper';
+import { stateProbe } from '../helpers/shared-state.helper';
 import { JobQueue } from '../../src/jobs/job-queues';
 import { gqlRequest } from '../helpers/graphql.helper';
 import { signInAdmin, signInSuperAdmin, signInUser } from '../helpers/auth.helper';
@@ -38,7 +37,6 @@ describe('SMS phone verification and cash-on-delivery risk gates (P3-B.1, P3-B.2
   let app: INestApplication;
   let worker: INestApplicationContext;
   let prisma: PrismaService;
-  let redis: Redis;
   let userToken: string;
   let managerToken: string;
   let ownerToken: string;
@@ -63,7 +61,7 @@ describe('SMS phone verification and cash-on-delivery risk gates (P3-B.1, P3-B.2
     gql(`mutation { verifyPhone(input: { code: "${code}" }) { phoneVerified phoneVerifiedAt } }`);
   const verificationStatus = async () =>
     (await gql('{ myPhoneVerification { phoneVerified phoneVerifiedAt } }')).data!.myPhoneVerification;
-  const allowResend = async (phone: string) => redis.del(otpKeys('seed_user', phone).cooldown);
+  const allowResend = (phone: string) => stateProbe(app).delete([otpKeys('seed_user', phone).cooldown]);
 
   /** Requests a code and returns it as the SMS fake received it from the worker. */
   const receiveCode = async (phone: string): Promise<string> => {
@@ -112,7 +110,6 @@ describe('SMS phone verification and cash-on-delivery risk gates (P3-B.1, P3-B.2
   beforeAll(async () => {
     ({ app, prisma } = await createTestApp());
     worker = await createTestWorker((builder) => builder.overrideProvider(SMS_PROVIDER).useValue(sms));
-    redis = app.get(REDIS_CLIENT);
     for (const context of [app.get(LoggerService), worker.get(LoggerService)]) {
       for (const level of ['log', 'warn', 'error', 'debug'] as const) {
         const original = context[level].bind(context) as (...args: unknown[]) => void;
@@ -123,8 +120,7 @@ describe('SMS phone verification and cash-on-delivery risk gates (P3-B.1, P3-B.2
       }
     }
     await clearQueues(worker);
-    const otpKeysLeft = await redis.keys('otp:*');
-    if (otpKeysLeft.length > 0) await redis.del(...otpKeysLeft);
+    await stateProbe(app).deletePrefix('otp:');
     await resetDb(prisma);
     await seedMinimal(prisma);
     await setStock(prisma, 'seed_var2', 1000);
@@ -185,16 +181,12 @@ describe('SMS phone verification and cash-on-delivery risk gates (P3-B.1, P3-B.2
       await expectOnlineStillWorks();
     });
 
-    it('texts a 6-digit code from the worker; the job leaves Redis once sent', async () => {
+    it('texts a 6-digit code from the worker; the job leaves the queue once sent', async () => {
       code = await receiveCode(PHONE);
 
       expect(code).toMatch(/^\d{6}$/);
-      const queue = getQueue(worker, JobQueue.NOTIFICATIONS);
       // Other jobs (the online order's events) stay; the SMS job, holding the code and number, must not.
-      await waitUntil(async () => {
-        const jobs = await queue.getJobs(['waiting', 'active', 'delayed', 'completed', 'failed']);
-        return !jobs.some((job) => job.name === 'sms.phone_otp.v1');
-      });
+      await waitUntil(async () => !(await queuedJobNames(worker, JobQueue.NOTIFICATIONS)).includes('sms.phone_otp.v1'));
     });
 
     it('refuses another code within the 60-second cooldown', async () => {
@@ -263,20 +255,19 @@ describe('SMS phone verification and cash-on-delivery risk gates (P3-B.1, P3-B.2
     it('refuses an expired code', async () => {
       await allowResend(NEW_PHONE);
       const fresh = await receiveCode(NEW_PHONE);
-      await redis.pexpire(otpKeys('seed_user', NEW_PHONE).code, 1);
-      await sleep(20);
+      await stateProbe(app).expire(otpKeys('seed_user', NEW_PHONE).code);
 
       expect(errorOf(await verify(fresh))).toMatchObject({ reason: 'OTP_EXPIRED' });
     });
 
     it('caps the codes sent to one number a day', async () => {
       await allowResend(NEW_PHONE);
-      await redis.set(otpKeys('seed_user', NEW_PHONE).phoneDaily, 5, 'EX', 3600);
+      await stateProbe(app).set(otpKeys('seed_user', NEW_PHONE).phoneDaily, '5', 3_600_000);
 
       const res = await requestCode();
 
       expect(errorOf(res)).toMatchObject({ reason: 'OTP_RATE_LIMITED', limit: 'PHONE_DAILY' });
-      await redis.del(otpKeys('seed_user', NEW_PHONE).phoneDaily);
+      await stateProbe(app).delete([otpKeys('seed_user', NEW_PHONE).phoneDaily]);
     });
 
     it('verifies the new phone', async () => {
@@ -404,8 +395,7 @@ describe('SMS phone verification and cash-on-delivery risk gates (P3-B.1, P3-B.2
     });
 
     it('needs a recent step-up for every change, not for the reads', async () => {
-      const keys = await redis.keys('mfa:step-up:*');
-      if (keys.length > 0) await redis.del(...keys);
+      await stateProbe(app).deletePrefix('mfa:step-up:');
 
       const [settings, update, zone, list, add, remove] = await Promise.all(
         operations.map((operation) => gql(operation, ownerToken)),

@@ -2,7 +2,7 @@ import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { badRequest, conflict, Refusal } from '../../commons/refusals';
 import { PaymentMethod, ProofOfDeliveryMethod, ShipmentStatus } from '../../generated/prisma/client';
 import { Permission } from '../../iam/authorization/permissions';
-import { DeliveryCodeCheck } from '../code/delivery-codes.service';
+import { DeliveryCodeCheck } from '../code/delivery-code-store';
 
 export const OVERRIDE_PERMISSION: Permission = 'delivery.override';
 

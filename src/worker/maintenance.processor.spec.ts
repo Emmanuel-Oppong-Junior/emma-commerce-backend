@@ -26,6 +26,7 @@ function buildProcessor() {
   const cdnPurges = { enqueue: jest.fn().mockResolvedValue(undefined), flush: jest.fn().mockResolvedValue(undefined) };
   const logger = { log: jest.fn(), warn: jest.fn(), error: jest.fn() };
   const failedJobAlerts = { onFailed: jest.fn() };
+  const statePurge = { purge: jest.fn().mockResolvedValue(0) };
   const processor = new MaintenanceProcessor(
     expiredOrders as never,
     payments as never,
@@ -42,6 +43,7 @@ function buildProcessor() {
     analyticsRollup as never,
     cdnPurges as never,
     failedJobAlerts as never,
+    statePurge as never,
   );
   processor.retryDelaysMs = [0, 0];
   return {
@@ -59,6 +61,7 @@ function buildProcessor() {
     importRetention,
     analyticsRollup,
     cdnPurges,
+    statePurge,
     logger,
   };
 }
@@ -79,6 +82,7 @@ describe('MaintenanceProcessor', () => {
     [MaintenanceJob.ExpireLoyaltyPoints, 'loyaltyExpiry', 'expire'],
     [MaintenanceJob.PurgeImports, 'importRetention', 'purge'],
     [MaintenanceJob.RollupAnalytics, 'analyticsRollup', 'rebuildRecent'],
+    [MaintenanceJob.PurgeExpiredState, 'statePurge', 'purge'],
     [ANALYTICS_REBUILD_JOB, 'analyticsRollup', 'rebuildJob'],
     ['catalogue.changed.v1', 'cdnPurges', 'enqueue'],
     [CDN_FLUSH_JOB, 'cdnPurges', 'flush'],
@@ -105,6 +109,7 @@ describe('MaintenanceProcessor', () => {
       built.analyticsRollup.rebuildJob,
       built.cdnPurges.enqueue,
       built.cdnPurges.flush,
+      built.statePurge.purge,
     ].reduce((total, mock) => total + mock.mock.calls.length, 0);
     expect(allCalls).toBe(1);
   });

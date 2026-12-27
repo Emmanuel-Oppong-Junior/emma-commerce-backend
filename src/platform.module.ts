@@ -6,11 +6,12 @@ import { cacheConfig } from './config/cache.config';
 import { RedisModule } from './redis/redis.module';
 import { PrismaModule } from './prisma/prisma.module';
 import { JobsModule } from './jobs/jobs.module';
+import { SharedStateModule } from './shared-state/shared-state.module';
 import { ObservabilityModule } from './observability/observability.module';
 
 /**
- * Global infrastructure both processes need: validated config, Redis (cache, shared client), Prisma, the job queue
- * (BullMQ or the database, by STATE_BACKEND), metrics.
+ * Global infrastructure both processes need: validated config, Redis (cache, shared client), Prisma, the job queue and
+ * the shared short-lived state (Redis or the database, by STATE_BACKEND), metrics.
  */
 @Module({
   imports: [
@@ -25,6 +26,7 @@ import { ObservabilityModule } from './observability/observability.module';
     RedisModule,
     PrismaModule,
     JobsModule.forRoot(),
+    SharedStateModule.forRoot(),
     ObservabilityModule,
   ],
 })

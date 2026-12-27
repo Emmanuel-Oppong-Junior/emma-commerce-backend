@@ -18,6 +18,7 @@ import { AbandonedCartTask } from '../cart/abandoned/abandoned-cart.task';
 import { GuestCartPurgeTask } from '../cart/guest-cart-purge.task';
 import { LoyaltyExpiryTask } from '../loyalty/loyalty-expiry.task';
 import { ImportRetentionTask } from '../imports/import-retention.task';
+import { StatePurgeTask } from '../shared-state/state-purge.task';
 import { MaintenanceJob } from './maintenance-jobs';
 import {
   ANALYTICS_REBUILD_JOB,
@@ -57,6 +58,7 @@ export class MaintenanceProcessor extends WorkerHost {
     private readonly analyticsRollup: AnalyticsRollupService,
     private readonly cdnPurges: CdnPurges,
     private readonly failedJobAlerts: FailedJobAlerts,
+    private readonly statePurge: StatePurgeTask,
   ) {
     super();
   }
@@ -117,6 +119,9 @@ export class MaintenanceProcessor extends WorkerHost {
         return;
       case MaintenanceJob.RollupAnalytics:
         return this.analyticsRollup.rebuildRecent();
+      case MaintenanceJob.PurgeExpiredState:
+        await this.statePurge.purge();
+        return;
       default:
         throw new Error(`Unknown maintenance job "${job.name}"`);
     }

@@ -123,13 +123,14 @@ export const envValidationSchema = Joi.object({
   CLOUDINARY_API_KEY: requiredInProduction(Joi.string()),
   CLOUDINARY_API_SECRET: requiredInProduction(Joi.string()),
 
-  // Where background jobs live: BullMQ on Redis, or the database queue for hosts without Redis (ADR-0019 rule 4).
-  // JobsModule reads it once at startup (src/config/state-backend.ts); this keeps the value checked and documented.
+  // Where background jobs and the shared short-lived state live: Redis, or the database for hosts without Redis
+  // (ADR-0019 rule 4). JobsModule and SharedStateModule read it once at startup (src/config/state-backend.ts); this
+  // keeps the value checked and documented.
   STATE_BACKEND: Joi.string()
     .valid(...STATE_BACKENDS)
     .default('redis'),
 
-  // Redis backs the cache, the throttler and (with STATE_BACKEND=redis) the job queues in every environment.
+  // Redis backs the cache, the throttler and (with STATE_BACKEND=redis) the job queues and shared state everywhere.
   REDIS_HOST: Joi.string().required(),
   REDIS_PORT: Joi.number().port().default(6379),
   REDIS_PASSWORD: Joi.string().optional(),

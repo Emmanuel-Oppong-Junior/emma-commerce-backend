@@ -27,6 +27,7 @@ import { ImportsProcessor } from '../imports/imports.processor';
 import { CdnModule } from '../cdn/cdn.module';
 import { FailedJobAlerts } from '../jobs/failed-job-alerts';
 import { DatabaseJobRunner } from './database-job-runner';
+import { StatePurgeTask } from '../shared-state/state-purge.task';
 
 /**
  * Root module of the `ROLE=worker` process: the outbox relay, the repeatable-job schedules and the queue processors
@@ -57,6 +58,7 @@ import { DatabaseJobRunner } from './database-job-runner';
     LowStockDigestTask,
     LotExpiryTask,
     NotificationRetentionTask,
+    StatePurgeTask,
     MaintenanceScheduler,
     MaintenanceProcessor,
     NotificationsProcessor,

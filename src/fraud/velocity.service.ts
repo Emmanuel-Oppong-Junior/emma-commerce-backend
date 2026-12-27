@@ -44,9 +44,10 @@ export interface VelocityLimitView extends VelocityRuleDefinition, VelocityLimit
 }
 
 /**
- * Velocity checks (P3-E.1). Counters live in Redis and the limits in the database. When Redis cannot be reached the
- * check lets the action through (fail-open) with an error log and metric: Redis is required at startup, so an outage
- * mid-flight is short, and refusing every checkout during it would cost more than the few orders it lets past.
+ * Velocity checks (P3-E.1). Counters live in Redis (StateEntry rows with STATE_BACKEND=database) and the limits in the
+ * database. When the counters cannot be reached the check lets the action through (fail-open) with an error log and
+ * metric: their store is required at startup, so an outage mid-flight is short, and refusing every checkout during it
+ * would cost more than the few orders it lets past.
  */
 @Injectable()
 export class VelocityService {

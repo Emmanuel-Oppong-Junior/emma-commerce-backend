@@ -19,7 +19,6 @@ import { MfaService } from './mfa/mfa.service';
 import { MfaRepository } from './mfa/mfa.repository';
 import { MfaResolver } from './mfa/mfa.resolver';
 import { StepUpStore } from './mfa/step-up.store';
-import { AttemptCounter } from './attempts/attempt-counter';
 import { SignInLockout } from './attempts/sign-in-lockout.service';
 import { LockoutNotices } from './attempts/lockout-notices';
 import { SignInAudit } from './authentication/sign-in-audit';
@@ -49,7 +48,6 @@ import { CartModule } from '../cart/cart.module';
     MfaRepository,
     MfaResolver,
     StepUpStore,
-    AttemptCounter,
     SignInLockout,
     LockoutNotices,
     SignInAudit,

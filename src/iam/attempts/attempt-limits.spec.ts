@@ -6,7 +6,7 @@ import {
   SIGN_IN_ATTEMPTS,
   tooManyAttempts,
 } from './attempt-limits';
-import { AttemptCounter } from './attempt-counter';
+import { RedisAttemptCounter } from './attempt-counter';
 
 describe('attempt limits', () => {
   it('allows up to the limit, then refuses until the counter expires (rounded up to whole seconds)', () => {
@@ -38,9 +38,9 @@ describe('attempt limits', () => {
   });
 });
 
-describe('AttemptCounter', () => {
+describe('RedisAttemptCounter', () => {
   const redis = { eval: jest.fn(), del: jest.fn() };
-  const counter = new AttemptCounter(redis as never);
+  const counter = new RedisAttemptCounter(redis as never);
 
   it('counts an attempt atomically against the limit and cooldown', async () => {
     redis.eval.mockResolvedValue([6, 120_000]);

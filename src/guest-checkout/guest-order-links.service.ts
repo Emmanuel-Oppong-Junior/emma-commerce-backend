@@ -1,14 +1,13 @@
-import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
-import { Redis } from 'ioredis';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { LoggerService } from '../commons/logger.service';
 import { AuditService } from '../commons/audit.service';
 import { NotificationsService } from '../notifications/notifications.service';
-import { REDIS_CLIENT } from '../redis/redis.module';
+import { ExpiringKeys } from '../shared-state/expiring-keys';
 import { guestLinkRequestHonoured, NOT_A_GUEST_ORDER } from './guest-checkout-rules';
 
 const CONTEXT = 'GuestOrderLinks';
-const DAY_SECONDS = 24 * 60 * 60;
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 /**
  * Re-sends a guest order's access link (UAT-013) by SMS to the order's verified phone, the only place it ever goes:
@@ -21,7 +20,7 @@ export class GuestOrderLinksService {
     private readonly notifications: NotificationsService,
     private readonly audit: AuditService,
     private readonly logger: LoggerService,
-    @Inject(REDIS_CLIENT) private readonly redis: Redis,
+    private readonly keys: ExpiringKeys,
   ) {}
 
   /**
@@ -74,10 +73,7 @@ export class GuestOrderLinksService {
 
   /** This request's number within the order's day (a fixed window from its first request). */
   private async countRequest(orderId: string): Promise<number> {
-    const key = `guest-order-link:v1:${orderId}`;
-    const results = await this.redis.multi().incr(key).expire(key, DAY_SECONDS, 'NX').exec();
-    const [error, count] = results![0];
-    if (error) throw error;
-    return count as number;
+    const [count] = await this.keys.increment([{ key: `guest-order-link:v1:${orderId}`, windowMs: DAY_MS }]);
+    return count;
   }
 }

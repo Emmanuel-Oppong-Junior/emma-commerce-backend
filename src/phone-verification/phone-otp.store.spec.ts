@@ -1,9 +1,9 @@
 import { OtpLimit, otpKeys } from './phone-otp';
-import { PhoneOtpStore } from './phone-otp.store';
+import { RedisPhoneOtpStore } from './phone-otp.store';
 
-describe('PhoneOtpStore', () => {
+describe('RedisPhoneOtpStore', () => {
   const redis = { eval: jest.fn() };
-  const store = new PhoneOtpStore(redis as never);
+  const store = new RedisPhoneOtpStore(redis as never);
   const keys = otpKeys('u1', '+233244123456');
 
   beforeEach(() => redis.eval.mockReset());

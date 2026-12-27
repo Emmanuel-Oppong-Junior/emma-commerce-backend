@@ -1,5 +1,5 @@
 import { attemptKey, SIGN_IN_ATTEMPTS } from './attempt-limits';
-import { AttemptCounter } from './attempt-counter';
+import { RedisAttemptCounter } from './attempt-counter';
 import { LockoutNotices } from './lockout-notices';
 import {
   MAX_UNKNOWN_NETWORK_DELAY_MS,
@@ -9,6 +9,7 @@ import {
   unknownNetworkDelayMs,
 } from './sign-in-lockout';
 import { SignInLockout } from './sign-in-lockout.service';
+import { RedisExpiringKeys } from '../../shared-state/redis-expiring-keys';
 
 describe('sign-in lockout rules (D1)', () => {
   it('counts passwords per email and address: 5 in 15 minutes block that pair', () => {
@@ -40,7 +41,11 @@ describe('sign-in lockout rules (D1)', () => {
 describe('SignInLockout', () => {
   const redis = { eval: jest.fn(), get: jest.fn(), del: jest.fn(), exists: jest.fn(), set: jest.fn(), pttl: jest.fn() };
   const notices = { notify: jest.fn() };
-  const lockout = new SignInLockout(redis as never, new AttemptCounter(redis as never), notices as never);
+  const lockout = new SignInLockout(
+    new RedisExpiringKeys(redis as never),
+    new RedisAttemptCounter(redis as never),
+    notices as never,
+  );
   const email = 'ama@example.com';
   const ip = '198.51.100.4';
 
@@ -120,7 +125,11 @@ describe('LockoutNotices', () => {
   const redis = { set: jest.fn() };
   const notifications = { sendSecurityNotice: jest.fn() };
   const signInAudit = { record: jest.fn() };
-  const notices = new LockoutNotices(redis as never, notifications as never, signInAudit as never);
+  const notices = new LockoutNotices(
+    new RedisExpiringKeys(redis as never),
+    notifications as never,
+    signInAudit as never,
+  );
 
   it('sends one notice of a kind per account and hour, and audits every lockout (UAT-120)', async () => {
     redis.set.mockResolvedValueOnce('OK').mockResolvedValueOnce(null);

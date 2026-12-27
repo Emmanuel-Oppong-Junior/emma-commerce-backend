@@ -1,7 +1,5 @@
-import { Inject } from '@nestjs/common';
 import { OnWorkerEvent, Processor, WorkerHost } from '@nestjs/bullmq';
-import { Redis } from 'ioredis';
-import { REDIS_CLIENT } from '../redis/redis.module';
+import { ExpiringKeys } from '../shared-state/expiring-keys';
 import { LoggerService } from '../commons/logger.service';
 import { JobQueue } from '../jobs/job-queues';
 import { logFailedJob } from '../jobs/failed-job-log';
@@ -14,7 +12,7 @@ import { NotificationSender } from './notification-sender';
 
 export const SENT_MARKER_PREFIX = 'notifications:sent';
 // Longer than completed jobs are kept (7 days), so a re-published event finds its marker.
-const SENT_MARKER_TTL_SECONDS = 30 * 24 * 60 * 60;
+const SENT_MARKER_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const CONTEXT = 'NotificationsProcessor';
 
 /**
@@ -26,7 +24,7 @@ const CONTEXT = 'NotificationsProcessor';
 export class NotificationsProcessor extends WorkerHost {
   constructor(
     private readonly sender: NotificationSender,
-    @Inject(REDIS_CLIENT) private readonly redis: Redis,
+    private readonly keys: ExpiringKeys,
     private readonly logger: LoggerService,
     private readonly metrics: AppMetrics,
     private readonly failedJobAlerts: FailedJobAlerts,
@@ -42,12 +40,12 @@ export class NotificationsProcessor extends WorkerHost {
     const jobId = job.id;
     if (!jobId) throw new Error(`Notification job "${job.name}" has no id`);
     const marker = `${SENT_MARKER_PREFIX}:${jobId}`;
-    if (await this.redis.exists(marker)) {
+    if (await this.keys.exists(marker)) {
       this.logger.log(`Already sent, skipped | name: ${job.name} | id: ${jobId}`, CONTEXT);
       return;
     }
     await this.sender.send(job.name, job.data, jobId);
-    await this.redis.set(marker, '1', 'EX', SENT_MARKER_TTL_SECONDS);
+    await this.keys.set(marker, '1', SENT_MARKER_TTL_MS);
   }
 
   @OnWorkerEvent('failed')

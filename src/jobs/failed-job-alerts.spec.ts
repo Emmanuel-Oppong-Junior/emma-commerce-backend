@@ -1,5 +1,6 @@
 import { Job } from 'bullmq';
 import { FailedJobAlerts } from './failed-job-alerts';
+import { RedisExpiringKeys } from '../shared-state/redis-expiring-keys';
 
 const job = (attemptsMade: number, attempts = 3) =>
   ({ id: 'j1', name: 'email.order_placed.v1', queueName: 'notifications', attemptsMade, opts: { attempts } }) as Job;
@@ -12,7 +13,8 @@ describe('FailedJobAlerts', () => {
     };
     const staffAlerts = { jobsFailed: jest.fn() };
     const logger = { error: jest.fn() };
-    return { alerts: new FailedJobAlerts(redis as never, staffAlerts as never, logger as never), staffAlerts, logger };
+    const alerts = new FailedJobAlerts(new RedisExpiringKeys(redis as never), staffAlerts as never, logger as never);
+    return { alerts, staffAlerts, logger };
   };
 
   it('alerts the jobs.manage holders once a job has spent its attempts, once per queue in a burst (UAT-124)', async () => {
