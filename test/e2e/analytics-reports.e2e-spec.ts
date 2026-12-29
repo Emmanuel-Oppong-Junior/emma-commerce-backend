@@ -1,10 +1,10 @@
 import { INestApplication } from '@nestjs/common';
-import { Redis } from 'ioredis';
 import { PaymentMethod, PaymentProvider, PaymentStatus, Prisma } from '../../src/generated/prisma/client';
 import { PrismaService } from '../../src/prisma/prisma.service';
-import { REDIS_CLIENT } from '../../src/redis/redis.module';
 import { AnalyticsRollupService } from '../../src/analytics/rollup/analytics-rollup.service';
+import { COUNTER_TTL_MS } from '../../src/analytics/counters/analytics-counters';
 import { createTestApp } from '../helpers/app.helper';
+import { stateProbe } from '../helpers/shared-state.helper';
 import { gqlRequest } from '../helpers/graphql.helper';
 import { signInSuperAdmin, signUpUser } from '../helpers/auth.helper';
 import { resetDb, seedMinimal, seedPaymentAttempt, takeOrderNumber } from '../helpers/db.helper';
@@ -351,10 +351,10 @@ describe('Analytics reports (P8-A, e2e)', () => {
     });
     await payOnline('I', at(FEB), 30);
 
-    // The funnel counters of D1, as the cart and checkout interceptors leave them in Redis.
-    const redis = app.get<Redis>(REDIS_CLIENT);
-    await redis.set(`analytics:carts_started:${D1}`, '6');
-    await redis.set(`analytics:checkout_quotes:${D1}`, '8');
+    // The funnel counters of D1, as the cart and checkout interceptors leave them in the shared keys.
+    const state = stateProbe(app);
+    await state.set(`analytics:carts_started:${D1}`, '6', COUNTER_TTL_MS);
+    await state.set(`analytics:checkout_quotes:${D1}`, '8', COUNTER_TTL_MS);
 
     await rollups.rebuild({ from: day(D1), to: day('2026-01-08') });
     await rollups.rebuild({ from: day(FEB), to: day('2026-02-11') });

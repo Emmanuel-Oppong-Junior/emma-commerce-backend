@@ -1,10 +1,9 @@
 import { INestApplication } from '@nestjs/common';
-import { Redis } from 'ioredis';
 import { FulfillmentType } from '../../src/generated/prisma/client';
 import { PrismaService } from '../../src/prisma/prisma.service';
-import { REDIS_CLIENT } from '../../src/redis/redis.module';
 import { OrdersService } from '../../src/order/order.service';
 import { createTestApp } from '../helpers/app.helper';
+import { stateProbe } from '../helpers/shared-state.helper';
 import { gqlRequest } from '../helpers/graphql.helper';
 import { resetDb, seedMinimal } from '../helpers/db.helper';
 import { signInAdmin } from '../helpers/auth.helper';
@@ -283,9 +282,7 @@ describe('BXGY, tiered and spend-X-save-Y promotions (P2-B.5, e2e)', () => {
     });
 
     it('needs a recent step-up to create a BXGY or tiered promotion', async () => {
-      const redis = app.get<Redis>(REDIS_CLIENT);
-      const keys = await redis.keys('mfa:step-up:*');
-      if (keys.length > 0) await redis.del(...keys);
+      await stateProbe(app).deletePrefix('mfa:step-up:');
 
       const res = await gql(
         'mutation { createPromotion(input: { name: "x", scope: PRODUCT, type: BXGY, value: "100", buyQuantity: 1, getQuantity: 1 }) { id } }',

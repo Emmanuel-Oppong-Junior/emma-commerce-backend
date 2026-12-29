@@ -6,7 +6,7 @@ import { ShipmentsService } from '../../src/order/shipments.service';
 import { SmsSender } from '../../src/notifications/sms/sms-sender';
 import { EmailService } from '../../src/notifications/email/email.service';
 import { JobQueue } from '../../src/jobs/job-queues';
-import { clearQueues, createTestWorker, getQueue } from '../helpers/worker.helper';
+import { clearQueues, createTestWorker, findJob, jobState, rerunCompletedJob } from '../helpers/worker.helper';
 import { createTestApp } from '../helpers/app.helper';
 import { gqlRequest } from '../helpers/graphql.helper';
 import { signInAdmin, signInUser, signUpUser } from '../helpers/auth.helper';
@@ -167,14 +167,13 @@ describe('Shipment tracking timeline and SMS milestones (P5-B.2, e2e)', () => {
       where: { aggregateId: orderId, type: 'shipment.status_changed.v1' },
       orderBy: { createdAt: 'asc' },
     });
-    const queue = getQueue(worker, JobQueue.NOTIFICATIONS);
-    await waitUntil(async () => (await (await queue.getJob(`${event.id}-sms`))?.getState()) === 'completed');
+    await waitUntil(async () => (await jobState(worker, JobQueue.NOTIFICATIONS, `${event.id}-sms`)) === 'completed');
     await prisma.outboxEvent.update({ where: { id: event.id }, data: { publishedAt: null } });
     await waitUntil(
       async () => (await prisma.outboxEvent.findUniqueOrThrow({ where: { id: event.id } })).publishedAt !== null,
     );
-    await (await queue.getJob(event.id))!.retry('completed');
-    await (await queue.getJob(`${event.id}-sms`))!.retry('completed');
+    await rerunCompletedJob(worker, JobQueue.NOTIFICATIONS, event.id);
+    await rerunCompletedJob(worker, JobQueue.NOTIFICATIONS, `${event.id}-sms`);
     await sleep(2_000);
     expect(sends).toHaveBeenCalledTimes(2);
   });
@@ -188,9 +187,8 @@ describe('Shipment tracking timeline and SMS milestones (P5-B.2, e2e)', () => {
     const event = await prisma.outboxEvent.findFirstOrThrow({
       where: { aggregateId: pickup.orderId, type: 'shipment.status_changed.v1' },
     });
-    const queue = getQueue(worker, JobQueue.NOTIFICATIONS);
-    await waitUntil(async () => (await (await queue.getJob(event.id))?.getState()) === 'completed');
-    expect(await queue.getJob(`${event.id}-sms`)).toBeUndefined();
+    await waitUntil(async () => (await jobState(worker, JobQueue.NOTIFICATIONS, event.id)) === 'completed');
+    expect(await findJob(worker, JobQueue.NOTIFICATIONS, `${event.id}-sms`)).toBeUndefined();
     expect(sends).not.toHaveBeenCalled();
 
     const delivery = await createOrder();

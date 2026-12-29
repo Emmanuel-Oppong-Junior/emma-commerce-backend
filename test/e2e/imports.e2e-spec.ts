@@ -1,15 +1,14 @@
 import { INestApplication, INestApplicationContext } from '@nestjs/common';
 import * as request from 'supertest';
-import { Redis } from 'ioredis';
 import { parse } from 'csv-parse/sync';
 import writeXlsxFile from 'write-excel-file/node';
 import { ImportJobStatus } from '../../src/generated/prisma/client';
 import { PrismaService } from '../../src/prisma/prisma.service';
 import { stringList } from '../../src/prisma/dialects/list-columns';
-import { REDIS_CLIENT } from '../../src/redis/redis.module';
 import { ImportApplier } from '../../src/imports/import-applier';
 import { ImportValidator } from '../../src/imports/import-validator';
 import { createTestApp } from '../helpers/app.helper';
+import { stateProbe } from '../helpers/shared-state.helper';
 import { gqlRequest } from '../helpers/graphql.helper';
 import { resetDb, seedMinimal, setStock, stockOf } from '../helpers/db.helper';
 import { getAuthHeader, signInAdmin, signInSuperAdmin, signInUser, signUpUser } from '../helpers/auth.helper';
@@ -293,9 +292,7 @@ describe('Bulk imports and exports (P8-I, e2e)', () => {
 
   describe('prices', () => {
     it('needs a fresh step-up, then sets base prices with IMPORT price history (CSV and a named Excel sheet)', async () => {
-      const redis = worker.get<Redis>(REDIS_CLIENT);
-      const keys = await redis.keys('mfa:step-up:*');
-      if (keys.length > 0) await redis.del(...keys);
+      await stateProbe(worker).deletePrefix('mfa:step-up:');
       const stale = await upload(
         'prices',
         csvFile([

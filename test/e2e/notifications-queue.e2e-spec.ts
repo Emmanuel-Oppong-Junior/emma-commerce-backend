@@ -6,7 +6,7 @@ import { ShipmentsService } from '../../src/order/shipments.service';
 import { EmailService } from '../../src/notifications/email/email.service';
 import { NotificationsService } from '../../src/notifications/notifications.service';
 import { JobQueue } from '../../src/jobs/job-queues';
-import { clearQueues, createTestWorker, getQueue } from '../helpers/worker.helper';
+import { clearQueues, createTestWorker, jobState, rerunCompletedJob } from '../helpers/worker.helper';
 import { resetDb, seedMinimal, takeOrderNumber } from '../helpers/db.helper';
 
 async function waitUntil(condition: () => Promise<boolean>, timeoutMs = 20_000): Promise<void> {
@@ -84,8 +84,7 @@ describe('Notification emails through the outbox and queue (e2e)', () => {
       }),
       event.id,
     );
-    const job = await getQueue(worker, JobQueue.NOTIFICATIONS).getJob(event.id);
-    await waitUntil(async () => (await job!.getState()) === 'completed');
+    await waitUntil(async () => (await jobState(worker, JobQueue.NOTIFICATIONS, event.id)) === 'completed');
     const row = await prisma.notification.findUniqueOrThrow({ where: { dedupeKey: `${event.id}:EMAIL` } });
     expect(row).toMatchObject({
       userId: 'seed_user',
@@ -104,15 +103,15 @@ describe('Notification emails through the outbox and queue (e2e)', () => {
     const orderId = await createOrder();
     await worker.get(ShipmentsService).updateShipping(await createShipment(orderId), 'TRK-2', 'DHL', 'seed_admin');
     const event = await shipmentEvent(orderId);
-    const queue = getQueue(worker, JobQueue.NOTIFICATIONS);
-    await waitUntil(async () => (await (await queue.getJob(event.id))?.getState()) === 'completed');
+    const completed = async () => (await jobState(worker, JobQueue.NOTIFICATIONS, event.id)) === 'completed';
+    await waitUntil(completed);
 
     await prisma.outboxEvent.update({ where: { id: event.id }, data: { publishedAt: null } });
     await waitUntil(
       async () => (await prisma.outboxEvent.findUniqueOrThrow({ where: { id: event.id } })).publishedAt !== null,
     );
-    await (await queue.getJob(event.id))!.retry('completed');
-    await waitUntil(async () => (await (await queue.getJob(event.id))?.getState()) === 'completed');
+    await rerunCompletedJob(worker, JobQueue.NOTIFICATIONS, event.id);
+    await waitUntil(completed);
 
     expect(sends).toHaveBeenCalledTimes(1);
   });

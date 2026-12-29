@@ -2,13 +2,12 @@ import { INestApplication, INestApplicationContext } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { setTimeout as sleep } from 'node:timers/promises';
 import * as request from 'supertest';
-import { Redis } from 'ioredis';
 import { PrismaService } from '../../src/prisma/prisma.service';
-import { REDIS_CLIENT } from '../../src/redis/redis.module';
 import { CloudinaryService } from '../../src/commons/cloudinary.service';
 import { LoggerService } from '../../src/commons/logger.service';
 import { DEV_OUTBOX_KEY } from '../../src/notifications/dev-outbox/dev-outbox';
 import { createTestApp } from '../helpers/app.helper';
+import { databaseStateBackend, StateProbe, stateProbe } from '../helpers/shared-state.helper';
 import { clearQueues, createTestWorker } from '../helpers/worker.helper';
 import { gqlRequest } from '../helpers/graphql.helper';
 import { getAuthHeader, signInAdmin, signInSuperAdmin, signInUser } from '../helpers/auth.helper';
@@ -37,11 +36,12 @@ async function waitFor<T>(read: () => Promise<T | undefined>, timeoutMs = 20_000
 
 // UAT-011: with no SMS, email or image provider configured (as on a developer machine and in .env.test), phone
 // verification and uploads still work end to end: the SMS lands in the dev outbox, the upload returns a placeholder.
+// The dev outbox is a Redis list: with STATE_BACKEND=database it is off (ADR-0019 rule 4).
 describe('Dev providers: dev outbox and image upload stub (P10-T.1, e2e)', () => {
   let app: INestApplication;
   let worker: INestApplicationContext;
   let prisma: PrismaService;
-  let redis: Redis;
+  let state: StateProbe;
   let userToken: string;
   let ownerToken: string;
 
@@ -66,11 +66,10 @@ describe('Dev providers: dev outbox and image upload stub (P10-T.1, e2e)', () =>
       }),
     ));
     worker = await createTestWorker();
-    redis = app.get(REDIS_CLIENT);
+    state = stateProbe(app);
     await clearQueues(worker);
-    await redis.del(DEV_OUTBOX_KEY);
-    const otpKeys = await redis.keys('otp:*');
-    if (otpKeys.length > 0) await redis.del(...otpKeys);
+    await state.delete([DEV_OUTBOX_KEY]);
+    await state.deletePrefix('otp:');
     await resetDb(prisma);
     await seedMinimal(prisma);
     userToken = await signInUser(app);
@@ -79,13 +78,13 @@ describe('Dev providers: dev outbox and image upload stub (P10-T.1, e2e)', () =>
 
   afterAll(async () => {
     await clearQueues(worker);
-    await redis.del(DEV_OUTBOX_KEY);
+    await state.delete([DEV_OUTBOX_KEY]);
     await resetDb(prisma);
     await worker.close();
     await app.close();
   });
 
-  it('verifies a phone with the code read from the dev outbox', async () => {
+  const requestPhoneCode = async () => {
     const profile = await gql(
       'mutation ($input: UpdateUserInput!) { updateMyProfile(updateMyProfileInput: $input) { id } }',
       userToken,
@@ -94,6 +93,10 @@ describe('Dev providers: dev outbox and image upload stub (P10-T.1, e2e)', () =>
     expect(profile.errors).toBeUndefined();
     const requested = await gql('mutation { requestPhoneVerification { phoneLast3 } }', userToken);
     expect(requested.errors).toBeUndefined();
+  };
+
+  (databaseStateBackend() ? it.skip : it)('verifies a phone with the code read from the dev outbox', async () => {
+    await requestPhoneCode();
 
     const message = await waitFor(async () => {
       const result = await outboxFor(PHONE);
@@ -117,6 +120,26 @@ describe('Dev providers: dev outbox and image upload stub (P10-T.1, e2e)', () =>
       phoneVerifiedNumber: PHONE,
     });
   });
+
+  (databaseStateBackend() ? it : it.skip)(
+    'keeps no message without Redis: the SMS is only marked SKIPPED and the outbox is refused (STATE_BACKEND=database)',
+    async () => {
+      await requestPhoneCode();
+      const row = await waitFor(async () => {
+        const found = await prisma.notification.findFirst({ where: { templateKey: 'account.phone_otp' } });
+        return found !== null && found.status !== 'QUEUED' ? found : undefined;
+      });
+      expect(row).toMatchObject({ channel: 'SMS', status: 'SKIPPED', errorCode: 'NOT_CONFIGURED' });
+
+      const refused = await outboxFor(PHONE);
+
+      expect(refused.data).toBeNull();
+      expect(refused.errors![0]).toMatchObject({
+        message: 'The dev outbox needs Redis, so it is off with STATE_BACKEND=database',
+        extensions: { code: 'FORBIDDEN', reason: 'DEV_OUTBOX_DISABLED' },
+      });
+    },
+  );
 
   it('lets only holders of jobs.manage read the dev outbox', async () => {
     const result = await outboxFor(PHONE, userToken);

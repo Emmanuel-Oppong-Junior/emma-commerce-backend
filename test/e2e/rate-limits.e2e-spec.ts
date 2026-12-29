@@ -1,102 +1,41 @@
 import { INestApplication } from '@nestjs/common';
 import { ThrottlerStorage } from '@nestjs/throttler';
-import { Redis } from 'ioredis';
 import { randomUUID } from 'node:crypto';
-import { setTimeout as sleep } from 'node:timers/promises';
 import { createTestApp } from '../helpers/app.helper';
 import * as request from 'supertest';
 import { gqlRequest } from '../helpers/graphql.helper';
-import { REDIS_CLIENT } from '../../src/redis/redis.module';
-import { RedisThrottlerStorage } from '../../src/commons/throttler/redis-throttler.storage';
-import { THROTTLE_KEY_PREFIX } from '../../src/commons/throttler/rate-limit-storage';
+import { stateProbe } from '../helpers/shared-state.helper';
+import { RateLimitStorage, THROTTLE_KEY_PREFIX } from '../../src/commons/throttler/rate-limit-storage';
 
 const FORGOT_PASSWORD = `mutation ($input: ForgotPasswordInput!) { forgotPassword(input: $input) }`;
 const SIGN_IN = `mutation ($input: SignInInput!) { signIn(input: $input) { accessToken } }`;
 const SIGN_UP = `mutation ($input: SignUpInput!) { signUp(input: $input) { accessToken } }`;
 
-async function deleteThrottleKeys(redis: Redis): Promise<void> {
-  const keys = await redis.keys(`${THROTTLE_KEY_PREFIX}:*`);
-  if (keys.length > 0) await redis.del(...keys);
-}
+const deleteThrottleKeys = (app: INestApplication) => stateProbe(app).deletePrefix(`${THROTTLE_KEY_PREFIX}:`);
 
-describe('Redis throttler storage (e2e)', () => {
-  let app: INestApplication;
-  let storage: RedisThrottlerStorage;
-
-  beforeAll(async () => {
-    ({ app } = await createTestApp());
-    storage = new RedisThrottlerStorage(app.get<Redis>(REDIS_CLIENT));
-  });
-
-  afterAll(async () => {
-    await app.close();
-  });
-
-  it('counts hits within the window and blocks the hit after the limit for the block duration', async () => {
-    const key = randomUUID();
-    const hits = [];
-    for (let i = 0; i < 3; i++) hits.push(await storage.increment(key, 60_000, 2, 1_000, 'test'));
-
-    expect(hits.map((hit) => [hit.totalHits, hit.isBlocked])).toEqual([
-      [1, false],
-      [2, false],
-      [3, true],
-    ]);
-    expect(hits[0].timeToExpire).toBeGreaterThan(58);
-    expect(hits[2].timeToBlockExpire).toBe(1);
-
-    const whileBlocked = await storage.increment(key, 60_000, 2, 1_000, 'test');
-    expect(whileBlocked).toMatchObject({ totalHits: 3, isBlocked: true });
-
-    await sleep(1_100);
-    await expect(storage.increment(key, 60_000, 2, 1_000, 'test')).resolves.toMatchObject({
-      totalHits: 1,
-      isBlocked: false,
-      timeToBlockExpire: 0,
-    });
-  });
-
-  it('keeps separate counts per throttler name for the same key', async () => {
-    const key = randomUUID();
-    await storage.increment(key, 60_000, 1, 60_000, 'auth');
-
-    await expect(storage.increment(key, 60_000, 1, 60_000, 'global')).resolves.toMatchObject({
-      totalHits: 1,
-      isBlocked: false,
-    });
-    await expect(storage.increment(key, 60_000, 1, 60_000, 'auth')).resolves.toMatchObject({ isBlocked: true });
-  });
-
-  it('starts a new window once the ttl has passed', async () => {
-    const key = randomUUID();
-    await storage.increment(key, 300, 5, 300, 'test');
-    await storage.increment(key, 300, 5, 300, 'test');
-    await sleep(400);
-
-    await expect(storage.increment(key, 300, 5, 300, 'test')).resolves.toMatchObject({ totalHits: 1 });
-  });
-});
+// The storage's own cases, Redis and database alike, are in shared-state.e2e-spec.ts. Here the apps count with the
+// storage of the run's STATE_BACKEND: Redis, or StateEntry rows with database.
 
 describe('Throttle limits shared across API instances (e2e)', () => {
   let first: INestApplication;
   let second: INestApplication;
 
-  const withRedisThrottling = () =>
+  const withSharedThrottling = () =>
     createTestApp((builder) =>
       builder.overrideProvider(ThrottlerStorage).useFactory({
-        factory: (redis: Redis) => new RedisThrottlerStorage(redis),
-        inject: [REDIS_CLIENT],
+        factory: (storage: RateLimitStorage) => storage,
+        inject: [RateLimitStorage],
       }),
     );
 
   beforeAll(async () => {
-    ({ app: first } = await withRedisThrottling());
-    ({ app: second } = await withRedisThrottling());
-    await deleteThrottleKeys(first.get<Redis>(REDIS_CLIENT));
+    ({ app: first } = await withSharedThrottling());
+    ({ app: second } = await withSharedThrottling());
+    await deleteThrottleKeys(first);
   });
 
   afterAll(async () => {
-    await deleteThrottleKeys(first.get<Redis>(REDIS_CLIENT));
+    await deleteThrottleKeys(first);
     await Promise.all([first.close(), second.close()]);
   });
 
@@ -124,7 +63,7 @@ describe('Throttle limits shared across API instances (e2e)', () => {
   });
 
   it('counts sign-in, sign-up and forgotPassword in separate buckets per IP, 20 sign-ins a minute', async () => {
-    await deleteThrottleKeys(first.get<Redis>(REDIS_CLIENT));
+    await deleteThrottleKeys(first);
     const signIn = () =>
       gqlRequest(first, SIGN_IN, { input: { email: `nobody-${randomUUID()}@example.com`, password: 'Wrong-pass1!' } });
     for (let i = 0; i < 20; i++) {
@@ -143,7 +82,7 @@ describe('Throttle limits shared across API instances (e2e)', () => {
   });
 
   it('answers a throttled REST call with 429, Retry-After and the reason', async () => {
-    await deleteThrottleKeys(first.get<Redis>(REDIS_CLIENT));
+    await deleteThrottleKeys(first);
     // 5 a minute per guest order (UAT-116); an incomplete body is still counted, then refused by validation.
     const send = () =>
       request(first.getHttpServer()).post('/payment/guest/initialize').send({ orderAccessToken: 'not-a-token' });

@@ -7,8 +7,10 @@ import { createTestApp } from '../helpers/app.helper';
 import { gqlRequest } from '../helpers/graphql.helper';
 import { resetDb, seedMinimal, SeedResult, setStock } from '../helpers/db.helper';
 import { signInAdmin } from '../helpers/auth.helper';
-import { clearQueues, createTestWorker } from '../helpers/worker.helper';
+import { clearQueues, createTestWorker, queuedJobNames, waitForWorkerIdle } from '../helpers/worker.helper';
 import { createPromotion } from '../helpers/promotion.helper';
+import { databaseStateBackend } from '../helpers/shared-state.helper';
+import { JobQueue } from '../../src/jobs/job-queues';
 
 // Event-driven CDN invalidation (P9-C): catalogue writes record catalogue.changed.v1 in their own transaction (database
 // triggers), nothing on rollback; the worker coalesces the keys and sends them through the CdnPurger (logging adapter).
@@ -106,7 +108,8 @@ describe('CDN purges on catalogue changes (P9-C, e2e)', () => {
     });
   });
 
-  describe('purging', () => {
+  // STATE_BACKEND=database: no CDN on shared hosting, so the worker drops the changes (ADR-0019 rule 4).
+  (databaseStateBackend() ? describe.skip : describe)('purging', () => {
     let worker: INestApplicationContext;
     let purges: PurgeRequest[];
 
@@ -158,6 +161,33 @@ describe('CDN purges on catalogue changes (P9-C, e2e)', () => {
       });
       await sleep(1_000);
       expect(purges).toHaveLength(1);
+    });
+  });
+
+  (databaseStateBackend() ? describe : describe.skip)('with STATE_BACKEND=database', () => {
+    let worker: INestApplicationContext;
+
+    beforeAll(async () => {
+      await clearEvents();
+      worker = await createTestWorker();
+      await clearQueues(worker);
+    });
+
+    afterAll(async () => {
+      await clearQueues(worker);
+      await worker.close();
+    });
+
+    it('takes catalogue changes without purging or scheduling a flush', async () => {
+      const purge = jest.spyOn(worker.get<CdnPurger>(CDN_PURGER), 'purge');
+      await prisma.product.update({ where: { id: seed.productIds.prod2 }, data: { name: 'Renamed again' } });
+
+      await waitForWorkerIdle(worker);
+      await sleep(500);
+
+      // The change's job only: no cdn.flush-purges after it.
+      expect(await queuedJobNames(worker, JobQueue.MAINTENANCE)).toEqual(['catalogue.changed.v1']);
+      expect(purge).not.toHaveBeenCalled();
     });
   });
 });

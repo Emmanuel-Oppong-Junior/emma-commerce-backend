@@ -1,9 +1,8 @@
 import { INestApplication } from '@nestjs/common';
-import { Redis } from 'ioredis';
 import { PrismaService } from '../../src/prisma/prisma.service';
-import { REDIS_CLIENT } from '../../src/redis/redis.module';
 import { LoyaltyLedger } from '../../src/loyalty/loyalty-ledger.service';
 import { createTestApp } from '../helpers/app.helper';
+import { stateProbe } from '../helpers/shared-state.helper';
 import { gqlRequest } from '../helpers/graphql.helper';
 import { resetDb, seedMinimal, takeOrderNumber } from '../helpers/db.helper';
 import { AuthTokens, signInAdmin, signInUser, signUpUser } from '../helpers/auth.helper';
@@ -22,7 +21,6 @@ type GqlError = { message: string; extensions: { code: string; reason?: string }
 describe('Account closure and data export (e2e)', () => {
   let app: INestApplication;
   let prisma: PrismaService;
-  let redis: Redis;
   let adminToken: string;
 
   const gql = (query: string, variables: Record<string, unknown>, token?: string) =>
@@ -59,7 +57,6 @@ describe('Account closure and data export (e2e)', () => {
 
   beforeAll(async () => {
     ({ app, prisma } = await createTestApp());
-    redis = app.get(REDIS_CLIENT);
     await resetDb(prisma);
     await seedMinimal(prisma);
     adminToken = await signInAdmin(app);
@@ -265,8 +262,7 @@ describe('Account closure and data export (e2e)', () => {
     });
 
     it('needs a recent step-up', async () => {
-      const keys = await redis.keys('mfa:step-up:*');
-      if (keys.length > 0) await redis.del(...keys);
+      await stateProbe(app).deletePrefix('mfa:step-up:');
 
       const res = await gql(CLOSE_CUSTOMER, { input: { userId: target.id, reason: 'Asked' } }, adminToken);
 

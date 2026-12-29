@@ -1,12 +1,11 @@
 import { INestApplication } from '@nestjs/common';
 import * as request from 'supertest';
-import { Redis } from 'ioredis';
 import { PrismaService } from '../../src/prisma/prisma.service';
 import { PaystackClient } from '../../src/payment/paystack.client';
-import { REDIS_CLIENT } from '../../src/redis/redis.module';
 import { LoyaltyLedger } from '../../src/loyalty/loyalty-ledger.service';
 import { LoyaltyExpiryTask } from '../../src/loyalty/loyalty-expiry.task';
 import { createTestApp } from '../helpers/app.helper';
+import { stateProbe } from '../helpers/shared-state.helper';
 import { gqlRequest } from '../helpers/graphql.helper';
 import { signInAdmin, signInSuperAdmin, signInUser } from '../helpers/auth.helper';
 import { resetDb, seedMinimal, setStock } from '../helpers/db.helper';
@@ -378,9 +377,7 @@ describe('Loyalty points (P6-L.1, e2e)', () => {
     const staffView = await gql(`{ customerLoyalty(userId: "seed_user") { balance } }`);
     expect(staffView.data!.customerLoyalty.balance).toBe(100);
 
-    const redis = app.get<Redis>(REDIS_CLIENT);
-    const keys = await redis.keys('mfa:step-up:*');
-    if (keys.length > 0) await redis.del(...keys);
+    await stateProbe(app).deletePrefix('mfa:step-up:');
     const stale = await adjust(100);
     adminToken = await signInAdmin(app);
     expect(reasonOf(stale)).toBe('STEP_UP_REQUIRED');

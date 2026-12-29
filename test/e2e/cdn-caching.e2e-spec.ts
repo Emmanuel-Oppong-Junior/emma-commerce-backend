@@ -4,8 +4,9 @@ import * as request from 'supertest';
 import { Redis } from 'ioredis';
 import { PrismaService } from '../../src/prisma/prisma.service';
 import { REDIS_CLIENT } from '../../src/redis/redis.module';
-import { APQ_KEY_PREFIX } from '../../src/cdn/apq-cache';
+import { APQ_KEY_PREFIX, APQ_TTL_SECONDS } from '../../src/cdn/apq-cache';
 import { createTestApp } from '../helpers/app.helper';
+import { databaseStateBackend } from '../helpers/shared-state.helper';
 import { gqlRequest } from '../helpers/graphql.helper';
 import { resetDb, seedMinimal, SeedResult } from '../helpers/db.helper';
 import { signInUser } from '../helpers/auth.helper';
@@ -19,7 +20,6 @@ const sha256 = (text: string) => createHash('sha256').update(text).digest('hex')
 describe('CDN-ready caching of the anonymous catalogue (P9-C, e2e)', () => {
   let app: INestApplication;
   let prisma: PrismaService;
-  let redis: Redis;
   let seed: SeedResult;
   let userToken: string;
 
@@ -36,7 +36,6 @@ describe('CDN-ready caching of the anonymous catalogue (P9-C, e2e)', () => {
 
   beforeAll(async () => {
     ({ app, prisma } = await createTestApp());
-    redis = app.get<Redis>(REDIS_CLIENT);
     await resetDb(prisma);
     seed = await seedMinimal(prisma);
     userToken = await signInUser(app);
@@ -58,13 +57,12 @@ describe('CDN-ready caching of the anonymous catalogue (P9-C, e2e)', () => {
       expect(res.headers['cache-control']).toBe('private, no-store');
     });
 
-    it('registers a query in Redis, then answers the hash alone over GET with a cacheable response', async () => {
+    it('registers a query, then answers the hash alone over GET with a cacheable response', async () => {
       const registered = await request(app.getHttpServer())
         .post('/graphql')
         .send({ query, extensions: persisted })
         .expect(200);
       expect(registered.body.errors).toBeUndefined();
-      await expect(redis.ttl(`${APQ_KEY_PREFIX}apq:${hash}`)).resolves.toBeGreaterThan(0);
 
       const res = await getGraphql({ operationName: 'Catalogue', extensions: persisted }).expect(200);
 
@@ -76,6 +74,13 @@ describe('CDN-ready caching of the anonymous catalogue (P9-C, e2e)', () => {
       expect(res.headers['surrogate-key'].split(' ')).toEqual(
         expect.arrayContaining(['catalogue', 'products', `product:${seed.productIds.prod1}`]),
       );
+    });
+
+    // With STATE_BACKEND=database there is no Redis: Apollo keeps the query in this process's bounded memory cache.
+    (databaseStateBackend() ? it.skip : it)('keeps a registered query in Redis for at most a day', async () => {
+      const ttl = await app.get<Redis>(REDIS_CLIENT).ttl(`${APQ_KEY_PREFIX}apq:${hash}`);
+      expect(ttl).toBeGreaterThan(0);
+      expect(ttl).toBeLessThanOrEqual(APQ_TTL_SECONDS);
     });
 
     it('refuses a hash that does not match the query sent with it', async () => {
