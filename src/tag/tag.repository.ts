@@ -2,6 +2,7 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma, Tag } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { conflict, Refusal } from '../commons/refusals';
+import { ProductSearchText } from '../products/search/product-search-text';
 
 @Injectable()
 export class TagRepository {
@@ -32,7 +33,11 @@ export class TagRepository {
 
   async update(id: string, name: string): Promise<Tag> {
     try {
-      return await this.prisma.tag.update({ where: { id }, data: { name } });
+      return await this.prisma.$transaction(async (tx) => {
+        const tag = await tx.tag.update({ where: { id }, data: { name } });
+        await ProductSearchText.refresh(tx, { tagId: id });
+        return tag;
+      });
     } catch (e) {
       if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2025') {
         throw new NotFoundException(`Tag "${id}" not found`);
@@ -41,9 +46,15 @@ export class TagRepository {
     }
   }
 
+  /** Its product links go with it (cascade), so the products are read first to refresh their search text. */
   async delete(id: string): Promise<Tag> {
     try {
-      return await this.prisma.tag.delete({ where: { id } });
+      return await this.prisma.$transaction(async (tx) => {
+        const tagged = await tx.product.findMany({ where: { tags: { some: { id } } }, select: { id: true } });
+        const tag = await tx.tag.delete({ where: { id } });
+        await ProductSearchText.refresh(tx, { productIds: tagged.map((product) => product.id) });
+        return tag;
+      });
     } catch (e) {
       if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2025') {
         throw new NotFoundException(`Tag "${id}" not found`);
@@ -53,16 +64,24 @@ export class TagRepository {
   }
 
   async connectProducts(tagId: string, productIds: string[]): Promise<Tag> {
-    return this.prisma.tag.update({
-      where: { id: tagId },
-      data: { products: { connect: productIds.map((id) => ({ id })) } },
+    return this.prisma.$transaction(async (tx) => {
+      const tag = await tx.tag.update({
+        where: { id: tagId },
+        data: { products: { connect: productIds.map((id) => ({ id })) } },
+      });
+      await ProductSearchText.refresh(tx, { productIds });
+      return tag;
     });
   }
 
   async disconnectProducts(tagId: string, productIds: string[]): Promise<Tag> {
-    return this.prisma.tag.update({
-      where: { id: tagId },
-      data: { products: { disconnect: productIds.map((id) => ({ id })) } },
+    return this.prisma.$transaction(async (tx) => {
+      const tag = await tx.tag.update({
+        where: { id: tagId },
+        data: { products: { disconnect: productIds.map((id) => ({ id })) } },
+      });
+      await ProductSearchText.refresh(tx, { productIds });
+      return tag;
     });
   }
 }

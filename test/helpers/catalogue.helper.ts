@@ -1,15 +1,28 @@
 import { Prisma } from '../../src/generated/prisma/client';
 import { CatalogueSlugs } from '../../src/seo/catalogue-slugs';
+import { ProductSearchText } from '../../src/products/search/product-search-text';
 
 // Fixtures insert catalogue rows directly. Their slugs come as the application's do (ADR-0018 §6): from the slug
-// trigger on PostgreSQL, from CatalogueSlugs on MySQL.
+// trigger on PostgreSQL, from CatalogueSlugs on MySQL; so does a product's search text (ProductSearchText on MySQL).
 
 export function insertProduct(prisma: Prisma.TransactionClient, data: Prisma.ProductCreateArgs['data']) {
-  return CatalogueSlugs.create(prisma, 'PRODUCT', data, (db, row) => db.product.create({ data: row }));
+  return CatalogueSlugs.create(prisma, 'PRODUCT', data, async (db, row) => {
+    const product = await db.product.create({ data: row });
+    await ProductSearchText.refresh(db, { productIds: [product.id] });
+    return product;
+  });
 }
 
-export function insertProducts(prisma: Prisma.TransactionClient, data: Prisma.ProductCreateManyInput[]) {
-  return CatalogueSlugs.createMany(prisma, 'PRODUCT', data, (db, rows) => db.product.createMany({ data: rows }));
+/** The rows name their ids: createMany returns none, and the search text is refreshed by id. */
+export function insertProducts(
+  prisma: Prisma.TransactionClient,
+  data: (Prisma.ProductCreateManyInput & { id: string })[],
+) {
+  return CatalogueSlugs.createMany(prisma, 'PRODUCT', data, async (db, rows) => {
+    const created = await db.product.createMany({ data: rows });
+    await ProductSearchText.refresh(db, { productIds: rows.map((row) => row.id) });
+    return created;
+  });
 }
 
 export function insertCategory(prisma: Prisma.TransactionClient, data: Prisma.CategoryCreateArgs['data']) {

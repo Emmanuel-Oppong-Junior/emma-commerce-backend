@@ -3,6 +3,7 @@ import { ConflictException, NotFoundException } from '@nestjs/common';
 import { ProductsRepository } from './products.repository';
 import { PrismaService } from '../prisma/prisma.service';
 import { Category, Prisma, Product, SubCategory, Tag } from '../generated/prisma/client';
+import { ProductSearchText } from './search/product-search-text';
 
 const mockProduct = {
   id: 'prod1',
@@ -234,6 +235,25 @@ describe('ProductsRepository', () => {
       const result = await repository.count({ status: 'PUBLISHED' });
 
       expect(result).toBe(5);
+    });
+  });
+
+  describe('search text (P12-D.6)', () => {
+    it('refreshes the search text of a product created, edited or tagged, on the same transaction', async () => {
+      const refresh = jest.spyOn(ProductSearchText, 'refresh');
+      const tx = { product: mockPrismaProduct } as unknown as Prisma.TransactionClient;
+      mockPrismaProduct.create.mockResolvedValue(mockProduct);
+      mockPrismaProduct.update.mockResolvedValue(mockProduct);
+
+      await repository.create({ name: 'T-Shirt' } as any, undefined, tx);
+      await repository.update('prod1', { name: 'Tee' }, undefined, tx);
+      await repository.updateTags('prod1', 'connect', 'tag1', tx);
+
+      expect(refresh.mock.calls).toEqual([
+        [tx, { productIds: ['prod1'] }],
+        [tx, { productIds: ['prod1'] }],
+        [tx, { productIds: ['prod1'] }],
+      ]);
     });
   });
 

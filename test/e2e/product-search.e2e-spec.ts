@@ -5,8 +5,11 @@ import { gqlRequest } from '../helpers/graphql.helper';
 import { resetDb, seedMinimal } from '../helpers/db.helper';
 import { signInAdmin, signInUser } from '../helpers/auth.helper';
 import { insertBrands, insertCategories, insertProduct, insertSubCategories } from '../helpers/catalogue.helper';
+import { BUILD_DIALECT } from '../../src/prisma/dialects/build-dialect';
 
 // P6-S.1: product filters, full-text search, trigram fallback and keyset pagination through the search port.
+// On MySQL (P12-D.6, ADR-0018 §8) the fallback is names holding every word, without typo tolerance.
+const onPostgres = BUILD_DIALECT === 'postgresql';
 
 interface Fixture {
   id: string;
@@ -422,9 +425,15 @@ describe('Product search (e2e)', () => {
       expect(await filtered('search: "scarf"')).toEqual(['s_kente', 's_hat']);
     });
 
-    it('falls back to names similar to the text when full-text finds nothing (typos)', async () => {
-      expect(await filtered('search: "samsnug"')).toContain('s_galaxy');
-      expect(await filtered('search: "iphnoe"')).toEqual(['s_iphone']);
+    it('falls back to names when full-text finds nothing: similar ones (typos), on MySQL those holding the words', async () => {
+      if (onPostgres) {
+        expect(await filtered('search: "samsnug"')).toContain('s_galaxy');
+        expect(await filtered('search: "iphnoe"')).toEqual(['s_iphone']);
+      } else {
+        expect((await filtered('search: "galax"')).sort()).toEqual(['s_case', 's_galaxy']);
+        expect(await filtered('search: "iphon"')).toEqual(['s_iphone']);
+        expect(await filtered('search: "samsnug"')).toEqual([]);
+      }
       expect(await filtered('search: "zzqqxx"')).toEqual([]);
     });
 
@@ -481,8 +490,9 @@ describe('Product search (e2e)', () => {
       expect(new Set(seen).size).toBe(5);
     });
 
-    it('pages through a typo search', async () => {
-      const { seen } = await walk('filterArgs: { search: "samsnug galxy" }', 1);
+    it('pages through a typo search (on MySQL, parts of words)', async () => {
+      const text = onPostgres ? 'samsnug galxy' : 'samsun galax';
+      const { seen } = await walk(`filterArgs: { search: "${text}" }`, 1);
       expect(seen).toContain('s_galaxy');
       expect(new Set(seen).size).toBe(seen.length);
     });
@@ -811,8 +821,8 @@ describe('Product search (e2e)', () => {
       expect(idsOf((await suggest('Bonwire')).brands)).toEqual(['s_brand_kente']);
     });
 
-    it('allows typos', async () => {
-      const result = await suggest('samsnug');
+    it('allows typos (on MySQL, a part of a word)', async () => {
+      const result = await suggest(onPostgres ? 'samsnug' : 'msun');
       expect(idsOf(result.products)).toContain('s_galaxy');
       expect(idsOf(result.brands)).toEqual(['s_brand_samsung']);
     });

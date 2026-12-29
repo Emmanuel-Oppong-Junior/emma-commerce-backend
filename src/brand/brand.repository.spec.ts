@@ -3,6 +3,7 @@ import { ConflictException, NotFoundException } from '@nestjs/common';
 import { BrandRepository } from './brand.repository';
 import { PrismaService } from '../prisma/prisma.service';
 import { Brand, Prisma } from '../generated/prisma/client';
+import { ProductSearchText } from '../products/search/product-search-text';
 
 const mockBrand: Brand = {
   id: 'brand1',
@@ -91,6 +92,16 @@ describe('BrandRepository', () => {
       const result = await repository.update('brand1', { name: 'Adidas' });
 
       expect(result).toEqual(updated);
+    });
+
+    it('refreshes the search text of its products when renamed, on the same transaction (P12-D.6)', async () => {
+      const refresh = jest.spyOn(ProductSearchText, 'refresh');
+      mockPrismaBrand.update.mockResolvedValue(mockBrand);
+
+      await repository.update('brand1', { name: 'Adidas' });
+      await repository.update('brand1', { description: 'Sportswear' });
+
+      expect(refresh.mock.calls).toEqual([[mockPrisma, { brandId: 'brand1' }]]);
     });
 
     it('lets a brand keep its name when only case or spacing changes, without a name check', async () => {

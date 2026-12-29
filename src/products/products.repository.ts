@@ -5,6 +5,7 @@ import { PriceChangeOrigin } from '../price-history/price-change';
 import { insertRepricedChanges } from '../price-history/price-history.repository';
 import { countVariantHistory, VariantHistory } from '../variant/variant-history';
 import { conflict, Refusal } from '../commons/refusals';
+import { ProductSearchText } from './search/product-search-text';
 import { CatalogueSlugs } from '../seo/catalogue-slugs';
 
 export interface VariantOptions {
@@ -23,7 +24,11 @@ export class ProductsRepository {
     db: Prisma.TransactionClient = this.prisma,
   ): Promise<Product> {
     try {
-      return await CatalogueSlugs.create(db, 'PRODUCT', data, (tx, row) => tx.product.create({ data: row, include }));
+      return await CatalogueSlugs.create(db, 'PRODUCT', data, async (tx, row) => {
+        const product = await tx.product.create({ data: row, include });
+        await ProductSearchText.refresh(tx, { productIds: [product.id] });
+        return product;
+      });
     } catch (e) {
       if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') {
         throw conflict(Refusal.ALREADY_EXISTS, 'The product conflicts with an existing one', {
@@ -41,9 +46,11 @@ export class ProductsRepository {
     db: Prisma.TransactionClient = this.prisma,
   ): Promise<Product> {
     try {
-      return await CatalogueSlugs.update(db, 'PRODUCT', id, data.slug, (tx) =>
-        tx.product.update({ where: { id }, data, include }),
-      );
+      return await CatalogueSlugs.update(db, 'PRODUCT', id, data.slug, async (tx) => {
+        const product = await tx.product.update({ where: { id }, data, include });
+        await ProductSearchText.refresh(tx, { productIds: [id] });
+        return product;
+      });
     } catch (e) {
       if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2025') {
         throw new NotFoundException('Product not found');
@@ -120,11 +127,13 @@ export class ProductsRepository {
     tagId: string,
     db: Prisma.TransactionClient = this.prisma,
   ): Promise<Product> {
-    return db.product.update({
+    const product = await db.product.update({
       where: { id: productId },
       data: { tags: { [operation]: { id: tagId } } },
       include: { tags: true },
     });
+    await ProductSearchText.refresh(db, { productIds: [productId] });
+    return product;
   }
 
   // Cross-entity validation queries

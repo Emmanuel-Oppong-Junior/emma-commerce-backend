@@ -3,6 +3,7 @@ import { Prisma, SubCategory } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateSubCategoryInput } from './dto/create-sub-category.input';
 import { conflict, Refusal } from '../commons/refusals';
+import { ProductSearchText } from '../products/search/product-search-text';
 import { CatalogueSlugs } from '../seo/catalogue-slugs';
 
 @Injectable()
@@ -51,9 +52,13 @@ export class SubCategoriesRepository {
 
   async update(id: string, data: Prisma.SubCategoryUpdateInput): Promise<SubCategory> {
     try {
-      return await CatalogueSlugs.update(this.prisma, 'SUB_CATEGORY', id, data.slug, (db) =>
-        db.subCategory.update({ where: { id }, data }),
-      );
+      return await this.prisma.$transaction(async (tx) => {
+        const subCategory = await CatalogueSlugs.update(tx, 'SUB_CATEGORY', id, data.slug, (db) =>
+          db.subCategory.update({ where: { id }, data }),
+        );
+        if (data.name !== undefined) await ProductSearchText.refresh(tx, { subcategoryId: id });
+        return subCategory;
+      });
     } catch (e) {
       if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2025') {
         throw new NotFoundException('SubCategory not found');

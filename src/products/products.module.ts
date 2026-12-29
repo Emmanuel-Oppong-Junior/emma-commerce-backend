@@ -25,6 +25,8 @@ import {
 } from './nested-products.resolver';
 import { ProductSearch } from './search/product-search.port';
 import { PostgresProductSearch } from './search/postgres/postgres-product-search';
+import { MysqlProductSearch } from './search/mysql/mysql-product-search';
+import { BUILD_DIALECT } from '../prisma/dialects/build-dialect';
 import { SearchSynonymsRepository } from './search/synonyms/search-synonyms.repository';
 import { SearchSynonymsService } from './search/synonyms/search-synonyms.service';
 import { SearchSynonymsResolver } from './search/synonyms/search-synonyms.resolver';
@@ -46,7 +48,7 @@ import { RelatedProductsLoader, RelatedProductsResolver } from './related/relate
     VariantFieldsResolver,
     ReviewsLoader,
     ProductsLoader,
-    { provide: ProductSearch, useClass: PostgresProductSearch },
+    { provide: ProductSearch, useClass: BUILD_DIALECT === 'mysql' ? MysqlProductSearch : PostgresProductSearch },
     SearchSynonymsRepository,
     SearchSynonymsService,
     SearchSynonymsResolver,

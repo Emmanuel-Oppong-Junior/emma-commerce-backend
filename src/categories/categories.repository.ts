@@ -2,6 +2,7 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import { Category, Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { conflict, Refusal } from '../commons/refusals';
+import { ProductSearchText } from '../products/search/product-search-text';
 import { CatalogueSlugs } from '../seo/catalogue-slugs';
 
 @Injectable()
@@ -33,9 +34,13 @@ export class CategoriesRepository {
 
   async update(id: string, data: Prisma.CategoryUpdateInput): Promise<Category> {
     try {
-      return await CatalogueSlugs.update(this.prisma, 'CATEGORY', id, data.slug, (db) =>
-        db.category.update({ where: { id }, data }),
-      );
+      return await this.prisma.$transaction(async (tx) => {
+        const category = await CatalogueSlugs.update(tx, 'CATEGORY', id, data.slug, (db) =>
+          db.category.update({ where: { id }, data }),
+        );
+        if (data.name !== undefined) await ProductSearchText.refresh(tx, { categoryId: id });
+        return category;
+      });
     } catch (e) {
       if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2025') {
         throw new NotFoundException('Category not found');

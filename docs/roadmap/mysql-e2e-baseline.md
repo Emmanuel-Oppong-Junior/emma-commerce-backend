@@ -169,6 +169,34 @@ analytics-reports, analytics-revenue); 9 imports, whose validation jobs stay VAL
   checks off, so it passes the delete-refusing guards without `TRUNCATE` (1.7 s per table). The application never
   turns foreign key checks off, and a session that does can already break every foreign key.
 
+## P12-D.6: product search (2026-12-29)
+
+Branch `feat/P12-D.6-mysql-search` with P12-D.3's slug commit (4591fa1) merged, run with
+`E2E_DB=mysql84|mariadb1011 bash scripts/e2e/run.sh emma_p12d6_test 6 <specs>` (drift 0 on both). The specs that
+exercise search, filters, sorts, facets, suggestions or synonyms, and those of the catalogue writes that keep
+`Product.searchText`. Every search, facet, suggestion and synonym query passes on both databases; what still fails is
+outside the search port. On MySQL the name fallback has no typo tolerance (ADR-0018 §8), so the typo cases of
+product-search assert parts of words there.
+
+| Spec | MySQL 8.4 pass / fail | MariaDB 10.11 pass / fail | What fails, where |
+|---|---|---|---|
+| product-search | 87 / 1 | 87 / 1 | `Product.inStock`: `::int` in `src/products/loaders/variant-summary.loader.ts` (D.8) |
+| product-search-text | 5 / 1 | 5 / 1 | the brand rename: `regexp_replace(..., 'g')`, `btrim` in `BrandRepository.assertNameFree` (D.8) |
+| catalogue-visibility | 31 / 0 | 31 / 0 | |
+| tag | 21 / 0 | 21 / 0 | |
+| category | 14 / 0 | 14 / 0 | |
+| sub-category | 10 / 0 | 10 / 0 | |
+| content | 18 / 3 | 18 / 3 | product created with opening stock (stock ledger, D.4); `createBrand` (D.8); content pages count catalogue purge events, which MySQL does not record (ADR-0018 §6) |
+| catalogue | 6 / 3 | 6 / 3 | `inStock`/`priceRange`: the variant-summary loader (D.8) |
+| cdn-caching | 13 / 2 | 13 / 2 | the same loader (D.8) |
+| graphql-hardening | 11 / 1 | 11 / 1 | `Product.reviews`: `= ANY(?)` in `src/products/loaders/reviews.loader.ts` (D.8) |
+| product-status | 5 / 1 | 5 / 1 | product created with opening stock (D.4) |
+| catalogue-delete-guards | 5 / 1 | 5 / 1 | reads `pg_constraint` (D.8) |
+| brand-names | 0 / 3 | 0 / 3 | `BrandRepository.assertNameFree` (D.8) |
+| imports | 4 / 10 | 4 / 10 | `= ANY(?::text[])` in `src/imports/import-facts.repository.ts` (D.7) |
+| stock-ledger | 1 / 15 | 1 / 15 | order placement: `FOR NO KEY UPDATE` (D.5) |
+| sku-checkout | 0 / 8 | 0 / 8 | `beforeAll`: product created with opening stock (D.4); on MariaDB the hook timed out first on a loaded machine |
+
 ## Test code that only means something on PostgreSQL
 
 **Migration tests.** 12 spec files replay PostgreSQL migrations in a scratch schema (`test/helpers/migration.helper.ts`,

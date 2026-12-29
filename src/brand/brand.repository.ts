@@ -4,6 +4,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { TransactionLocks } from '../prisma/dialects/transaction-locks';
 import { CatalogueSlugs } from '../seo/catalogue-slugs';
 import { conflict, Refusal } from '../commons/refusals';
+import { ProductSearchText } from '../products/search/product-search-text';
 
 /** The key that makes brand names unique ignoring case and spacing (UAT-129). */
 export function brandNameKey(name: string): string {
@@ -42,9 +43,11 @@ export class BrandRepository {
         }
       }
       try {
-        return await CatalogueSlugs.update(tx, 'BRAND', id, data.slug, (db) =>
+        const brand = await CatalogueSlugs.update(tx, 'BRAND', id, data.slug, (db) =>
           db.brand.update({ where: { id }, data }),
         );
+        if (data.name !== undefined) await ProductSearchText.refresh(tx, { brandId: id });
+        return brand;
       } catch (e) {
         if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2025') {
           throw new NotFoundException(`Brand with ID ${id} not found`);
