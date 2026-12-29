@@ -67,6 +67,9 @@ describe('Database job queue, STATE_BACKEND=database (e2e)', () => {
     ({ app, prisma } = await createTestApp());
     jobs = app.get(BackgroundJobs);
     await resetDb(prisma);
+    // In a STATE_BACKEND=database run every suite queues here: jobs earlier files left (delayed, or failing on this
+    // database) would keep the workers from ever going idle.
+    await clearQueues(app);
     await seedMinimal(prisma);
     superAdminToken = await signInSuperAdmin(app);
     await startWorker();

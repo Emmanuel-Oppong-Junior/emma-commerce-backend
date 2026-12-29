@@ -6,6 +6,7 @@ import { resetDb, seedMinimal } from '../helpers/db.helper';
 import { signInAdmin, signInUser, signUpUser } from '../helpers/auth.helper';
 import { createPromotion } from '../helpers/promotion.helper';
 import { insertCategory } from '../helpers/catalogue.helper';
+import { BUILD_DIALECT } from '../../src/prisma/dialects/build-dialect';
 
 // P8-C: SEO slugs and redirects, collections, banners, homepage sections and path redirects.
 
@@ -560,10 +561,13 @@ describe('Storefront content and SEO (P8-C, e2e)', () => {
         'UPDATE',
         'DELETE',
       ]);
-      const changes = await prisma.outboxEvent.count({
-        where: { type: 'catalogue.changed.v1', aggregateId: 'content-page' },
-      });
-      expect(changes).toBeGreaterThanOrEqual(6);
+      // MySQL has no catalogue purge triggers (ADR-0018 §6), so nothing records the event there.
+      if (BUILD_DIALECT === 'postgresql') {
+        const changes = await prisma.outboxEvent.count({
+          where: { type: 'catalogue.changed.v1', aggregateId: 'content-page' },
+        });
+        expect(changes).toBeGreaterThanOrEqual(6);
+      }
     });
 
     it('refuses HTML, a taken path, a path that is not internal, and writes by staff without content.manage', async () => {

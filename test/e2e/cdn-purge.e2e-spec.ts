@@ -11,9 +11,12 @@ import { clearQueues, createTestWorker, queuedJobNames, waitForWorkerIdle } from
 import { createPromotion } from '../helpers/promotion.helper';
 import { databaseStateBackend } from '../helpers/shared-state.helper';
 import { JobQueue } from '../../src/jobs/job-queues';
+import { BUILD_DIALECT } from '../../src/prisma/dialects/build-dialect';
 
 // Event-driven CDN invalidation (P9-C): catalogue writes record catalogue.changed.v1 in their own transaction (database
 // triggers), nothing on rollback; the worker coalesces the keys and sends them through the CdnPurger (logging adapter).
+// MySQL has no catalogue purge triggers (ADR-0018 §6), so nothing records the event there.
+const recordsCatalogueChanges = BUILD_DIALECT === 'postgresql';
 
 async function waitUntil<T>(probe: () => Promise<T | undefined>, timeoutMs = 20_000): Promise<T> {
   const deadline = Date.now() + timeoutMs;
@@ -49,7 +52,7 @@ describe('CDN purges on catalogue changes (P9-C, e2e)', () => {
     await app.close();
   });
 
-  describe('recording', () => {
+  (recordsCatalogueChanges ? describe : describe.skip)('recording', () => {
     it('records the change with the transaction that makes it', async () => {
       await prisma.product.update({ where: { id: seed.productIds.prod1 }, data: { name: 'Renamed product' } });
       expect(await catalogueEvents()).toEqual([{ reason: 'product', ids: [seed.productIds.prod1] }]);
@@ -164,7 +167,7 @@ describe('CDN purges on catalogue changes (P9-C, e2e)', () => {
     });
   });
 
-  (databaseStateBackend() ? describe : describe.skip)('with STATE_BACKEND=database', () => {
+  (databaseStateBackend() && recordsCatalogueChanges ? describe : describe.skip)('with STATE_BACKEND=database', () => {
     let worker: INestApplicationContext;
 
     beforeAll(async () => {
