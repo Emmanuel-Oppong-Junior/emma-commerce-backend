@@ -4,6 +4,7 @@ import { EMAIL_IN_USE, PHONE_IN_USE } from './user-refusals';
 import { Prisma, RefreshToken, User } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { uniqueViolationFields } from '../commons/filters/error-classification';
+import { PhoneNumberChanges } from './phone-number-changes';
 
 /** `revoked`: signed out or ended with the other sessions; `reused`: already rotated, so taken as stolen. */
 export type RefreshRotationOutcome = 'rotated' | 'reused' | 'revoked' | 'invalid';
@@ -113,7 +114,9 @@ export class UsersRepository {
 
   async update(id: string, data: Prisma.UserUpdateInput, db: Prisma.TransactionClient = this.prisma): Promise<User> {
     try {
-      return await db.user.update({ where: { id }, data });
+      return await PhoneNumberChanges.update(db, id, data, (tx, changes) =>
+        tx.user.update({ where: { id }, data: changes }),
+      );
     } catch (e) {
       if (isPhoneNumberTaken(e)) throw conflict(PHONE_IN_USE, PHONE_IN_USE_MESSAGE);
       if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2025') {
@@ -178,10 +181,13 @@ export class UsersRepository {
     });
   }
 
-  /** Applies the update and revokes every refresh token of the user in one transaction (the caller's `tx` if given). */
+  /**
+   * Applies the update and revokes every refresh token of the user in one transaction (the caller's `tx` if given).
+   * A phone number change goes through update(), which clears its verification on MySQL.
+   */
   async updateAndRevokeSessions(
     id: string,
-    data: Prisma.UserUpdateInput,
+    data: Omit<Prisma.UserUpdateInput, 'phoneNumber'>,
     tx?: Prisma.TransactionClient,
   ): Promise<User> {
     try {

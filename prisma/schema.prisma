@@ -78,8 +78,9 @@ model User {
   /// Last accepted TOTP time step; codes for this step or earlier are replays
   mfaLastUsedStep           Int?
   mfaRecoveryCodes          MfaRecoveryCode[]
-  /// Set when an SMS code sent to phoneVerifiedNumber was confirmed (P3-B.1); a trigger clears both when phoneNumber
-  /// changes. The phone counts as verified only while phoneVerifiedNumber equals phoneNumber.
+  /// Set when an SMS code sent to phoneVerifiedNumber was confirmed (P3-B.1); a trigger (on MySQL, PhoneNumberChanges)
+  /// clears both when phoneNumber changes. The phone counts as verified only while phoneVerifiedNumber equals
+  /// phoneNumber.
   phoneVerifiedAt           DateTime?
   phoneVerifiedNumber       String?
   codBlacklistEntries       CodBlacklistEntry[]
