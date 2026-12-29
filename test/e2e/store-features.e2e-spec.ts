@@ -4,7 +4,7 @@ import { Redis } from 'ioredis';
 import { PrismaService } from '../../src/prisma/prisma.service';
 import { REDIS_CLIENT } from '../../src/redis/redis.module';
 import { AbandonedCartTask } from '../../src/cart/abandoned/abandoned-cart.task';
-import { FEATURES_CACHE_KEY } from '../../src/store-features/store-features.service';
+import { FEATURES_CACHE_KEY } from '../../src/store-features/feature-switches-cache';
 import { createTestApp } from '../helpers/app.helper';
 import { gqlRequest } from '../helpers/graphql.helper';
 import { resetDb, seedMinimal } from '../helpers/db.helper';

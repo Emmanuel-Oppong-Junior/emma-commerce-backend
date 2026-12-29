@@ -221,7 +221,7 @@ const THROTTLERS: ThrottlerOptions[] = [
     AuditLogModule,
     DataProtectionModule,
     ContentModule,
-    StoreFeaturesModule,
+    StoreFeaturesModule.forRoot(),
   ],
   controllers: [AppController],
   providers: [

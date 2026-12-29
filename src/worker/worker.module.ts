@@ -46,7 +46,7 @@ import { StatePurgeTask } from '../shared-state/state-purge.task';
     LoyaltyModule,
     ImportsModule,
     AnalyticsModule,
-    StoreFeaturesModule,
+    StoreFeaturesModule.forRoot(),
     CdnModule,
   ],
   providers: [

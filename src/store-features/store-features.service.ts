@@ -1,9 +1,8 @@
-import { Inject, Injectable } from '@nestjs/common';
-import { Redis } from 'ioredis';
+import { Injectable } from '@nestjs/common';
 import { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
-import { REDIS_CLIENT } from '../redis/redis.module';
 import { AuditService } from '../commons/audit.service';
+import { FeatureSwitchesCache } from './feature-switches-cache';
 import { featureDisabled } from './require-feature';
 import {
   resolveFeatures,
@@ -15,10 +14,10 @@ import {
 
 type Db = Prisma.TransactionClient;
 
-export const FEATURES_CACHE_KEY = 'store-features:v1';
 /**
  * Bounds how long another instance can serve a value read just before a change committed: a change deletes the key,
- * but a read that started earlier may write the old value back afterwards.
+ * but a read that started earlier may write the old value back afterwards. With STATE_BACKEND=database each process
+ * caches its own, so it is also how long other processes serve the old value after a change.
  */
 export const FEATURES_CACHE_TTL_MS = 5_000;
 
@@ -31,15 +30,16 @@ export interface StoreFeatureView {
 }
 
 /**
- * Store-level feature switches (P8-F). Request-path checks read every switch at once from a short Redis cache shared by
- * all instances (deleted on every change); checks inside a business transaction read the row on that transaction.
+ * Store-level feature switches (P8-F). Request-path checks read every switch at once from a short cache (Redis, shared
+ * by all instances, or each process's memory with STATE_BACKEND=database; cleared on every change); checks inside a
+ * business transaction read the row on that transaction.
  */
 @Injectable()
 export class StoreFeaturesService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
-    @Inject(REDIS_CLIENT) private readonly redis: Redis,
+    private readonly cache: FeatureSwitchesCache,
   ) {}
 
   async isEnabled(feature: SwitchableFeature): Promise<boolean> {
@@ -97,12 +97,12 @@ export class StoreFeaturesService {
         details: { storeId: change.storeId, changes: { enabled: { from: change.before, to: enabled } } },
       }),
     );
-    await this.redis.del(FEATURES_CACHE_KEY);
+    await this.cache.clear();
     return this.viewOf(key, enabled);
   }
 
   private async switches(): Promise<Record<SwitchableFeature, boolean>> {
-    const cached = await this.redis.get(FEATURES_CACHE_KEY);
+    const cached = await this.cache.read();
     // Merged over the defaults: a value cached by an instance that predates a new feature lacks its key.
     if (cached !== null)
       return { ...resolveFeatures([]), ...(JSON.parse(cached) as Record<SwitchableFeature, boolean>) };
@@ -111,7 +111,7 @@ export class StoreFeaturesService {
       select: { key: true, enabled: true },
     });
     const switches = resolveFeatures(rows);
-    await this.redis.set(FEATURES_CACHE_KEY, JSON.stringify(switches), 'PX', FEATURES_CACHE_TTL_MS);
+    await this.cache.write(JSON.stringify(switches), FEATURES_CACHE_TTL_MS);
     return switches;
   }
 
