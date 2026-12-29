@@ -9,6 +9,7 @@ import {
   getUserToken,
   graphqlRequest,
 } from '../e2e.utils';
+import { insertCategory, insertSubCategory } from '../helpers/catalogue.helper';
 
 // GraphQL queries and mutations
 const CREATE_SUBCATEGORY = `
@@ -101,12 +102,10 @@ describe('SubCategory E2E Test', () => {
     });
 
     it('should create a new subcategory', async () => {
-      const category = await prisma.category.create({
-        data: {
-          name: 'Electronics',
-          description: 'Devices and gadgets',
-          image: 'electronics.jpg',
-        },
+      const category = await insertCategory(prisma, {
+        name: 'Electronics',
+        description: 'Devices and gadgets',
+        image: 'electronics.jpg',
       });
 
       const subCategoryInput = {
@@ -139,21 +138,17 @@ describe('SubCategory E2E Test', () => {
     });
 
     it('should retrieve all subcategories', async () => {
-      const category = await prisma.category.create({
-        data: {
-          name: 'Books',
-          description: 'All kinds of books',
-          image: 'books.jpg',
-        },
+      const category = await insertCategory(prisma, {
+        name: 'Books',
+        description: 'All kinds of books',
+        image: 'books.jpg',
       });
 
-      await prisma.subCategory.create({
-        data: {
-          name: 'Fiction',
-          description: 'Fictional books',
-          image: 'fiction.jpg',
-          categoryId: category.id,
-        },
+      await insertSubCategory(prisma, {
+        name: 'Fiction',
+        description: 'Fictional books',
+        image: 'fiction.jpg',
+        categoryId: category.id,
       });
 
       const response = await graphqlRequest(app, FIND_ALL_SUBCATEGORIES)
@@ -175,21 +170,17 @@ describe('SubCategory E2E Test', () => {
     });
 
     it('should retrieve a subcategory by ID', async () => {
-      const category = await prisma.category.create({
-        data: {
-          name: 'Clothing',
-          description: 'Apparel and accessories',
-          image: 'clothing.jpg',
-        },
+      const category = await insertCategory(prisma, {
+        name: 'Clothing',
+        description: 'Apparel and accessories',
+        image: 'clothing.jpg',
       });
 
-      const subCategory = await prisma.subCategory.create({
-        data: {
-          name: 'Men’s Clothing',
-          description: 'Men’s apparel',
-          image: 'mens-clothing.jpg',
-          categoryId: category.id,
-        },
+      const subCategory = await insertSubCategory(prisma, {
+        name: 'Men’s Clothing',
+        description: 'Men’s apparel',
+        image: 'mens-clothing.jpg',
+        categoryId: category.id,
       });
 
       const response = await graphqlRequest(app, FIND_ONE_SUBCATEGORY, { id: subCategory.id })
@@ -206,21 +197,17 @@ describe('SubCategory E2E Test', () => {
     });
 
     it('should update an existing subcategory', async () => {
-      const category = await prisma.category.create({
-        data: {
-          name: 'Furniture',
-          description: 'Home furnishings',
-          image: 'furniture.jpg',
-        },
+      const category = await insertCategory(prisma, {
+        name: 'Furniture',
+        description: 'Home furnishings',
+        image: 'furniture.jpg',
       });
 
-      const subCategory = await prisma.subCategory.create({
-        data: {
-          name: 'Chairs',
-          description: 'Various chairs',
-          image: 'chairs.jpg',
-          categoryId: category.id,
-        },
+      const subCategory = await insertSubCategory(prisma, {
+        name: 'Chairs',
+        description: 'Various chairs',
+        image: 'chairs.jpg',
+        categoryId: category.id,
       });
 
       const updateInput = {
@@ -250,21 +237,17 @@ describe('SubCategory E2E Test', () => {
     });
 
     it('should delete a subcategory', async () => {
-      const category = await prisma.category.create({
-        data: {
-          name: 'Toys',
-          description: 'Children toys',
-          image: 'toys.jpg',
-        },
+      const category = await insertCategory(prisma, {
+        name: 'Toys',
+        description: 'Children toys',
+        image: 'toys.jpg',
       });
 
-      const subCategory = await prisma.subCategory.create({
-        data: {
-          name: 'Action Figures',
-          description: 'Collectible action figures',
-          image: 'action-figures.jpg',
-          categoryId: category.id,
-        },
+      const subCategory = await insertSubCategory(prisma, {
+        name: 'Action Figures',
+        description: 'Collectible action figures',
+        image: 'action-figures.jpg',
+        categoryId: category.id,
       });
 
       const response = await graphqlRequest(app, REMOVE_SUBCATEGORY, { id: subCategory.id })
@@ -293,21 +276,17 @@ describe('SubCategory E2E Test', () => {
     });
 
     it('should retrieve all subcategories', async () => {
-      const category = await prisma.category.create({
-        data: {
-          name: 'Games',
-          description: 'Video games',
-          image: 'games.jpg',
-        },
+      const category = await insertCategory(prisma, {
+        name: 'Games',
+        description: 'Video games',
+        image: 'games.jpg',
       });
 
-      await prisma.subCategory.create({
-        data: {
-          name: 'Board Games',
-          description: 'Tabletop board games',
-          image: 'board-games.jpg',
-          categoryId: category.id,
-        },
+      await insertSubCategory(prisma, {
+        name: 'Board Games',
+        description: 'Tabletop board games',
+        image: 'board-games.jpg',
+        categoryId: category.id,
       });
 
       const response = await graphqlRequest(app, FIND_ALL_SUBCATEGORIES)
@@ -329,21 +308,17 @@ describe('SubCategory E2E Test', () => {
     });
 
     it('should retrieve a subcategory by ID', async () => {
-      const category = await prisma.category.create({
-        data: {
-          name: 'Accessories',
-          description: 'Fashion accessories',
-          image: 'accessories.jpg',
-        },
+      const category = await insertCategory(prisma, {
+        name: 'Accessories',
+        description: 'Fashion accessories',
+        image: 'accessories.jpg',
       });
 
-      const subCategory = await prisma.subCategory.create({
-        data: {
-          name: 'Watches',
-          description: 'Fashion watches',
-          image: 'watches.jpg',
-          categoryId: category.id,
-        },
+      const subCategory = await insertSubCategory(prisma, {
+        name: 'Watches',
+        description: 'Fashion watches',
+        image: 'watches.jpg',
+        categoryId: category.id,
       });
 
       const response = await graphqlRequest(app, FIND_ONE_SUBCATEGORY, { id: subCategory.id })
@@ -360,12 +335,10 @@ describe('SubCategory E2E Test', () => {
     });
 
     it('should not allow creating a subcategory', async () => {
-      const category = await prisma.category.create({
-        data: {
-          name: 'Appliances',
-          description: 'Home appliances',
-          image: 'appliances.jpg',
-        },
+      const category = await insertCategory(prisma, {
+        name: 'Appliances',
+        description: 'Home appliances',
+        image: 'appliances.jpg',
       });
 
       const subCategoryInput = {
@@ -393,21 +366,17 @@ describe('SubCategory E2E Test', () => {
     });
 
     it('should not allow updating a subcategory', async () => {
-      const category = await prisma.category.create({
-        data: {
-          name: 'Stationery',
-          description: 'Office supplies',
-          image: 'stationery.jpg',
-        },
+      const category = await insertCategory(prisma, {
+        name: 'Stationery',
+        description: 'Office supplies',
+        image: 'stationery.jpg',
       });
 
-      const subCategory = await prisma.subCategory.create({
-        data: {
-          name: 'Pens',
-          description: 'Writing pens',
-          image: 'pens.jpg',
-          categoryId: category.id,
-        },
+      const subCategory = await insertSubCategory(prisma, {
+        name: 'Pens',
+        description: 'Writing pens',
+        image: 'pens.jpg',
+        categoryId: category.id,
       });
 
       const updateInput = {
@@ -435,21 +404,17 @@ describe('SubCategory E2E Test', () => {
     });
 
     it('should not allow deleting a subcategory', async () => {
-      const category = await prisma.category.create({
-        data: {
-          name: 'Cosmetics',
-          description: 'Beauty products',
-          image: 'cosmetics.jpg',
-        },
+      const category = await insertCategory(prisma, {
+        name: 'Cosmetics',
+        description: 'Beauty products',
+        image: 'cosmetics.jpg',
       });
 
-      const subCategory = await prisma.subCategory.create({
-        data: {
-          name: 'Lipsticks',
-          description: 'Lipstick products',
-          image: 'lipsticks.jpg',
-          categoryId: category.id,
-        },
+      const subCategory = await insertSubCategory(prisma, {
+        name: 'Lipsticks',
+        description: 'Lipstick products',
+        image: 'lipsticks.jpg',
+        categoryId: category.id,
       });
 
       const response = await graphqlRequest(app, REMOVE_SUBCATEGORY, { id: subCategory.id })

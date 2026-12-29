@@ -4,6 +4,7 @@ import { createTestApp } from '../helpers/app.helper';
 import { gqlRequest } from '../helpers/graphql.helper';
 import { resetDb, seedMinimal } from '../helpers/db.helper';
 import { signInAdmin, signInUser, signUpUser } from '../helpers/auth.helper';
+import { insertProduct } from '../helpers/catalogue.helper';
 
 type GqlBody = {
   data?: Record<string, any>;
@@ -109,16 +110,14 @@ describe('Counter sales (P10-W.1, e2e)', () => {
         addressRegion: 'GREATER_ACCRA',
       },
     });
-    await prisma.product.create({
-      data: {
-        id: 'counter_prod',
-        name: 'Counter <Speaker>',
-        images: [],
-        isTaxable: true,
-        status: 'PUBLISHED',
-        variants: {
-          create: { id: 'counter_var', sku: 'CTR-001', price: 115, basePrice: 115, lowStockThreshold: 0 },
-        },
+    await insertProduct(prisma, {
+      id: 'counter_prod',
+      name: 'Counter <Speaker>',
+      images: [],
+      isTaxable: true,
+      status: 'PUBLISHED',
+      variants: {
+        create: { id: 'counter_var', sku: 'CTR-001', price: 115, basePrice: 115, lowStockThreshold: 0 },
       },
     });
     variantId = 'counter_var';
@@ -349,17 +348,15 @@ describe('Counter sales (P10-W.1, e2e)', () => {
   });
 
   it('refuses a serial-tracked line without serials in sale terms, before building the sale (UAT-096)', async () => {
-    await prisma.product.create({
-      data: {
-        id: 'counter_phone',
-        name: 'itel A70',
-        images: [],
-        isTaxable: true,
-        status: 'PUBLISHED',
-        trackSerials: true,
-        serialFormat: 'FREE_TEXT',
-        variants: { create: { id: 'counter_phone_var', sku: 'CTR-PHONE', price: 900, basePrice: 900 } },
-      },
+    await insertProduct(prisma, {
+      id: 'counter_phone',
+      name: 'itel A70',
+      images: [],
+      isTaxable: true,
+      status: 'PUBLISHED',
+      trackSerials: true,
+      serialFormat: 'FREE_TEXT',
+      variants: { create: { id: 'counter_phone_var', sku: 'CTR-PHONE', price: 900, basePrice: 900 } },
     });
     const orders = await prisma.order.count();
 
@@ -387,15 +384,13 @@ describe('Counter sales (P10-W.1, e2e)', () => {
   });
 
   it('splits the VAT on the line: 2 x 59.00 at 15% carry 15.39, not 7.70 x 2 (UAT-096)', async () => {
-    await prisma.product.create({
-      data: {
-        id: 'counter_cable',
-        name: 'USB-C cable',
-        images: [],
-        isTaxable: true,
-        status: 'PUBLISHED',
-        variants: { create: { id: 'counter_cable_var', sku: 'CTR-CABLE', price: 59, basePrice: 59 } },
-      },
+    await insertProduct(prisma, {
+      id: 'counter_cable',
+      name: 'USB-C cable',
+      images: [],
+      isTaxable: true,
+      status: 'PUBLISHED',
+      variants: { create: { id: 'counter_cable_var', sku: 'CTR-CABLE', price: 59, basePrice: 59 } },
     });
     const restocked = await gql(
       `mutation { restockVariant(input: { variantId: "counter_cable_var", quantity: 5, locationId: "${shopId}" }) { id } }`,

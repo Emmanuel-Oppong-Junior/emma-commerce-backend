@@ -4,6 +4,7 @@ import { createTestApp } from '../helpers/app.helper';
 import { ghs, gqlRequest } from '../helpers/graphql.helper';
 import { clearStockHistory, resetDb, seedMinimal, stockOf } from '../helpers/db.helper';
 import { signInAdmin, signInUser } from '../helpers/auth.helper';
+import { insertSubCategory } from '../helpers/catalogue.helper';
 
 const VARIANT_FIELDS =
   'id productId sku barcode optionValues available isActive price { amount currency } basePrice { amount }';
@@ -208,7 +209,7 @@ describe('Variants as SKUs: admin API (e2e)', () => {
   });
 
   it('creates a product with category, subcategory and brand, and refuses an unknown brand', async () => {
-    await prisma.subCategory.create({ data: { id: 'seed_sub_create', name: 'Create subs', categoryId: 'seed_cat' } });
+    await insertSubCategory(prisma, { id: 'seed_sub_create', name: 'Create subs', categoryId: 'seed_cat' });
     const create = (brandId: string) =>
       gql(
         `mutation { createProduct(createProductInput: { name: "Linked product", categoryId: "seed_cat",

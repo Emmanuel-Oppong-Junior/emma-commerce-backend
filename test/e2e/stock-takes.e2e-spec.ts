@@ -15,6 +15,7 @@ import { resetDb, seedMinimal, seedPaymentAttempt, setStock, stockOf } from '../
 import { signInAdmin, signUpUser } from '../helpers/auth.helper';
 import { placeOrderFromCart } from '../helpers/checkout.helper';
 import { shipmentOf } from '../helpers/shipment.helper';
+import { insertProduct } from '../helpers/catalogue.helper';
 
 type GqlBody = { data?: Record<string, any>; errors?: { message: string; extensions?: Record<string, unknown> }[] };
 
@@ -41,15 +42,13 @@ describe('Stock-takes (P4-B.1, e2e)', () => {
   const newVariant = async (onHand: number, price = '12.50'): Promise<string> => {
     seq += 1;
     const id = `st_var_${seq}`;
-    await prisma.product.create({
-      data: {
-        id: `st_prod_${seq}`,
-        name: `Counted item ${seq}`,
-        images: [],
-        status: 'PUBLISHED',
-        variants: {
-          create: { id, sku: `ST-${String(seq).padStart(3, '0')}`, price, basePrice: price, lowStockThreshold: 0 },
-        },
+    await insertProduct(prisma, {
+      id: `st_prod_${seq}`,
+      name: `Counted item ${seq}`,
+      images: [],
+      status: 'PUBLISHED',
+      variants: {
+        create: { id, sku: `ST-${String(seq).padStart(3, '0')}`, price, basePrice: price, lowStockThreshold: 0 },
       },
     });
     await setStock(prisma, id, onHand);

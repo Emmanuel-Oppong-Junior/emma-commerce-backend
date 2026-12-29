@@ -4,6 +4,7 @@ import { createTestApp } from '../helpers/app.helper';
 import { gqlRequest } from '../helpers/graphql.helper';
 import { resetDb, seedMinimal } from '../helpers/db.helper';
 import { signInAdmin } from '../helpers/auth.helper';
+import { insertCategory, insertSubCategory } from '../helpers/catalogue.helper';
 
 describe('GraphQL hardening (e2e)', () => {
   let app: INestApplication;
@@ -26,8 +27,8 @@ describe('GraphQL hardening (e2e)', () => {
 
   describe('error codes', () => {
     it('returns CONFLICT, not a server error, when a delete violates a foreign key', async () => {
-      await prisma.category.create({ data: { id: 'cat_with_sub', name: 'Audio' } });
-      await prisma.subCategory.create({ data: { name: 'Headphones', categoryId: 'cat_with_sub' } });
+      await insertCategory(prisma, { id: 'cat_with_sub', name: 'Audio' });
+      await insertSubCategory(prisma, { name: 'Headphones', categoryId: 'cat_with_sub' });
 
       const res = await gqlRequest(
         app,

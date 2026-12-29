@@ -15,6 +15,7 @@ import { resetDb, seedMinimal, seedPaymentAttempt, verifyPhoneForCod } from '../
 import { signInAdmin, signUpUser } from '../helpers/auth.helper';
 import { placeOrderFromCart } from '../helpers/checkout.helper';
 import { shipmentOf } from '../helpers/shipment.helper';
+import { insertProduct } from '../helpers/catalogue.helper';
 
 const BUYERS = ['seed_user', 'loc_buyer_2'];
 const ACCRA_ZONE = 'seed_zone_accra';
@@ -69,14 +70,12 @@ describe('Fulfilment locations (P4-A.1, e2e)', () => {
   const newVariant = async (stock: Record<string, number>): Promise<string> => {
     seq += 1;
     const id = `loc_var_${seq}`;
-    await prisma.product.create({
-      data: {
-        id: `loc_prod_${seq}`,
-        name: `Location item ${seq}`,
-        images: [],
-        status: 'PUBLISHED',
-        variants: { create: { id, sku: `LOC-${seq}`, price: 10, basePrice: 10, lowStockThreshold: 0 } },
-      },
+    await insertProduct(prisma, {
+      id: `loc_prod_${seq}`,
+      name: `Location item ${seq}`,
+      images: [],
+      status: 'PUBLISHED',
+      variants: { create: { id, sku: `LOC-${seq}`, price: 10, basePrice: 10, lowStockThreshold: 0 } },
     });
     for (const [locationId, quantity] of Object.entries(stock)) await restock(id, locationId, quantity);
     return id;

@@ -5,6 +5,7 @@ import { gqlRequest } from '../helpers/graphql.helper';
 import { resetDb, seedMinimal } from '../helpers/db.helper';
 import { signInAdmin, signInUser, signUpUser } from '../helpers/auth.helper';
 import { createPromotion } from '../helpers/promotion.helper';
+import { insertCategory } from '../helpers/catalogue.helper';
 
 // P8-C: SEO slugs and redirects, collections, banners, homepage sections and path redirects.
 
@@ -338,7 +339,7 @@ describe('Storefront content and SEO (P8-C, e2e)', () => {
     });
 
     it('drops the link of a banner whose category is deleted, and audits every change', async () => {
-      const category = await prisma.category.create({ data: { name: 'Seasonal' } });
+      const category = await insertCategory(prisma, { name: 'Seasonal' });
       const banner = (
         await admin(`mutation { createBanner(input: { title: "Season", imageUrl: "${IMAGE}", placement: "CATEGORY_TOP",
           link: { type: CATEGORY, targetId: "${category.id}" } }) { id link { slug } } }`)

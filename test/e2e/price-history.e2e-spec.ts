@@ -5,6 +5,7 @@ import { gqlRequest } from '../helpers/graphql.helper';
 import { resetDb, seedMinimal } from '../helpers/db.helper';
 import { signInAdmin, signInUser, signUpUser } from '../helpers/auth.helper';
 import { migrationSql, migrationSqlFrom, ScratchSchema } from '../helpers/migration.helper';
+import { insertProduct } from '../helpers/catalogue.helper';
 
 const BEFORE = '20261124010000_order_state_machines_contract';
 const PRICE_HISTORY = '20261125050000_price_history';
@@ -175,14 +176,12 @@ describe('Price history (P2-H.1, e2e)', () => {
 
     it('a failed price write rolls back its price history', async () => {
       // basePrice × 1.05 overflows the Decimal(14, 2) price column, so the reprice fails in Postgres.
-      await prisma.product.create({
-        data: {
-          id: 'hist_overflow',
-          name: 'Overflow',
-          isTaxable: true,
-          categoryId: 'seed_cat',
-          variants: { create: { sku: 'HIST-OVERFLOW', basePrice: '999999999999.99', price: '999999999999.99' } },
-        },
+      await insertProduct(prisma, {
+        id: 'hist_overflow',
+        name: 'Overflow',
+        isTaxable: true,
+        categoryId: 'seed_cat',
+        variants: { create: { sku: 'HIST-OVERFLOW', basePrice: '999999999999.99', price: '999999999999.99' } },
       });
       const before = await prisma.priceChange.count();
 

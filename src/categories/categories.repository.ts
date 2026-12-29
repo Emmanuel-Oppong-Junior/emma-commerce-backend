@@ -2,6 +2,7 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import { Category, Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { conflict, Refusal } from '../commons/refusals';
+import { CatalogueSlugs } from '../seo/catalogue-slugs';
 
 @Injectable()
 export class CategoriesRepository {
@@ -9,7 +10,7 @@ export class CategoriesRepository {
 
   async create(data: Prisma.CategoryCreateInput): Promise<Category> {
     try {
-      return await this.prisma.category.create({ data });
+      return await CatalogueSlugs.create(this.prisma, 'CATEGORY', data, (db, row) => db.category.create({ data: row }));
     } catch (e) {
       if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') {
         throw conflict(Refusal.ALREADY_EXISTS, 'A category with this name already exists', { fields: ['name'] });
@@ -32,7 +33,9 @@ export class CategoriesRepository {
 
   async update(id: string, data: Prisma.CategoryUpdateInput): Promise<Category> {
     try {
-      return await this.prisma.category.update({ where: { id }, data });
+      return await CatalogueSlugs.update(this.prisma, 'CATEGORY', id, data.slug, (db) =>
+        db.category.update({ where: { id }, data }),
+      );
     } catch (e) {
       if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2025') {
         throw new NotFoundException('Category not found');

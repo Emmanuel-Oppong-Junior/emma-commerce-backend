@@ -7,6 +7,7 @@ import { parseMfaKey, sealSecret } from '../../src/iam/mfa/mfa-crypto';
 import { TEST_TOTP_SEED } from './staff.helper';
 import { ALL_VELOCITY_RULES } from '../../src/fraud/velocity-rules';
 import { BUILD_DIALECT } from '../../src/prisma/dialects/build-dialect';
+import { insertBrand, insertCategory, insertProducts } from './catalogue.helper';
 
 const STAFF_ROLES_MIGRATION = join(__dirname, '../../prisma/migrations/20261120100000_staff_roles/migration.sql');
 
@@ -399,52 +400,46 @@ export async function seedMinimal(prisma: PrismaService): Promise<SeedResult> {
   await prepareStaffAccounts(prisma);
 
   // Brand
-  const brand = await prisma.brand.create({
-    data: { id: 'seed_brand', name: 'Test Brand' },
-  });
+  const brand = await insertBrand(prisma, { id: 'seed_brand', name: 'Test Brand' });
 
   // Category
-  const category = await prisma.category.create({
-    data: { id: 'seed_cat', name: 'Electronics' },
-  });
+  const category = await insertCategory(prisma, { id: 'seed_cat', name: 'Electronics' });
 
   // Products
-  await prisma.product.createMany({
-    data: [
-      {
-        id: 'seed_prod1',
-        name: 'Laptop',
-        images: ['laptop.jpg'],
-        status: 'PUBLISHED',
-        categoryId: category.id,
-        brandId: brand.id,
-      },
-      {
-        id: 'seed_prod2',
-        name: 'Phone',
-        images: ['phone.jpg'],
-        status: 'PUBLISHED',
-        categoryId: category.id,
-        brandId: brand.id,
-      },
-      {
-        id: 'seed_prod_draft',
-        name: 'Unreleased Tablet',
-        images: [],
-        status: 'DRAFT',
-        categoryId: category.id,
-        brandId: brand.id,
-      },
-      {
-        id: 'seed_prod_inactive',
-        name: 'Discontinued Watch',
-        images: [],
-        status: 'ARCHIVED',
-        categoryId: category.id,
-        brandId: brand.id,
-      },
-    ],
-  });
+  await insertProducts(prisma, [
+    {
+      id: 'seed_prod1',
+      name: 'Laptop',
+      images: ['laptop.jpg'],
+      status: 'PUBLISHED',
+      categoryId: category.id,
+      brandId: brand.id,
+    },
+    {
+      id: 'seed_prod2',
+      name: 'Phone',
+      images: ['phone.jpg'],
+      status: 'PUBLISHED',
+      categoryId: category.id,
+      brandId: brand.id,
+    },
+    {
+      id: 'seed_prod_draft',
+      name: 'Unreleased Tablet',
+      images: [],
+      status: 'DRAFT',
+      categoryId: category.id,
+      brandId: brand.id,
+    },
+    {
+      id: 'seed_prod_inactive',
+      name: 'Discontinued Watch',
+      images: [],
+      status: 'ARCHIVED',
+      categoryId: category.id,
+      brandId: brand.id,
+    },
+  ]);
 
   // Every product sells through a variant: each seeded product has one default variant (no options) holding its price,
   // stocked at the default location with a RECEIPT movement each.

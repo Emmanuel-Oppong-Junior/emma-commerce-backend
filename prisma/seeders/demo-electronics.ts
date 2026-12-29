@@ -5,7 +5,6 @@
 //   npx prisma migrate reset --force && npm run seed:demo
 // Demo sign-in details (one password for every account, the staff TOTP secret) go to tmp/demo-accounts.md, never
 // to the console.
-import { PrismaPg } from '@prisma/adapter-pg';
 import { config as loadEnv } from 'dotenv';
 import * as bcrypt from 'bcrypt';
 import { randomBytes } from 'node:crypto';
@@ -40,6 +39,9 @@ import { deliveryFee, DeliveryRate } from '../../src/shipping-zones/delivery-fee
 import { matchKey } from '../../src/shipping-zones/zone-matching';
 import { taxInclusivePrice } from '../../src/tax/tax-inclusive-price';
 import { roundHalfUp } from '../../src/commons/money/money';
+import { BUILD_DIALECT } from '../../src/prisma/dialects/build-dialect';
+import { driverAdapterFor } from '../../src/prisma/dialects/driver-adapter';
+import { CatalogueSlugs } from '../../src/seo/catalogue-slugs';
 import {
   BRANDS,
   CATEGORIES,
@@ -58,7 +60,7 @@ loadEnv({ path: '.env', quiet: true });
 if (process.env.NODE_ENV === 'production') throw new Error('Refusing to seed demo data with NODE_ENV=production');
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) throw new Error('DATABASE_URL is not set');
-const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl }) });
+const prisma = new PrismaClient({ adapter: driverAdapterFor(databaseUrl, BUILD_DIALECT) });
 
 const D = (value: string | number | Prisma.Decimal) => new Prisma.Decimal(value);
 const DAY_MS = 86_400_000;
@@ -383,24 +385,30 @@ async function seedPeople(passwordHash: string, totpSecret: string, mfaKey: Buff
 
 async function seedTaxonomy() {
   for (const [name, category] of Object.entries(CATEGORIES)) {
-    const row = await prisma.category.create({
-      data: {
-        name,
-        description: category.description,
-        image: placeholder(name),
-        metaDescription: category.description,
-      },
-    });
+    const row = await CatalogueSlugs.create(
+      prisma,
+      'CATEGORY',
+      { name, description: category.description, image: placeholder(name), metaDescription: category.description },
+      (db, data) => db.category.create({ data }),
+    );
     ctx.categories.set(name, row.id);
     for (const sub of category.subcategories) {
-      const subRow = await prisma.subCategory.create({
-        data: { name: sub, categoryId: row.id, image: placeholder(sub) },
-      });
+      const subRow = await CatalogueSlugs.create(
+        prisma,
+        'SUB_CATEGORY',
+        { name: sub, categoryId: row.id, image: placeholder(sub) },
+        (db, data) => db.subCategory.create({ data }),
+      );
       ctx.subcategories.set(`${name}/${sub}`, subRow.id);
     }
   }
   for (const [name, description] of Object.entries(BRANDS)) {
-    const row = await prisma.brand.create({ data: { name, description, logo: placeholder(name, 400) } });
+    const row = await CatalogueSlugs.create(
+      prisma,
+      'BRAND',
+      { name, description, logo: placeholder(name, 400) },
+      (db, data) => db.brand.create({ data }),
+    );
     ctx.brands.set(name, row.id);
   }
   const tags = [...new Set(PRODUCTS.flatMap((product) => product.tags))];
@@ -455,8 +463,10 @@ async function seedCatalogue() {
     const brandId = ctx.brands.get(product.brand);
     if (!categoryId || !subcategoryId || !brandId) throw new Error(`${product.key}: unknown category or brand`);
     const publishedAt = daysAgo(100 - index);
-    const row = await prisma.product.create({
-      data: {
+    const row = await CatalogueSlugs.create(
+      prisma,
+      'PRODUCT',
+      {
         name: product.name,
         shortDescription: product.short,
         description: product.description,
@@ -476,8 +486,9 @@ async function seedCatalogue() {
         warrantyMonths: product.warrantyMonths,
         trackLots: product.lots ?? false,
         tags: { connect: product.tags.map((name) => ({ id: tagIds.get(name) as string })) },
-      },
-    });
+      } satisfies Prisma.ProductUncheckedCreateInput,
+      (db, data) => db.product.create({ data }),
+    );
     const seeded: SeedVariant[] = [];
     for (const [v, spec] of product.variants.entries()) {
       const options = checkOptionValues(type.rules, spec.options);
@@ -1102,7 +1113,9 @@ async function seedPromotions(groups: { students: string; corporate: string }) {
 async function seedContent() {
   const productId = (key: string) => variant(key).productId;
   const collection = async (key: string, data: Prisma.CollectionCreateInput) => {
-    const row = await prisma.collection.create({ data });
+    const row = await CatalogueSlugs.create(prisma, 'COLLECTION', data, (db, filled) =>
+      db.collection.create({ data: filled }),
+    );
     ctx.collections.set(key, row.id);
     return row;
   };

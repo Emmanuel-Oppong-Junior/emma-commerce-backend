@@ -8,6 +8,7 @@ import { ghs, gqlRequest } from '../helpers/graphql.helper';
 import { signInUser } from '../helpers/auth.helper';
 import { resetDb, seedMinimal, setStock, stockOf } from '../helpers/db.helper';
 import { createCoupon, createPromotion } from '../helpers/promotion.helper';
+import { insertProduct } from '../helpers/catalogue.helper';
 
 const M = '{ amount currency }';
 const sum = (values: string[]) => values.reduce((total, value) => total.add(value), new Prisma.Decimal(0)).toFixed(2);
@@ -121,16 +122,14 @@ describe('Checkout quote and the quote hash on createOrder (P2-A.2, e2e)', () =>
     });
     addressId = address.id;
     // A taxable product priced the way the catalogue prices it: basePrice 100 x (1 + 0.175) = 117.50.
-    await prisma.product.create({
-      data: {
-        id: 'quote_kente',
-        name: 'Kente cloth',
-        images: [],
-        isTaxable: true,
-        status: 'PUBLISHED',
-        variants: {
-          create: [{ id: 'quote_kente_var', sku: 'KENTE-QUOTE', optionsKey: '', price: '117.50', basePrice: 100 }],
-        },
+    await insertProduct(prisma, {
+      id: 'quote_kente',
+      name: 'Kente cloth',
+      images: [],
+      isTaxable: true,
+      status: 'PUBLISHED',
+      variants: {
+        create: [{ id: 'quote_kente_var', sku: 'KENTE-QUOTE', optionsKey: '', price: '117.50', basePrice: 100 }],
       },
     });
     await setStock(prisma, 'quote_kente_var', 1000);

@@ -4,6 +4,7 @@ import { createTestApp } from '../helpers/app.helper';
 import { gqlRequest } from '../helpers/graphql.helper';
 import { resetDb, seedMinimal } from '../helpers/db.helper';
 import { signInAdmin } from '../helpers/auth.helper';
+import { insertProduct } from '../helpers/catalogue.helper';
 
 describe('Tax changes reprice taxable products atomically (e2e)', () => {
   let app: INestApplication;
@@ -71,14 +72,12 @@ describe('Tax changes reprice taxable products atomically (e2e)', () => {
 
   it('a reprice that fails rolls back the tax change and its audit entry', async () => {
     // basePrice × 1.05 overflows the Decimal(14, 2) price column, so the reprice UPDATE fails in Postgres.
-    await prisma.product.create({
-      data: {
-        id: 'tax_overflow',
-        name: 'Overflow',
-        isTaxable: true,
-        categoryId: 'seed_cat',
-        variants: { create: { sku: 'TAX-OVERFLOW', basePrice: '999999999999.99', price: '999999999999.99' } },
-      },
+    await insertProduct(prisma, {
+      id: 'tax_overflow',
+      name: 'Overflow',
+      isTaxable: true,
+      categoryId: 'seed_cat',
+      variants: { create: { sku: 'TAX-OVERFLOW', basePrice: '999999999999.99', price: '999999999999.99' } },
     });
     const auditRowsBefore = await prisma.auditLog.count({ where: { entity: 'Tax' } });
 
