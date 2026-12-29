@@ -62,7 +62,7 @@ const MARGIN_SUMS = Prisma.sql`
   COALESCE(sum(a."unknownCostNetSales"), 0) AS "unknownCostNetSales"
 `;
 const BY_MARGIN = Prisma.sql`sum(a."costedNetSales") - sum(a.cogs) DESC`;
-// Rows without a category last, where PostgreSQL sorts NULL ascending (MySQL sorts it first).
+// Rows without a category last, where an ascending sort puts NULL on PostgreSQL (MySQL puts it first).
 const BY_CATEGORY = Prisma.sql`p."categoryId" IS NULL, p."categoryId"`;
 
 /** The rollup days of the range: a.day in [from, to). */
