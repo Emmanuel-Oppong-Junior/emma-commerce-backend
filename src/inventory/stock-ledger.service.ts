@@ -413,8 +413,7 @@ export class StockLedgerService {
     const parts = tracked ? await this.lotParts(tx, variantId, locationId, effect, lotPlan, source) : null;
     if (parts === REFUSED) return null;
 
-    const after = await this.repository.applyEffect(tx, variantId, locationId, effect);
-    if (!after) return null;
+    if (!(await this.repository.applyEffect(tx, variantId, locationId, effect))) return null;
     const movements: StockMovement[] = [];
     if (parts === null) {
       movements.push(await this.repository.insertMovement(tx, { variantId, locationId, ...effect, ...source }));

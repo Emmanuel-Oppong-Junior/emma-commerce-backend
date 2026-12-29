@@ -9,6 +9,8 @@ import {
 } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { TransactionLocks } from '../prisma/dialects/transaction-locks';
+import { insertIfMissing } from '../prisma/dialects/insert-if-missing';
+import { integerResult } from '../prisma/dialects/raw-results';
 import { StockCounts, StockEffect } from './stock';
 import { LedgerTotals, LotTotals } from './stock-reconciliation';
 import { expiredLotUnitsSql } from './lots/lot-stock.repository';
@@ -69,33 +71,36 @@ export class StockLedgerRepository {
     });
   }
 
+  /** Creates the level if missing; callers change it next (applyEffect), so on MySQL it is locked for update at once. */
   async ensureLevel(db: Db, variantId: string, locationId: string): Promise<void> {
-    await db.$executeRaw`
-      INSERT INTO "StockLevel" ("id", "variantId", "locationId", "updatedAt")
-      VALUES (${`${variantId}_${locationId}`}, ${variantId}, ${locationId}, CURRENT_TIMESTAMP)
-      ON CONFLICT ("variantId", "locationId") DO NOTHING`;
+    await db.$executeRaw(
+      insertIfMissing(
+        Prisma.sql`"StockLevel" ("id", "variantId", "locationId", "updatedAt")`,
+        Prisma.sql`VALUES (${`${variantId}_${locationId}`}, ${variantId}, ${locationId}, CURRENT_TIMESTAMP(3))`,
+        { key: ['variantId', 'locationId'], thenUpdate: true },
+      ),
+    );
   }
 
   /**
    * Applies `effect` only if the level stays valid (0 <= reserved <= onHand), in one conditional statement, so
    * concurrent changes can never oversell. A reservation also leaves the units of expired lots alone (P4-C.1).
-   * Returns the counts after the change, or null if refused or missing.
+   * False if refused or missing.
    */
-  async applyEffect(db: Db, variantId: string, locationId: string, effect: StockEffect): Promise<StockCounts | null> {
+  async applyEffect(db: Db, variantId: string, locationId: string, effect: StockEffect): Promise<boolean> {
     const expiredGuard =
       effect.reason === StockMovementReason.RESERVE
-        ? Prisma.sql`AND "onHand" - ("reserved" + ${effect.reservedDelta}::int) >= ${expiredLotUnitsSql('StockLevel', new Date())}`
+        ? Prisma.sql`AND "onHand" - ("reserved" + ${effect.reservedDelta}) >= ${expiredLotUnitsSql('StockLevel', new Date())}`
         : Prisma.empty;
-    const [after] = await db.$queryRaw<StockCounts[]>`
+    const changed = await db.$executeRaw`
       UPDATE "StockLevel"
-      SET "onHand" = "onHand" + ${effect.onHandDelta}::int, "reserved" = "reserved" + ${effect.reservedDelta}::int,
-          "version" = "version" + 1, "updatedAt" = CURRENT_TIMESTAMP
+      SET "onHand" = "onHand" + ${effect.onHandDelta}, "reserved" = "reserved" + ${effect.reservedDelta},
+          "version" = "version" + 1, "updatedAt" = CURRENT_TIMESTAMP(3)
       WHERE "variantId" = ${variantId} AND "locationId" = ${locationId}
-        AND "onHand" + ${effect.onHandDelta}::int >= "reserved" + ${effect.reservedDelta}::int
-        AND "reserved" + ${effect.reservedDelta}::int >= 0
-        ${expiredGuard}
-      RETURNING "onHand", "reserved"`;
-    return after ?? null;
+        AND "onHand" + ${effect.onHandDelta} >= "reserved" + ${effect.reservedDelta}
+        AND "reserved" + ${effect.reservedDelta} >= 0
+        ${expiredGuard}`;
+    return changed === 1;
   }
 
   async findLevel(db: Db, variantId: string, locationId: string): Promise<StockCounts | null> {
@@ -120,7 +125,7 @@ export class StockLedgerRepository {
   ): Promise<{ id: string; variantId: string; locationId: string; quantity: number }[]> {
     return db.$queryRaw`
       SELECT * FROM (
-        SELECT r."id", r."variantId", r."locationId", (${UNDISPATCHED_RESERVED_UNITS})::int AS "quantity"
+        SELECT r."id", r."variantId", r."locationId", ${integerResult(UNDISPATCHED_RESERVED_UNITS)} AS "quantity"
         FROM "StockReservation" r
         WHERE r."orderId" = ${orderId} AND r."status" = 'CONSUMED'
       ) held
@@ -148,11 +153,13 @@ export class StockLedgerRepository {
    * recorded keeps its cost, so later cost changes never alter a past sale's margin.
    */
   async recordSaleCost(db: Db, orderItemId: string): Promise<void> {
+    // The cost comes from a subquery, not a join: MySQL locks the rows an UPDATE joins (not those its subqueries
+    // read), and a purchase-order receipt holds its variant rows while it waits for the stock levels a sale holds.
     await db.$executeRaw`
-      UPDATE "OrderItem" oi SET "unitCost" = v."costPrice", "costRecordedAt" = now()
-      FROM "Variant" v
-      WHERE oi.id = ${orderItemId} AND v.id = oi."variantId" AND oi."costRecordedAt" IS NULL
-    `;
+      UPDATE "OrderItem"
+      SET "unitCost" = (SELECT v."costPrice" FROM "Variant" v WHERE v."id" = "OrderItem"."variantId"),
+          "costRecordedAt" = CURRENT_TIMESTAMP(3)
+      WHERE "id" = ${orderItemId} AND "costRecordedAt" IS NULL`;
   }
 
   /** The variant's available stock summed over active locations, and whether `locationId` is one of them. */
@@ -161,13 +168,15 @@ export class StockLedgerRepository {
     variantId: string,
     locationId: string,
   ): Promise<{ available: number; locationActive: boolean }> {
-    const [row] = await db.$queryRaw<{ available: number; locationActive: boolean }[]>`
+    const [row] = await db.$queryRaw<{ available: number; activeLocations: number }[]>`
       SELECT
-        (SELECT COALESCE(sum(sl."onHand" - sl."reserved"), 0)::int
-         FROM "StockLevel" sl JOIN "StockLocation" l ON l."id" = sl."locationId"
-         WHERE sl."variantId" = ${variantId} AND l."isActive") AS available,
-        (SELECT COALESCE(bool_or(l."isActive"), false) FROM "StockLocation" l WHERE l."id" = ${locationId}) AS "locationActive"`;
-    return row;
+        ${integerResult(Prisma.sql`(
+          SELECT COALESCE(SUM(sl."onHand" - sl."reserved"), 0)
+          FROM "StockLevel" sl JOIN "StockLocation" l ON l."id" = sl."locationId"
+          WHERE sl."variantId" = ${variantId} AND l."isActive")`)} AS "available",
+        ${integerResult(Prisma.sql`(
+          SELECT COUNT(*) FROM "StockLocation" l WHERE l."id" = ${locationId} AND l."isActive")`)} AS "activeLocations"`;
+    return { available: row.available, locationActive: row.activeLocations > 0 };
   }
 
   async findVariantForAlert(db: Db, variantId: string): Promise<{ lowStockThreshold: number | null } | null> {
@@ -221,23 +230,24 @@ export class StockLedgerRepository {
    * with all the totals; a side without rows counts as zero.
    */
   async findLedgerDisagreements(): Promise<LedgerTotals[]> {
+    const zeroIfNone = (column: string) => integerResult(Prisma.sql`COALESCE(${Prisma.raw(column)}, 0)`);
     return this.prisma.$queryRaw<LedgerTotals[]>`
-      WITH keys AS (
+      WITH level_keys AS (
         SELECT "variantId", "locationId" FROM "StockLevel"
         UNION SELECT "variantId", "locationId" FROM "StockMovement"
         UNION SELECT "variantId", "locationId" FROM "StockReservation" WHERE "status" = 'ACTIVE'
       ), moved AS (
-        SELECT "variantId", "locationId", sum("onHandDelta")::int AS "onHand", sum("reservedDelta")::int AS "reserved"
+        SELECT "variantId", "locationId", SUM("onHandDelta") AS "onHand", SUM("reservedDelta") AS "reserved"
         FROM "StockMovement" GROUP BY "variantId", "locationId"
       ), held AS (
-        SELECT "variantId", "locationId", sum("quantity")::int AS "quantity"
+        SELECT "variantId", "locationId", SUM("quantity") AS "quantity"
         FROM "StockReservation" WHERE "status" = 'ACTIVE' GROUP BY "variantId", "locationId"
       ), totals AS (
         SELECT k."variantId", k."locationId",
-               COALESCE(sl."onHand", 0) AS "onHand", COALESCE(sl."reserved", 0) AS "reserved",
-               COALESCE(m."onHand", 0) AS "movedOnHand", COALESCE(m."reserved", 0) AS "movedReserved",
-               COALESCE(h."quantity", 0) AS "activeReserved"
-        FROM keys k
+               ${zeroIfNone('sl."onHand"')} AS "onHand", ${zeroIfNone('sl."reserved"')} AS "reserved",
+               ${zeroIfNone('m."onHand"')} AS "movedOnHand", ${zeroIfNone('m."reserved"')} AS "movedReserved",
+               ${zeroIfNone('h."quantity"')} AS "activeReserved"
+        FROM level_keys k
         LEFT JOIN "StockLevel" sl ON sl."variantId" = k."variantId" AND sl."locationId" = k."locationId"
         LEFT JOIN moved m ON m."variantId" = k."variantId" AND m."locationId" = k."locationId"
         LEFT JOIN held h ON h."variantId" = k."variantId" AND h."locationId" = k."locationId"
@@ -250,7 +260,7 @@ export class StockLedgerRepository {
   /**
    * Lots and levels that disagree with the ledger: a lot's units at a location against the sum of its movements
    * there (LOT_MOVEMENTS), and, for a lot-tracked variant, a level's onHand against the sum of its lots
-   * (LOT_TOTAL, lotId null).
+   * (LOT_TOTAL, lotId null and listed after the variant's lots there).
    */
   async findLotDisagreements(): Promise<LotTotals[]> {
     return this.prisma.$queryRaw<LotTotals[]>`
@@ -258,28 +268,31 @@ export class StockLedgerRepository {
         SELECT "lotId", "locationId" FROM "LotStock"
         UNION SELECT "lotId", "locationId" FROM "StockMovement" WHERE "lotId" IS NOT NULL
       ), lot_moved AS (
-        SELECT "lotId", "locationId", sum("onHandDelta")::int AS "onHand"
+        SELECT "lotId", "locationId", SUM("onHandDelta") AS "onHand"
         FROM "StockMovement" WHERE "lotId" IS NOT NULL GROUP BY "lotId", "locationId"
       ), lot_totals AS (
-        SELECT lt."variantId", ls."locationId", sum(ls."onHand")::int AS "onHand"
+        SELECT lt."variantId", ls."locationId", SUM(ls."onHand") AS "onHand"
         FROM "LotStock" ls JOIN "Lot" lt ON lt."id" = ls."lotId" GROUP BY lt."variantId", ls."locationId"
       )
-      SELECT 'LOT_MOVEMENTS' AS "kind", lt."variantId", k."locationId", k."lotId",
-             COALESCE(m."onHand", 0) AS "expected", COALESCE(ls."onHand", 0) AS "actual"
-      FROM lot_keys k
-      JOIN "Lot" lt ON lt."id" = k."lotId"
-      LEFT JOIN "LotStock" ls ON ls."lotId" = k."lotId" AND ls."locationId" = k."locationId"
-      LEFT JOIN lot_moved m ON m."lotId" = k."lotId" AND m."locationId" = k."locationId"
-      WHERE COALESCE(m."onHand", 0) <> COALESCE(ls."onHand", 0)
-      UNION ALL
-      SELECT 'LOT_TOTAL', sl."variantId", sl."locationId", NULL,
-             sl."onHand", COALESCE(t."onHand", 0)
-      FROM "StockLevel" sl
-      JOIN "Variant" v ON v."id" = sl."variantId"
-      JOIN "Product" p ON p."id" = v."productId"
-      LEFT JOIN lot_totals t ON t."variantId" = sl."variantId" AND t."locationId" = sl."locationId"
-      WHERE p."trackLots" AND sl."onHand" <> COALESCE(t."onHand", 0)
-      ORDER BY 2, 3, 4`;
+      SELECT * FROM (
+        SELECT 'LOT_MOVEMENTS' AS "kind", lt."variantId", k."locationId", k."lotId",
+               ${integerResult(Prisma.sql`COALESCE(m."onHand", 0)`)} AS "expected",
+               ${integerResult(Prisma.sql`COALESCE(ls."onHand", 0)`)} AS "actual"
+        FROM lot_keys k
+        JOIN "Lot" lt ON lt."id" = k."lotId"
+        LEFT JOIN "LotStock" ls ON ls."lotId" = k."lotId" AND ls."locationId" = k."locationId"
+        LEFT JOIN lot_moved m ON m."lotId" = k."lotId" AND m."locationId" = k."locationId"
+        WHERE COALESCE(m."onHand", 0) <> COALESCE(ls."onHand", 0)
+        UNION ALL
+        SELECT 'LOT_TOTAL', sl."variantId", sl."locationId", NULL,
+               ${integerResult(Prisma.sql`sl."onHand"`)}, ${integerResult(Prisma.sql`COALESCE(t."onHand", 0)`)}
+        FROM "StockLevel" sl
+        JOIN "Variant" v ON v."id" = sl."variantId"
+        JOIN "Product" p ON p."id" = v."productId"
+        LEFT JOIN lot_totals t ON t."variantId" = sl."variantId" AND t."locationId" = sl."locationId"
+        WHERE p."trackLots" AND sl."onHand" <> COALESCE(t."onHand", 0)
+      ) d
+      ORDER BY d."variantId", d."locationId", CASE WHEN d."lotId" IS NULL THEN 1 ELSE 0 END, d."lotId"`;
   }
 
   async countLevels(): Promise<number> {
