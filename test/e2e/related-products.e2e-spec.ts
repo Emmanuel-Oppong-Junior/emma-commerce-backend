@@ -4,6 +4,7 @@ import { createTestApp } from '../helpers/app.helper';
 import { gqlRequest } from '../helpers/graphql.helper';
 import { resetDb, seedMinimal } from '../helpers/db.helper';
 import { signInAdmin, signInUser } from '../helpers/auth.helper';
+import { insertProduct } from '../helpers/catalogue.helper';
 
 type Body = {
   data?: Record<string, any>;
@@ -27,14 +28,12 @@ describe('Related products and quantity offers (P10-C.5, e2e)', () => {
 
   const newProduct = async (status: 'PUBLISHED' | 'DRAFT' = 'PUBLISHED'): Promise<string> => {
     seq += 1;
-    await prisma.product.create({
-      data: {
-        id: `rel_prod_${seq}`,
-        name: `Related item ${seq}`,
-        images: [],
-        status,
-        variants: { create: { id: `rel_var_${seq}`, sku: `REL-${seq}`, price: 50, basePrice: 50 } },
-      },
+    await insertProduct(prisma, {
+      id: `rel_prod_${seq}`,
+      name: `Related item ${seq}`,
+      images: [],
+      status,
+      variants: { create: { id: `rel_var_${seq}`, sku: `REL-${seq}`, price: 50, basePrice: 50 } },
     });
     return `rel_prod_${seq}`;
   };

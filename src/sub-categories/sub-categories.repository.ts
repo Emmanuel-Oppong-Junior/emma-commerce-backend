@@ -4,6 +4,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { CreateSubCategoryInput } from './dto/create-sub-category.input';
 import { conflict, Refusal } from '../commons/refusals';
 import { ProductSearchText } from '../products/search/product-search-text';
+import { CatalogueSlugs } from '../seo/catalogue-slugs';
 
 @Injectable()
 export class SubCategoriesRepository {
@@ -11,18 +12,19 @@ export class SubCategoriesRepository {
 
   async create(data: CreateSubCategoryInput): Promise<SubCategory> {
     try {
-      return await this.prisma.subCategory.create({
-        data: {
-          name: data.name,
-          description: data.description,
-          image: data.image,
-          slug: data.slug,
-          metaTitle: data.metaTitle,
-          metaDescription: data.metaDescription,
-          ogImageUrl: data.ogImageUrl,
-          category: { connect: { id: data.categoryId } },
-        },
-      });
+      const row: Prisma.SubCategoryCreateInput = {
+        name: data.name,
+        description: data.description,
+        image: data.image,
+        slug: data.slug,
+        metaTitle: data.metaTitle,
+        metaDescription: data.metaDescription,
+        ogImageUrl: data.ogImageUrl,
+        category: { connect: { id: data.categoryId } },
+      };
+      return await CatalogueSlugs.create(this.prisma, 'SUB_CATEGORY', row, (db, filled) =>
+        db.subCategory.create({ data: filled }),
+      );
     } catch (e) {
       if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') {
         throw conflict(Refusal.ALREADY_EXISTS, 'A subcategory with this name already exists in this category', {
@@ -51,7 +53,9 @@ export class SubCategoriesRepository {
   async update(id: string, data: Prisma.SubCategoryUpdateInput): Promise<SubCategory> {
     try {
       return await this.prisma.$transaction(async (tx) => {
-        const subCategory = await tx.subCategory.update({ where: { id }, data });
+        const subCategory = await CatalogueSlugs.update(tx, 'SUB_CATEGORY', id, data.slug, (db) =>
+          db.subCategory.update({ where: { id }, data }),
+        );
         if (data.name !== undefined) await ProductSearchText.refresh(tx, { subcategoryId: id });
         return subCategory;
       });

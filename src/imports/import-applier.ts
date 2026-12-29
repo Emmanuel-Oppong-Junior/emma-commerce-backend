@@ -15,6 +15,7 @@ import { LoggerService } from '../commons/logger.service';
 import { TaxService } from '../tax/tax.service';
 import { StockLedgerService } from '../inventory/stock-ledger.service';
 import { PriceHistoryService } from '../price-history/price-history.service';
+import { CatalogueSlugs } from '../seo/catalogue-slugs';
 import { ImportFactsRepository } from './import-facts.repository';
 import { applyBatches } from './import-batches';
 import { ParsedRow, RowOutcome } from './kinds/import-rows';
@@ -266,7 +267,9 @@ export class ImportApplier {
     if (plan.product.kind === 'create') {
       const { data } = plan.product;
       const publishedAt = data.status === ProductStatus.PUBLISHED ? new Date() : null;
-      const product = await tx.product.create({ data: { ...data, publishedAt, ...tags } });
+      const product = await CatalogueSlugs.create(tx, 'PRODUCT', { ...data, publishedAt, ...tags }, (db, row) =>
+        db.product.create({ data: row }),
+      );
       await ProductSearchText.refresh(tx, { productIds: [product.id] });
       await this.auditService.log(
         {

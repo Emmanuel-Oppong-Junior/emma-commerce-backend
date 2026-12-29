@@ -2,6 +2,7 @@ import { faker, prisma } from './seed-context';
 import { Prisma } from '../../src/generated/prisma/client';
 import * as bcrypt from 'bcrypt';
 import { ProductSearchText } from '../../src/products/search/product-search-text';
+import { CatalogueSlugs } from '../../src/seo/catalogue-slugs';
 
 const categories = [
   { name: 'Accessories', subcategories: ['Phone Accessories', 'Computer Accessories', 'Home Appliances Accessories'] },
@@ -68,10 +69,9 @@ async function createBrands() {
     logo: brand.logo,
   }));
 
-  return prisma.brand.createMany({
-    data: brands,
-    skipDuplicates: true,
-  });
+  return CatalogueSlugs.createMany(prisma, 'BRAND', brands, (db, rows) =>
+    db.brand.createMany({ data: rows, skipDuplicates: true }),
+  );
 }
 
 async function createCategories() {
@@ -81,10 +81,9 @@ async function createCategories() {
     image: faker.image.url(),
   }));
 
-  return prisma.category.createMany({
-    data: categoryData,
-    skipDuplicates: true,
-  });
+  return CatalogueSlugs.createMany(prisma, 'CATEGORY', categoryData, (db, rows) =>
+    db.category.createMany({ data: rows, skipDuplicates: true }),
+  );
 }
 
 async function createSubCategories() {
@@ -107,10 +106,9 @@ async function createSubCategories() {
     }
   });
 
-  return prisma.subCategory.createMany({
-    data: subCategoryData,
-    skipDuplicates: true,
-  });
+  return CatalogueSlugs.createMany(prisma, 'SUB_CATEGORY', subCategoryData, (db, rows) =>
+    db.subCategory.createMany({ data: rows, skipDuplicates: true }),
+  );
 }
 
 async function createProducts() {
@@ -164,7 +162,9 @@ async function createProducts() {
     }
   }
 
-  await prisma.product.createMany({ data: products, skipDuplicates: true });
+  await CatalogueSlugs.createMany(prisma, 'PRODUCT', products, (db, rows) =>
+    db.product.createMany({ data: rows, skipDuplicates: true }),
+  );
   await ProductSearchText.refresh(prisma, { productIds: products.map((product) => product.id!) });
   const created = await prisma.variant.createMany({ data: variants, skipDuplicates: true });
   await prisma.stockLevel.createMany({ data: stockLevels, skipDuplicates: true });

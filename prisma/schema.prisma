@@ -181,8 +181,8 @@ model Category {
   image            String?
   products         Product[]
   subcategories    SubCategory[]
-  /// URL key (P8-C): unique, lower-case ASCII words joined by hyphens; filled from the name by a database trigger when
-  /// not given; a change leaves a SlugRedirect from the old slug
+  /// URL key (P8-C): unique, lower-case ASCII words joined by hyphens; filled from the name when not given, and a change
+  /// leaves a SlugRedirect from the old slug (database triggers; on MySQL the application, CatalogueSlugs)
   slug             String         @unique @default("") @db.VarChar(100)
   metaTitle        String?        @db.VarChar(120)
   metaDescription  String?        @db.VarChar(320)
@@ -205,8 +205,8 @@ model SubCategory {
   categoryId      String
   category        Category       @relation(fields: [categoryId], references: [id])
   products        Product[]
-  /// URL key (P8-C): unique, lower-case ASCII words joined by hyphens; filled from the name by a database trigger when
-  /// not given; a change leaves a SlugRedirect from the old slug
+  /// URL key (P8-C): unique, lower-case ASCII words joined by hyphens; filled from the name when not given, and a change
+  /// leaves a SlugRedirect from the old slug (database triggers; on MySQL the application, CatalogueSlugs)
   slug            String         @unique @default("") @db.VarChar(100)
   metaTitle       String?        @db.VarChar(120)
   metaDescription String?        @db.VarChar(320)
@@ -226,8 +226,8 @@ model Brand {
   products         Product[]
   promotions       Promotion[]    @relation("BrandToPromotion")
   rewardPromotions Promotion[]    @relation("PromotionRewardBrands")
-  /// URL key (P8-C): unique, lower-case ASCII words joined by hyphens; filled from the name by a database trigger when
-  /// not given; a change leaves a SlugRedirect from the old slug
+  /// URL key (P8-C): unique, lower-case ASCII words joined by hyphens; filled from the name when not given, and a change
+  /// leaves a SlugRedirect from the old slug (database triggers; on MySQL the application, CatalogueSlugs)
   slug             String         @unique @default("") @db.VarChar(100)
   metaTitle        String?        @db.VarChar(120)
   metaDescription  String?        @db.VarChar(320)
@@ -422,8 +422,8 @@ model Product {
   rating4Count  Int      @default(0)
   rating5Count  Int      @default(0)
 
-  /// URL key (P8-C): unique, lower-case ASCII words joined by hyphens; filled from the name by a database trigger when
-  /// not given; a change leaves a SlugRedirect from the old slug
+  /// URL key (P8-C): unique, lower-case ASCII words joined by hyphens; filled from the name when not given, and a change
+  /// leaves a SlugRedirect from the old slug (database triggers; on MySQL the application, CatalogueSlugs)
   slug             String                   @unique @default("") @db.VarChar(100)
   metaTitle        String?                  @db.VarChar(120)
   metaDescription  String?                  @db.VarChar(320)
@@ -3213,8 +3213,9 @@ enum SlugEntityType {
 }
 
 /// An old slug of a product, category, sub-category, brand or collection (P8-C), so old links still resolve. Written
-/// by database triggers only: a slug change records the old one; a slug taken by a new owner drops its redirect. Points
-/// at the entity (exactly one link, of the kind entityType names; CHECKs), so a chain of changes collapses by itself.
+/// only by the slug triggers (on MySQL, CatalogueSlugs in the application): a slug change records the old one; a slug
+/// taken by a new owner drops its redirect. Points at the entity (exactly one link, of the kind entityType names;
+/// CHECKs), so a chain of changes collapses by itself.
 model SlugRedirect {
   id            String         @id @default(cuid())
   entityType    SlugEntityType

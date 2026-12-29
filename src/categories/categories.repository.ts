@@ -3,6 +3,7 @@ import { Category, Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { conflict, Refusal } from '../commons/refusals';
 import { ProductSearchText } from '../products/search/product-search-text';
+import { CatalogueSlugs } from '../seo/catalogue-slugs';
 
 @Injectable()
 export class CategoriesRepository {
@@ -10,7 +11,7 @@ export class CategoriesRepository {
 
   async create(data: Prisma.CategoryCreateInput): Promise<Category> {
     try {
-      return await this.prisma.category.create({ data });
+      return await CatalogueSlugs.create(this.prisma, 'CATEGORY', data, (db, row) => db.category.create({ data: row }));
     } catch (e) {
       if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') {
         throw conflict(Refusal.ALREADY_EXISTS, 'A category with this name already exists', { fields: ['name'] });
@@ -34,7 +35,9 @@ export class CategoriesRepository {
   async update(id: string, data: Prisma.CategoryUpdateInput): Promise<Category> {
     try {
       return await this.prisma.$transaction(async (tx) => {
-        const category = await tx.category.update({ where: { id }, data });
+        const category = await CatalogueSlugs.update(tx, 'CATEGORY', id, data.slug, (db) =>
+          db.category.update({ where: { id }, data }),
+        );
         if (data.name !== undefined) await ProductSearchText.refresh(tx, { categoryId: id });
         return category;
       });

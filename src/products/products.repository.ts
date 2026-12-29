@@ -6,6 +6,7 @@ import { insertRepricedChanges } from '../price-history/price-history.repository
 import { countVariantHistory, VariantHistory } from '../variant/variant-history';
 import { conflict, Refusal } from '../commons/refusals';
 import { ProductSearchText } from './search/product-search-text';
+import { CatalogueSlugs } from '../seo/catalogue-slugs';
 
 export interface VariantOptions {
   id: string;
@@ -23,9 +24,11 @@ export class ProductsRepository {
     db: Prisma.TransactionClient = this.prisma,
   ): Promise<Product> {
     try {
-      const product = await db.product.create({ data, include });
-      await ProductSearchText.refresh(db, { productIds: [product.id] });
-      return product;
+      return await CatalogueSlugs.create(db, 'PRODUCT', data, async (tx, row) => {
+        const product = await tx.product.create({ data: row, include });
+        await ProductSearchText.refresh(tx, { productIds: [product.id] });
+        return product;
+      });
     } catch (e) {
       if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') {
         throw conflict(Refusal.ALREADY_EXISTS, 'The product conflicts with an existing one', {
@@ -43,9 +46,11 @@ export class ProductsRepository {
     db: Prisma.TransactionClient = this.prisma,
   ): Promise<Product> {
     try {
-      const product = await db.product.update({ where: { id }, data, include });
-      await ProductSearchText.refresh(db, { productIds: [id] });
-      return product;
+      return await CatalogueSlugs.update(db, 'PRODUCT', id, data.slug, async (tx) => {
+        const product = await tx.product.update({ where: { id }, data, include });
+        await ProductSearchText.refresh(tx, { productIds: [id] });
+        return product;
+      });
     } catch (e) {
       if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2025') {
         throw new NotFoundException('Product not found');

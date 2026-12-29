@@ -11,6 +11,7 @@ import {
   getUserToken,
   graphqlRequest,
 } from '../e2e.utils';
+import { insertCategory } from '../helpers/catalogue.helper';
 
 // GraphQL queries and mutations
 const CREATE_CATEGORY = `
@@ -116,12 +117,10 @@ describe('Category E2E Test', () => {
       expect(categoryInDb).toMatchObject(categoryInput);
     });
     it('should retrieve all categories', async () => {
-      await prisma.category.create({
-        data: {
-          name: 'Books',
-          description: 'All kinds of books',
-          image: 'https://example.com/books.jpg',
-        },
+      await insertCategory(prisma, {
+        name: 'Books',
+        description: 'All kinds of books',
+        image: 'https://example.com/books.jpg',
       });
 
       const response = await graphqlRequest(app, FIND_ALL_CATEGORIES)
@@ -141,12 +140,10 @@ describe('Category E2E Test', () => {
       );
     });
     it('should retrieve a category by ID', async () => {
-      const category = await prisma.category.create({
-        data: {
-          name: 'Clothing',
-          description: 'Apparel and accessories',
-          image: 'https://example.com/clothing.jpg',
-        },
+      const category = await insertCategory(prisma, {
+        name: 'Clothing',
+        description: 'Apparel and accessories',
+        image: 'https://example.com/clothing.jpg',
       });
 
       const response = await graphqlRequest(app, FIND_ONE_CATEGORY, { id: category.id })
@@ -160,12 +157,10 @@ describe('Category E2E Test', () => {
       });
     });
     it('should update an existing category', async () => {
-      const category = await prisma.category.create({
-        data: {
-          name: 'Furniture',
-          description: 'Home furnishings',
-          image: 'https://example.com/furniture.jpg',
-        },
+      const category = await insertCategory(prisma, {
+        name: 'Furniture',
+        description: 'Home furnishings',
+        image: 'https://example.com/furniture.jpg',
       });
 
       const updateInput = {
@@ -224,12 +219,10 @@ describe('Category E2E Test', () => {
       expect(categoryInDb).toMatchObject(categoryInput);
     });
     it('should retrieve all categories', async () => {
-      await prisma.category.create({
-        data: {
-          name: 'Sports',
-          description: 'Sporting goods',
-          image: 'https://example.com/sports.jpg',
-        },
+      await insertCategory(prisma, {
+        name: 'Sports',
+        description: 'Sporting goods',
+        image: 'https://example.com/sports.jpg',
       });
 
       const response = await graphqlRequest(app, FIND_ALL_CATEGORIES)
@@ -249,12 +242,10 @@ describe('Category E2E Test', () => {
       );
     });
     it('should retrieve a category by ID', async () => {
-      const category = await prisma.category.create({
-        data: {
-          name: 'Jewelry',
-          description: 'Fashion jewelry',
-          image: 'https://example.com/jewelry.jpg',
-        },
+      const category = await insertCategory(prisma, {
+        name: 'Jewelry',
+        description: 'Fashion jewelry',
+        image: 'https://example.com/jewelry.jpg',
       });
       const response = await graphqlRequest(app, FIND_ONE_CATEGORY, { id: category.id })
         .set('Authorization', `Bearer ${adminToken}`)
@@ -268,12 +259,10 @@ describe('Category E2E Test', () => {
       });
     });
     it('should update an existing category', async () => {
-      const category = await prisma.category.create({
-        data: {
-          name: 'Gadgets',
-          description: 'Tech gadgets',
-          image: 'https://example.com/gadgets.jpg',
-        },
+      const category = await insertCategory(prisma, {
+        name: 'Gadgets',
+        description: 'Tech gadgets',
+        image: 'https://example.com/gadgets.jpg',
       });
 
       const updateInput = {
@@ -301,12 +290,10 @@ describe('Category E2E Test', () => {
     });
 
     it('should delete a category', async () => {
-      const category = await prisma.category.create({
-        data: {
-          name: 'Tools',
-          description: 'Hardware tools',
-          image: 'https://example.com/tools.jpg',
-        },
+      const category = await insertCategory(prisma, {
+        name: 'Tools',
+        description: 'Hardware tools',
+        image: 'https://example.com/tools.jpg',
       });
 
       const response = await graphqlRequest(app, REMOVE_CATEGORY, { id: category.id })
@@ -332,12 +319,10 @@ describe('Category E2E Test', () => {
       userToken = await getUserToken(app);
     });
     it('should retrieve all categories', async () => {
-      await prisma.category.create({
-        data: {
-          name: 'Games',
-          description: 'Video games',
-          image: 'https://example.com/games.jpg',
-        },
+      await insertCategory(prisma, {
+        name: 'Games',
+        description: 'Video games',
+        image: 'https://example.com/games.jpg',
       });
 
       const response = await graphqlRequest(app, FIND_ALL_CATEGORIES)
@@ -358,12 +343,10 @@ describe('Category E2E Test', () => {
     });
 
     it('should retrieve a category by ID', async () => {
-      const category = await prisma.category.create({
-        data: {
-          name: 'Accessories',
-          description: 'Fashion accessories',
-          image: 'https://example.com/accessories.jpg',
-        },
+      const category = await insertCategory(prisma, {
+        name: 'Accessories',
+        description: 'Fashion accessories',
+        image: 'https://example.com/accessories.jpg',
       });
 
       const response = await graphqlRequest(app, FIND_ONE_CATEGORY, { id: category.id })
@@ -403,12 +386,10 @@ describe('Category E2E Test', () => {
     });
 
     it('should not allow updating a category', async () => {
-      const category = await prisma.category.create({
-        data: {
-          name: 'Stationery',
-          description: 'Office supplies',
-          image: 'https://example.com/stationery.jpg',
-        },
+      const category = await insertCategory(prisma, {
+        name: 'Stationery',
+        description: 'Office supplies',
+        image: 'https://example.com/stationery.jpg',
       });
 
       const updateInput = {
@@ -435,12 +416,10 @@ describe('Category E2E Test', () => {
     });
 
     it('should not allow deleting a category', async () => {
-      const category = await prisma.category.create({
-        data: {
-          name: 'Cosmetics',
-          description: 'Beauty products',
-          image: 'https://example.com/cosmetics.jpg',
-        },
+      const category = await insertCategory(prisma, {
+        name: 'Cosmetics',
+        description: 'Beauty products',
+        image: 'https://example.com/cosmetics.jpg',
       });
 
       const response = await graphqlRequest(app, REMOVE_CATEGORY, { id: category.id })

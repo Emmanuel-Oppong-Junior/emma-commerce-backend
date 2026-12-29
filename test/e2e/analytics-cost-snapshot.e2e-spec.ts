@@ -10,6 +10,7 @@ import { resetDb, seedMinimal, seedPaymentAttempt, setStock, verifyPhoneForCod }
 import { signInAdmin } from '../helpers/auth.helper';
 import { placeOrderFromCart } from '../helpers/checkout.helper';
 import { shipmentOf } from '../helpers/shipment.helper';
+import { insertProduct } from '../helpers/catalogue.helper';
 
 const BUYER = 'seed_user';
 
@@ -26,14 +27,12 @@ describe('Order line cost snapshot (P8-A, e2e)', () => {
   const newVariant = async (costPrice: string | null): Promise<string> => {
     variantSeq += 1;
     const id = `cost_var_${variantSeq}`;
-    await prisma.product.create({
-      data: {
-        id: `cost_prod_${variantSeq}`,
-        name: `Cost item ${variantSeq}`,
-        images: [],
-        status: 'PUBLISHED',
-        variants: { create: { id, sku: `COST-${variantSeq}`, price: 10, basePrice: 10, costPrice } },
-      },
+    await insertProduct(prisma, {
+      id: `cost_prod_${variantSeq}`,
+      name: `Cost item ${variantSeq}`,
+      images: [],
+      status: 'PUBLISHED',
+      variants: { create: { id, sku: `COST-${variantSeq}`, price: 10, basePrice: 10, costPrice } },
     });
     await setStock(prisma, id, 20);
     return id;

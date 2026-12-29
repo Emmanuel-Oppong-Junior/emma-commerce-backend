@@ -7,6 +7,7 @@ import { resetDb, seedMinimal, setStock, stockOf } from '../helpers/db.helper';
 import { signInAdmin, signInUser, signUpUser } from '../helpers/auth.helper';
 import { quoteHashFor } from '../helpers/checkout.helper';
 import { createCoupon } from '../helpers/promotion.helper';
+import { insertProduct } from '../helpers/catalogue.helper';
 
 describe('Orders (e2e)', () => {
   let app: INestApplication;
@@ -350,17 +351,15 @@ describe('Orders (e2e)', () => {
     });
 
     it('rejects checkout of a product priced in a currency other than GHS', async () => {
-      await prisma.product.create({
-        data: {
-          id: 'e2e_prod_usd',
-          name: 'Imported Camera',
-          currency: 'USD',
-          variants: { create: { id: 'e2e_var_usd', sku: 'E2E-CAM-USD', price: 50, basePrice: 50 } },
-          images: [],
-          status: 'PUBLISHED',
-          categoryId: 'seed_cat',
-          brandId: 'seed_brand',
-        },
+      await insertProduct(prisma, {
+        id: 'e2e_prod_usd',
+        name: 'Imported Camera',
+        currency: 'USD',
+        variants: { create: { id: 'e2e_var_usd', sku: 'E2E-CAM-USD', price: 50, basePrice: 50 } },
+        images: [],
+        status: 'PUBLISHED',
+        categoryId: 'seed_cat',
+        brandId: 'seed_brand',
       });
       await setStock(prisma, 'e2e_var_usd', 5);
       await addItemToCart(userToken, 'e2e_var_usd');

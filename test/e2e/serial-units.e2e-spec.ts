@@ -15,6 +15,7 @@ import { resetDb, seedMinimal, seedPaymentAttempt, stockOf, verifyPhoneForCod } 
 import { signInAdmin, signInUser, signUpUser } from '../helpers/auth.helper';
 import { placeOrderFromCart } from '../helpers/checkout.helper';
 import { shipmentOf } from '../helpers/shipment.helper';
+import { insertProduct } from '../helpers/catalogue.helper';
 
 type GqlBody = { data?: Record<string, any>; errors?: { message: string; extensions?: Record<string, unknown> }[] };
 
@@ -74,17 +75,15 @@ describe('Serial units (P4-D.1, e2e)', () => {
   const newPhone = async (): Promise<string> => {
     seq += 1;
     const id = `sn_var_${seq}`;
-    await prisma.product.create({
-      data: {
-        id: `sn_prod_${seq}`,
-        name: `Phone ${seq}`,
-        images: [],
-        status: 'PUBLISHED',
-        trackSerials: true,
-        serialFormat: 'IMEI',
-        warrantyMonths: 12,
-        variants: { create: { id, sku: `SN-${seq}`, price: 100, basePrice: 100, lowStockThreshold: 0 } },
-      },
+    await insertProduct(prisma, {
+      id: `sn_prod_${seq}`,
+      name: `Phone ${seq}`,
+      images: [],
+      status: 'PUBLISHED',
+      trackSerials: true,
+      serialFormat: 'IMEI',
+      warrantyMonths: 12,
+      variants: { create: { id, sku: `SN-${seq}`, price: 100, basePrice: 100, lowStockThreshold: 0 } },
     });
     return id;
   };
@@ -269,13 +268,11 @@ describe('Serial units (P4-D.1, e2e)', () => {
       expect(onWithStock.errors![0].message).toContain('on hand');
 
       seq += 1;
-      await prisma.product.create({
-        data: {
-          id: `sn_prod_${seq}`,
-          name: 'Untracked, empty',
-          images: [],
-          variants: { create: { id: `sn_var_${seq}`, sku: `SN-${seq}`, price: 5, basePrice: 5 } },
-        },
+      await insertProduct(prisma, {
+        id: `sn_prod_${seq}`,
+        name: 'Untracked, empty',
+        images: [],
+        variants: { create: { id: `sn_var_${seq}`, sku: `SN-${seq}`, price: 5, basePrice: 5 } },
       });
       const turnedOn = await update(`sn_prod_${seq}`, 'trackSerials: true, serialFormat: FREE_TEXT, warrantyMonths: 6');
       expect(turnedOn.errors).toBeUndefined();

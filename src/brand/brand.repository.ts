@@ -2,6 +2,7 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import { Brand, Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { TransactionLocks } from '../prisma/dialects/transaction-locks';
+import { CatalogueSlugs } from '../seo/catalogue-slugs';
 import { conflict, Refusal } from '../commons/refusals';
 import { ProductSearchText } from '../products/search/product-search-text';
 
@@ -19,7 +20,7 @@ export class BrandRepository {
     return this.prisma.$transaction(async (tx) => {
       await this.assertNameFree(tx, data.name);
       try {
-        return await tx.brand.create({ data });
+        return await CatalogueSlugs.create(tx, 'BRAND', data, (db, row) => db.brand.create({ data: row }));
       } catch (e) {
         if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') {
           throw conflict(Refusal.ALREADY_EXISTS, 'A brand with this name already exists', { fields: ['name'] });
@@ -42,7 +43,9 @@ export class BrandRepository {
         }
       }
       try {
-        const brand = await tx.brand.update({ where: { id }, data });
+        const brand = await CatalogueSlugs.update(tx, 'BRAND', id, data.slug, (db) =>
+          db.brand.update({ where: { id }, data }),
+        );
         if (data.name !== undefined) await ProductSearchText.refresh(tx, { brandId: id });
         return brand;
       } catch (e) {

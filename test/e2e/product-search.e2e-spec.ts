@@ -4,8 +4,8 @@ import { createTestApp } from '../helpers/app.helper';
 import { gqlRequest } from '../helpers/graphql.helper';
 import { resetDb, seedMinimal } from '../helpers/db.helper';
 import { signInAdmin, signInUser } from '../helpers/auth.helper';
+import { insertBrands, insertCategories, insertProduct, insertSubCategories } from '../helpers/catalogue.helper';
 import { BUILD_DIALECT } from '../../src/prisma/dialects/build-dialect';
-import { ProductSearchText } from '../../src/products/search/product-search-text';
 
 // P6-S.1: product filters, full-text search, trigram fallback and keyset pagination through the search port.
 // On MySQL (P12-D.6, ADR-0018 §8) the fallback is names holding every word, without typo tolerance.
@@ -60,23 +60,20 @@ describe('Product search (e2e)', () => {
   const filtered = (filter: string) => ids(`paginationArgs: { first: 100 }, filterArgs: { ${filter} }`);
 
   const createProduct = async (fixture: Fixture) => {
-    await prisma.product.create({
-      data: {
-        id: fixture.id,
-        name: fixture.name,
-        description: fixture.description,
-        status: fixture.status ?? 'PUBLISHED',
-        categoryId: fixture.categoryId,
-        subcategoryId: fixture.subcategoryId,
-        brandId: fixture.brandId,
-        trackLots: fixture.trackLots ?? false,
-        ...(fixture.productTypeId && { productTypeId: fixture.productTypeId }),
-        ...(fixture.attributes && { attributes: fixture.attributes }),
-        ...(fixture.createdAt && { createdAt: fixture.createdAt, updatedAt: fixture.createdAt }),
-        tags: fixture.tagIds ? { connect: fixture.tagIds.map((id) => ({ id })) } : undefined,
-      },
+    await insertProduct(prisma, {
+      id: fixture.id,
+      name: fixture.name,
+      description: fixture.description,
+      status: fixture.status ?? 'PUBLISHED',
+      categoryId: fixture.categoryId,
+      subcategoryId: fixture.subcategoryId,
+      brandId: fixture.brandId,
+      trackLots: fixture.trackLots ?? false,
+      ...(fixture.productTypeId && { productTypeId: fixture.productTypeId }),
+      ...(fixture.attributes && { attributes: fixture.attributes }),
+      ...(fixture.createdAt && { createdAt: fixture.createdAt, updatedAt: fixture.createdAt }),
+      tags: fixture.tagIds ? { connect: fixture.tagIds.map((id) => ({ id })) } : undefined,
     });
-    await ProductSearchText.refresh(prisma, { productIds: [fixture.id] });
     for (const variant of fixture.variants) {
       await prisma.variant.create({
         data: {
@@ -116,28 +113,22 @@ describe('Product search (e2e)', () => {
       })
     ).id;
 
-    await prisma.category.createMany({
-      data: [
-        { id: 's_cat_phones', name: 'Phones' },
-        { id: 's_cat_fashion', name: 'Fashion' },
-        { id: 's_cat_food', name: 'Food' },
-      ],
-    });
-    await prisma.subCategory.createMany({
-      data: [
-        { id: 's_sub_smart', name: 'Smartphones', categoryId: 's_cat_phones' },
-        { id: 's_sub_cases', name: 'Cases', categoryId: 's_cat_phones' },
-        { id: 's_sub_scarves', name: 'Scarves', categoryId: 's_cat_fashion' },
-        { id: 's_sub_shoes', name: 'Shoes', categoryId: 's_cat_fashion' },
-      ],
-    });
-    await prisma.brand.createMany({
-      data: [
-        { id: 's_brand_samsung', name: 'Samsung' },
-        { id: 's_brand_apple', name: 'Apple' },
-        { id: 's_brand_kente', name: 'Bonwire Weavers' },
-      ],
-    });
+    await insertCategories(prisma, [
+      { id: 's_cat_phones', name: 'Phones' },
+      { id: 's_cat_fashion', name: 'Fashion' },
+      { id: 's_cat_food', name: 'Food' },
+    ]);
+    await insertSubCategories(prisma, [
+      { id: 's_sub_smart', name: 'Smartphones', categoryId: 's_cat_phones' },
+      { id: 's_sub_cases', name: 'Cases', categoryId: 's_cat_phones' },
+      { id: 's_sub_scarves', name: 'Scarves', categoryId: 's_cat_fashion' },
+      { id: 's_sub_shoes', name: 'Shoes', categoryId: 's_cat_fashion' },
+    ]);
+    await insertBrands(prisma, [
+      { id: 's_brand_samsung', name: 'Samsung' },
+      { id: 's_brand_apple', name: 'Apple' },
+      { id: 's_brand_kente', name: 'Bonwire Weavers' },
+    ]);
     await prisma.tag.createMany({
       data: [
         { id: 's_tag_android', name: 'android' },
@@ -668,12 +659,10 @@ describe('Product search (e2e)', () => {
           },
         },
       });
-      await prisma.brand.createMany({
-        data: [
-          { id: 's_brand_kofi', name: 'Kofi Wear' },
-          { id: 's_brand_ama', name: 'Ama Styles' },
-        ],
-      });
+      await insertBrands(prisma, [
+        { id: 's_brand_kofi', name: 'Kofi Wear' },
+        { id: 's_brand_ama', name: 'Ama Styles' },
+      ]);
       await prisma.tag.create({ data: { id: 's_tag_facet', name: 'facet' } });
       const wear = { productTypeId: 's_type_wear', categoryId: 's_cat_fashion', tagIds: ['s_tag_facet'] };
       await createProduct({

@@ -19,6 +19,7 @@ import { resetDb, seedMinimal, seedPaymentAttempt, setStock, stockOf, verifyPhon
 import { signInAdmin, signInUser } from '../helpers/auth.helper';
 import { placeOrderFromCart } from '../helpers/checkout.helper';
 import { shipmentOf } from '../helpers/shipment.helper';
+import { insertProduct } from '../helpers/catalogue.helper';
 
 const BUYER = 'seed_user';
 const ADMIN = 'seed_admin';
@@ -49,16 +50,14 @@ describe('Lots with expiry (P4-C.1, e2e)', () => {
   const newVariant = async (trackLots: boolean): Promise<string> => {
     seq += 1;
     const id = `lot_var_${seq}`;
-    await prisma.product.create({
-      data: {
-        id: `lot_prod_${seq}`,
-        name: `Lot item ${seq}`,
-        images: [],
-        status: 'PUBLISHED',
-        trackLots,
-        categoryId: 'seed_cat',
-        variants: { create: { id, sku: `LOT-${seq}`, price: 10, basePrice: 10, lowStockThreshold: 0 } },
-      },
+    await insertProduct(prisma, {
+      id: `lot_prod_${seq}`,
+      name: `Lot item ${seq}`,
+      images: [],
+      status: 'PUBLISHED',
+      trackLots,
+      categoryId: 'seed_cat',
+      variants: { create: { id, sku: `LOT-${seq}`, price: 10, basePrice: 10, lowStockThreshold: 0 } },
     });
     return id;
   };

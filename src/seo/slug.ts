@@ -1,8 +1,8 @@
 import { SlugEntityType } from '../generated/prisma/client';
 
 // The database makes a slug from the name when none is given ("seo_slug_base"/"seo_unique_slug" in the
-// 20261217100000_content_seo migration) and records old slugs as redirects (trigger); this file only checks the slugs
-// staff type.
+// 20261217100000_content_seo migration) and records old slugs as redirects (trigger); on MySQL CatalogueSlugs does
+// both (catalogue-slugs.ts). This file only checks the slugs staff type.
 
 /** Lower-case ASCII letters and digits in words joined by single hyphens (the database CHECK is the same). */
 export const SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;

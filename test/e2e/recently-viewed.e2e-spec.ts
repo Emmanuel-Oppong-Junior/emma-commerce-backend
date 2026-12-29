@@ -4,6 +4,7 @@ import { createTestApp } from '../helpers/app.helper';
 import { gqlRequest } from '../helpers/graphql.helper';
 import { resetDb, seedMinimal } from '../helpers/db.helper';
 import { signInUser, signUpUser } from '../helpers/auth.helper';
+import { insertProducts } from '../helpers/catalogue.helper';
 
 // Recently viewed (P6-G.3): explicit recording, latest first, one entry per product, at most 20, hidden products left out.
 
@@ -30,14 +31,15 @@ describe('Recently viewed (e2e)', () => {
     userToken = await signInUser(app);
     otherToken = (await signUpUser(app, { email: 'browser@rv.test', password: 'Str0ng!Passw0rd', name: 'Yaw Boateng' }))
       .accessToken;
-    await prisma.product.createMany({
-      data: Array.from({ length: 22 }, (_, i) => ({
+    await insertProducts(
+      prisma,
+      Array.from({ length: 22 }, (_, i) => ({
         id: `rv_prod_${String(i + 1).padStart(2, '0')}`,
         name: `Viewed ${i + 1}`,
         images: [],
         status: 'PUBLISHED' as const,
       })),
-    });
+    );
   });
 
   afterAll(() => app.close());

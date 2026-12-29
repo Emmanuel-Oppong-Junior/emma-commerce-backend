@@ -16,6 +16,7 @@ import { createTestApp } from '../helpers/app.helper';
 import { ghs, gqlRequest, MoneyValue } from '../helpers/graphql.helper';
 import { signInAdmin } from '../helpers/auth.helper';
 import { resetDb, seedMinimal, seedPaymentAttempt, takeOrderNumber, setStock } from '../helpers/db.helper';
+import { insertCategory, insertProduct } from '../helpers/catalogue.helper';
 
 const LAPTOP = 'seed_prod1';
 const PHONE = 'seed_prod2';
@@ -107,19 +108,17 @@ describe('Analytics revenue (e2e)', () => {
     await seedMinimal(prisma);
     adminToken = await signInAdmin(app);
 
-    await prisma.category.create({ data: { id: 'analytics_books', name: 'Books' } });
-    await prisma.product.create({
-      data: {
-        id: NOVEL,
-        name: 'Novel',
-        variants: {
-          create: { id: VARIANT_OF[NOVEL], sku: 'ANALYTICS-NOVEL', price: 30, basePrice: 30 },
-        },
-        images: ['novel.jpg'],
-        status: 'PUBLISHED',
-        categoryId: 'analytics_books',
-        brandId: 'seed_brand',
+    await insertCategory(prisma, { id: 'analytics_books', name: 'Books' });
+    await insertProduct(prisma, {
+      id: NOVEL,
+      name: 'Novel',
+      variants: {
+        create: { id: VARIANT_OF[NOVEL], sku: 'ANALYTICS-NOVEL', price: 30, basePrice: 30 },
       },
+      images: ['novel.jpg'],
+      status: 'PUBLISHED',
+      categoryId: 'analytics_books',
+      brandId: 'seed_brand',
     });
     await setStock(prisma, VARIANT_OF[NOVEL], 100);
 
