@@ -1,6 +1,7 @@
 import { faker, prisma } from './seed-context';
 import { Prisma } from '../../src/generated/prisma/client';
 import * as bcrypt from 'bcrypt';
+import { ProductSearchText } from '../../src/products/search/product-search-text';
 
 const categories = [
   { name: 'Accessories', subcategories: ['Phone Accessories', 'Computer Accessories', 'Home Appliances Accessories'] },
@@ -164,6 +165,7 @@ async function createProducts() {
   }
 
   await prisma.product.createMany({ data: products, skipDuplicates: true });
+  await ProductSearchText.refresh(prisma, { productIds: products.map((product) => product.id!) });
   const created = await prisma.variant.createMany({ data: variants, skipDuplicates: true });
   await prisma.stockLevel.createMany({ data: stockLevels, skipDuplicates: true });
   await prisma.stockMovement.createMany({ data: movements });

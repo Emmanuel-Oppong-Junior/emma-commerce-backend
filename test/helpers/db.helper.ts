@@ -7,6 +7,7 @@ import { parseMfaKey, sealSecret } from '../../src/iam/mfa/mfa-crypto';
 import { TEST_TOTP_SEED } from './staff.helper';
 import { ALL_VELOCITY_RULES } from '../../src/fraud/velocity-rules';
 import { BUILD_DIALECT } from '../../src/prisma/dialects/build-dialect';
+import { ProductSearchText } from '../../src/products/search/product-search-text';
 
 const STAFF_ROLES_MIGRATION = join(__dirname, '../../prisma/migrations/20261120100000_staff_roles/migration.sql');
 
@@ -444,6 +445,10 @@ export async function seedMinimal(prisma: PrismaService): Promise<SeedResult> {
         brandId: brand.id,
       },
     ],
+  });
+
+  await ProductSearchText.refresh(prisma, {
+    productIds: ['seed_prod1', 'seed_prod2', 'seed_prod_draft', 'seed_prod_inactive'],
   });
 
   // Every product sells through a variant: each seeded product has one default variant (no options) holding its price,

@@ -5,6 +5,7 @@ import { PriceChangeOrigin } from '../price-history/price-change';
 import { insertRepricedChanges } from '../price-history/price-history.repository';
 import { countVariantHistory, VariantHistory } from '../variant/variant-history';
 import { conflict, Refusal } from '../commons/refusals';
+import { ProductSearchText } from './search/product-search-text';
 
 export interface VariantOptions {
   id: string;
@@ -22,7 +23,9 @@ export class ProductsRepository {
     db: Prisma.TransactionClient = this.prisma,
   ): Promise<Product> {
     try {
-      return await db.product.create({ data, include });
+      const product = await db.product.create({ data, include });
+      await ProductSearchText.refresh(db, { productIds: [product.id] });
+      return product;
     } catch (e) {
       if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') {
         throw conflict(Refusal.ALREADY_EXISTS, 'The product conflicts with an existing one', {
@@ -40,7 +43,9 @@ export class ProductsRepository {
     db: Prisma.TransactionClient = this.prisma,
   ): Promise<Product> {
     try {
-      return await db.product.update({ where: { id }, data, include });
+      const product = await db.product.update({ where: { id }, data, include });
+      await ProductSearchText.refresh(db, { productIds: [id] });
+      return product;
     } catch (e) {
       if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2025') {
         throw new NotFoundException('Product not found');
@@ -117,11 +122,13 @@ export class ProductsRepository {
     tagId: string,
     db: Prisma.TransactionClient = this.prisma,
   ): Promise<Product> {
-    return db.product.update({
+    const product = await db.product.update({
       where: { id: productId },
       data: { tags: { [operation]: { id: tagId } } },
       include: { tags: true },
     });
+    await ProductSearchText.refresh(db, { productIds: [productId] });
+    return product;
   }
 
   // Cross-entity validation queries

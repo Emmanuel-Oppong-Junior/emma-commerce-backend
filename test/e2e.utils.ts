@@ -10,6 +10,7 @@ import { Role, User } from '../src/generated/prisma/client';
 import { ThrottlerStorage } from '@nestjs/throttler';
 import { prepareStaffAccounts, resetDb, setStock } from './helpers/db.helper';
 import { signInWithPassword } from './helpers/auth.helper';
+import { ProductSearchText } from '../src/products/search/product-search-text';
 
 const noopThrottlerStorage = {
   increment: async () => ({ totalHits: 1, timeToExpire: 0, isBlocked: false, timeToBlockExpire: 0 }),
@@ -168,6 +169,7 @@ export async function createProducts(prisma: PrismaService, categoryId: string) 
       },
     ],
   });
+  await ProductSearchText.refresh(prisma, { productIds: ['prod1', 'prod2'] });
   await prisma.variant.createMany({
     data: [
       { id: 'var1', productId: 'prod1', sku: 'LAP123', price: 999.99, basePrice: 999.99 },

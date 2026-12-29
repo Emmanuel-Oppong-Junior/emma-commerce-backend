@@ -4,6 +4,7 @@ import { CategoriesRepository } from './categories.repository';
 import { PrismaService } from '../prisma/prisma.service';
 import { caseInsensitive } from '../prisma/dialects/case-insensitive';
 import { Category, Prisma } from '../generated/prisma/client';
+import { ProductSearchText } from '../products/search/product-search-text';
 
 const mockCategory: Category = {
   id: 'cat1',
@@ -32,6 +33,8 @@ const mockPrismaProduct = { count: jest.fn() };
 const mockPrisma = {
   category: mockPrismaCategory,
   product: mockPrismaProduct,
+  // Interactive transactions run on the same mock.
+  $transaction: jest.fn((run: (tx: unknown) => unknown): unknown => run(mockPrisma)),
 };
 
 describe('CategoriesRepository', () => {
@@ -118,6 +121,16 @@ describe('CategoriesRepository', () => {
       const result = await repository.update('cat1', { name: 'Updated' });
 
       expect(result).toEqual(updated);
+    });
+
+    it('refreshes the search text of its products when renamed, on the same transaction (P12-D.6)', async () => {
+      const refresh = jest.spyOn(ProductSearchText, 'refresh');
+      mockPrismaCategory.update.mockResolvedValue({});
+
+      await repository.update('cat1', { name: 'Renamed' });
+      await repository.update('cat1', { description: 'Edited' });
+
+      expect(refresh.mock.calls).toEqual([[mockPrisma, { categoryId: 'cat1' }]]);
     });
 
     it('should throw NotFoundException on P2025', async () => {

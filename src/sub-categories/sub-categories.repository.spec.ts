@@ -4,6 +4,7 @@ import { SubCategoriesRepository } from './sub-categories.repository';
 import { PrismaService } from '../prisma/prisma.service';
 import { caseInsensitive } from '../prisma/dialects/case-insensitive';
 import { Prisma, SubCategory } from '../generated/prisma/client';
+import { ProductSearchText } from '../products/search/product-search-text';
 
 const mockSubCategory: SubCategory = {
   id: 'subcat1',
@@ -30,7 +31,12 @@ const mockPrismaSubCategory = {
 
 const mockPrismaProduct = { count: jest.fn() };
 
-const mockPrisma = { subCategory: mockPrismaSubCategory, product: mockPrismaProduct };
+const mockPrisma = {
+  subCategory: mockPrismaSubCategory,
+  product: mockPrismaProduct,
+  // Interactive transactions run on the same mock.
+  $transaction: jest.fn((run: (tx: unknown) => unknown): unknown => run(mockPrisma)),
+};
 
 describe('SubCategoriesRepository', () => {
   let repository: SubCategoriesRepository;
@@ -128,6 +134,16 @@ describe('SubCategoriesRepository', () => {
       const result = await repository.update('subcat1', { name: 'Tablets' });
 
       expect(result).toEqual(updated);
+    });
+
+    it('refreshes the search text of its products when renamed, on the same transaction (P12-D.6)', async () => {
+      const refresh = jest.spyOn(ProductSearchText, 'refresh');
+      mockPrismaSubCategory.update.mockResolvedValue({});
+
+      await repository.update('subcat1', { name: 'Renamed' });
+      await repository.update('subcat1', { description: 'Edited' });
+
+      expect(refresh.mock.calls).toEqual([[mockPrisma, { subcategoryId: 'subcat1' }]]);
     });
 
     it('should throw NotFoundException on P2025', async () => {

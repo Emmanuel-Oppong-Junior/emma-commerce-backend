@@ -21,6 +21,7 @@ import { ParsedRow, RowOutcome } from './kinds/import-rows';
 import { planProductGroup, ProductGroupPlan, productTarget } from './kinds/products-import';
 import { planPriceRow } from './kinds/prices-import';
 import { planStockRow, resolveLocation } from './kinds/stock-import';
+import { ProductSearchText } from '../products/search/product-search-text';
 
 type Tx = Prisma.TransactionClient;
 
@@ -266,6 +267,7 @@ export class ImportApplier {
       const { data } = plan.product;
       const publishedAt = data.status === ProductStatus.PUBLISHED ? new Date() : null;
       const product = await tx.product.create({ data: { ...data, publishedAt, ...tags } });
+      await ProductSearchText.refresh(tx, { productIds: [product.id] });
       await this.auditService.log(
         {
           entity: 'Product',
@@ -285,6 +287,7 @@ export class ImportApplier {
     const { id, data } = plan.product;
     if (Object.keys(data).length > 0 || plan.tagIds.length > 0) {
       await tx.product.update({ where: { id }, data: { ...data, ...tags } });
+      await ProductSearchText.refresh(tx, { productIds: [id] });
       if (data.status === ProductStatus.PUBLISHED) {
         await tx.product.updateMany({ where: { id, publishedAt: null }, data: { publishedAt: new Date() } });
       }

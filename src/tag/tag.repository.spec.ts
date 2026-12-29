@@ -3,6 +3,7 @@ import { ConflictException, NotFoundException } from '@nestjs/common';
 import { TagRepository } from './tag.repository';
 import { PrismaService } from '../prisma/prisma.service';
 import { Prisma, Tag } from '../generated/prisma/client';
+import { ProductSearchText } from '../products/search/product-search-text';
 
 const mockTag: Tag = {
   id: 'tag1',
@@ -19,7 +20,12 @@ const mockPrismaTag = {
   delete: jest.fn(),
 };
 
-const mockPrisma = { tag: mockPrismaTag };
+const mockPrisma = {
+  tag: mockPrismaTag,
+  product: { findMany: jest.fn().mockResolvedValue([]) },
+  // Interactive transactions run on the same mock.
+  $transaction: jest.fn((run: (tx: unknown) => unknown): unknown => run(mockPrisma)),
+};
 
 describe('TagRepository', () => {
   let repository: TagRepository;
@@ -149,6 +155,31 @@ describe('TagRepository', () => {
       mockPrismaTag.delete.mockRejectedValue(new Error('DB error'));
 
       await expect(repository.delete('tag1')).rejects.toThrow('DB error');
+    });
+  });
+
+  describe('search text (P12-D.6)', () => {
+    it('refreshes the products of a tag renamed, linked, unlinked or deleted, on the same transaction', async () => {
+      const refresh = jest.spyOn(ProductSearchText, 'refresh');
+      mockPrismaTag.update.mockResolvedValue(mockTag);
+      mockPrismaTag.delete.mockResolvedValue(mockTag);
+      mockPrisma.product.findMany.mockResolvedValueOnce([{ id: 'prod1' }, { id: 'prod2' }]);
+
+      await repository.update('tag1', 'NewSale');
+      await repository.connectProducts('tag1', ['prod3']);
+      await repository.disconnectProducts('tag1', ['prod4']);
+      await repository.delete('tag1');
+
+      expect(refresh.mock.calls).toEqual([
+        [mockPrisma, { tagId: 'tag1' }],
+        [mockPrisma, { productIds: ['prod3'] }],
+        [mockPrisma, { productIds: ['prod4'] }],
+        [mockPrisma, { productIds: ['prod1', 'prod2'] }],
+      ]);
+      // Read before the delete: its links to products go with the tag.
+      expect(mockPrisma.product.findMany.mock.invocationCallOrder[0]).toBeLessThan(
+        mockPrismaTag.delete.mock.invocationCallOrder[0],
+      );
     });
   });
 

@@ -28,6 +28,7 @@ import { parseMfaKey, sealSecret } from '../../src/iam/mfa/mfa-crypto';
 import { base32Encode } from '../../src/iam/mfa/totp';
 import { addMonths, drawPoints, earnedPoints, orderSettlement, paidGoods } from '../../src/loyalty/loyalty-rules';
 import { formatOpeningHours } from '../../src/pickup-locations/opening-hours';
+import { ProductSearchText } from '../../src/products/search/product-search-text';
 import { withAllowedValueList } from '../../src/product-types/product-types.repository';
 import { ANONYMOUS_CUSTOMER, PRICING_VERSION, price, PricingLine, Quote } from '../../src/pricing/price';
 import {
@@ -528,6 +529,7 @@ async function seedCatalogue() {
       ctx.variants.push(seededVariant);
     }
     ctx.byKey.set(product.key, seeded);
+    await ProductSearchText.refresh(prisma, { productIds: [row.id] });
   }
 }
 
