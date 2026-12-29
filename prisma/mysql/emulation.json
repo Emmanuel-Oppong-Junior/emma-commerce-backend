@@ -14,6 +14,9 @@
       "contactEmail",
       "contactName"
     ],
+    "Product": [
+      "searchText"
+    ],
     "SubCategory": [
       "name"
     ],

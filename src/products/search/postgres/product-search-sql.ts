@@ -121,9 +121,9 @@ function brandConditions(filters: ProductSearchFilters): Prisma.Sql[] {
 /**
  * A visitor sees a reduced price on an active variant of p: the anonymous case of the display rule
  * (displayUnitPromotions in pricing/price.ts): a live automatic simple item promotion open to everyone, with uses and
- * units left, targeting the variant; a FIXED_PRICE one only below the variant's price.
+ * units left, targeting the variant; a FIXED_PRICE one only below the variant's price. Portable: MySQL uses it too.
  */
-function onSaleCondition(now: Date): Prisma.Sql {
+export function onSaleCondition(now: Date): Prisma.Sql {
   return Prisma.sql`EXISTS (SELECT 1 FROM "Promotion" pr
     WHERE pr."isActive" AND pr."startsAt" <= ${now} AND (pr."endsAt" IS NULL OR pr."endsAt" >= ${now})
       AND NOT pr."requiresCoupon" AND NOT pr."firstOrderOnly"
@@ -143,8 +143,8 @@ function onSaleCondition(now: Date): Prisma.Sql {
         END))`;
 }
 
-/** The position of p in the manual collection; NULL when it is not in it. */
-function collectionPosition(collectionId: string): Prisma.Sql {
+/** The position of p in the manual collection; NULL when it is not in it. Portable: MySQL uses it too. */
+export function collectionPosition(collectionId: string): Prisma.Sql {
   return Prisma.sql`(SELECT cp."position" FROM "CollectionProduct" cp
     WHERE cp."collectionId" = ${collectionId} AND cp."productId" = p."id")`;
 }
