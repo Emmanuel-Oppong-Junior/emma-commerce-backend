@@ -9,6 +9,7 @@ import { gqlRequest } from '../helpers/graphql.helper';
 import { signInSuperAdmin, signUpUser } from '../helpers/auth.helper';
 import { resetDb, seedMinimal, seedPaymentAttempt, takeOrderNumber } from '../helpers/db.helper';
 import { createCoupon, createPromotion } from '../helpers/promotion.helper';
+import { insertCategories, insertProduct } from '../helpers/catalogue.helper';
 
 const M = '{ amount }';
 const D1 = '2026-01-05'; // a Monday
@@ -187,22 +188,18 @@ describe('Analytics reports (P8-A, e2e)', () => {
     await prisma.storeMembership.create({ data: { userId: reporter.id, storeId: store.id, roleId: role.id } });
 
     locationId = (await prisma.stockLocation.findFirstOrThrow({ where: { isDefault: true } })).id;
-    await prisma.category.createMany({
-      data: [
-        { id: 'ana_cat_a', name: 'Kitchen' },
-        { id: 'ana_cat_b', name: 'Garden' },
-      ],
-    });
+    await insertCategories(prisma, [
+      { id: 'ana_cat_a', name: 'Kitchen' },
+      { id: 'ana_cat_b', name: 'Garden' },
+    ]);
     for (const [index, categoryId] of ['ana_cat_a', 'ana_cat_b'].entries()) {
-      await prisma.product.create({
-        data: {
-          id: `ana_prod${index + 1}`,
-          name: `Analytics product ${index + 1}`,
-          images: [],
-          status: index === 1 ? 'ARCHIVED' : 'PUBLISHED',
-          categoryId,
-          variants: { create: { id: `ana_var${index + 1}`, sku: `ANA-${index + 1}`, price: 50, basePrice: 40 } },
-        },
+      await insertProduct(prisma, {
+        id: `ana_prod${index + 1}`,
+        name: `Analytics product ${index + 1}`,
+        images: [],
+        status: index === 1 ? 'ARCHIVED' : 'PUBLISHED',
+        categoryId,
+        variants: { create: { id: `ana_var${index + 1}`, sku: `ANA-${index + 1}`, price: 50, basePrice: 40 } },
       });
     }
     await prisma.user.create({ data: { id: 'ana_user2', email: 'ana-user2@example.com', name: 'Second' } });

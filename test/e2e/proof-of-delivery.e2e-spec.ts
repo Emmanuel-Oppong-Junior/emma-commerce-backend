@@ -13,6 +13,7 @@ import { createTestApp } from '../helpers/app.helper';
 import { gqlRequest } from '../helpers/graphql.helper';
 import { signInAdmin, signInUser, signUpUser } from '../helpers/auth.helper';
 import { resetDb, seedMinimal, takeOrderNumber } from '../helpers/db.helper';
+import { itWhereGuarded } from '../helpers/guards.helper';
 
 interface GqlResult {
   data?: Record<string, any>;
@@ -273,6 +274,11 @@ describe('Proof of delivery (P5-C.2, e2e)', () => {
       riderId: rider.id,
       overrideReason: 'Customer lost the SMS',
     });
+  });
+
+  itWhereGuarded('keeps proofs of delivery append-only', async () => {
+    const { shipmentId } = await prisma.proofOfDelivery.findFirstOrThrow();
+
     await expect(
       prisma.proofOfDelivery.updateMany({ where: { shipmentId }, data: { overrideReason: 'changed' } }),
     ).rejects.toThrow(/append-only/);

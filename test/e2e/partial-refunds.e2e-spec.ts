@@ -22,6 +22,7 @@ import { clearQueues, createTestWorker, getQueue } from '../helpers/worker.helpe
 import { quoteHashFor } from '../helpers/checkout.helper';
 import { createCoupon } from '../helpers/promotion.helper';
 import { migrationSql, migrationSqlFrom, ScratchSchema } from '../helpers/migration.helper';
+import { insertProduct } from '../helpers/catalogue.helper';
 
 interface GqlError {
   message: string;
@@ -464,14 +465,12 @@ describe('Partial refunds (e2e)', () => {
   });
 
   it('refunds an order placed through checkout to exactly what it charged, from the stored coupon shares', async () => {
-    await prisma.product.create({
-      data: {
-        id: 'partial_kente',
-        name: 'Kente cloth',
-        images: [],
-        status: 'PUBLISHED',
-        variants: { create: [{ id: 'partial_kente_var', sku: 'KENTE-PARTIAL', optionsKey: '', price: '33.33' }] },
-      },
+    await insertProduct(prisma, {
+      id: 'partial_kente',
+      name: 'Kente cloth',
+      images: [],
+      status: 'PUBLISHED',
+      variants: { create: [{ id: 'partial_kente_var', sku: 'KENTE-PARTIAL', optionsKey: '', price: '33.33' }] },
     });
     await setStock(prisma, 'partial_kente_var', 10);
     await setStock(prisma, 'seed_var2', 10);

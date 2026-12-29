@@ -11,6 +11,7 @@ import { createTestApp } from '../helpers/app.helper';
 import { gqlRequest } from '../helpers/graphql.helper';
 import { signInAdmin } from '../helpers/auth.helper';
 import { resetDb, seedMinimal, setStock } from '../helpers/db.helper';
+import { insertProduct } from '../helpers/catalogue.helper';
 
 // P4-B.2 accept criteria on real Postgres: inventory.low_stock.v1 becomes one pending alert per variant and location,
 // the digest lists the variants still low in one email per staff member holding inventory.alerts, drops recovered
@@ -29,14 +30,12 @@ describe('Low-stock staff digest (P4-B.2, e2e)', () => {
   const newVariant = async (onHand: number, lowStockThreshold: number | null = 5): Promise<string> => {
     seq += 1;
     const id = `low_var_${seq}`;
-    await prisma.product.create({
-      data: {
-        id: `low_prod_${seq}`,
-        name: `Low item ${seq}`,
-        images: [],
-        status: 'PUBLISHED',
-        variants: { create: { id, sku: `LOW-${seq}`, price: 10, basePrice: 10, lowStockThreshold } },
-      },
+    await insertProduct(prisma, {
+      id: `low_prod_${seq}`,
+      name: `Low item ${seq}`,
+      images: [],
+      status: 'PUBLISHED',
+      variants: { create: { id, sku: `LOW-${seq}`, price: 10, basePrice: 10, lowStockThreshold } },
     });
     await setStock(prisma, id, onHand);
     return id;

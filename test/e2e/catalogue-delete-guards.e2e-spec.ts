@@ -4,6 +4,7 @@ import { createTestApp } from '../helpers/app.helper';
 import { gqlRequest } from '../helpers/graphql.helper';
 import { resetDb, seedMinimal } from '../helpers/db.helper';
 import { signInAdmin } from '../helpers/auth.helper';
+import { insertBrand, insertProduct } from '../helpers/catalogue.helper';
 
 const HISTORY_TABLES = [
   'StockLevel',
@@ -47,13 +48,11 @@ describe('Deleting catalogue entries with history (e2e, UAT-049, UAT-050)', () =
     });
 
     it('deletes a product created by mistake that has no history', async () => {
-      await prisma.product.create({
-        data: {
-          id: 'guard_mistake',
-          name: 'Created by mistake',
-          categoryId: 'seed_cat',
-          variants: { create: { id: 'guard_mistake_var', sku: 'GUARD-MISTAKE', basePrice: '10.00', price: '10.00' } },
-        },
+      await insertProduct(prisma, {
+        id: 'guard_mistake',
+        name: 'Created by mistake',
+        categoryId: 'seed_cat',
+        variants: { create: { id: 'guard_mistake_var', sku: 'GUARD-MISTAKE', basePrice: '10.00', price: '10.00' } },
       });
 
       const res = await gql(`mutation { permanentlyDeleteProduct(productId: "guard_mistake") { id } }`);
@@ -112,7 +111,7 @@ describe('Deleting catalogue entries with history (e2e, UAT-049, UAT-050)', () =
     });
 
     it('deletes a brand no product uses', async () => {
-      await prisma.brand.create({ data: { id: 'guard_brand', name: 'Unused brand' } });
+      await insertBrand(prisma, { id: 'guard_brand', name: 'Unused brand' });
 
       const res = await gql(`mutation { deleteBrand(id: "guard_brand") { id } }`);
 

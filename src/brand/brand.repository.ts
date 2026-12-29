@@ -2,6 +2,7 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import { Brand, Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { TransactionLocks } from '../prisma/dialects/transaction-locks';
+import { CatalogueSlugs } from '../seo/catalogue-slugs';
 import { conflict, Refusal } from '../commons/refusals';
 
 /** The key that makes brand names unique ignoring case and spacing (UAT-129). */
@@ -18,7 +19,7 @@ export class BrandRepository {
     return this.prisma.$transaction(async (tx) => {
       await this.assertNameFree(tx, data.name);
       try {
-        return await tx.brand.create({ data });
+        return await CatalogueSlugs.create(tx, 'BRAND', data, (db, row) => db.brand.create({ data: row }));
       } catch (e) {
         if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') {
           throw conflict(Refusal.ALREADY_EXISTS, 'A brand with this name already exists', { fields: ['name'] });
@@ -41,7 +42,9 @@ export class BrandRepository {
         }
       }
       try {
-        return await tx.brand.update({ where: { id }, data });
+        return await CatalogueSlugs.update(tx, 'BRAND', id, data.slug, (db) =>
+          db.brand.update({ where: { id }, data }),
+        );
       } catch (e) {
         if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2025') {
           throw new NotFoundException(`Brand with ID ${id} not found`);

@@ -4,6 +4,7 @@ import { createTestApp } from '../helpers/app.helper';
 import { gqlRequest } from '../helpers/graphql.helper';
 import { resetDb, SeedResult, seedMinimal } from '../helpers/db.helper';
 import { signInAdmin, signInUser } from '../helpers/auth.helper';
+import { insertSubCategory } from '../helpers/catalogue.helper';
 
 const HIDDEN_NAMES = ['Unreleased Tablet', 'Discontinued Watch'];
 
@@ -18,7 +19,7 @@ describe('Catalogue visibility (e2e)', () => {
     ({ app, prisma } = await createTestApp());
     await resetDb(prisma);
     seed = await seedMinimal(prisma);
-    await prisma.subCategory.create({ data: { id: 'seed_sub', name: 'Laptops', categoryId: seed.categoryId } });
+    await insertSubCategory(prisma, { id: 'seed_sub', name: 'Laptops', categoryId: seed.categoryId });
     await prisma.product.updateMany({ data: { subcategoryId: 'seed_sub' } });
     adminToken = await signInAdmin(app);
     userToken = await signInUser(app);

@@ -6,6 +6,7 @@ import { gqlRequest } from '../helpers/graphql.helper';
 import { resetDb, seedMinimal, setStock, stockOf } from '../helpers/db.helper';
 import { signInAdmin, signInUser } from '../helpers/auth.helper';
 import { DeliveredLine, seedDeliveredOrder } from '../helpers/returns.helper';
+import { insertProduct } from '../helpers/catalogue.helper';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const daysAgo = (days: number) => new Date(Date.now() - days * DAY_MS);
@@ -42,23 +43,21 @@ describe('Item-level returns (P6-R.1, e2e)', () => {
   const newProduct = async (price: number, variants = 1, productTypeId = 'product_type_general') => {
     seq += 1;
     const productId = `ret_prod_${seq}`;
-    await prisma.product.create({
-      data: {
-        id: productId,
-        name: `Return item ${seq}`,
-        images: [],
-        status: 'PUBLISHED',
-        categoryId: 'seed_cat',
-        productTypeId,
-        variants: {
-          create: Array.from({ length: variants }, (_, index) => ({
-            id: `ret_var_${seq}_${index}`,
-            sku: `RET-${seq}-${index}`,
-            optionsKey: `o${index}`,
-            price,
-            basePrice: price,
-          })),
-        },
+    await insertProduct(prisma, {
+      id: productId,
+      name: `Return item ${seq}`,
+      images: [],
+      status: 'PUBLISHED',
+      categoryId: 'seed_cat',
+      productTypeId,
+      variants: {
+        create: Array.from({ length: variants }, (_, index) => ({
+          id: `ret_var_${seq}_${index}`,
+          sku: `RET-${seq}-${index}`,
+          optionsKey: `o${index}`,
+          price,
+          basePrice: price,
+        })),
       },
     });
     return { productId, variantIds: Array.from({ length: variants }, (_, index) => `ret_var_${seq}_${index}`) };

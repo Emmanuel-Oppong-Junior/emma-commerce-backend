@@ -4,9 +4,10 @@
 #   [E2E_DB=postgres|mysql84|mariadb1011] bash scripts/e2e/run.sh <database ending in _test> <redis db 0-15> [jest filters...]
 # E2E_DB picks the database (ADR-0018): postgres (default) runs on emma-e2e-pg (5433) with the PostgreSQL client and
 # migrations; mysql84 and mariadb1011 run on emma-e2e-mysql84 (3307) and emma-e2e-mariadb1011 (3308), started here when
-# missing, with the MySQL client, prisma/mysql/migrations, the MySQL drift check and STATE_BACKEND=database. The runner
-# reaches them over the emma-e2e network: Prisma takes more round trips per write on MySQL, and a round trip through
-# the published port costs about 3 ms against 0.4 ms there.
+# missing, with the MySQL client, prisma/mysql/migrations, the guard triggers of prisma/mysql/guards.sql (installed as
+# root, which MySQL 8.4 needs with its binary log on; E2E_GUARDS=none leaves them out, and the specs probing them skip),
+# the MySQL drift check and STATE_BACKEND=database. The runner reaches them over the emma-e2e network: Prisma takes more
+# round trips per write on MySQL, and a round trip through the published port costs about 3 ms against 0.4 ms there.
 # The database is recreated and the Redis DB flushed first. node_modules comes from a runner image built once per
 # package-lock.json, so a run skips `npm ci`. Full output goes to tmp/e2e-<database>.txt (postgres) or
 # tmp/e2e-<E2E_DB>-<database>.txt.
@@ -16,6 +17,8 @@ db="${1:?database name ending in _test}"
 redis_db="${2:?Redis DB index 0-15}"
 shift 2
 dialect="${E2E_DB:-postgres}"
+guards="${E2E_GUARDS:-install}"
+[[ "$guards" =~ ^(install|none)$ ]] || { echo "E2E_GUARDS must be install or none, got '$guards'" >&2; exit 1; }
 [[ "$db" =~ ^[a-z0-9_]+_test$ ]] || { echo "Database name must match [a-z0-9_]+_test, got '$db'" >&2; exit 1; }
 [[ "$redis_db" =~ ^([0-9]|1[0-5])$ ]] || { echo "Redis DB must be 0-15, got '$redis_db'" >&2; exit 1; }
 
@@ -54,6 +57,7 @@ start_mysql() {
 }
 
 runner_network=()
+guards_url=
 case "$dialect" in
   postgres)
     docker exec emma-e2e-pg psql -U e2e -d postgres -qc "DROP DATABASE IF EXISTS $db" -c "CREATE DATABASE $db" 2>&1 | grep -v NOTICE || true
@@ -65,12 +69,14 @@ case "$dialect" in
     runner_network=(--network emma-e2e)
     # MySQL 8 signs in with caching_sha2_password, which over plain TCP needs the server's public key
     url="mysql://e2e:e2e@emma-e2e-mysql84:3306/$db?allowPublicKeyRetrieval=true"
+    guards_url="mysql://root:e2e@emma-e2e-mysql84:3306/$db?allowPublicKeyRetrieval=true"
     out="tmp/e2e-$dialect-$db.txt"
     ;;
   mariadb1011)
     start_mysql emma-e2e-mariadb1011 3308 mariadb:10.11 mariadb MARIADB
     runner_network=(--network emma-e2e)
     url="mysql://e2e:e2e@emma-e2e-mariadb1011:3306/$db"
+    guards_url="mysql://root:e2e@emma-e2e-mariadb1011:3306/$db"
     out="tmp/e2e-$dialect-$db.txt"
     ;;
   *)
@@ -79,13 +85,14 @@ case "$dialect" in
     ;;
 esac
 docker exec emma-e2e-redis redis-cli -n "$redis_db" FLUSHDB >/dev/null
+[ "$guards" = install ] || guards_url=
 
 mkdir -p tmp
 set +e
 tar -cf - --exclude=node_modules --exclude=.git --exclude=dist --exclude=tmp --exclude=logs --exclude=.claude \
   --exclude='.env*' --exclude=src/generated . |
   MSYS_NO_PATHCONV=1 docker run -i --rm "${runner_network[@]}" --add-host=host.docker.internal:host-gateway \
-    -e D="$dialect" -e U="$url" -e R="redis://host.docker.internal:6380/$redis_db" "$image" sh -c '
+    -e D="$dialect" -e U="$url" -e G="$guards_url" -e R="redis://host.docker.internal:6380/$redis_db" "$image" sh -c '
       tar -x -C /app &&
       if [ "$D" = postgres ]; then
         npx prisma generate >/dev/null &&
@@ -96,11 +103,17 @@ tar -cf - --exclude=node_modules --exclude=.git --exclude=dist --exclude=tmp --e
         npm run -s generate:mysql >/dev/null &&
         node scripts/write-test-env.js "$U" "$R" database >/dev/null &&
         DATABASE_URL="$U" npx prisma migrate deploy --config prisma.mysql.config.ts 2>&1 | tail -1 | sed "s/^/migrate: /" &&
-        (DATABASE_URL="$U" npm run -s drift:mysql >/tmp/drift.txt 2>&1; echo "drift exit $?"; grep "^drift: " /tmp/drift.txt || true)
+        if [ -n "$G" ]; then
+          DATABASE_URL="$G" npm run -s guards:mysql >/tmp/guards.txt 2>&1; installed=$?; sed "s/^/guards: /" /tmp/guards.txt
+          [ "$installed" -eq 0 ]
+        else
+          echo "guards: left out (E2E_GUARDS=none)"
+        fi &&
+        (DATABASE_URL="$U" npm run -s drift:mysql >/tmp/drift.txt 2>&1; echo "drift exit $?"; grep "^drift: \|^guards: " /tmp/drift.txt || true)
       fi &&
       npm run test:e2e -- "$@" 2>&1' sh "$@" >"$out" 2>&1
 status=$?
 set -e
-grep -E '^migrate: |^drift|^Tests:' "$out" || tail -20 "$out"
+grep -E '^migrate: |^guards: |^drift|^Tests:' "$out" || tail -20 "$out"
 grep -E '^FAIL|● ' "$out" | head -20 || true
 exit $status

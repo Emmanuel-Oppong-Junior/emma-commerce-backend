@@ -10,6 +10,7 @@ import { Role, User } from '../src/generated/prisma/client';
 import { ThrottlerStorage } from '@nestjs/throttler';
 import { prepareStaffAccounts, resetDb, setStock } from './helpers/db.helper';
 import { signInWithPassword } from './helpers/auth.helper';
+import { insertCategory, insertProducts } from './helpers/catalogue.helper';
 
 const noopThrottlerStorage = {
   increment: async () => ({ totalHits: 1, timeToExpire: 0, isBlocked: false, timeToBlockExpire: 0 }),
@@ -125,11 +126,9 @@ export async function getUserToken(app: INestApplication) {
 }
 
 export async function createCategory(prisma: PrismaService) {
-  return prisma.category.create({
-    data: {
-      id: 'cat1',
-      name: 'Electronics',
-    },
+  return insertCategory(prisma, {
+    id: 'cat1',
+    name: 'Electronics',
   });
 }
 
@@ -150,24 +149,22 @@ export async function createTag(prisma: PrismaService) {
  * @returns A promise that resolves when the products have been created.
  */
 export async function createProducts(prisma: PrismaService, categoryId: string) {
-  await prisma.product.createMany({
-    data: [
-      {
-        id: 'prod1',
-        name: 'Laptop',
-        images: ['laptop.jpg'],
-        categoryId,
-        createdAt: new Date('2025-01-01'),
-      },
-      {
-        id: 'prod2',
-        name: 'Phone',
-        images: ['phone.jpg'],
-        categoryId,
-        createdAt: new Date('2025-01-02'),
-      },
-    ],
-  });
+  await insertProducts(prisma, [
+    {
+      id: 'prod1',
+      name: 'Laptop',
+      images: ['laptop.jpg'],
+      categoryId,
+      createdAt: new Date('2025-01-01'),
+    },
+    {
+      id: 'prod2',
+      name: 'Phone',
+      images: ['phone.jpg'],
+      categoryId,
+      createdAt: new Date('2025-01-02'),
+    },
+  ]);
   await prisma.variant.createMany({
     data: [
       { id: 'var1', productId: 'prod1', sku: 'LAP123', price: 999.99, basePrice: 999.99 },

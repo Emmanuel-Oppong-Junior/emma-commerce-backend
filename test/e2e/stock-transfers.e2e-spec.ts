@@ -9,6 +9,7 @@ import { createTestApp } from '../helpers/app.helper';
 import { gqlRequest } from '../helpers/graphql.helper';
 import { resetDb, seedMinimal } from '../helpers/db.helper';
 import { signInAdmin, signUpUser } from '../helpers/auth.helper';
+import { insertProduct } from '../helpers/catalogue.helper';
 
 type Body = {
   data?: Record<string, any>;
@@ -49,14 +50,12 @@ describe('Stock transfers (P4-A.2, e2e)', () => {
   const newVariant = async (stock: Record<string, number>): Promise<string> => {
     seq += 1;
     const id = `xfer_var_${seq}`;
-    await prisma.product.create({
-      data: {
-        id: `xfer_prod_${seq}`,
-        name: `Transfer item ${seq}`,
-        images: [],
-        status: 'PUBLISHED',
-        variants: { create: { id, sku: `XFER-${seq}`, price: 10, basePrice: 10, lowStockThreshold: 0 } },
-      },
+    await insertProduct(prisma, {
+      id: `xfer_prod_${seq}`,
+      name: `Transfer item ${seq}`,
+      images: [],
+      status: 'PUBLISHED',
+      variants: { create: { id, sku: `XFER-${seq}`, price: 10, basePrice: 10, lowStockThreshold: 0 } },
     });
     for (const [locationId, quantity] of Object.entries(stock)) {
       const body = await gql(

@@ -14,6 +14,7 @@ import { gqlRequest } from '../helpers/graphql.helper';
 import { resetDb, seedMinimal, setStock, stockOf } from '../helpers/db.helper';
 import { getAuthHeader, signInAdmin, signInSuperAdmin, signInUser, signUpUser } from '../helpers/auth.helper';
 import { clearQueues, createTestWorker } from '../helpers/worker.helper';
+import { insertProduct } from '../helpers/catalogue.helper';
 
 type Body = { data?: Record<string, any>; errors?: { message: string; extensions?: Record<string, unknown> }[] };
 type Cells = (string | number)[][];
@@ -356,21 +357,17 @@ describe('Bulk imports and exports (P8-I, e2e)', () => {
 
   describe('stock', () => {
     it('lets an inventory clerk adjust stock through the ledger at the right location, refusing tracked variants', async () => {
-      await prisma.product.create({
-        data: {
-          id: 'imp_lots',
-          name: 'Milk',
-          trackLots: true,
-          variants: { create: { id: 'imp_var_lots', sku: 'IMP-MILK', price: 5, basePrice: 5 } },
-        },
+      await insertProduct(prisma, {
+        id: 'imp_lots',
+        name: 'Milk',
+        trackLots: true,
+        variants: { create: { id: 'imp_var_lots', sku: 'IMP-MILK', price: 5, basePrice: 5 } },
       });
-      await prisma.product.create({
-        data: {
-          id: 'imp_serials',
-          name: 'Phone',
-          trackSerials: true,
-          variants: { create: { id: 'imp_var_serials', sku: 'IMP-PHONE', price: 5, basePrice: 5 } },
-        },
+      await insertProduct(prisma, {
+        id: 'imp_serials',
+        name: 'Phone',
+        trackSerials: true,
+        variants: { create: { id: 'imp_var_serials', sku: 'IMP-PHONE', price: 5, basePrice: 5 } },
       });
       const before = await stockOf(prisma, 'seed_var1');
 

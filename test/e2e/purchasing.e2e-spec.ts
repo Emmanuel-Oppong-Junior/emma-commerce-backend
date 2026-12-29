@@ -10,6 +10,8 @@ import { createTestApp } from '../helpers/app.helper';
 import { gqlRequest } from '../helpers/graphql.helper';
 import { resetDb, seedMinimal } from '../helpers/db.helper';
 import { signInAdmin, signUpUser } from '../helpers/auth.helper';
+import { insertProduct } from '../helpers/catalogue.helper';
+import { itWhereGuarded } from '../helpers/guards.helper';
 
 type Body = {
   data?: Record<string, any>;
@@ -53,15 +55,13 @@ describe('Purchasing (P4-E.1, e2e)', () => {
   const newVariant = async (tracking: { trackLots?: boolean; trackSerials?: boolean } = {}): Promise<string> => {
     seq += 1;
     const id = `po_var_${seq}`;
-    await prisma.product.create({
-      data: {
-        id: `po_prod_${seq}`,
-        name: `Purchased item ${seq}`,
-        images: [],
-        status: 'PUBLISHED',
-        ...tracking,
-        variants: { create: { id, sku: `PO-${seq}`, price: 20, basePrice: 20, lowStockThreshold: 0 } },
-      },
+    await insertProduct(prisma, {
+      id: `po_prod_${seq}`,
+      name: `Purchased item ${seq}`,
+      images: [],
+      status: 'PUBLISHED',
+      ...tracking,
+      variants: { create: { id, sku: `PO-${seq}`, price: 20, basePrice: 20, lowStockThreshold: 0 } },
     });
     return id;
   };
@@ -540,7 +540,7 @@ describe('Purchasing (P4-E.1, e2e)', () => {
       expect(audit.details).toMatchObject({ costPrice: { from: null, to: '4.2000' }, reason: 'Old invoice' });
     });
 
-    it('keeps cost history append-only', async () => {
+    itWhereGuarded('keeps cost history append-only', async () => {
       const [row] = await prisma.costChange.findMany({ take: 1 });
 
       await expect(prisma.costChange.update({ where: { id: row.id }, data: { reason: 'x' } })).rejects.toThrow(

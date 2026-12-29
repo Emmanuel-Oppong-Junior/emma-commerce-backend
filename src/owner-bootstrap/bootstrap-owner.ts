@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
-import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '../generated/prisma/client';
+import { BUILD_DIALECT } from '../prisma/dialects/build-dialect';
+import { driverAdapterFor } from '../prisma/dialects/driver-adapter';
 import { BcryptService } from '../iam/hashing/bcrypt.service';
 import { bootstrapOwner, OwnerBootstrapRefused, parseOwnerBootstrapInput } from './owner-bootstrap';
 
@@ -16,7 +17,7 @@ async function main(): Promise<void> {
     password: process.env.OWNER_PASSWORD,
     name: process.env.OWNER_NAME,
   });
-  const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString }) });
+  const prisma = new PrismaClient({ adapter: driverAdapterFor(connectionString, BUILD_DIALECT) });
   try {
     const hashing = new BcryptService();
     const { userId } = await bootstrapOwner(prisma, input, (password) => hashing.hash(password));

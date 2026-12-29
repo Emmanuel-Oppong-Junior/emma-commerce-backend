@@ -8,6 +8,7 @@ import { signInUser } from '../helpers/auth.helper';
 import { resetDb, seedMinimal, setStock, stockOf as ledgerStockOf } from '../helpers/db.helper';
 import { quoteHashFor } from '../helpers/checkout.helper';
 import { createPromotion } from '../helpers/promotion.helper';
+import { insertCategory, insertProduct } from '../helpers/catalogue.helper';
 
 const M = '{ amount currency }';
 
@@ -142,18 +143,16 @@ describe('Checkout pricing (e2e)', () => {
   });
 
   it('applies whichever of an overlapping product and category discount saves more money', async () => {
-    await prisma.category.create({ data: { id: 'pricing_cat', name: 'Kitchen' } });
-    await prisma.product.create({
-      data: {
-        id: 'pricing_kettle',
-        name: 'Kettle',
-        variants: {
-          create: { id: 'pricing_kettle_var', sku: 'PRICING-KETTLE', price: 200, basePrice: 200 },
-        },
-        images: [],
-        status: 'PUBLISHED',
-        categoryId: 'pricing_cat',
+    await insertCategory(prisma, { id: 'pricing_cat', name: 'Kitchen' });
+    await insertProduct(prisma, {
+      id: 'pricing_kettle',
+      name: 'Kettle',
+      variants: {
+        create: { id: 'pricing_kettle_var', sku: 'PRICING-KETTLE', price: 200, basePrice: 200 },
       },
+      images: [],
+      status: 'PUBLISHED',
+      categoryId: 'pricing_cat',
     });
     await setStock(prisma, 'pricing_kettle_var', 10);
     await createPromotion(prisma, {
@@ -195,32 +194,30 @@ describe('Checkout pricing (e2e)', () => {
 
   describe('products with variants', () => {
     beforeAll(async () => {
-      await prisma.product.create({
-        data: {
-          id: 'pricing_shirt',
-          name: 'Linen Shirt',
-          images: [],
-          status: 'PUBLISHED',
-          variants: {
-            create: [
-              {
-                id: 'pricing_shirt_s',
-                optionValues: { size: 'S' },
-                optionsKey: 'size=s',
-                price: 150,
-                basePrice: 150,
-                sku: 'CHECKOUT-S',
-              },
-              {
-                id: 'pricing_shirt_m',
-                optionValues: { size: 'M' },
-                optionsKey: 'size=m',
-                price: 180,
-                basePrice: 180,
-                sku: 'CHECKOUT-M',
-              },
-            ],
-          },
+      await insertProduct(prisma, {
+        id: 'pricing_shirt',
+        name: 'Linen Shirt',
+        images: [],
+        status: 'PUBLISHED',
+        variants: {
+          create: [
+            {
+              id: 'pricing_shirt_s',
+              optionValues: { size: 'S' },
+              optionsKey: 'size=s',
+              price: 150,
+              basePrice: 150,
+              sku: 'CHECKOUT-S',
+            },
+            {
+              id: 'pricing_shirt_m',
+              optionValues: { size: 'M' },
+              optionsKey: 'size=m',
+              price: 180,
+              basePrice: 180,
+              sku: 'CHECKOUT-M',
+            },
+          ],
         },
       });
       await setStock(prisma, 'pricing_shirt_s', 20);

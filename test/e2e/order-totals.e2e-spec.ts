@@ -10,6 +10,7 @@ import { resetDb, seedMinimal, seedPaymentAttempt, setStock } from '../helpers/d
 import { migrationSql, migrationSqlFrom, ScratchSchema } from '../helpers/migration.helper';
 import { quoteHashFor } from '../helpers/checkout.helper';
 import { createCoupon, createPromotion } from '../helpers/promotion.helper';
+import { insertProduct } from '../helpers/catalogue.helper';
 
 const M = '{ amount currency }';
 const sum = (values: Prisma.Decimal[]) => values.reduce((total, value) => total.add(value), new Prisma.Decimal(0));
@@ -80,16 +81,14 @@ describe('Order totals, line snapshots and tax lines (P1-O.1, e2e)', () => {
       ],
     });
     // A taxable product priced the way the catalogue prices it: basePrice 100 x (1 + 0.175) = 117.50.
-    await prisma.product.create({
-      data: {
-        id: 'totals_kente',
-        name: 'Kente cloth',
-        images: [],
-        isTaxable: true,
-        status: 'PUBLISHED',
-        variants: {
-          create: [{ id: 'totals_kente_var', sku: 'KENTE-TOTALS', optionsKey: '', price: '117.50', basePrice: 100 }],
-        },
+    await insertProduct(prisma, {
+      id: 'totals_kente',
+      name: 'Kente cloth',
+      images: [],
+      isTaxable: true,
+      status: 'PUBLISHED',
+      variants: {
+        create: [{ id: 'totals_kente_var', sku: 'KENTE-TOTALS', optionsKey: '', price: '117.50', basePrice: 100 }],
       },
     });
     await setStock(prisma, 'totals_kente_var', 10);

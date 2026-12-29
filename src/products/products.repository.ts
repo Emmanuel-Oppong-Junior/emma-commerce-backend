@@ -5,6 +5,7 @@ import { PriceChangeOrigin } from '../price-history/price-change';
 import { insertRepricedChanges } from '../price-history/price-history.repository';
 import { countVariantHistory, VariantHistory } from '../variant/variant-history';
 import { conflict, Refusal } from '../commons/refusals';
+import { CatalogueSlugs } from '../seo/catalogue-slugs';
 
 export interface VariantOptions {
   id: string;
@@ -22,7 +23,7 @@ export class ProductsRepository {
     db: Prisma.TransactionClient = this.prisma,
   ): Promise<Product> {
     try {
-      return await db.product.create({ data, include });
+      return await CatalogueSlugs.create(db, 'PRODUCT', data, (tx, row) => tx.product.create({ data: row, include }));
     } catch (e) {
       if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') {
         throw conflict(Refusal.ALREADY_EXISTS, 'The product conflicts with an existing one', {
@@ -40,7 +41,9 @@ export class ProductsRepository {
     db: Prisma.TransactionClient = this.prisma,
   ): Promise<Product> {
     try {
-      return await db.product.update({ where: { id }, data, include });
+      return await CatalogueSlugs.update(db, 'PRODUCT', id, data.slug, (tx) =>
+        tx.product.update({ where: { id }, data, include }),
+      );
     } catch (e) {
       if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2025') {
         throw new NotFoundException('Product not found');

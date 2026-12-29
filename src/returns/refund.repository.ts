@@ -27,6 +27,7 @@ import { OrderTaxSnapshot, refundTax } from './refund-tax';
 import { transitionReturn } from './return-transition';
 import { returnRefundParts } from './return-rules';
 import { assertCashPayer } from '../payment/cash/cash-remittance';
+import { InvoiceNumbers } from '../order/receipt/invoice-numbering';
 
 /** `extensions.reason` when paidOutById is given for a refund that goes back through the payment provider. */
 export const PAYOUT_FOR_CASH_REFUNDS_ONLY = 'PAYOUT_FOR_CASH_REFUNDS_ONLY';
@@ -598,14 +599,16 @@ export class RefundRepository {
   }
 
   /**
-   * A refund has moved money: the payment machine follows, an order in fulfilment whose units are now all delivered
-   * or refunded completes (UAT-078), the order's loyalty points follow the goods refunded, and the customer is told
-   * (by the worker, via the outbox).
+   * A refund has moved money: it gets its credit note, the payment machine follows, an order in fulfilment whose units
+   * are now all delivered or refunded completes (UAT-078), the order's loyalty points follow the goods refunded, and
+   * the customer is told (by the worker, via the outbox).
    */
   private async followProcessed(tx: Tx, refund: Refund): Promise<void> {
+    const now = new Date();
+    await InvoiceNumbers.issueCreditNote(tx, refund.id, now);
     const orderId = await this.followRefund(tx, refund);
     await this.completion.completeIfDelivered(tx, orderId, { actorId: refund.createdById ?? undefined });
-    await this.loyalty.settleOrder(tx, orderId, new Date());
+    await this.loyalty.settleOrder(tx, orderId, now);
     await this.outbox.record(tx, {
       type: 'refund.succeeded.v1',
       aggregateId: orderId,

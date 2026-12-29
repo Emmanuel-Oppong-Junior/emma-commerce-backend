@@ -1,6 +1,7 @@
 import { OrderStatus, PaymentProvider, PaymentStatus, ShipmentStatus } from '../../src/generated/prisma/client';
 import { PrismaService } from '../../src/prisma/prisma.service';
 import { seedPaymentAttempt, takeOrderNumber } from './db.helper';
+import { InvoiceNumbers } from '../../src/order/receipt/invoice-numbering';
 
 export interface DeliveredLine {
   productId: string;
@@ -101,7 +102,7 @@ export async function seedDeliveredOrder(
     const intent = await prisma.paymentIntent.create({
       data: { orderId: order.id, amount: grandTotal, status: 'CAPTURED' },
     });
-    await prisma.paymentAttempt.create({
+    const attempt = await prisma.paymentAttempt.create({
       data: {
         intentId: intent.id,
         provider: PaymentProvider.CASH_ON_DELIVERY,
@@ -111,6 +112,7 @@ export async function seedDeliveredOrder(
         status: PaymentStatus.CAPTURED,
       },
     });
+    await InvoiceNumbers.numberInvoice(prisma, attempt.id);
   }
   return { orderId: order.id, itemIds, shipmentId: shipment.id, reference };
 }

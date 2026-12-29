@@ -11,6 +11,7 @@ import { resetDb, seedMinimal, seedPaymentAttempt, setStock, stockOf, verifyPhon
 import { signInAdmin } from '../helpers/auth.helper';
 import { placeOrderFromCart } from '../helpers/checkout.helper';
 import { shipmentOf } from '../helpers/shipment.helper';
+import { insertProduct } from '../helpers/catalogue.helper';
 
 const BUYERS = ['seed_user', 'ledger_buyer_2'];
 const TWO_HOURS_AGO = () => new Date(Date.now() - 2 * 60 * 60 * 1000);
@@ -30,14 +31,12 @@ describe('Stock ledger: reservations and movements (P1-N.2, e2e)', () => {
   const newVariant = async (onHand: number, lowStockThreshold: number | null = 0): Promise<string> => {
     variantSeq += 1;
     const id = `ledger_var_${variantSeq}`;
-    await prisma.product.create({
-      data: {
-        id: `ledger_prod_${variantSeq}`,
-        name: `Ledger item ${variantSeq}`,
-        images: [],
-        status: 'PUBLISHED',
-        variants: { create: { id, sku: `LEDGER-${variantSeq}`, price: 10, basePrice: 10, lowStockThreshold } },
-      },
+    await insertProduct(prisma, {
+      id: `ledger_prod_${variantSeq}`,
+      name: `Ledger item ${variantSeq}`,
+      images: [],
+      status: 'PUBLISHED',
+      variants: { create: { id, sku: `LEDGER-${variantSeq}`, price: 10, basePrice: 10, lowStockThreshold } },
     });
     await setStock(prisma, id, onHand);
     return id;

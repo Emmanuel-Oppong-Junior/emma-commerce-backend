@@ -4,6 +4,7 @@ import { createTestApp } from '../helpers/app.helper';
 import { gqlRequest } from '../helpers/graphql.helper';
 import { resetDb, seedMinimal, setStock, stockOf } from '../helpers/db.helper';
 import { signInAdmin } from '../helpers/auth.helper';
+import { insertProduct } from '../helpers/catalogue.helper';
 
 const MOVEMENT_FIELDS = 'id variantId locationId onHandDelta reservedDelta reason adjustmentReason note actorId';
 
@@ -29,14 +30,12 @@ describe('Stock adjustments with reasons (P4-B.1, e2e)', () => {
   const newVariant = async (onHand: number): Promise<string> => {
     seq += 1;
     const id = `adj_var_${seq}`;
-    await prisma.product.create({
-      data: {
-        id: `adj_prod_${seq}`,
-        name: `Adjusted item ${seq}`,
-        images: [],
-        status: 'PUBLISHED',
-        variants: { create: { id, sku: `ADJ-${seq}`, price: 20, basePrice: 20, lowStockThreshold: 0 } },
-      },
+    await insertProduct(prisma, {
+      id: `adj_prod_${seq}`,
+      name: `Adjusted item ${seq}`,
+      images: [],
+      status: 'PUBLISHED',
+      variants: { create: { id, sku: `ADJ-${seq}`, price: 20, basePrice: 20, lowStockThreshold: 0 } },
     });
     await setStock(prisma, id, onHand);
     return id;

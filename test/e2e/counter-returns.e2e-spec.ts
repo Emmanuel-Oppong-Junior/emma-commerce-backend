@@ -4,6 +4,7 @@ import { createTestApp } from '../helpers/app.helper';
 import { gqlRequest } from '../helpers/graphql.helper';
 import { resetDb, seedMinimal } from '../helpers/db.helper';
 import { signInAdmin, signUpUser } from '../helpers/auth.helper';
+import { insertProduct } from '../helpers/catalogue.helper';
 
 type GqlBody = {
   data?: Record<string, any>;
@@ -41,15 +42,13 @@ describe('Counter sale returns, voids, serials and credit notes (P11-O.1, e2e)',
   };
 
   const product = async (id: string, serials: boolean) => {
-    await prisma.product.create({
-      data: {
-        id: `${id}_prod`,
-        name: `Product ${id}`,
-        images: [],
-        status: 'PUBLISHED',
-        ...(serials && { trackSerials: true, serialFormat: 'FREE_TEXT' as const, warrantyMonths: 12 }),
-        variants: { create: { id, sku: id.toUpperCase(), price: 115, basePrice: 115, lowStockThreshold: 0 } },
-      },
+    await insertProduct(prisma, {
+      id: `${id}_prod`,
+      name: `Product ${id}`,
+      images: [],
+      status: 'PUBLISHED',
+      ...(serials && { trackSerials: true, serialFormat: 'FREE_TEXT' as const, warrantyMonths: 12 }),
+      variants: { create: { id, sku: id.toUpperCase(), price: 115, basePrice: 115, lowStockThreshold: 0 } },
     });
     const units = serials ? Array.from({ length: 5 }, () => `SN-${id.toUpperCase()}-${(serialSeq += 1)}`) : undefined;
     const restocked = await gql(

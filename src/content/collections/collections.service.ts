@@ -3,6 +3,7 @@ import { Collection, CollectionType, Prisma } from '../../generated/prisma/clien
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService, fieldChanges, fieldValues } from '../../commons/audit.service';
 import { SlugsService } from '../../seo/slugs.service';
+import { CatalogueSlugs } from '../../seo/catalogue-slugs';
 import { ProductsService } from '../../products/products.service';
 import { ProductConnection } from '../../products/entities/product-connection.entity';
 import { PaginationArgs } from '../../commons/dto/paginate.args';
@@ -58,9 +59,12 @@ export class CollectionsService {
     }
     return this.audit.record(
       async (tx) => {
-        const collection = await tx.collection.create({
-          data: { ...fields, rules: rules as Prisma.InputJsonObject | undefined },
-        });
+        const collection = await CatalogueSlugs.create(
+          tx,
+          'COLLECTION',
+          { ...fields, rules: rules as Prisma.InputJsonObject | undefined },
+          (db, row) => db.collection.create({ data: row }),
+        );
         await this.writeProducts(tx, collection.id, productIds ?? []);
         return collection;
       },
@@ -91,7 +95,8 @@ export class CollectionsService {
       data.rules = (await this.checkRules(rulesInput)) as Prisma.InputJsonObject;
     }
     return this.audit.record(
-      (tx) => tx.collection.update({ where: { id }, data }),
+      (tx) =>
+        CatalogueSlugs.update(tx, 'COLLECTION', id, data.slug, (db) => db.collection.update({ where: { id }, data })),
       (updated) => ({
         entity: 'Collection',
         entityId: id,
