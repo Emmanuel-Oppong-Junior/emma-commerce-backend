@@ -217,9 +217,9 @@ export async function clearPaymentLedger(prisma: PrismaService): Promise<void> {
 }
 
 /**
- * Empties the tables (each list holds every table that refers to one in it): TRUNCATE on PostgreSQL. MySQL has none of
- * the delete-refusing triggers (P12-D.3 adds them where the host allows) and its TRUNCATE is DDL taking seconds per
- * table, so there the rows are deleted in one transaction with foreign key checks off.
+ * Empties the tables (each list holds every table that refers to one in it): TRUNCATE on PostgreSQL, which fires no
+ * delete trigger. MySQL's TRUNCATE is DDL taking seconds per table, so there the rows are deleted in one transaction
+ * with foreign key checks off; the guard triggers of prisma/mysql/guards.sql stand down in such a session.
  */
 async function emptyTables(prisma: PrismaService, tables: readonly string[]): Promise<void> {
   if (BUILD_DIALECT === 'postgresql') {

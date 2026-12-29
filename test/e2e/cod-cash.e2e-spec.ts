@@ -5,6 +5,7 @@ import { createTestApp } from '../helpers/app.helper';
 import { ghs, gqlRequest } from '../helpers/graphql.helper';
 import { signInAdmin, signUpUser } from '../helpers/auth.helper';
 import { resetDb, seedMinimal, takeOrderNumber } from '../helpers/db.helper';
+import { itWhereGuarded, SQLSTATE_FIELD } from '../helpers/guards.helper';
 
 type GqlBody = { data?: Record<string, any>; errors?: { message: string; extensions?: Record<string, unknown> }[] };
 
@@ -216,7 +217,7 @@ describe('Cash-on-delivery cash: collection, remittance and report (e2e)', () =>
     expect(await prisma.auditLog.count({ where: { entity: 'CashRemittance' } })).toBe(4);
   });
 
-  it('keeps remittances and remitted collections immutable in the database', async () => {
+  itWhereGuarded('keeps remittances and remitted collections immutable in the database', async () => {
     const remittance = await prisma.cashRemittance.findFirstOrThrow({ where: { riderId: riderA } });
     const refusal = async (operation: Promise<unknown>) => {
       const error = await operation.then(
@@ -225,7 +226,7 @@ describe('Cash-on-delivery cash: collection, remittance and report (e2e)', () =>
       );
       expect(error).toBeInstanceOf(Prisma.PrismaClientKnownRequestError);
       return (error as Prisma.PrismaClientKnownRequestError).meta as {
-        driverAdapterError: { cause: { originalCode: string; originalMessage: string } };
+        driverAdapterError: { cause: Record<typeof SQLSTATE_FIELD | 'originalMessage', string> };
       };
     };
 
@@ -236,7 +237,7 @@ describe('Cash-on-delivery cash: collection, remittance and report (e2e)', () =>
       await refusal(prisma.cashCollection.update({ where: { id: collections.b3 }, data: { amount: '1.00' } })),
     ].map((meta) => meta.driverAdapterError.cause);
 
-    expect(edits.map(({ originalCode }) => originalCode)).toEqual(['23001', '23001', '23001', '23001']);
+    expect(edits.map((cause) => cause[SQLSTATE_FIELD])).toEqual(['23001', '23001', '23001', '23001']);
     expect(edits[0].originalMessage).toMatch(/cannot be changed/);
     expect(edits[1].originalMessage).toMatch(/cannot be deleted/);
     expect(edits[2].originalMessage).toMatch(/only an unremitted collection/);

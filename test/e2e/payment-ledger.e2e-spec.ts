@@ -5,6 +5,7 @@ import { createTestApp } from '../helpers/app.helper';
 import { gqlRequest } from '../helpers/graphql.helper';
 import { signInAdmin } from '../helpers/auth.helper';
 import { resetDb, seedMinimal, seedPaymentAttempt, takeOrderNumber } from '../helpers/db.helper';
+import { itWhereGuarded, SQLSTATE_FIELD } from '../helpers/guards.helper';
 
 describe('Payment ledger schema (e2e)', () => {
   let app: INestApplication;
@@ -29,6 +30,7 @@ describe('Payment ledger schema (e2e)', () => {
 
   // The pg driver adapter reports the trigger's restrict_violation (23001) as P2003 with a generic message; the
   // trigger's own text survives only in the driver error, which is what proves the trigger (not a foreign key) fired.
+  // MySQL's guard (prisma/mysql/guards.sql) raises the same SQLSTATE.
   const expectLedgerDeleteRejected = async (operation: Promise<unknown>) => {
     const error = await operation.then(
       () => undefined,
@@ -37,7 +39,7 @@ describe('Payment ledger schema (e2e)', () => {
     expect(error).toBeInstanceOf(Prisma.PrismaClientKnownRequestError);
     expect((error as Prisma.PrismaClientKnownRequestError).meta).toMatchObject({
       driverAdapterError: {
-        cause: { originalCode: '23001', originalMessage: expect.stringMatching(/financial records/) },
+        cause: { [SQLSTATE_FIELD]: '23001', originalMessage: expect.stringMatching(/financial records/) },
       },
     });
   };
@@ -110,7 +112,7 @@ describe('Payment ledger schema (e2e)', () => {
     expect(await prisma.paymentAttempt.findUnique({ where: { id: paymentId } })).not.toBeNull();
   });
 
-  it('forbids hard-deleting ledger rows', async () => {
+  itWhereGuarded('forbids hard-deleting ledger rows', async () => {
     const orderId = await createOrder();
     const { paymentId } = await seedPaymentAttempt(prisma, { orderId, status: PaymentStatus.CAPTURED });
     const refund = await prisma.refund.create({

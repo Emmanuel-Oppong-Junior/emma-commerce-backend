@@ -16,6 +16,7 @@ import { signInAdmin, signInUser, signUpUser } from '../helpers/auth.helper';
 import { placeOrderFromCart } from '../helpers/checkout.helper';
 import { shipmentOf } from '../helpers/shipment.helper';
 import { insertProduct } from '../helpers/catalogue.helper';
+import { itWhereGuarded } from '../helpers/guards.helper';
 
 type GqlBody = { data?: Record<string, any>; errors?: { message: string; extensions?: Record<string, unknown> }[] };
 
@@ -235,15 +236,20 @@ describe('Serial units (P4-D.1, e2e)', () => {
         where: { entity: 'Variant', entityId: variantId, action: 'STOCK_ADJUSTMENT' },
       });
       expect((audit.details as { serials: string[] }).serials.sort()).toEqual([a, b].sort());
-      await expect(
-        prisma.$executeRaw`UPDATE "SerialUnitEvent" SET "note" = 'x' WHERE "id" = ${events[0].id}`,
-      ).rejects.toThrow(/append-only/);
 
       const again = await restock(variantId, [a, nextImeis(1)[0]], 2);
       expect(codeOf(again)).toBe('CONFLICT');
       expect(reasonOf(again)).toBe('SERIAL_ALREADY_KNOWN');
       expect(again.errors![0].extensions!.serials).toEqual([a]);
       expect(await stockOf(prisma, variantId)).toMatchObject({ onHand: 2 });
+    });
+
+    itWhereGuarded('keeps the serial history append-only', async () => {
+      const event = await prisma.serialUnitEvent.findFirstOrThrow();
+
+      await expect(
+        prisma.$executeRaw`UPDATE "SerialUnitEvent" SET "note" = 'x' WHERE "id" = ${event.id}`,
+      ).rejects.toThrow(/append-only/);
     });
 
     it('leaves untracked variants unchanged and refuses serials on them', async () => {

@@ -6,6 +6,7 @@ import { resetDb, seedMinimal } from '../helpers/db.helper';
 import { signInAdmin, signInUser, signUpUser } from '../helpers/auth.helper';
 import { migrationSql, migrationSqlFrom, ScratchSchema } from '../helpers/migration.helper';
 import { insertProduct } from '../helpers/catalogue.helper';
+import { itWhereGuarded } from '../helpers/guards.helper';
 
 const BEFORE = '20261124010000_order_state_machines_contract';
 const PRICE_HISTORY = '20261125050000_price_history';
@@ -201,13 +202,13 @@ describe('Price history (P2-H.1, e2e)', () => {
   });
 
   describe('append-only', () => {
-    it('refuses UPDATE and direct DELETE of a price change', async () => {
+    itWhereGuarded('refuses UPDATE and direct DELETE of a price change', async () => {
       const row = await prisma.priceChange.findFirstOrThrow({ where: { variantId: 'seed_var2' } });
 
       await expect(
-        prisma.$executeRawUnsafe(`UPDATE "PriceChange" SET "reason" = 'edited' WHERE id = $1`, row.id),
+        prisma.$executeRaw`UPDATE "PriceChange" SET "reason" = 'edited' WHERE id = ${row.id}`,
       ).rejects.toThrow(/PriceChange is append-only: UPDATE refused/);
-      await expect(prisma.$executeRawUnsafe(`DELETE FROM "PriceChange" WHERE id = $1`, row.id)).rejects.toThrow(
+      await expect(prisma.$executeRaw`DELETE FROM "PriceChange" WHERE id = ${row.id}`).rejects.toThrow(
         /PriceChange is append-only: DELETE refused/,
       );
       expect((await prisma.priceChange.findUniqueOrThrow({ where: { id: row.id } })).reason).toBe(row.reason);

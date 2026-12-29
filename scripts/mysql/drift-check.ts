@@ -4,10 +4,20 @@ import { PrismaMariaDb } from '@prisma/adapter-mariadb';
 import { dialectOfUrl } from '../../src/prisma/dialects/database-dialect';
 import { mariaDbPoolConfig } from '../../src/prisma/dialects/driver-adapter';
 import { MysqlCatalog, mysqlDrift, parseEmulation } from '../../src/prisma/dialects/mysql-drift';
+import {
+  GUARDS_FILE,
+  GuardsState,
+  GuardTrigger,
+  guardsState,
+  INSTALLED_TRIGGERS_SQL,
+  parseGuards,
+} from '../../src/prisma/dialects/mysql-guards';
 
 // `npm run drift:mysql` (ADR-0018 §5): applies prisma/mysql/migrations to the database in DATABASE_URL (meant for a
 // fresh or scratch MySQL/MariaDB database), then compares it with prisma/mysql/schema.prisma, allowing only what
-// prisma/mysql/emulation.json lists. Exit 0: no drift; 2: drift, each difference printed; 1: the check failed.
+// prisma/mysql/emulation.json lists. It also says whether the guard triggers of prisma/mysql/guards.sql are installed:
+// a host may refuse triggers (ADR-0018 §6), so all or none is no drift, but some of them, or a trigger the file does not
+// define, is. Exit 0: no drift; 2: drift, each difference printed; 1: the check failed.
 const CONFIG = 'prisma.mysql.config.ts';
 const SCHEMA = 'prisma/mysql/schema.prisma';
 const EMULATION = 'prisma/mysql/emulation.json';
@@ -24,8 +34,10 @@ async function main(): Promise<number> {
     ['migrate', 'diff', '--config', CONFIG, '--from-config-datasource', '--to-schema', SCHEMA, '--script'],
     'pipe',
   );
-  const problems = mysqlDrift(diff, await readCatalog(url), emulation);
+  const { catalog, guards } = await readDatabase(url);
+  const problems = [...mysqlDrift(diff, catalog, emulation), ...guards.problems];
   for (const problem of problems) console.log(`drift: ${problem}`);
+  console.log(guardsLine(guards));
   console.log(problems.length === 0 ? `No drift from ${SCHEMA}` : `${problems.length} differences from ${SCHEMA}`);
   return problems.length === 0 ? 0 : 2;
 }
@@ -39,7 +51,14 @@ function prisma(args: string[], stdout: 'inherit' | 'pipe'): string {
   return output ?? '';
 }
 
-async function readCatalog(url: string): Promise<MysqlCatalog> {
+function guardsLine({ state }: GuardsState): string {
+  if (state === 'installed') return `guards: installed (${GUARDS_FILE})`;
+  if (state === 'missing')
+    return `guards: not installed (npm run guards:mysql installs ${GUARDS_FILE} where the host allows)`;
+  return `guards: some of ${GUARDS_FILE} only, listed above (npm run guards:mysql)`;
+}
+
+async function readDatabase(url: string): Promise<{ catalog: MysqlCatalog; guards: GuardsState }> {
   const adapter = await new PrismaMariaDb({ ...mariaDbPoolConfig(url), connectionLimit: 1 }).connect();
   try {
     const pool = adapter.underlyingDriver();
@@ -67,7 +86,9 @@ async function readCatalog(url: string): Promise<MysqlCatalog> {
     const [locks] = await rows<{ rows: number | bigint; minId: number | null; maxId: number | null }>(
       'SELECT COUNT(*) AS `rows`, MIN(id) AS minId, MAX(id) AS maxId FROM `TransactionLock`',
     );
-    return {
+    const triggers = await rows<GuardTrigger>(INSTALLED_TRIGGERS_SQL);
+    const guards = guardsState(parseGuards(readFileSync(GUARDS_FILE, 'utf8')), triggers);
+    const catalog: MysqlCatalog = {
       databaseCollation: collation,
       tables,
       columns: columns.map(({ extra, ...column }) => ({ ...column, generated: GENERATED.test(extra) })),
@@ -79,6 +100,7 @@ async function readCatalog(url: string): Promise<MysqlCatalog> {
         maxId: locks.maxId === null ? null : Number(locks.maxId),
       },
     };
+    return { catalog, guards };
   } finally {
     await adapter.dispose();
   }

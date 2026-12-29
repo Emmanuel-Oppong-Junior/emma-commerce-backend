@@ -4,6 +4,7 @@ import { createTestApp } from '../helpers/app.helper';
 import { gqlRequest } from '../helpers/graphql.helper';
 import { resetDb, seedMinimal, verifyPhoneForCod } from '../helpers/db.helper';
 import { signInAdmin, signInUser } from '../helpers/auth.helper';
+import { itWhereGuarded } from '../helpers/guards.helper';
 
 const MINE = `{ myNotificationPreferences { category channel enabled locked } }`;
 const UPDATE = `mutation Update($input: UpdateNotificationPreferenceInput!) {
@@ -121,7 +122,7 @@ describe('Notification preferences and consent (e2e)', () => {
     expect(customer.body.errors[0].extensions.code).toBe('FORBIDDEN');
   });
 
-  it('keeps the ledger append-only', async () => {
+  itWhereGuarded('keeps the ledger append-only', async () => {
     const [first] = await ledger();
     await expect(
       prisma.consentEvent.update({ where: { id: first.id }, data: { source: 'EMAIL_LINK' } }),

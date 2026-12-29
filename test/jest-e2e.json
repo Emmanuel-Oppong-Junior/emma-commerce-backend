@@ -10,6 +10,7 @@
     "^src/(.*)$": "<rootDir>/../src/$1"
   },
   "setupFiles": ["<rootDir>/setup.ts"],
+  "globalSetup": "<rootDir>/global-setup.ts",
   "testTimeout": 60000,
   "forceExit": true,
   "verbose": true,

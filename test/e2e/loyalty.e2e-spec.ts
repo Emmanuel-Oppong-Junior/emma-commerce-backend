@@ -11,6 +11,7 @@ import { gqlRequest } from '../helpers/graphql.helper';
 import { signInAdmin, signInSuperAdmin, signInUser } from '../helpers/auth.helper';
 import { resetDb, seedMinimal, setStock } from '../helpers/db.helper';
 import { seedDeliveredOrder } from '../helpers/returns.helper';
+import { itWhereGuarded } from '../helpers/guards.helper';
 
 interface GqlResult {
   data?: Record<string, any>;
@@ -361,7 +362,7 @@ describe('Loyalty points (P6-L.1, e2e)', () => {
     expect(await app.get(LoyaltyExpiryTask).expire()).toBe(0);
   });
 
-  it('lets only loyalty.manage staff with a recent step-up adjust points, audited; the ledger is append-only', async () => {
+  it('lets only loyalty.manage staff with a recent step-up adjust points, audited', async () => {
     expect(codeOf(await adjust(100, userToken))).toBe('FORBIDDEN');
     expect(codeOf(await adjust(-1))).toBe('CONFLICT');
     const staffAccount = await gql(
@@ -384,7 +385,10 @@ describe('Loyalty points (P6-L.1, e2e)', () => {
     const stale = await adjust(100);
     adminToken = await signInAdmin(app);
     expect(reasonOf(stale)).toBe('STEP_UP_REQUIRED');
+  });
 
+  itWhereGuarded('keeps the ledger append-only', async () => {
+    expect(await prisma.loyaltyTransaction.count()).toBeGreaterThan(0);
     await expect(prisma.$executeRaw`UPDATE "LoyaltyTransaction" SET "points" = 1`).rejects.toThrow(/append-only/);
     await expect(prisma.$executeRaw`DELETE FROM "LoyaltyTransaction"`).rejects.toThrow(/append-only/);
   });

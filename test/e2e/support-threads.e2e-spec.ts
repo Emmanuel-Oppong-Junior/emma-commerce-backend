@@ -4,6 +4,7 @@ import { createTestApp } from '../helpers/app.helper';
 import { gqlRequest } from '../helpers/graphql.helper';
 import { resetDb, seedMinimal, takeOrderNumber } from '../helpers/db.helper';
 import { signInAdmin, signInUser, signUpUser } from '../helpers/auth.helper';
+import { itWhereGuarded } from '../helpers/guards.helper';
 
 // P10-K.4 (UAT-040): a customer contacts the store about an order or in general and reads the reply; staff with
 // support.message (Owner, Manager, Support) work the queue.
@@ -241,12 +242,15 @@ describe('Support threads (e2e)', () => {
     ).toBe(2);
   });
 
-  it('keeps messages append-only and removes them with the thread', async () => {
+  itWhereGuarded('keeps messages append-only', async () => {
     await expect(prisma.supportMessage.updateMany({ where: { threadId }, data: { body: 'edited' } })).rejects.toThrow(
       /append-only/,
     );
     await expect(prisma.supportMessage.deleteMany({ where: { threadId } })).rejects.toThrow(/append-only/);
+  });
 
+  it('removes the messages with the thread', async () => {
+    expect(await prisma.supportMessage.count({ where: { threadId } })).toBeGreaterThan(0);
     await prisma.supportThread.delete({ where: { id: threadId } });
     expect(await prisma.supportMessage.count({ where: { threadId } })).toBe(0);
   });

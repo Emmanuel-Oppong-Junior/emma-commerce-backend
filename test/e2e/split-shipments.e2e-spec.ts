@@ -12,6 +12,7 @@ import { gqlRequest } from '../helpers/graphql.helper';
 import { signInAdmin, signInUser, signUpUser } from '../helpers/auth.helper';
 import { resetDb, seedMinimal, setStock, stockOf, verifyPhoneForCod } from '../helpers/db.helper';
 import { quoteHashFor } from '../helpers/checkout.helper';
+import { itWhereGuarded } from '../helpers/guards.helper';
 
 interface GqlResult {
   data?: Record<string, any>;
@@ -197,7 +198,7 @@ describe('Split shipments (P5-B.1, e2e)', () => {
     expect(codeOf(await cancelShipment(again.data!.createShipment.id))).toBe('CONFLICT');
   });
 
-  it('backs the allocation rule with the database trigger', async () => {
+  itWhereGuarded('backs the allocation rule with the database trigger', async () => {
     const { orderId, orderItemId } = await placeOrder();
     await payOnline(orderId);
     const shipment = await prisma.shipment.create({ data: { orderId } });
@@ -309,12 +310,6 @@ describe('Split shipments (P5-B.1, e2e)', () => {
       expect(reasonOf(await createShipment(orderId, [{ orderItemId, quantity: 2 }]))).toBe(
         'SHIPMENT_QUANTITY_EXCEEDED',
       );
-      await expect(
-        prisma.$transaction(async (tx) => {
-          const shipment = await tx.shipment.create({ data: { orderId } });
-          await tx.shipmentItem.create({ data: { shipmentId: shipment.id, orderItemId, quantity: 2 } });
-        }),
-      ).rejects.toThrow(/would be in shipments or refunded/);
 
       const rest = (await createShipment(orderId)).data!.createShipment;
       expect(rest.items).toEqual([expect.objectContaining({ orderItemId, quantity: 1 })]);
@@ -325,6 +320,21 @@ describe('Split shipments (P5-B.1, e2e)', () => {
       expect((await restocks(orderId))._sum.onHandDelta).toBe(1);
       expect((await stockOf(prisma, 'seed_var2')).onHand).toBe(before.onHand - 2);
       expect(await reconcile()).toEqual([]);
+    });
+
+    itWhereGuarded('backs the refunded units with the database trigger too', async () => {
+      const { orderId, orderItemId } = await placeOrder();
+      await payOnline(orderId);
+      const first = (await createShipment(orderId, [{ orderItemId, quantity: 1 }])).data!.createShipment;
+      await deliver(first.id);
+      await refundUnits(orderId, orderItemId, 1);
+
+      await expect(
+        prisma.$transaction(async (tx) => {
+          const shipment = await tx.shipment.create({ data: { orderId } });
+          await tx.shipmentItem.create({ data: { shipmentId: shipment.id, orderItemId, quantity: 2 } });
+        }),
+      ).rejects.toThrow(/would be in shipments or refunded/);
     });
 
     it('lets a returned shipment’s units ship again or be refunded, then completes the order', async () => {
