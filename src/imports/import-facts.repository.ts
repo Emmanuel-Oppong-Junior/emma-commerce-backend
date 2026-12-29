@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '../generated/prisma/client';
+import { inIgnoringCase } from '../prisma/dialects/case-insensitive';
 import { GENERAL_PRODUCT_TYPE_ID } from '../products/products.service';
 import { withAllowedValueList } from '../product-types/product-types.repository';
 import { CatalogueFacts, ExistingProduct, ExistingVariant } from './kinds/products-import';
@@ -24,23 +25,23 @@ const VARIANT_FIELDS = {
 /** Reads what import rows refer to, in bulk, on the given client (a transaction when applying). */
 @Injectable()
 export class ImportFactsRepository {
-  /** Variant ids by lower-cased SKU (SKUs are unique ignoring letter case, as VariantService checks). */
+  /** Ids of the variants with these SKUs (SKUs are unique ignoring letter case, as VariantService checks). */
   private async variantIdsBySku(db: Db, skus: readonly string[]): Promise<string[]> {
-    const lowered = [...new Set(skus.map((sku) => sku.toLowerCase()))];
-    if (lowered.length === 0) return [];
+    if (skus.length === 0) return [];
     const rows = await db.$queryRaw<{ id: string }[]>`
-      SELECT "id" FROM "Variant" WHERE lower("sku") = ANY(${lowered}::text[])
+      SELECT "id" FROM "Variant" WHERE ${inIgnoringCase(Prisma.raw('"sku"'), skus)}
     `;
     return rows.map((row) => row.id);
   }
 
-  /** Row-locks the variants with these SKUs (in id order) until the transaction ends. */
+  /**
+   * Row-locks the variants with these SKUs until the transaction ends, in id order: found first, then locked by id,
+   * because MySQL locks rows in the order it reads them, which for a SKU lookup is SKU order.
+   */
   async lockVariantsBySku(db: Db, skus: readonly string[]): Promise<void> {
-    const lowered = [...new Set(skus.map((sku) => sku.toLowerCase()))];
-    if (lowered.length === 0) return;
-    await db.$queryRaw`
-      SELECT "id" FROM "Variant" WHERE lower("sku") = ANY(${lowered}::text[]) ORDER BY "id" FOR UPDATE
-    `;
+    const ids = await this.variantIdsBySku(db, skus);
+    if (ids.length === 0) return;
+    await db.$queryRaw`SELECT "id" FROM "Variant" WHERE "id" IN (${Prisma.join(ids)}) ORDER BY "id" FOR UPDATE`;
   }
 
   /** Product id of each existing SKU, by lower-cased SKU. */
