@@ -2,12 +2,16 @@ import { existsSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { Redis } from 'ioredis';
 import { DEV_OUTBOX_CAPACITY, devOutboxEnabled, readDevOutbox } from '../src/notifications/dev-outbox/dev-outbox';
+import { selectStateBackend } from '../src/config/state-backend';
 
 // Prints the SMS and emails kept in the dev outbox (no SMS/email provider configured), newest first.
 // Usage: npm run dev:outbox -- [--to <E.164 phone or email>] [--first <n>] [--json]
 async function main(): Promise<void> {
   if (existsSync('.env')) process.loadEnvFile('.env');
   if (!devOutboxEnabled(process.env.NODE_ENV)) throw new Error('The dev outbox does not exist in production');
+  if (selectStateBackend(process.env.STATE_BACKEND) === 'database') {
+    throw new Error('The dev outbox needs Redis, so it is off with STATE_BACKEND=database');
+  }
   const { values } = parseArgs({
     options: { to: { type: 'string' }, first: { type: 'string', default: '20' }, json: { type: 'boolean' } },
   });

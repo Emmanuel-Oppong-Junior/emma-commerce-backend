@@ -17,17 +17,25 @@ const FLUSH_BATCH = 10_000;
 
 type CatalogueChange = DomainEventPayloads['catalogue.changed.v1'];
 
+/** Worker side of CDN invalidation: the catalogue.changed.v1 consumer and the flush job it schedules. */
+export abstract class CdnPurges {
+  abstract enqueue(change: unknown): Promise<void>;
+  abstract flush(): Promise<void>;
+}
+
 /**
- * Worker side of CDN invalidation. Each catalogue.changed.v1 adds its keys to a Redis set (durable across a worker
- * crash, and a set, so repeats collapse) and schedules one flush per window; the flush sends them through CdnPurger.
+ * Each catalogue.changed.v1 adds its keys to a Redis set (durable across a worker crash, and a set, so repeats
+ * collapse) and schedules one flush per window; the flush sends them through CdnPurger.
  */
 @Injectable()
-export class CdnPurges {
+export class RedisCdnPurges extends CdnPurges {
   constructor(
     @Inject(REDIS_CLIENT) private readonly redis: Redis,
     private readonly jobs: BackgroundJobs,
     @Inject(CDN_PURGER) private readonly purger: CdnPurger,
-  ) {}
+  ) {
+    super();
+  }
 
   async enqueue(change: unknown): Promise<void> {
     const { reason, ids } = parseChange(change);
@@ -59,6 +67,21 @@ export class CdnPurges {
         throw error;
       }
     }
+  }
+}
+
+/**
+ * With STATE_BACKEND=database (ADR-0019 rule 4): shared hosting has no CDN to purge (ADR-0018 §6), so catalogue changes
+ * are dropped and no flush is ever scheduled.
+ */
+@Injectable()
+export class DisabledCdnPurges extends CdnPurges {
+  enqueue(): Promise<void> {
+    return Promise.resolve();
+  }
+
+  flush(): Promise<void> {
+    return Promise.resolve();
   }
 }
 

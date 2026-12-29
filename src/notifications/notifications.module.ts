@@ -17,7 +17,7 @@ import { DevOutboxModule } from './dev-outbox/dev-outbox.module';
 import { StaffAlerts } from './staff-alerts';
 
 @Module({
-  imports: [CommonsModule, InventoryModule, DeliveryCodeModule, GuestOrderAccessModule, DevOutboxModule],
+  imports: [CommonsModule, InventoryModule, DeliveryCodeModule, GuestOrderAccessModule, DevOutboxModule.forRoot()],
   providers: [
     NotificationsService,
     NotificationSender,

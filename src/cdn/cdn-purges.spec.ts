@@ -1,15 +1,17 @@
+import { ConfigModule } from '@nestjs/config';
 import { Redis } from 'ioredis';
 import { JobQueue } from '../jobs/job-queues';
 import { BackgroundJobs } from '../jobs/background-jobs';
 import { CdnPurger } from './cdn-purger';
-import { CDN_FLUSH_JOB, CdnPurges, PENDING_PURGES_KEY } from './cdn-purges';
+import { CDN_FLUSH_JOB, CdnPurges, DisabledCdnPurges, PENDING_PURGES_KEY, RedisCdnPurges } from './cdn-purges';
+import { CdnModule } from './cdn.module';
 import { PURGE_WINDOW_MS } from './purge-plan';
 
-describe('CdnPurges', () => {
+describe('RedisCdnPurges', () => {
   const redis = { sadd: jest.fn(), spop: jest.fn() };
   const jobs = { add: jest.fn() };
   const purger: jest.Mocked<CdnPurger> = { purge: jest.fn() };
-  const purges = new CdnPurges(redis as unknown as Redis, jobs as unknown as BackgroundJobs, purger);
+  const purges = new RedisCdnPurges(redis as unknown as Redis, jobs as unknown as BackgroundJobs, purger);
 
   beforeEach(() => jest.resetAllMocks());
 
@@ -75,5 +77,35 @@ describe('CdnPurges', () => {
       await expect(purges.flush()).rejects.toThrow('CDN down');
       expect(redis.sadd).toHaveBeenCalledWith(PENDING_PURGES_KEY, 'product|product:p1');
     });
+  });
+});
+
+describe('CDN purges with STATE_BACKEND=database (ADR-0019 rule 4)', () => {
+  const configured = process.env.STATE_BACKEND;
+
+  beforeAll(() => ConfigModule.forRoot({ ignoreEnvFile: true }));
+
+  afterEach(() => {
+    if (configured === undefined) delete process.env.STATE_BACKEND;
+    else process.env.STATE_BACKEND = configured;
+  });
+
+  it.each([
+    [undefined, RedisCdnPurges],
+    ['database', DisabledCdnPurges],
+  ])('STATE_BACKEND=%s purges through %p', async (backend, purges) => {
+    if (backend === undefined) delete process.env.STATE_BACKEND;
+    else process.env.STATE_BACKEND = backend;
+
+    const cdn = await CdnModule.forRoot();
+
+    expect(cdn.providers).toContainEqual({ provide: CdnPurges, useClass: purges });
+  });
+
+  it('drops catalogue changes and has nothing to flush', async () => {
+    const purges: CdnPurges = new DisabledCdnPurges();
+
+    await expect(purges.enqueue({ reason: 'product', ids: ['p1'] })).resolves.toBeUndefined();
+    await expect(purges.flush()).resolves.toBeUndefined();
   });
 });

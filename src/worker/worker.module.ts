@@ -47,7 +47,7 @@ import { StatePurgeTask } from '../shared-state/state-purge.task';
     ImportsModule,
     AnalyticsModule,
     StoreFeaturesModule.forRoot(),
-    CdnModule,
+    CdnModule.forRoot(),
   ],
   providers: [
     OutboxRelay,
