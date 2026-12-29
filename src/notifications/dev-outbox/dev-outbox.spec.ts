@@ -1,7 +1,16 @@
 import { ForbiddenException } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
+import { ConfigModule, ConfigService } from '@nestjs/config';
 import { Redis } from 'ioredis';
-import { CapturedMessage, DEV_OUTBOX_CAPACITY, DEV_OUTBOX_KEY, DevOutbox, devOutboxEnabled } from './dev-outbox';
+import {
+  CapturedMessage,
+  DEV_OUTBOX_CAPACITY,
+  DEV_OUTBOX_KEY,
+  DevOutbox,
+  devOutboxEnabled,
+  DisabledDevOutbox,
+  RedisDevOutbox,
+} from './dev-outbox';
+import { DevOutboxModule } from './dev-outbox.module';
 
 /** The list commands DevOutbox uses, in memory. */
 function fakeRedis() {
@@ -48,10 +57,10 @@ describe('devOutboxEnabled', () => {
   });
 });
 
-describe('DevOutbox', () => {
+describe('RedisDevOutbox', () => {
   it('keeps messages outside production and lists them newest first, filtered by recipient', async () => {
     const { redis, ttl } = fakeRedis();
-    const outbox = new DevOutbox(redis as unknown as Redis, configFor('development'));
+    const outbox = new RedisDevOutbox(redis as unknown as Redis, configFor('development'));
 
     await expect(outbox.capture(OTP, new Date('2026-12-15T10:00:00Z'))).resolves.toBe(true);
     await outbox.capture({ ...OTP, notificationId: 'n2', to: '+233244999999' });
@@ -66,7 +75,7 @@ describe('DevOutbox', () => {
 
   it(`keeps only the latest ${DEV_OUTBOX_CAPACITY}`, async () => {
     const { redis, lists } = fakeRedis();
-    const outbox = new DevOutbox(redis as unknown as Redis, configFor('test'));
+    const outbox = new RedisDevOutbox(redis as unknown as Redis, configFor('test'));
 
     for (let i = 0; i <= DEV_OUTBOX_CAPACITY; i++) await outbox.capture({ ...OTP, notificationId: `n${i}` });
 
@@ -76,7 +85,7 @@ describe('DevOutbox', () => {
 
   it('never writes in production', async () => {
     const { redis } = fakeRedis();
-    const outbox = new DevOutbox(redis as unknown as Redis, configFor('production'));
+    const outbox = new RedisDevOutbox(redis as unknown as Redis, configFor('production'));
 
     await expect(outbox.capture(OTP)).resolves.toBe(false);
 
@@ -85,7 +94,7 @@ describe('DevOutbox', () => {
 
   it('refuses to be read in production (FORBIDDEN + DEV_OUTBOX_DISABLED) without touching Redis', async () => {
     const { redis } = fakeRedis();
-    const outbox = new DevOutbox(redis as unknown as Redis, configFor('production'));
+    const outbox = new RedisDevOutbox(redis as unknown as Redis, configFor('production'));
 
     const refusal = await outbox.list({ first: 20 }).catch((error: unknown) => error);
 
@@ -105,8 +114,44 @@ describe('DevOutbox', () => {
       exec: async () => [[new Error('OOM'), null]],
     };
     redis.multi.mockReturnValue(failingTx as never);
-    const outbox = new DevOutbox(redis as unknown as Redis, configFor('development'));
+    const outbox = new RedisDevOutbox(redis as unknown as Redis, configFor('development'));
 
     await expect(outbox.capture(OTP)).rejects.toThrow('OOM');
+  });
+});
+
+describe('the dev outbox with STATE_BACKEND=database (ADR-0019 rule 4)', () => {
+  const configured = process.env.STATE_BACKEND;
+
+  beforeAll(() => ConfigModule.forRoot({ ignoreEnvFile: true }));
+
+  afterEach(() => {
+    if (configured === undefined) delete process.env.STATE_BACKEND;
+    else process.env.STATE_BACKEND = configured;
+  });
+
+  it.each([
+    [undefined, RedisDevOutbox],
+    ['database', DisabledDevOutbox],
+  ])('STATE_BACKEND=%s keeps messages in %p', async (backend, outbox) => {
+    if (backend === undefined) delete process.env.STATE_BACKEND;
+    else process.env.STATE_BACKEND = backend;
+
+    const module = await DevOutboxModule.forRoot();
+
+    expect(module.providers).toContainEqual({ provide: DevOutbox, useClass: outbox });
+  });
+
+  it('keeps nothing and refuses to be read (FORBIDDEN + DEV_OUTBOX_DISABLED), naming Redis', async () => {
+    const outbox: DevOutbox = new DisabledDevOutbox();
+
+    await expect(outbox.capture(OTP)).resolves.toBe(false);
+    const refusal = await outbox.list({ first: 20 }).catch((error: unknown) => error);
+
+    expect(refusal).toBeInstanceOf(ForbiddenException);
+    expect((refusal as ForbiddenException).getResponse()).toEqual({
+      message: 'The dev outbox needs Redis, so it is off with STATE_BACKEND=database',
+      extensions: { reason: 'DEV_OUTBOX_DISABLED' },
+    });
   });
 });

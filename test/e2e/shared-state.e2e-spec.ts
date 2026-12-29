@@ -1,6 +1,7 @@
 import { INestApplication } from '@nestjs/common';
 import { Redis } from 'ioredis';
 import { randomInt, randomUUID } from 'node:crypto';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { PrismaService } from '../../src/prisma/prisma.service';
 import { REDIS_CLIENT } from '../../src/redis/redis.module';
 import { ExpiringKeys } from '../../src/shared-state/expiring-keys';
@@ -16,16 +17,23 @@ import { OtpLimit, otpKeys } from '../../src/phone-verification/phone-otp';
 import { DeliveryCodeStore, RedisDeliveryCodeStore } from '../../src/delivery/code/delivery-code-store';
 import { DatabaseDeliveryCodeStore } from '../../src/delivery/code/database-delivery-code-store';
 import { deliveryCodeKey } from '../../src/delivery/code/delivery-code';
+import { RateLimitStorage, throttleKeys } from '../../src/commons/throttler/rate-limit-storage';
+import { RedisThrottlerStorage } from '../../src/commons/throttler/redis-throttler.storage';
+import { DatabaseThrottlerStorage } from '../../src/commons/throttler/database-throttler.storage';
 import { createTestApp } from '../helpers/app.helper';
-import { databaseStateProbe, redisStateProbe, StateProbe } from '../helpers/shared-state.helper';
+import { databaseStateBackend, databaseStateProbe, redisStateProbe, StateProbe } from '../helpers/shared-state.helper';
 
 interface Backend {
   keys: ExpiringKeys;
   attempts: AttemptCounter;
   otp: PhoneOtpStore;
   deliveryCodes: DeliveryCodeStore;
+  rateLimits: RateLimitStorage;
   probe: StateProbe;
 }
+
+// With STATE_BACKEND=database the suite has no Redis at all: the Redis cases run in the Redis run.
+const BACKENDS = databaseStateBackend() ? ['the database'] : ['Redis', 'the database'];
 
 const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
@@ -56,28 +64,32 @@ describe('Shared state, Redis and database alike (e2e, P12-R.2)', () => {
 
   beforeAll(async () => {
     ({ app } = await createTestApp());
-    const redis = app.get<Redis>(REDIS_CLIENT);
+    if (BACKENDS.includes('Redis')) {
+      const redis = app.get<Redis>(REDIS_CLIENT);
+      backends.set('Redis', {
+        keys: new RedisExpiringKeys(redis),
+        attempts: new RedisAttemptCounter(redis),
+        otp: new RedisPhoneOtpStore(redis),
+        deliveryCodes: new RedisDeliveryCodeStore(redis),
+        rateLimits: new RedisThrottlerStorage(redis),
+        probe: redisStateProbe(redis),
+      });
+    }
     const prisma = app.get(PrismaService);
     const entries = new StateEntriesRepository(prisma);
-    backends.set('Redis', {
-      keys: new RedisExpiringKeys(redis),
-      attempts: new RedisAttemptCounter(redis),
-      otp: new RedisPhoneOtpStore(redis),
-      deliveryCodes: new RedisDeliveryCodeStore(redis),
-      probe: redisStateProbe(redis),
-    });
     backends.set('the database', {
       keys: new DatabaseExpiringKeys(entries),
       attempts: new DatabaseAttemptCounter(entries),
       otp: new DatabasePhoneOtpStore(entries),
       deliveryCodes: new DatabaseDeliveryCodeStore(entries),
+      rateLimits: new DatabaseThrottlerStorage(entries),
       probe: databaseStateProbe(prisma),
     });
   });
 
   afterAll(() => app.close());
 
-  describe.each(['Redis', 'the database'])('in %s', (name) => {
+  describe.each(BACKENDS)('in %s', (name) => {
     let backend: Backend;
     /** A key or subject no other case (or earlier run) uses. */
     const unique = (label: string) => `${label}-${randomUUID()}`;
@@ -297,6 +309,52 @@ describe('Shared state, Redis and database alike (e2e, P12-R.2)', () => {
         await deliveryCodes.issue(shipment, SECOND, 'next');
         expect(await deliveryCodes.check(shipment, SECOND, 'next')).toEqual({ result: 'MATCH' });
         expect(await deliveryCodes.check(shipment, FIRST, 'right')).toEqual({ result: 'NOT_ISSUED' });
+      });
+    });
+
+    describe('rate limits', () => {
+      it('counts hits in the window, blocks the hit over the limit for the block duration, then counts afresh', async () => {
+        const { rateLimits, probe } = backend;
+        const key = unique('client');
+        const hit = () => rateLimits.increment(key, 60_000, 2, 1_000, 'test');
+
+        const hits = [await hit(), await hit(), await hit()];
+
+        expect(hits.map(({ totalHits, isBlocked }) => [totalHits, isBlocked])).toEqual([
+          [1, false],
+          [2, false],
+          [3, true],
+        ]);
+        expect(hits[0].timeToExpire).toBe(60);
+        expect(hits[2].timeToBlockExpire).toBe(1);
+        expect(await hit()).toMatchObject({ totalHits: 3, isBlocked: true });
+        expect(await probe.value(throttleKeys('test', key).blocked)).toBe('3');
+        expect(await probe.keys(throttleKeys('test', key).hits)).toEqual([]);
+        await sleep(1_100);
+        expect(await hit()).toEqual({ totalHits: 1, timeToExpire: 60, isBlocked: false, timeToBlockExpire: 0 });
+      });
+
+      it('keeps a window from its first hit, separately per throttler name', async () => {
+        const { rateLimits, probe } = backend;
+        const key = unique('client');
+        await rateLimits.increment(key, 60_000, 1, 60_000, 'auth');
+
+        expect(await rateLimits.increment(key, 60_000, 1, 60_000, 'global')).toMatchObject({ totalHits: 1 });
+        expect(await rateLimits.increment(key, 60_000, 1, 60_000, 'auth')).toMatchObject({ isBlocked: true });
+        expectLifetime(await probe.msLeft(throttleKeys('global', key).hits), 60_000);
+      });
+
+      it('lets exactly the limit through when many hits arrive at once', async () => {
+        const { rateLimits } = backend;
+        const key = unique('client');
+
+        const hits = await Promise.all(
+          Array.from({ length: 12 }, () => rateLimits.increment(key, 60_000, 6, 60_000, 'test')),
+        );
+
+        const allowed = hits.filter(({ isBlocked }) => !isBlocked).map(({ totalHits }) => totalHits);
+        expect(allowed.sort((a, b) => a - b)).toEqual([1, 2, 3, 4, 5, 6]);
+        expect(hits.filter(({ isBlocked }) => isBlocked)).toHaveLength(6);
       });
     });
   });

@@ -5,6 +5,9 @@ import { PhoneOtpStore, RedisPhoneOtpStore } from '../phone-verification/phone-o
 import { DatabasePhoneOtpStore } from '../phone-verification/database-phone-otp.store';
 import { DeliveryCodeStore, RedisDeliveryCodeStore } from '../delivery/code/delivery-code-store';
 import { DatabaseDeliveryCodeStore } from '../delivery/code/database-delivery-code-store';
+import { RateLimitStorage } from '../commons/throttler/rate-limit-storage';
+import { RedisThrottlerStorage } from '../commons/throttler/redis-throttler.storage';
+import { DatabaseThrottlerStorage } from '../commons/throttler/database-throttler.storage';
 import { ExpiringKeys } from './expiring-keys';
 import { RedisExpiringKeys } from './redis-expiring-keys';
 import { DatabaseExpiringKeys } from './database/database-expiring-keys';
@@ -22,7 +25,14 @@ describe('SharedStateModule.forRoot', () => {
     else process.env.STATE_BACKEND = configured;
   });
 
-  const exported = [StateEntriesRepository, ExpiringKeys, AttemptCounter, PhoneOtpStore, DeliveryCodeStore];
+  const exported = [
+    StateEntriesRepository,
+    ExpiringKeys,
+    AttemptCounter,
+    PhoneOtpStore,
+    DeliveryCodeStore,
+    RateLimitStorage,
+  ];
 
   it('keeps the state in Redis by default', async () => {
     delete process.env.STATE_BACKEND;
@@ -36,6 +46,7 @@ describe('SharedStateModule.forRoot', () => {
       { provide: AttemptCounter, useClass: RedisAttemptCounter },
       { provide: PhoneOtpStore, useClass: RedisPhoneOtpStore },
       { provide: DeliveryCodeStore, useClass: RedisDeliveryCodeStore },
+      { provide: RateLimitStorage, useClass: RedisThrottlerStorage },
     ]);
     expect(state.exports).toEqual(exported);
   });
@@ -51,6 +62,7 @@ describe('SharedStateModule.forRoot', () => {
       { provide: AttemptCounter, useClass: DatabaseAttemptCounter },
       { provide: PhoneOtpStore, useClass: DatabasePhoneOtpStore },
       { provide: DeliveryCodeStore, useClass: DatabaseDeliveryCodeStore },
+      { provide: RateLimitStorage, useClass: DatabaseThrottlerStorage },
     ]);
     expect(state.exports).toEqual(exported);
   });

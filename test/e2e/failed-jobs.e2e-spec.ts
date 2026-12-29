@@ -1,13 +1,13 @@
 import { INestApplication, INestApplicationContext } from '@nestjs/common';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { Redis } from 'ioredis';
-import { REDIS_CLIENT } from '../../src/redis/redis.module';
 import { SENT_MARKER_PREFIX } from '../../src/notifications/notifications.processor';
 import { PrismaService } from '../../src/prisma/prisma.service';
 import { EmailService } from '../../src/notifications/email/email.service';
 import { JobQueue } from '../../src/jobs/job-queues';
+import { BackgroundJobs } from '../../src/jobs/background-jobs';
 import { createTestApp } from '../helpers/app.helper';
-import { clearQueues, createTestWorker, getQueue } from '../helpers/worker.helper';
+import { clearQueues, createTestWorker, findJob, jobState } from '../helpers/worker.helper';
+import { stateProbe } from '../helpers/shared-state.helper';
 import { gqlRequest } from '../helpers/graphql.helper';
 import { signInAdmin, signInSuperAdmin } from '../helpers/auth.helper';
 import { resetDb, seedMinimal } from '../helpers/db.helper';
@@ -40,8 +40,7 @@ describe('Failed background jobs (e2e)', () => {
   beforeAll(async () => {
     ({ app, prisma } = await createTestApp());
     // What an earlier suite in the same run leaves behind; clearQueues must not let it skip this suite's jobs.
-    const redis = app.get<Redis>(REDIS_CLIENT);
-    for (const id of ['1', '2', '3']) await redis.set(`${SENT_MARKER_PREFIX}:${id}`, '1', 'EX', 600);
+    for (const id of ['1', '2', '3']) await stateProbe(app).set(`${SENT_MARKER_PREFIX}:${id}`, '1', 600_000);
     await clearQueues(app);
     worker = await createTestWorker();
     await resetDb(prisma);
@@ -62,13 +61,15 @@ describe('Failed background jobs (e2e)', () => {
       .spyOn(worker.get(EmailService), 'send')
       .mockRejectedValueOnce(new Error('Email not delivered: Welcome | mailbox kwame.asante@gmail.com is full'))
       .mockResolvedValue({ messageId: 'em-1' });
-    const queue = getQueue(app, JobQueue.NOTIFICATIONS);
-    const job = await queue.add(
-      'email.welcome.v1',
-      { to: 'kwame.asante@gmail.com', name: 'Kwame', userId: 'seed_user' },
-      { attempts: 1, removeOnComplete: false },
-    );
-    await waitUntil(async () => (await job.getState()) === 'failed');
+    const jobId = await app
+      .get(BackgroundJobs)
+      .add(
+        JobQueue.NOTIFICATIONS,
+        'email.welcome.v1',
+        { to: 'kwame.asante@gmail.com', name: 'Kwame', userId: 'seed_user' },
+        { attempts: 1, removeOnComplete: false },
+      );
+    await waitUntil(async () => (await jobState(app, JobQueue.NOTIFICATIONS, jobId)) === 'failed');
 
     const listed = await gqlRequest(app, FAILED_JOBS, { queue: 'NOTIFICATIONS' }, superAdminToken).expect(200);
 
@@ -76,7 +77,7 @@ describe('Failed background jobs (e2e)', () => {
     expect(listed.body.data.failedJobs).toEqual([
       expect.objectContaining({
         queue: 'NOTIFICATIONS',
-        id: job.id,
+        id: jobId,
         name: 'email.welcome.v1',
         attemptsMade: 1,
         maxAttempts: 1,
@@ -85,30 +86,33 @@ describe('Failed background jobs (e2e)', () => {
     ]);
     expect(JSON.stringify(listed.body)).not.toContain('kwame.asante');
 
-    const retried = await gqlRequest(app, RETRY, { queue: 'NOTIFICATIONS', jobId: job.id }, superAdminToken).expect(
-      200,
-    );
-    expect(retried.body.data.retryFailedJob).toEqual({ id: job.id, name: 'email.welcome.v1', attemptsMade: 1 });
+    const retried = await gqlRequest(app, RETRY, { queue: 'NOTIFICATIONS', jobId }, superAdminToken).expect(200);
+    expect(retried.body.data.retryFailedJob).toEqual({ id: jobId, name: 'email.welcome.v1', attemptsMade: 1 });
 
-    await waitUntil(async () => (await (await queue.getJob(job.id!))!.getState()) === 'completed');
+    await waitUntil(async () => (await jobState(app, JobQueue.NOTIFICATIONS, jobId)) === 'completed');
     // The failure also alerts the jobs.manage holders (P11-A.2); only the welcome email's sends are counted here.
     const welcomeSends = sends.mock.calls.filter(([, content]) => !content.subject.startsWith('Background job failed'));
     expect(welcomeSends).toHaveLength(2);
     const audits = await prisma.auditLog.findMany({ where: { entity: 'FailedJob' }, orderBy: { createdAt: 'asc' } });
     expect(audits.filter((audit) => audit.entityId.startsWith('notifications'))).toEqual([
       expect.objectContaining({ action: 'VIEW', entityId: 'notifications', userId: 'seed_super_admin' }),
-      expect.objectContaining({ action: 'RETRY', entityId: `notifications:${job.id}`, userId: 'seed_super_admin' }),
+      expect.objectContaining({ action: 'RETRY', entityId: `notifications:${jobId}`, userId: 'seed_super_admin' }),
     ]);
   });
 
   it('alerts the jobs.manage holders once when jobs spend their attempts, and dismisses a failed job (UAT-124)', async () => {
-    await app.get<Redis>(REDIS_CLIENT).del('jobs:failed-alert:maintenance');
-    const queue = getQueue(app, JobQueue.MAINTENANCE);
+    await stateProbe(app).delete(['jobs:failed-alert:maintenance']);
     const jobs = await Promise.all(
-      ['first', 'second'].map((tag) => queue.add(`no-such-task-${tag}`, {}, { attempts: 1, removeOnFail: false })),
+      ['first', 'second'].map((tag) =>
+        app
+          .get(BackgroundJobs)
+          .add(JobQueue.MAINTENANCE, `no-such-task-${tag}`, {}, { attempts: 1, removeOnFail: false }),
+      ),
     );
     await waitUntil(async () =>
-      (await Promise.all(jobs.map((job) => job.getState()))).every((state) => state === 'failed'),
+      (await Promise.all(jobs.map((id) => jobState(app, JobQueue.MAINTENANCE, id)))).every(
+        (state) => state === 'failed',
+      ),
     );
     const alerts = () =>
       prisma.notification.findMany({
@@ -124,26 +128,21 @@ describe('Failed background jobs (e2e)', () => {
       { userId: 'seed_super_admin', channel: 'IN_APP' },
     ]);
 
-    const dismissed = await gqlRequest(
-      app,
-      DISMISS,
-      { queue: 'MAINTENANCE', jobId: jobs[0].id },
-      superAdminToken,
-    ).expect(200);
+    const dismissed = await gqlRequest(app, DISMISS, { queue: 'MAINTENANCE', jobId: jobs[0] }, superAdminToken).expect(
+      200,
+    );
     expect(dismissed.body.errors).toBeUndefined();
     expect(dismissed.body.data.dismissFailedJob).toEqual({
-      id: jobs[0].id,
+      id: jobs[0],
       name: 'no-such-task-first',
       attemptsMade: 1,
     });
-    expect(await queue.getJob(jobs[0].id!)).toBeUndefined();
+    expect(await findJob(app, JobQueue.MAINTENANCE, jobs[0])).toBeUndefined();
     expect(
-      await prisma.auditLog.findFirst({ where: { entity: 'FailedJob', entityId: `maintenance:${jobs[0].id}` } }),
+      await prisma.auditLog.findFirst({ where: { entity: 'FailedJob', entityId: `maintenance:${jobs[0]}` } }),
     ).toMatchObject({ action: 'DISMISS', userId: 'seed_super_admin', details: { name: 'no-such-task-first' } });
 
-    const again = await gqlRequest(app, DISMISS, { queue: 'MAINTENANCE', jobId: jobs[0].id }, superAdminToken).expect(
-      200,
-    );
+    const again = await gqlRequest(app, DISMISS, { queue: 'MAINTENANCE', jobId: jobs[0] }, superAdminToken).expect(200);
     expect(again.body.errors[0].extensions.code).toBe('NOT_FOUND');
   });
 

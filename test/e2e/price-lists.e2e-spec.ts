@@ -1,11 +1,10 @@
 import { INestApplication } from '@nestjs/common';
-import { Redis } from 'ioredis';
 import { Decimal } from '@prisma/client/runtime/client';
 import { FulfillmentType } from '../../src/generated/prisma/client';
 import { PrismaService } from '../../src/prisma/prisma.service';
-import { REDIS_CLIENT } from '../../src/redis/redis.module';
 import { OrdersService } from '../../src/order/order.service';
 import { createTestApp } from '../helpers/app.helper';
+import { stateProbe } from '../helpers/shared-state.helper';
 import { ghs, gqlRequest } from '../helpers/graphql.helper';
 import { resetDb, seedMinimal } from '../helpers/db.helper';
 import { signInAdmin, signInSuperAdmin, signUpUser } from '../helpers/auth.helper';
@@ -19,7 +18,6 @@ const pickup = { fulfillmentType: FulfillmentType.PICKUP, pickupLocationId: 'pl_
 describe('B2B price lists (P2-W.1, e2e)', () => {
   let app: INestApplication;
   let prisma: PrismaService;
-  let redis: Redis;
   let orders: OrdersService;
   let customerCount = 0;
 
@@ -82,7 +80,6 @@ describe('B2B price lists (P2-W.1, e2e)', () => {
 
   beforeAll(async () => {
     ({ app, prisma } = await createTestApp());
-    redis = app.get(REDIS_CLIENT);
     orders = app.get(OrdersService);
     await resetDb(prisma);
     await seedMinimal(prisma);
@@ -532,8 +529,7 @@ describe('B2B price lists (P2-W.1, e2e)', () => {
     });
 
     it('needs a recent step-up for every price-list change, not for reads', async () => {
-      const keys = await redis.keys('mfa:step-up:*');
-      if (keys.length > 0) await redis.del(...keys);
+      await stateProbe(app).deletePrefix('mfa:step-up:');
 
       const changes = [
         'mutation { createPriceList(input: { name: "x" }) { id } }',

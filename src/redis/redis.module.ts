@@ -1,6 +1,7 @@
-import { Global, Inject, Logger, Module, OnApplicationShutdown } from '@nestjs/common';
+import { DynamicModule, Inject, Logger, Module, OnApplicationShutdown, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Redis, RedisOptions } from 'ioredis';
+import { loadedStateBackend } from '../config/state-backend';
 
 export const REDIS_CLIENT = Symbol('REDIS_CLIENT');
 
@@ -35,16 +36,26 @@ async function connectRedis(config: ConfigService): Promise<Redis> {
   return client;
 }
 
-/** The process's shared ioredis client (throttler storage, health probe), connected at startup and closed on shutdown. */
-@Global()
-@Module({
-  providers: [{ provide: REDIS_CLIENT, inject: [ConfigService], useFactory: connectRedis }],
-  exports: [REDIS_CLIENT],
-})
+/** The process's shared ioredis client, connected at startup and closed on shutdown. */
+@Module({})
 export class RedisModule implements OnApplicationShutdown {
-  constructor(@Inject(REDIS_CLIENT) private readonly redis: Redis) {}
+  constructor(@Optional() @Inject(REDIS_CLIENT) private readonly redis?: Redis) {}
+
+  /**
+   * With STATE_BACKEND=database there is no REDIS_CLIENT provider at all (ADR-0019 rule 4): nothing can open a
+   * connection, and a class that still needs one fails at startup.
+   */
+  static async forRoot(): Promise<DynamicModule> {
+    if ((await loadedStateBackend()) === 'database') return { module: RedisModule };
+    return {
+      module: RedisModule,
+      global: true,
+      providers: [{ provide: REDIS_CLIENT, inject: [ConfigService], useFactory: connectRedis }],
+      exports: [REDIS_CLIENT],
+    };
+  }
 
   async onApplicationShutdown(): Promise<void> {
-    if (this.redis.status !== 'end') await this.redis.quit();
+    if (this.redis && this.redis.status !== 'end') await this.redis.quit();
   }
 }

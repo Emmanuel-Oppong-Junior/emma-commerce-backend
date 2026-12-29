@@ -1,7 +1,7 @@
 import { WorkerHealthServer } from './worker-health.server';
 
 function buildServer({ database = jest.fn().mockResolvedValue([1]), ping = jest.fn().mockResolvedValue('PONG') } = {}) {
-  return new WorkerHealthServer({} as never, { $queryRaw: database } as never, { ping } as never, {} as never);
+  return new WorkerHealthServer({} as never, { $queryRaw: database } as never, {} as never, { ping } as never);
 }
 
 describe('WorkerHealthServer.respond', () => {
@@ -17,7 +17,7 @@ describe('WorkerHealthServer.respond', () => {
     expect(ping).not.toHaveBeenCalled();
   });
 
-  it('is ready when Postgres and Redis both answer', async () => {
+  it('is ready when the database and Redis both answer', async () => {
     await expect(buildServer().respond('GET', '/health/ready')).resolves.toEqual({
       status: 200,
       body: { status: 'ok', info: { database: { status: 'up' }, redis: { status: 'up' } } },
@@ -34,6 +34,18 @@ describe('WorkerHealthServer.respond', () => {
         info: { database: { status: 'up' }, redis: { status: 'down', error: 'ECONNREFUSED' } },
       },
     });
+  });
+
+  it('is ready on the database alone without Redis (STATE_BACKEND=database), and reports no Redis', async () => {
+    const database = jest.fn().mockResolvedValue([1]);
+    const withoutRedis = new WorkerHealthServer({} as never, { $queryRaw: database } as never, {} as never);
+
+    await expect(withoutRedis.respond('GET', '/health/ready')).resolves.toEqual({
+      status: 200,
+      body: { status: 'ok', info: { database: { status: 'up' } } },
+    });
+    database.mockRejectedValue(new Error('ECONNREFUSED'));
+    await expect(withoutRedis.respond('GET', '/health/ready')).resolves.toMatchObject({ status: 503 });
   });
 
   it.each([

@@ -4,7 +4,7 @@ import { GqlThrottlerGuard } from './commons/guards/gql-throttler.guard';
 import { Redis } from 'ioredis';
 import { REDIS_CLIENT } from './redis/redis.module';
 import { PlatformModule } from './platform.module';
-import { RedisThrottlerStorage } from './commons/throttler/redis-throttler.storage';
+import { RateLimitStorage } from './commons/throttler/rate-limit-storage';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
 import { UsersModule } from './users/users.module';
@@ -144,14 +144,14 @@ const THROTTLERS: ThrottlerOptions[] = [
   imports: [
     PlatformModule,
     ThrottlerModule.forRootAsync({
-      inject: [REDIS_CLIENT],
-      useFactory: (redis: Redis) => ({ storage: new RedisThrottlerStorage(redis), throttlers: THROTTLERS }),
+      inject: [RateLimitStorage],
+      useFactory: (storage: RateLimitStorage) => ({ storage, throttlers: THROTTLERS }),
     }),
     UsersModule,
     GraphQLModule.forRootAsync<ApolloDriverConfig>({
       driver: ApolloDriver,
       imports: [CommonsModule],
-      useFactory: (logger: LoggerService, metrics: AppMetrics, redis: Redis) => ({
+      useFactory: (logger: LoggerService, metrics: AppMetrics, redis: Redis | undefined) => ({
         playground: false,
         introspection: process.env.NODE_ENV !== 'production',
         status400ForVariableCoercionErrors: true,
@@ -171,7 +171,8 @@ const THROTTLERS: ThrottlerOptions[] = [
         autoSchemaFile: 'schema.gql',
         context: ({ req, res }: { req: unknown; res: unknown }) => ({ req, res }),
       }),
-      inject: [LoggerService, AppMetrics, REDIS_CLIENT],
+      // No Redis client with STATE_BACKEND=database: persisted queries then stay in this process (persistedQueries).
+      inject: [LoggerService, AppMetrics, { token: REDIS_CLIENT, optional: true }],
     }),
     CommonsModule,
     ProductsModule,
@@ -198,7 +199,7 @@ const THROTTLERS: ThrottlerOptions[] = [
     CustomerGroupsModule,
     PriceListsModule,
     BrandModule,
-    HealthModule,
+    HealthModule.forRoot(),
     NotificationsModule,
     CustomerNotificationsModule,
     CurrencyModule,
@@ -220,7 +221,7 @@ const THROTTLERS: ThrottlerOptions[] = [
     AuditLogModule,
     DataProtectionModule,
     ContentModule,
-    StoreFeaturesModule,
+    StoreFeaturesModule.forRoot(),
   ],
   controllers: [AppController],
   providers: [

@@ -5,7 +5,8 @@ const path = require('node:path');
 const target = path.resolve(__dirname, '..', '.env.test');
 const databaseUrl = process.argv[2];
 const redisUrl = process.argv[3] ?? 'redis://localhost:6379/0';
-// STATE_BACKEND (ADR-0019): left to its default, redis, unless given.
+// STATE_BACKEND (ADR-0019): left to its default, redis, unless given. With database the env names no Redis at all, so
+// nothing in the suite can reach one (the Redis URL is then only checked).
 const stateBackend = process.argv[4];
 
 if (!databaseUrl) {
@@ -48,9 +49,11 @@ const values = {
   CLOUDINARY_CLOUD_NAME: 'test-cloud',
   CLOUDINARY_API_KEY: 'test-cloudinary-key',
   CLOUDINARY_API_SECRET: 'test-cloudinary-secret',
-  REDIS_HOST: redis.hostname,
-  REDIS_PORT: redis.port || '6379',
-  REDIS_DB: redisDb,
+  ...(stateBackend !== 'database' && {
+    REDIS_HOST: redis.hostname,
+    REDIS_PORT: redis.port || '6379',
+    REDIS_DB: redisDb,
+  }),
   LOG_LEVEL: 'warn',
   // Base of the links in emails (password reset, cart, unsubscribe).
   FRONTEND_URL: 'http://localhost:3001',

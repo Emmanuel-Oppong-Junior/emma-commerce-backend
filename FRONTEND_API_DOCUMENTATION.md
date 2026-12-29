@@ -91,7 +91,7 @@ feature/
 | Hashing | bcrypt |
 | Payments | Paystack |
 | File Storage | Cloudinary (images resized to 500×500 before upload via sharp) |
-| Caching | Redis (required in every environment; also backs rate limiting and the job queues) |
+| Caching | Redis (required with `STATE_BACKEND=redis`, the default; also backs rate limiting and the job queues). With `STATE_BACKEND=database` (shared hosting without Redis) the caches live in each process's memory and rate limits and jobs in the database |
 | Email | Resend |
 | Logging | Winston (via custom `LoggerService`) |
 | Tracing | OpenTelemetry (OTLP/HTTP exporter, opt-in via `OTEL_ENABLED=true`) |
@@ -4381,7 +4381,7 @@ enum JobQueue { NOTIFICATIONS, WEBHOOKS, MAINTENANCE }
 - **Args**: `to: String` (exact E.164 phone or email address; omitted: everyone), `first: Int = 20` (1 to 200)
 - **Response**: `[DevOutboxEntry!]!`, newest first: `{ id, notificationId, channel ("SMS" | "EMAIL"), template, to, subject (email only), text, capturedAt }`
 - **Behaviour**: when no SMS provider (Hubtel) or email provider (Resend) is configured outside production, every SMS and email the worker would have sent is kept here (the latest 200, for 7 days; Redis key `dev-outbox:v1`) with its rendered text: phone verification codes for accounts and guest checkouts (`account.phone_otp`), delivery codes (`shipment.out_for_delivery`), the password-reset link (`account.password_reset`), the email verification token (`account.email_verification`) and guest order links (`order.guest_placed`). Its Notification row is still `SKIPPED` with `NOT_CONFIGURED`. The same list prints with `npm run dev:outbox -- [--to <phone or email>] [--first <n>] [--json]` on the backend machine.
-- **Possible Errors**: `FORBIDDEN` (no `jobs.manage`; or `reason: DEV_OUTBOX_DISABLED` in production, where nothing is ever kept), `BAD_USER_INPUT` (`first` out of range), `UNAUTHENTICATED`.
+- **Possible Errors**: `FORBIDDEN` (no `jobs.manage`; or `reason: DEV_OUTBOX_DISABLED` in production, where nothing is ever kept, and on a backend running with `STATE_BACKEND=database`, which has no Redis and so no dev outbox: message "The dev outbox needs Redis, so it is off with STATE_BACKEND=database"), `BAD_USER_INPUT` (`first` out of range), `UNAUTHENTICATED`.
 
 ---
 
@@ -4828,7 +4828,7 @@ New enum values: `PriceChangeSource.IMPORT`, `JobQueue.IMPORTS` (`failedJobs`/`r
 
 P9-C. No schema change and nothing breaking: POST requests behave as before. What is new is how the storefront can make anonymous catalogue reads cacheable by a CDN.
 
-**Automatic persisted queries (APQ).** Apollo's APQ protocol: send `extensions: { persistedQuery: { version: 1, sha256Hash: "<sha256 hex of the query text>" } }` without `query`; if the server does not know the hash it answers `PERSISTED_QUERY_NOT_FOUND`, and the client re-sends once with `query` and the same extension, which registers it. Registered queries are shared by every API instance and expire after 24 hours (a client then re-registers transparently). A hash that does not match the query text is refused (`400`). With Apollo Client: `createPersistedQueryLink({ sha256, useGETForHashedQueries: true })` before the `HttpLink`. There is no safelist yet: any client may register a query; the query limits (depth, aliases, cost) still apply.
+**Automatic persisted queries (APQ).** Apollo's APQ protocol: send `extensions: { persistedQuery: { version: 1, sha256Hash: "<sha256 hex of the query text>" } }` without `query`; if the server does not know the hash it answers `PERSISTED_QUERY_NOT_FOUND`, and the client re-sends once with `query` and the same extension, which registers it. Registered queries are shared by every API instance and expire after 24 hours (a client then re-registers transparently). On a backend running with `STATE_BACKEND=database` (no Redis) each API process keeps its own, so a client may get `PERSISTED_QUERY_NOT_FOUND` once per process and re-registers the same way. A hash that does not match the query text is refused (`400`). With Apollo Client: `createPersistedQueryLink({ sha256, useGETForHashedQueries: true })` before the `HttpLink`. There is no safelist yet: any client may register a query; the query limits (depth, aliases, cost) still apply.
 
 **GET.** Queries may be sent as `GET /graphql?query=…` or `GET /graphql?operationName=…&variables=<JSON>&extensions=<JSON>` (URL-encoded). Mutations over GET are refused with `405`. Every GET must carry a non-empty `apollo-require-preflight` (or `x-apollo-operation-name`) header, or it is refused as a possible CSRF (`400`); both headers are allowed by CORS. Apollo Client: `new HttpLink({ uri, headers: { 'apollo-require-preflight': 'true' } })`.
 
@@ -5000,14 +5000,14 @@ The endpoint no longer answers `503` when processing fails: the stored event is 
 ### `GET /health`
 
 **Auth Required**: No
-**Description**: Full dependency report (`@nestjs/terminus` format): database, Redis and Cloudinary. `200` when all are up, `503` if any is down. Redis is probed with `PING`.
+**Description**: Full dependency report (`@nestjs/terminus` format): database, Redis and Cloudinary. `200` when all are up, `503` if any is down. Redis is probed with `PING`; with `STATE_BACKEND=database` there is no Redis and no `redis` entry.
 
 ---
 
 ### `GET /health/ready`
 
 **Auth Required**: No
-**Description**: Readiness: database and Redis only (a Cloudinary outage does not fail it). `200` or `503`.
+**Description**: Readiness: database and Redis only (a Cloudinary outage does not fail it; no Redis entry with `STATE_BACKEND=database`). `200` or `503`.
 
 ---
 
@@ -6134,7 +6134,8 @@ All three or none. Without them, outside production the phone verification SMS i
 
 | Variable | Required | Default | Description |
 |---|---|---|---|
-| `REDIS_HOST` | ✅ | — | Redis host, required in every environment (cache, rate limits, job queues). Startup fails without it or when Redis is unreachable. |
+| `STATE_BACKEND` | ❌ | `redis` | `redis`, or `database` for hosts without Redis: jobs, shared state and rate limits in the database, caches in each process's memory, no CDN purges, no dev outbox, and no Redis connection at all |
+| `REDIS_HOST` | ✅ with `STATE_BACKEND=redis` | — | Redis host (cache, rate limits, job queues, shared state). Startup fails without it or when Redis is unreachable; not used with `STATE_BACKEND=database`. |
 | `REDIS_PORT` | ❌ | `6379` | Redis port |
 | `REDIS_PASSWORD` | ❌ | — | Redis password |
 | `REDIS_DB` | ❌ | `0` | Redis logical database (0–15), to keep stacks sharing one server apart |

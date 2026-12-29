@@ -91,10 +91,18 @@ describe('envValidationSchema', () => {
       expect(messageOf({ ...baseEnv, NODE_ENV: 'test', REDIS_DB: db })).toContain('"REDIS_DB"');
     });
 
-    it('still requires REDIS_HOST with the database job queue (P12-R.1 moves only the jobs)', () => {
-      const env = { ...baseEnv, NODE_ENV: 'test', STATE_BACKEND: 'database', REDIS_HOST: undefined };
+    it('requires REDIS_HOST with STATE_BACKEND=redis', () => {
+      const env = { ...baseEnv, NODE_ENV: 'test', STATE_BACKEND: 'redis', REDIS_HOST: undefined };
       expect(messageOf(env)).toContain('"REDIS_HOST" is required');
     });
+
+    it.each(['development', 'test', 'production'])(
+      'needs no Redis settings with STATE_BACKEND=database (NODE_ENV=%s)',
+      (nodeEnv) => {
+        const env = { ...productionEnv, NODE_ENV: nodeEnv, STATE_BACKEND: 'database', REDIS_HOST: undefined };
+        expect(validate(env).error).toBeUndefined();
+      },
+    );
   });
 
   describe('STATE_BACKEND', () => {

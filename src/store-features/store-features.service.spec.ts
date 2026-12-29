@@ -1,6 +1,6 @@
 import { BadRequestException } from '@nestjs/common';
 import { createAuditServiceMock } from '../../test/helpers/audit.helper';
-import { FEATURES_CACHE_KEY, FEATURES_CACHE_TTL_MS, StoreFeaturesService } from './store-features.service';
+import { FEATURES_CACHE_TTL_MS, StoreFeaturesService } from './store-features.service';
 import { resolveFeatures, StoreFeatureKey } from './store-feature-registry';
 
 function db(rows: { key: StoreFeatureKey; enabled: boolean }[] = [], cashOnDeliveryEnabled = true) {
@@ -28,9 +28,9 @@ function build(rows: { key: StoreFeatureKey; enabled: boolean }[] = [], cached: 
     await audit.log(entry(result), tx as never);
     return result;
   });
-  const redis = { get: jest.fn().mockResolvedValue(cached), set: jest.fn(), del: jest.fn() };
-  const service = new StoreFeaturesService(prisma as never, audit as never, redis as never);
-  return { service, prisma, tx, audit, redis };
+  const cache = { read: jest.fn().mockResolvedValue(cached), write: jest.fn(), clear: jest.fn() };
+  const service = new StoreFeaturesService(prisma as never, audit as never, cache as never);
+  return { service, prisma, tx, audit, cache };
 }
 
 describe('StoreFeaturesService (P8-F)', () => {
@@ -39,19 +39,14 @@ describe('StoreFeaturesService (P8-F)', () => {
     expect(resolveFeatures([])).not.toHaveProperty('CASH_ON_DELIVERY');
   });
 
-  it('reads the switches from the database on a cache miss and caches them briefly in Redis', async () => {
-    const { service, prisma, redis } = build([{ key: 'WISHLIST', enabled: false }]);
+  it('reads the switches from the database on a cache miss and caches them briefly', async () => {
+    const { service, prisma, cache } = build([{ key: 'WISHLIST', enabled: false }]);
 
     await expect(service.isEnabled('WISHLIST')).resolves.toBe(false);
     await expect(service.isEnabled('REVIEWS')).resolves.toBe(true);
 
     expect(prisma.storeFeature.findMany).toHaveBeenCalledTimes(2);
-    expect(redis.set).toHaveBeenCalledWith(
-      FEATURES_CACHE_KEY,
-      expect.stringContaining('"WISHLIST":false'),
-      'PX',
-      FEATURES_CACHE_TTL_MS,
-    );
+    expect(cache.write).toHaveBeenCalledWith(expect.stringContaining('"WISHLIST":false'), FEATURES_CACHE_TTL_MS);
   });
 
   it('serves a cached value without the database, filling features the cached value lacks', async () => {
@@ -63,12 +58,12 @@ describe('StoreFeaturesService (P8-F)', () => {
   });
 
   it('checks on the caller transaction without the cache', async () => {
-    const { service, tx, redis } = build([{ key: 'LOYALTY', enabled: false }]);
+    const { service, tx, cache } = build([{ key: 'LOYALTY', enabled: false }]);
 
     await expect(service.isEnabledIn(tx as never, 'LOYALTY')).resolves.toBe(false);
     await expect(service.isEnabledIn(tx as never, 'REFERRALS')).resolves.toBe(true);
     await expect(service.assertEnabled('LOYALTY', tx as never)).rejects.toBeInstanceOf(BadRequestException);
-    expect(redis.get).not.toHaveBeenCalled();
+    expect(cache.read).not.toHaveBeenCalled();
   });
 
   it('refuses with FEATURE_DISABLED and the feature key', async () => {
@@ -81,7 +76,7 @@ describe('StoreFeaturesService (P8-F)', () => {
   });
 
   it('switches a feature on its row, audits before and after on the same transaction, then clears the cache', async () => {
-    const { service, tx, audit, redis } = build([{ key: 'REVIEWS', enabled: true }]);
+    const { service, tx, audit, cache } = build([{ key: 'REVIEWS', enabled: true }]);
 
     await expect(service.set('REVIEWS', false, 'owner1')).resolves.toMatchObject({ key: 'REVIEWS', enabled: false });
 
@@ -100,8 +95,8 @@ describe('StoreFeaturesService (P8-F)', () => {
       },
       tx,
     );
-    expect(redis.del).toHaveBeenCalledWith(FEATURES_CACHE_KEY);
-    expect(audit.record.mock.invocationCallOrder[0]).toBeLessThan(redis.del.mock.invocationCallOrder[0]);
+    expect(cache.clear).toHaveBeenCalled();
+    expect(audit.record.mock.invocationCallOrder[0]).toBeLessThan(cache.clear.mock.invocationCallOrder[0]);
   });
 
   it('switches cash on delivery through the Store payment method column, never a feature row', async () => {

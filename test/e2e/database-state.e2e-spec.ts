@@ -32,7 +32,7 @@ const sessionOf = (accessToken: string): string =>
 /**
  * What only the database backend has (P12-R.2): the stores it binds, one read per session check, rows keyed by hashes,
  * the sent markers of notification jobs and the purge of expired rows. The cases shared with Redis run in
- * shared-state.e2e-spec.ts and the *.database.e2e-spec.ts runs of the feature suites.
+ * shared-state.e2e-spec.ts and in the feature suites, which the suite runs again with STATE_BACKEND=database.
  */
 describe('Security state in the database, STATE_BACKEND=database (e2e)', () => {
   let app: INestApplication;

@@ -4,7 +4,7 @@ import { PrismaService } from '../../src/prisma/prisma.service';
 import { OutboxService } from '../../src/outbox/outbox.service';
 import { OutboxRelay } from '../../src/outbox/outbox.relay';
 import { JobQueue } from '../../src/jobs/job-queues';
-import { clearQueues, createTestWorker, getQueue } from '../helpers/worker.helper';
+import { clearQueues, createTestWorker, findJob, queuedJobs } from '../helpers/worker.helper';
 import { runWithCorrelation } from '../../src/commons/correlation';
 
 const placed = (orderId: string) => ({ type: 'order.placed.v1' as const, aggregateId: orderId, payload: { orderId } });
@@ -52,13 +52,12 @@ describe('Transactional outbox and relay (e2e)', () => {
 
   it('publishes a committed event as a job whose id is the event id and marks the row published', async () => {
     const eventId = await prisma.$transaction((tx) => outbox.record(tx, placed('order_committed')));
-    const queue = getQueue(worker, JobQueue.NOTIFICATIONS);
 
     await waitUntil(
       async () => (await prisma.outboxEvent.findUniqueOrThrow({ where: { id: eventId } })).publishedAt !== null,
     );
 
-    const job = await queue.getJob(eventId);
+    const job = await findJob(worker, JobQueue.NOTIFICATIONS, eventId);
     expect(job).toMatchObject({
       name: 'order.placed.v1',
       data: { eventId, aggregateId: 'order_committed', payload: { orderId: 'order_committed' } },
@@ -81,7 +80,7 @@ describe('Transactional outbox and relay (e2e)', () => {
     await expect(prisma.outboxEvent.findUniqueOrThrow({ where: { id: eventId } })).resolves.toMatchObject({
       requestId: 'req-outbox-1',
     });
-    const job = await getQueue(worker, JobQueue.NOTIFICATIONS).getJob(eventId);
+    const job = await findJob(worker, JobQueue.NOTIFICATIONS, eventId);
     expect(job?.data).toEqual({
       eventId,
       aggregateId: 'order_correlated',
@@ -92,7 +91,6 @@ describe('Transactional outbox and relay (e2e)', () => {
 
   it('adds no second job when the same event is published again (relay crashed before marking it)', async () => {
     const eventId = await prisma.$transaction((tx) => outbox.record(tx, placed('order_replayed')));
-    const queue = getQueue(worker, JobQueue.NOTIFICATIONS);
     await waitUntil(
       async () => (await prisma.outboxEvent.findUniqueOrThrow({ where: { id: eventId } })).publishedAt !== null,
     );
@@ -102,7 +100,7 @@ describe('Transactional outbox and relay (e2e)', () => {
       async () => (await prisma.outboxEvent.findUniqueOrThrow({ where: { id: eventId } })).publishedAt !== null,
     );
 
-    const jobs = await queue.getJobs(['waiting', 'active', 'completed', 'failed', 'delayed']);
+    const jobs = await queuedJobs(worker, JobQueue.NOTIFICATIONS);
     expect(jobs.filter((job) => job.data.eventId === eventId).map((job) => job.id)).toEqual([eventId]);
   });
 
@@ -124,7 +122,7 @@ describe('Transactional outbox and relay (e2e)', () => {
       const rows = await prisma.outboxEvent.findMany({ select: { id: true, attempts: true } });
       expect(rows).toHaveLength(backlog);
       expect(rows.every((row) => row.attempts === 1)).toBe(true);
-      const jobs = await getQueue(worker, JobQueue.NOTIFICATIONS).getJobs(['waiting', 'active', 'completed', 'failed']);
+      const jobs = await queuedJobs(worker, JobQueue.NOTIFICATIONS);
       expect(new Set(jobs.map((job) => job.id))).toEqual(new Set(rows.map((row) => row.id)));
     } finally {
       await second.close();

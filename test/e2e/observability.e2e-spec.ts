@@ -3,10 +3,11 @@ import { metrics } from '@opentelemetry/api';
 import { setTimeout as sleep } from 'node:timers/promises';
 import * as request from 'supertest';
 import { createTestApp } from '../helpers/app.helper';
-import { clearQueues, createTestWorker, getQueue } from '../helpers/worker.helper';
+import { clearQueues, createTestWorker, jobState } from '../helpers/worker.helper';
 import { freePort, samplesOf, scrapeMetrics } from '../helpers/metrics.helper';
 import { startTelemetry, Telemetry } from '../../src/telemetry';
 import { JobQueue } from '../../src/jobs/job-queues';
+import { BackgroundJobs } from '../../src/jobs/background-jobs';
 import { PAYSTACK_WEBHOOK_JOB } from '../../src/payment/payment-webhook.service';
 
 describe('Observability (e2e)', () => {
@@ -79,11 +80,13 @@ describe('Observability (e2e)', () => {
         .post('/graphql')
         .send({ query: 'query ObservabilityProbe { __typename }' })
         .expect(200);
-      const queue = getQueue(worker, JobQueue.WEBHOOKS);
-      const job = await queue.add(PAYSTACK_WEBHOOK_JOB, { webhookEventId: 'evt-missing' });
+      const jobId = await worker
+        .get(BackgroundJobs)
+        .add(JobQueue.WEBHOOKS, PAYSTACK_WEBHOOK_JOB, { webhookEventId: 'evt-missing' });
       const deadline = Date.now() + 15_000;
-      while ((await job.getState()) !== 'completed') {
-        if (Date.now() > deadline) throw new Error(`Job did not complete: ${await job.getState()}`);
+      while ((await jobState(worker, JobQueue.WEBHOOKS, jobId)) !== 'completed') {
+        if (Date.now() > deadline)
+          throw new Error(`Job did not complete: ${await jobState(worker, JobQueue.WEBHOOKS, jobId)}`);
         await sleep(100);
       }
 

@@ -123,15 +123,16 @@ export const envValidationSchema = Joi.object({
   CLOUDINARY_API_KEY: requiredInProduction(Joi.string()),
   CLOUDINARY_API_SECRET: requiredInProduction(Joi.string()),
 
-  // Where background jobs and the shared short-lived state live: Redis, or the database for hosts without Redis
-  // (ADR-0019 rule 4). JobsModule and SharedStateModule read it once at startup (src/config/state-backend.ts); this
-  // keeps the value checked and documented.
+  // Where background jobs, the shared short-lived state, rate limits and caches live: Redis, or the database and each
+  // process's memory for hosts without Redis (ADR-0019 rule 4). The modules read it once at startup
+  // (src/config/state-backend.ts); this keeps the value checked and documented.
   STATE_BACKEND: Joi.string()
     .valid(...STATE_BACKENDS)
     .default('redis'),
 
-  // Redis backs the cache, the throttler and (with STATE_BACKEND=redis) the job queues and shared state everywhere.
-  REDIS_HOST: Joi.string().required(),
+  // Redis backs the job queues, shared state, rate limits and caches with STATE_BACKEND=redis; with database the
+  // process opens no Redis connection, so it needs none of these.
+  REDIS_HOST: Joi.string().when('STATE_BACKEND', { is: 'database', then: Joi.optional(), otherwise: Joi.required() }),
   REDIS_PORT: Joi.number().port().default(6379),
   REDIS_PASSWORD: Joi.string().optional(),
   // Logical database index, so test runs and local stacks sharing one Redis server stay apart.

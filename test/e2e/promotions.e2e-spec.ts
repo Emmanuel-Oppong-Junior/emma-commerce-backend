@@ -1,8 +1,7 @@
 import { INestApplication } from '@nestjs/common';
-import { Redis } from 'ioredis';
 import { PrismaService } from '../../src/prisma/prisma.service';
-import { REDIS_CLIENT } from '../../src/redis/redis.module';
 import { createTestApp } from '../helpers/app.helper';
+import { stateProbe } from '../helpers/shared-state.helper';
 import { ghs, gqlRequest } from '../helpers/graphql.helper';
 import { resetDb, seedMinimal } from '../helpers/db.helper';
 import { signInAdmin, signInSuperAdmin, signInUser, signUpUser } from '../helpers/auth.helper';
@@ -14,7 +13,6 @@ const PROMOTION_FIELDS = `id name scope type value targetIds minimumSpend { amou
 describe('Promotions admin API (P2-B.1, e2e)', () => {
   let app: INestApplication;
   let prisma: PrismaService;
-  let redis: Redis;
   let managerToken: string;
   let supportToken: string;
   let customerToken: string;
@@ -28,7 +26,6 @@ describe('Promotions admin API (P2-B.1, e2e)', () => {
 
   beforeAll(async () => {
     ({ app, prisma } = await createTestApp());
-    redis = app.get(REDIS_CLIENT);
     await resetDb(prisma);
     await seedMinimal(prisma);
     managerToken = await signInAdmin(app);
@@ -220,8 +217,7 @@ describe('Promotions admin API (P2-B.1, e2e)', () => {
   });
 
   it('needs a recent step-up for every promotion and coupon code change, not for reads', async () => {
-    const keys = await redis.keys('mfa:step-up:*');
-    if (keys.length > 0) await redis.del(...keys);
+    await stateProbe(app).deletePrefix('mfa:step-up:');
 
     const changes = [
       'mutation { createPromotion(input: { name: "x", scope: CART, type: AMOUNT_OFF, value: "1" }) { id } }',

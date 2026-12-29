@@ -29,6 +29,10 @@ export class RedisApqCache implements KeyValueCache {
   }
 }
 
-export function persistedQueries(redis: Redis): PersistedQueryOptions {
-  return { cache: new RedisApqCache(redis), ttl: APQ_TTL_SECONDS };
+/**
+ * In Redis when there is a client. Without one (STATE_BACKEND=database) Apollo's own cache: a LRU of about 30 MiB in
+ * this process's memory, so each process learns a hash once and a client re-sends the query to the others.
+ */
+export function persistedQueries(redis: Redis | undefined): PersistedQueryOptions {
+  return redis ? { cache: new RedisApqCache(redis), ttl: APQ_TTL_SECONDS } : { ttl: APQ_TTL_SECONDS };
 }

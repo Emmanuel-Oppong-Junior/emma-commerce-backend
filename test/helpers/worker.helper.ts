@@ -62,14 +62,61 @@ export async function clearQueues(app: INestApplicationContext): Promise<void> {
   await stateProbe(app).deletePrefix(`${SENT_MARKER_PREFIX}:`);
 }
 
-/** The names of the jobs a queue still holds, in any state (BullMQ, or BackgroundJob rows). */
-export async function queuedJobNames(app: INestApplicationContext, queue: JobQueue): Promise<string[]> {
+/** A queued job as either backend holds it: a BullMQ job, or a BackgroundJob row. */
+export interface QueuedJob {
+  id: string;
+  name: string;
+  data: any;
+}
+
+/** Every job a queue still holds, in any state. */
+export async function queuedJobs(app: INestApplicationContext, queue: JobQueue): Promise<QueuedJob[]> {
   if (usesDatabaseQueue(app)) {
-    const jobs = await app.get(PrismaService).backgroundJob.findMany({ where: { queue }, select: { name: true } });
-    return jobs.map(({ name }) => name);
+    const rows = await app
+      .get(PrismaService)
+      .backgroundJob.findMany({ where: { queue }, orderBy: { createdAt: 'asc' } });
+    return rows.map(({ id, name, data }) => ({ id, name, data }));
   }
   const jobs = await getQueue(app, queue).getJobs(['waiting', 'active', 'delayed', 'completed', 'failed']);
-  return jobs.map(({ name }) => name);
+  return jobs.map(({ id, name, data }) => ({ id: id!, name, data }));
+}
+
+/** The names of the jobs a queue still holds, in any state. */
+export async function queuedJobNames(app: INestApplicationContext, queue: JobQueue): Promise<string[]> {
+  return (await queuedJobs(app, queue)).map(({ name }) => name);
+}
+
+/** The job with this id, or undefined once it is gone (or was never added). */
+export async function findJob(
+  app: INestApplicationContext,
+  queue: JobQueue,
+  id: string,
+): Promise<QueuedJob | undefined> {
+  if (usesDatabaseQueue(app)) {
+    const row = await app.get(PrismaService).backgroundJob.findUnique({ where: { queue_id: { queue, id } } });
+    return row ? { id: row.id, name: row.name, data: row.data } : undefined;
+  }
+  const job = await getQueue(app, queue).getJob(id);
+  return job ? { id: job.id!, name: job.name, data: job.data } : undefined;
+}
+
+/** The job's state in BullMQ's names (waiting, delayed, active, completed, failed), as the failed-job admin reads it. */
+export async function jobState(app: INestApplicationContext, queue: JobQueue, id: string): Promise<string | undefined> {
+  return (await app.get(BackgroundJobs).find(queue, id))?.state;
+}
+
+/** Runs a completed job again, as a redelivery would (BullMQ's job.retry('completed')). */
+export async function rerunCompletedJob(app: INestApplicationContext, queue: JobQueue, id: string): Promise<void> {
+  if (usesDatabaseQueue(app)) {
+    await app.get(PrismaService).backgroundJob.update({
+      where: { queue_id: { queue, id }, status: 'COMPLETED' },
+      data: { status: 'WAITING', runAt: new Date(), finishedAt: null, expiresAt: null },
+    });
+    return;
+  }
+  const job = await getQueue(app, queue).getJob(id);
+  if (!job) throw new Error(`No job ${queue}:${id} to run again`);
+  await job.retry('completed');
 }
 
 /**

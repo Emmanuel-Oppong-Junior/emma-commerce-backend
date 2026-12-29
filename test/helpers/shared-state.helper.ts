@@ -5,6 +5,7 @@ import { PrismaService } from '../../src/prisma/prisma.service';
 import { REDIS_CLIENT } from '../../src/redis/redis.module';
 import { ExpiringKeys } from '../../src/shared-state/expiring-keys';
 import { DatabaseExpiringKeys } from '../../src/shared-state/database/database-expiring-keys';
+import { selectStateBackend } from '../../src/config/state-backend';
 
 /**
  * Test access to the shared short-lived state behind the stores, by the keys both backends use: Redis keys, or
@@ -76,6 +77,15 @@ export function databaseStateProbe(prisma: PrismaService): StateProbe {
     expire: async (key) =>
       void (await prisma.stateEntry.updateMany({ where: { key }, data: { expiresAt: new Date(Date.now() - 1) } })),
   };
+}
+
+/**
+ * The suite runs with STATE_BACKEND=database (run.sh E2E_STATE=database, the MySQL runs, or a spec importing
+ * database-state-backend first): there is no Redis at all. For cases that hold in one mode only, decided before any
+ * app exists.
+ */
+export function databaseStateBackend(): boolean {
+  return selectStateBackend(process.env.STATE_BACKEND) === 'database';
 }
 
 /** STATE_BACKEND=database: the shared state is StateEntry rows. */

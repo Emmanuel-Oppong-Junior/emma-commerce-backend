@@ -1,11 +1,14 @@
 import { INestApplicationContext } from '@nestjs/common';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { clearQueues, createTestWorker, getQueue } from '../helpers/worker.helper';
+import { databaseStateBackend } from '../helpers/shared-state.helper';
 import { JobQueue } from '../../src/jobs/job-queues';
 import { MaintenanceJob } from '../../src/worker/maintenance-jobs';
 import { ExpiredOrdersTask } from '../../src/order/tasks/expired-orders.task';
 
-describe('Repeatable maintenance jobs across two workers (e2e)', () => {
+// BullMQ job schedulers. With STATE_BACKEND=database the JobSchedule ticks are covered by database-jobs.e2e-spec.ts
+// ("fires a due schedule tick once across two workers"); a cron schedule cannot tick every second to repeat it here.
+(databaseStateBackend() ? describe.skip : describe)('Repeatable maintenance jobs across two workers (e2e)', () => {
   let first: INestApplicationContext;
   let second: INestApplicationContext;
   let runs: jest.SpyInstance[];

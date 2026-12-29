@@ -1,4 +1,4 @@
-import { Inject, Injectable, OnApplicationBootstrap, OnApplicationShutdown } from '@nestjs/common';
+import { Inject, Injectable, OnApplicationBootstrap, OnApplicationShutdown, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { createServer, Server } from 'node:http';
 import { once } from 'node:events';
@@ -10,8 +10,8 @@ import { LoggerService } from '../commons/logger.service';
 const CONTEXT = 'WorkerHealth';
 
 /**
- * The worker serves no API, only GET /health/live (process up) and GET /health/ready (Postgres and Redis answer) on
- * PORT, so the image's HEALTHCHECK and orchestrator probes work for both roles.
+ * The worker serves no API, only GET /health/live (process up) and GET /health/ready (the database and, with
+ * STATE_BACKEND=redis, Redis answer) on PORT, so the image's HEALTHCHECK and orchestrator probes work for both roles.
  */
 @Injectable()
 export class WorkerHealthServer implements OnApplicationBootstrap, OnApplicationShutdown {
@@ -20,8 +20,9 @@ export class WorkerHealthServer implements OnApplicationBootstrap, OnApplication
   constructor(
     private readonly config: ConfigService,
     private readonly prisma: PrismaService,
-    @Inject(REDIS_CLIENT) private readonly redis: Redis,
     private readonly logger: LoggerService,
+    // Absent with STATE_BACKEND=database: the process has no Redis to check.
+    @Optional() @Inject(REDIS_CLIENT) private readonly redis?: Redis,
   ) {}
 
   async onApplicationBootstrap(): Promise<void> {
@@ -48,12 +49,14 @@ export class WorkerHealthServer implements OnApplicationBootstrap, OnApplication
     if (url === '/health/live') return { status: 200, body: { status: 'ok', role: 'worker' } };
     if (url !== '/health/ready') return { status: 404, body: { status: 'error', error: 'Not found' } };
 
+    const redisClient = this.redis;
     const [database, redis] = await Promise.all([
       this.probe(() => this.prisma.$queryRaw`SELECT 1`),
-      this.probe(() => this.redis.ping()),
+      redisClient ? this.probe(() => redisClient.ping()) : undefined,
     ]);
-    const healthy = database.status === 'up' && redis.status === 'up';
-    return { status: healthy ? 200 : 503, body: { status: healthy ? 'ok' : 'error', info: { database, redis } } };
+    const healthy = database.status === 'up' && (redis === undefined || redis.status === 'up');
+    const info = redis ? { database, redis } : { database };
+    return { status: healthy ? 200 : 503, body: { status: healthy ? 'ok' : 'error', info } };
   }
 
   private async probe(check: () => Promise<unknown>): Promise<{ status: 'up' | 'down'; error?: string }> {

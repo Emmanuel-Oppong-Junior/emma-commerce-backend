@@ -1,11 +1,10 @@
 import { INestApplication } from '@nestjs/common';
 import * as request from 'supertest';
-import { Redis } from 'ioredis';
 import { PrismaService } from '../../src/prisma/prisma.service';
-import { REDIS_CLIENT } from '../../src/redis/redis.module';
 import { AbandonedCartTask } from '../../src/cart/abandoned/abandoned-cart.task';
-import { FEATURES_CACHE_KEY } from '../../src/store-features/store-features.service';
+import { FeatureSwitchesCache } from '../../src/store-features/feature-switches-cache';
 import { createTestApp } from '../helpers/app.helper';
+import { stateProbe } from '../helpers/shared-state.helper';
 import { gqlRequest } from '../helpers/graphql.helper';
 import { resetDb, seedMinimal } from '../helpers/db.helper';
 import { signInAdmin, signInSuperAdmin, signInUser } from '../helpers/auth.helper';
@@ -36,7 +35,6 @@ const HOUR = 60 * 60 * 1000;
 describe('Store features (P8-F, e2e)', () => {
   let app: INestApplication;
   let prisma: PrismaService;
-  let redis: Redis;
   let ownerToken: string;
   let managerToken: string;
   let userToken: string;
@@ -59,7 +57,6 @@ describe('Store features (P8-F, e2e)', () => {
 
   beforeAll(async () => {
     ({ app, prisma } = await createTestApp());
-    redis = app.get<Redis>(REDIS_CLIENT);
     await resetDb(prisma);
     await seedMinimal(prisma);
     ownerToken = await signInSuperAdmin(app);
@@ -90,8 +87,7 @@ describe('Store features (P8-F, e2e)', () => {
     expect(errorOf(await setFeature('WISHLIST', false, userToken))?.code).toBe('FORBIDDEN');
     expect(errorOf(await setFeature('WISHLIST', false, ''))?.code).toBe('UNAUTHENTICATED');
 
-    const keys = await redis.keys('mfa:step-up:*');
-    if (keys.length > 0) await redis.del(...keys);
+    await stateProbe(app).deletePrefix('mfa:step-up:');
     expect(errorOf(await setFeature('WISHLIST', false))?.reason).toBe('STEP_UP_REQUIRED');
     ownerToken = await signInSuperAdmin(app);
 
@@ -215,17 +211,20 @@ describe('Store features (P8-F, e2e)', () => {
     expect(await task.run()).toMatchObject({ reminded: 1 });
   });
 
+  // The cache is Redis, or this process's memory with STATE_BACKEND=database: either way this app's checks see a change
+  // at once.
   it('reaches every check at once: a change clears the cached switches', async () => {
+    const cache = app.get(FeatureSwitchesCache);
     const add = `mutation { addToWishlist(productId: "seed_prod2") { id } }`;
     expect((await gql(add)).errors).toBeUndefined();
-    expect(await redis.get(FEATURES_CACHE_KEY)).not.toBeNull();
+    expect(await cache.read()).not.toBeNull();
 
     for (const enabled of [false, true, false, true]) {
       await switchFeature('WISHLIST', enabled);
       expect(errorOf(await gql(add))?.reason === 'FEATURE_DISABLED').toBe(!enabled);
     }
 
-    await redis.set(FEATURES_CACHE_KEY, JSON.stringify({ WISHLIST: false }), 'PX', 60_000);
+    await cache.write(JSON.stringify({ WISHLIST: false }), 60_000);
     expect(errorOf(await gql(add))?.reason).toBe('FEATURE_DISABLED');
     await switchFeature('WISHLIST', true);
     expect(errorOf(await gql(add))?.reason).toBe('ALREADY_IN_WISHLIST');

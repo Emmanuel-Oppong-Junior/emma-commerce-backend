@@ -10,7 +10,7 @@ import { createTestApp } from '../helpers/app.helper';
 import { gqlRequest } from '../helpers/graphql.helper';
 import { resetDb, seedMinimal, takeOrderNumber } from '../helpers/db.helper';
 import { signInAdmin, signInUser } from '../helpers/auth.helper';
-import { clearQueues, createTestWorker, getQueue } from '../helpers/worker.helper';
+import { clearQueues, createTestWorker, jobState, rerunCompletedJob } from '../helpers/worker.helper';
 import { shipmentOf } from '../helpers/shipment.helper';
 
 async function waitUntil(condition: () => Promise<boolean>, timeoutMs = 20_000): Promise<void> {
@@ -131,11 +131,11 @@ describe('Pickup points with hours and the ready-for-pickup notice (P5-E.1, e2e)
       where: { type: 'shipment.status_changed.v1', aggregateId: order.id },
     });
     await waitUntil(async () => texts.mock.calls.length > 0);
-    const queue = getQueue(worker, JobQueue.NOTIFICATIONS);
-    await waitUntil(async () => (await (await queue.getJob(event.id))?.getState()) === 'completed');
+    const completed = async () => (await jobState(worker, JobQueue.NOTIFICATIONS, event.id)) === 'completed';
+    await waitUntil(completed);
     // The event job runs again (redelivery): the sent marker stops a second email and SMS.
-    await (await queue.getJob(event.id))!.retry('completed');
-    await waitUntil(async () => (await (await queue.getJob(event.id))?.getState()) === 'completed');
+    await rerunCompletedJob(worker, JobQueue.NOTIFICATIONS, event.id);
+    await waitUntil(completed);
     await sleep(1_000);
 
     expect(emails).toHaveBeenCalledTimes(1);

@@ -7,7 +7,7 @@ import { PrismaService } from '../../src/prisma/prisma.service';
 import { PaystackClient } from '../../src/payment/paystack.client';
 import { JobQueue } from '../../src/jobs/job-queues';
 import { createTestApp } from '../helpers/app.helper';
-import { clearQueues, createTestWorker, getQueue } from '../helpers/worker.helper';
+import { clearQueues, createTestWorker, findJob, jobState } from '../helpers/worker.helper';
 import { resetDb, seedMinimal, seedPaymentAttempt, takeOrderNumber } from '../helpers/db.helper';
 
 // The API stores a verified delivery and answers 200; the worker's webhooks queue processes it with retries.
@@ -106,7 +106,7 @@ describe('Paystack webhook (e2e)', () => {
     });
     expect(JSON.stringify(events[0].payload)).not.toContain('buyer@example.com');
     // meta carries the delivery's request id so the worker's logs for this job correlate with it (P1-L.1).
-    expect((await getQueue(app, JobQueue.WEBHOOKS).getJob(events[0].id))?.data).toEqual({
+    expect((await findJob(app, JobQueue.WEBHOOKS, events[0].id))?.data).toEqual({
       webhookEventId: events[0].id,
       meta: { requestId: expect.stringMatching(/^[0-9a-f-]{36}$/) },
     });
@@ -181,8 +181,7 @@ describe('Paystack webhook (e2e)', () => {
     const failed = await eventuallyStored((event) => event.attempts >= 1);
     expect(failed).toMatchObject({ processedAt: null, lastError: 'Paystack verify failed with HTTP 503' });
     expect(await orderStatus(orderId)).toBe(OrderStatus.PLACED);
-    const job = await getQueue(app, JobQueue.WEBHOOKS).getJob(failed.id);
-    expect(await job?.getState()).toBe('delayed');
+    expect(await jobState(app, JobQueue.WEBHOOKS, failed.id)).toBe('delayed');
 
     paystack.verifyTransaction.mockImplementation(paystackSuccess);
 
@@ -204,6 +203,6 @@ describe('Paystack webhook (e2e)', () => {
     ]);
     expect(events[0].processedAt).not.toBeNull();
     expect(paystack.verifyTransaction).not.toHaveBeenCalled();
-    await expect(getQueue(app, JobQueue.WEBHOOKS).getJob(events[0].id)).resolves.toBeUndefined();
+    await expect(findJob(app, JobQueue.WEBHOOKS, events[0].id)).resolves.toBeUndefined();
   });
 });

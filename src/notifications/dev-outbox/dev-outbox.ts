@@ -45,21 +45,27 @@ export async function readDevOutbox(redis: Redis, { to, first }: DevOutboxFilter
 
 /**
  * Outside production, the SMS and emails that no provider could send (no Hubtel or Resend credentials) are kept here,
- * the latest 200 for 7 days, so OTPs, delivery codes and email links can be read on a developer machine. Production
- * never writes or reads it.
+ * the latest 200 for 7 days, so OTPs, delivery codes and email links can be read on a developer machine.
  */
+export abstract class DevOutbox {
+  /** Keeps the message where the outbox is on; returns whether it was kept. */
+  abstract capture(message: CapturedMessage, now?: Date): Promise<boolean>;
+  abstract list(filter: DevOutboxFilter): Promise<DevOutboxMessage[]>;
+}
+
+/** A Redis list. Production never writes or reads it. */
 @Injectable()
-export class DevOutbox {
+export class RedisDevOutbox extends DevOutbox {
   private readonly enabled: boolean;
 
   constructor(
     @Inject(REDIS_CLIENT) private readonly redis: Redis,
     config: ConfigService,
   ) {
+    super();
     this.enabled = devOutboxEnabled(config.get<string>('NODE_ENV'));
   }
 
-  /** Keeps the message outside production; returns whether it was kept. */
   async capture(message: CapturedMessage, now = new Date()): Promise<boolean> {
     if (!this.enabled) return false;
     const entry: DevOutboxMessage = { id: randomUUID(), ...message, capturedAt: now.toISOString() };
@@ -82,5 +88,25 @@ export class DevOutbox {
       });
     }
     return readDevOutbox(this.redis, filter);
+  }
+}
+
+/**
+ * With STATE_BACKEND=database (ADR-0019 rule 4) there is no dev outbox: it needs Redis. A message no provider sent is
+ * only marked SKIPPED (NOT_CONFIGURED), and reading the outbox is refused.
+ */
+@Injectable()
+export class DisabledDevOutbox extends DevOutbox {
+  capture(): Promise<boolean> {
+    return Promise.resolve(false);
+  }
+
+  list(): Promise<DevOutboxMessage[]> {
+    return Promise.reject(
+      new ForbiddenException({
+        message: 'The dev outbox needs Redis, so it is off with STATE_BACKEND=database',
+        extensions: { reason: DEV_OUTBOX_DISABLED },
+      }),
+    );
   }
 }

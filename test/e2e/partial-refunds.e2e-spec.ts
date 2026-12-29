@@ -1,6 +1,5 @@
 import { INestApplication, INestApplicationContext } from '@nestjs/common';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { Redis } from 'ioredis';
 import {
   OrderStatus,
   PaymentMethod,
@@ -13,12 +12,12 @@ import { PrismaService } from '../../src/prisma/prisma.service';
 import { PaystackClient, PaystackRequestRejected } from '../../src/payment/paystack.client';
 import { EmailService } from '../../src/notifications/email/email.service';
 import { JobQueue } from '../../src/jobs/job-queues';
-import { REDIS_CLIENT } from '../../src/redis/redis.module';
 import { createTestApp } from '../helpers/app.helper';
+import { stateProbe } from '../helpers/shared-state.helper';
 import { gqlRequest } from '../helpers/graphql.helper';
 import { signInAdmin, signInUser } from '../helpers/auth.helper';
 import { resetDb, seedMinimal, seedPaymentAttempt, setStock, takeOrderNumber } from '../helpers/db.helper';
-import { clearQueues, createTestWorker, getQueue } from '../helpers/worker.helper';
+import { clearQueues, createTestWorker, jobState } from '../helpers/worker.helper';
 import { quoteHashFor } from '../helpers/checkout.helper';
 import { createCoupon } from '../helpers/promotion.helper';
 import { migrationSql, migrationSqlFrom, ScratchSchema } from '../helpers/migration.helper';
@@ -359,8 +358,7 @@ describe('Partial refunds (e2e)', () => {
     const event = await prisma.outboxEvent.findFirstOrThrow({
       where: { type: 'refund.succeeded.v1', aggregateId: orderId },
     });
-    const job = async () => getQueue(worker, JobQueue.NOTIFICATIONS).getJob(event.id);
-    await waitUntil(async () => (await (await job())?.getState()) === 'completed');
+    await waitUntil(async () => (await jobState(worker, JobQueue.NOTIFICATIONS, event.id)) === 'completed');
     const forOrder = sends.mock.calls.filter(([, content]) => content.subject === `Refund for order #${orderNumber}`);
     expect(forOrder).toHaveLength(1);
     const [to, content, key] = forOrder[0];
@@ -453,9 +451,7 @@ describe('Partial refunds (e2e)', () => {
     expect(codeOf(await refundOrder({ orderId }))).toBe('BAD_REQUEST');
     expect(codeOf(await refundOrder({ orderId, idempotencyKey: 'short' }))).toBe('BAD_USER_INPUT');
 
-    const redis = app.get<Redis>(REDIS_CLIENT);
-    const keys = await redis.keys('mfa:step-up:*');
-    if (keys.length > 0) await redis.del(...keys);
+    await stateProbe(app).deletePrefix('mfa:step-up:');
     const stale = await refundOrder({ orderId, lines });
     adminToken = await signInAdmin(app);
 
