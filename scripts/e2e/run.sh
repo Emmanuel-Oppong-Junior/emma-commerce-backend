@@ -1,23 +1,34 @@
 #!/usr/bin/env bash
 # Runs the e2e suite in Linux (node:24) against a local e2e database container and emma-e2e-redis (6380).
 # Usage, from the repo root or a worktree:
-#   [E2E_DB=postgres|mysql84|mariadb1011] bash scripts/e2e/run.sh <database ending in _test> <redis db 0-15> [jest filters...]
+#   [E2E_DB=postgres|mysql84|mariadb1011] [E2E_STATE=redis|database] \
+#     bash scripts/e2e/run.sh <database ending in _test> <redis db 0-15> [jest filters...]
 # E2E_DB picks the database (ADR-0018): postgres (default) runs on emma-e2e-pg (5433) with the PostgreSQL client and
 # migrations; mysql84 and mariadb1011 run on emma-e2e-mysql84 (3307) and emma-e2e-mariadb1011 (3308), started here when
 # missing, with the MySQL client, prisma/mysql/migrations, the MySQL drift check and STATE_BACKEND=database. The runner
 # reaches them over the emma-e2e network: Prisma takes more round trips per write on MySQL, and a round trip through
 # the published port costs about 3 ms against 0.4 ms there.
-# The database is recreated and the Redis DB flushed first. node_modules comes from a runner image built once per
-# package-lock.json, so a run skips `npm ci`. Full output goes to tmp/e2e-<database>.txt (postgres) or
-# tmp/e2e-<E2E_DB>-<database>.txt.
+# E2E_STATE picks STATE_BACKEND on PostgreSQL (ADR-0019 rule 4): redis (default), or database, the cPanel mode (jobs,
+# shared state and rate limits in the database, caches in memory). MySQL always runs with database. With database the
+# test env names no Redis (the <redis db> argument is then unused), so no spec can reach one.
+# The database is recreated and, with Redis, the Redis DB flushed first. node_modules comes from a runner image built
+# once per package-lock.json, so a run skips `npm ci`. Full output goes to tmp/e2e-<database>.txt (postgres),
+# tmp/e2e-database-<database>.txt (postgres with E2E_STATE=database) or tmp/e2e-<E2E_DB>-<database>.txt.
 set -euo pipefail
 
 db="${1:?database name ending in _test}"
 redis_db="${2:?Redis DB index 0-15}"
 shift 2
 dialect="${E2E_DB:-postgres}"
+state="${E2E_STATE:-}"
 [[ "$db" =~ ^[a-z0-9_]+_test$ ]] || { echo "Database name must match [a-z0-9_]+_test, got '$db'" >&2; exit 1; }
 [[ "$redis_db" =~ ^([0-9]|1[0-5])$ ]] || { echo "Redis DB must be 0-15, got '$redis_db'" >&2; exit 1; }
+case "$dialect:$state" in
+  postgres:) state=redis ;;
+  postgres:redis | postgres:database | *:database) ;;
+  *:) state=database ;;
+  *) echo "E2E_STATE must be redis or database (MySQL runs only with database), got '$state'" >&2; exit 1 ;;
+esac
 
 cd "$(git rev-parse --show-toplevel)"
 image="emma-e2e-runner:$(sha256sum package-lock.json | cut -c1-12)"
@@ -58,7 +69,7 @@ case "$dialect" in
   postgres)
     docker exec emma-e2e-pg psql -U e2e -d postgres -qc "DROP DATABASE IF EXISTS $db" -c "CREATE DATABASE $db" 2>&1 | grep -v NOTICE || true
     url="postgresql://e2e:e2e@host.docker.internal:5433/$db"
-    out="tmp/e2e-$db.txt"
+    if [ "$state" = database ]; then out="tmp/e2e-database-$db.txt"; else out="tmp/e2e-$db.txt"; fi
     ;;
   mysql84)
     start_mysql emma-e2e-mysql84 3307 mysql:8.4 mysql MYSQL
@@ -78,18 +89,18 @@ case "$dialect" in
     exit 1
     ;;
 esac
-docker exec emma-e2e-redis redis-cli -n "$redis_db" FLUSHDB >/dev/null
+[ "$state" = database ] || docker exec emma-e2e-redis redis-cli -n "$redis_db" FLUSHDB >/dev/null
 
 mkdir -p tmp
 set +e
 tar -cf - --exclude=node_modules --exclude=.git --exclude=dist --exclude=tmp --exclude=logs --exclude=.claude \
   --exclude='.env*' --exclude=src/generated . |
   MSYS_NO_PATHCONV=1 docker run -i --rm "${runner_network[@]}" --add-host=host.docker.internal:host-gateway \
-    -e D="$dialect" -e U="$url" -e R="redis://host.docker.internal:6380/$redis_db" "$image" sh -c '
+    -e D="$dialect" -e S="$state" -e U="$url" -e R="redis://host.docker.internal:6380/$redis_db" "$image" sh -c '
       tar -x -C /app &&
       if [ "$D" = postgres ]; then
         npx prisma generate >/dev/null &&
-        node scripts/write-test-env.js "$U" "$R" >/dev/null &&
+        node scripts/write-test-env.js "$U" "$R" "$S" >/dev/null &&
         DATABASE_URL="$U" npx prisma migrate deploy 2>&1 | tail -1 | sed "s/^/migrate: /" &&
         (DATABASE_URL="$U" npx prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code >/dev/null 2>&1; echo "drift exit $?")
       else
