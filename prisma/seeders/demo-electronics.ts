@@ -42,6 +42,7 @@ import { roundHalfUp } from '../../src/commons/money/money';
 import { BUILD_DIALECT } from '../../src/prisma/dialects/build-dialect';
 import { driverAdapterFor } from '../../src/prisma/dialects/driver-adapter';
 import { CatalogueSlugs } from '../../src/seo/catalogue-slugs';
+import { InvoiceNumbers } from '../../src/order/receipt/invoice-numbering';
 import {
   BRANDS,
   CATEGORIES,
@@ -1501,6 +1502,7 @@ async function capture(order: PlacedOrder, at: Date) {
     where: { id: order.attemptId },
     data: { status: 'CAPTURED', rawStatus: order.method === 'ONLINE' ? 'success' : null, updatedAt: at },
   });
+  await InvoiceNumbers.numberInvoice(prisma, order.attemptId);
   await prisma.paymentIntent.update({ where: { id: order.intentId }, data: { status: 'CAPTURED', updatedAt: at } });
 }
 
@@ -1786,6 +1788,7 @@ async function refund(order: PlacedOrder, quantity: number, reason: RefundReason
       lines: { create: [{ orderItemId: item.id, quantity, amount }] },
     },
   });
+  await InvoiceNumbers.issueCreditNote(prisma, row.id, new Date());
   const refunded = await prisma.refund.aggregate({
     _sum: { amount: true },
     where: { attemptId: order.attemptId, status: 'PROCESSED' },

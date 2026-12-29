@@ -8,6 +8,7 @@ import { TEST_TOTP_SEED } from './staff.helper';
 import { ALL_VELOCITY_RULES } from '../../src/fraud/velocity-rules';
 import { BUILD_DIALECT } from '../../src/prisma/dialects/build-dialect';
 import { insertBrand, insertCategory, insertProducts } from './catalogue.helper';
+import { InvoiceNumbers } from '../../src/order/receipt/invoice-numbering';
 
 const STAFF_ROLES_MIGRATION = join(__dirname, '../../prisma/migrations/20261120100000_staff_roles/migration.sql');
 
@@ -322,6 +323,7 @@ export async function seedPaymentAttempt(
       updatedAt: attempt.updatedAt,
     },
   });
+  await InvoiceNumbers.numberInvoice(prisma, created.id);
   return { paymentId: created.id, reference };
 }
 

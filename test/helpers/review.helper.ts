@@ -1,6 +1,7 @@
 import { OrderStatus, PaymentMethod, PaymentStatus, ShipmentStatus } from '../../src/generated/prisma/client';
 import { PrismaService } from '../../src/prisma/prisma.service';
 import { seedPaymentAttempt, takeOrderNumber } from './db.helper';
+import { InvoiceNumbers } from '../../src/order/receipt/invoice-numbering';
 
 export type PurchaseState =
   /** COMPLETED order without shipment rows (completed before split shipments) */
@@ -75,7 +76,7 @@ export async function purchase(
       status: PaymentStatus.CAPTURED,
       amount: 100 * quantity,
     });
-    await prisma.refund.create({
+    const refund = await prisma.refund.create({
       data: {
         attemptId: paymentId,
         amount: 100 * quantity,
@@ -85,6 +86,7 @@ export async function purchase(
         lines: { create: { orderItemId: line.id, quantity, amount: 100 * quantity } },
       },
     });
+    await InvoiceNumbers.issueCreditNote(prisma, refund.id, new Date());
   }
   return line.id;
 }

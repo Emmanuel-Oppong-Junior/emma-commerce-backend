@@ -34,6 +34,7 @@ import { LedgerAttempt } from './payment-reconciliation';
 import { intentAllowedFrom } from './payment-intent-status';
 import { collectableShipment } from './cash-on-delivery';
 import { shipmentStatusChanged } from '../order/shipment-events';
+import { InvoiceNumbers } from '../order/receipt/invoice-numbering';
 
 /** A payment attempt in the shape the GraphQL `Payment` type exposes. */
 export interface PaymentRecord {
@@ -282,6 +283,7 @@ export class PaymentRepository {
           status: PaymentStatus.CAPTURED,
         },
       });
+      await InvoiceNumbers.numberInvoice(tx, attempt.id);
       const collection = await tx.cashCollection.create({
         data: { orderId, attemptId: attempt.id, amount, currency, recordedById, riderId, collectedAt },
       });
@@ -329,10 +331,9 @@ export class PaymentRepository {
 
   /** Null when no soft-deleted payment has this id. */
   async restoreDeleted(id: string): Promise<PaymentRecord | null> {
-    const { count } = await this.prisma.paymentAttempt.updateMany({
-      where: { id, deleted: true },
-      data: { deleted: false, deletedAt: null },
-    });
+    const { count } = await InvoiceNumbers.writeAttempt(this.prisma, id, (db) =>
+      db.paymentAttempt.updateMany({ where: { id, deleted: true }, data: { deleted: false, deletedAt: null } }),
+    );
     return count === 0 ? null : this.findById(id);
   }
 
@@ -411,7 +412,10 @@ export class PaymentRepository {
 
   async update(id: string, data: Prisma.PaymentAttemptUpdateInput): Promise<PaymentRecord> {
     try {
-      return toPaymentRecord(await this.prisma.paymentAttempt.update({ where: { id }, data, include: WITH_ORDER }));
+      const updated = await InvoiceNumbers.writeAttempt(this.prisma, id, (db) =>
+        db.paymentAttempt.update({ where: { id }, data, include: WITH_ORDER }),
+      );
+      return toPaymentRecord(updated);
     } catch (e) {
       if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2025') {
         throw new NotFoundException('Payment not found');
@@ -500,6 +504,7 @@ export class PaymentRepository {
           `Payment attempt "${attemptId}" was settled by another request`,
         );
       }
+      await InvoiceNumbers.numberInvoice(tx, attemptId);
 
       let refundId: string | undefined;
       if (outcome.kind === 'paid') {

@@ -8,6 +8,7 @@ import {
 } from '../../generated/prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { TransactionLocks } from '../../prisma/dialects/transaction-locks';
+import { InvoiceNumbers } from '../receipt/invoice-numbering';
 import { intentAllowedFrom } from '../../payment/payment-intent-status';
 import { PLACEMENT_TRANSACTION } from '../placement-transaction';
 import {
@@ -91,6 +92,7 @@ export class CounterSalesRepository {
         }),
       },
     });
+    await InvoiceNumbers.numberInvoice(tx, attempt.id);
     if (payment.method !== CounterPaymentMethod.CASH) return { attemptId: attempt.id, cashCollectionId: null };
     const collection = await tx.cashCollection.create({
       data: {

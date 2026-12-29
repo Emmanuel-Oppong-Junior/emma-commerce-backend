@@ -196,8 +196,8 @@ model Category {
   image            String?        @db.Text
   products         Product[]
   subcategories    SubCategory[]
-  /// URL key (P8-C): unique, lower-case ASCII words joined by hyphens; filled from the name when not given, and a change
-  /// leaves a SlugRedirect from the old slug (database triggers; on MySQL the application, CatalogueSlugs)
+  /// URL key (P8-C): unique, lower-case ASCII words joined by hyphens; filled from the name when not given, and a
+  /// change leaves a SlugRedirect from the old slug (database triggers; on MySQL the application, CatalogueSlugs)
   slug             String         @unique @default("") @db.VarChar(100)
   metaTitle        String?        @db.VarChar(120)
   metaDescription  String?        @db.VarChar(320)
@@ -218,8 +218,8 @@ model SubCategory {
   categoryId      String
   category        Category       @relation(fields: [categoryId], references: [id], onUpdate: Restrict)
   products        Product[]
-  /// URL key (P8-C): unique, lower-case ASCII words joined by hyphens; filled from the name when not given, and a change
-  /// leaves a SlugRedirect from the old slug (database triggers; on MySQL the application, CatalogueSlugs)
+  /// URL key (P8-C): unique, lower-case ASCII words joined by hyphens; filled from the name when not given, and a
+  /// change leaves a SlugRedirect from the old slug (database triggers; on MySQL the application, CatalogueSlugs)
   slug            String         @unique @default("") @db.VarChar(100)
   metaTitle       String?        @db.VarChar(120)
   metaDescription String?        @db.VarChar(320)
@@ -239,8 +239,8 @@ model Brand {
   products         Product[]
   promotions       Promotion[]    @relation("BrandToPromotion")
   rewardPromotions Promotion[]    @relation("PromotionRewardBrands")
-  /// URL key (P8-C): unique, lower-case ASCII words joined by hyphens; filled from the name when not given, and a change
-  /// leaves a SlugRedirect from the old slug (database triggers; on MySQL the application, CatalogueSlugs)
+  /// URL key (P8-C): unique, lower-case ASCII words joined by hyphens; filled from the name when not given, and a
+  /// change leaves a SlugRedirect from the old slug (database triggers; on MySQL the application, CatalogueSlugs)
   slug             String         @unique @default("") @db.VarChar(100)
   metaTitle        String?        @db.VarChar(120)
   metaDescription  String?        @db.VarChar(320)
@@ -430,8 +430,8 @@ model Product {
   rating4Count  Int      @default(0)
   rating5Count  Int      @default(0)
 
-  /// URL key (P8-C): unique, lower-case ASCII words joined by hyphens; filled from the name when not given, and a change
-  /// leaves a SlugRedirect from the old slug (database triggers; on MySQL the application, CatalogueSlugs)
+  /// URL key (P8-C): unique, lower-case ASCII words joined by hyphens; filled from the name when not given, and a
+  /// change leaves a SlugRedirect from the old slug (database triggers; on MySQL the application, CatalogueSlugs)
   slug             String                  @unique @default("") @db.VarChar(100)
   metaTitle        String?                 @db.VarChar(120)
   metaDescription  String?                 @db.VarChar(320)
@@ -814,7 +814,8 @@ model Order {
   contactName             String?               @db.Text
   /// Loyalty points redeemed at placement (P6-L.1); their value is the LOYALTY_POINTS adjustment. CHECK >= 0
   loyaltyPointsRedeemed   Int                   @default(0)
-  /// The invoice number (P10-O.5): the store's next one, taken by a trigger when a payment of the order is accepted
+  /// The invoice number (P10-O.5): the store's next one, taken by a trigger (on MySQL, InvoiceNumbers) when a payment
+  /// of the order is accepted
   invoiceNumber           Int?                  @unique
   /// createOrder's idempotency key (P10-O.3), scoped to the buyer: `user:<userId>:<key>` or `guest-cart:<cartId>:<key>`
   placementKey            String?               @unique
@@ -1009,8 +1010,8 @@ model Refund {
   /// The staff member who issued it (refundOrder, or a return's refund); null for legacy return refunds and
   /// system refunds (see the audit log)
   createdById        String?           @db.Text
-  /// The credit note (P11-O.1): the store's next number, taken by a trigger once a refund of an invoiced order's
-  /// accepted payment is PROCESSED, without gaps; with when it was issued
+  /// The credit note (P11-O.1): the store's next number, taken by a trigger (on MySQL, InvoiceNumbers) once a refund of
+  /// an invoiced order's accepted payment is PROCESSED, without gaps; with when it was issued
   creditNoteNumber   Int?              @unique
   creditNoteIssuedAt DateTime?
   createdAt          DateTime          @default(now())
