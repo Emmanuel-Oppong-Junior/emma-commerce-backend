@@ -209,40 +209,41 @@ function countedFacet(table: string, column: string, conditions: Prisma.Sql[]): 
  * except its own, so the other choices of that facet stay visible. As the PostgreSQL facetQuery, without LATERAL
  * (MariaDB has none) and with the attribute values as one flat ranked list (MariaDB refuses a JSON aggregate inside
  * another over these CTEs): {key, label, position, value, count, rank} per value, the first FACET_ATTRIBUTES_LIMIT
- * keys by position.
+ * keys by position. Whether a product can be bought is worked out once per product (twice with both price bounds and
+ * inStock), not once per stock flag: MySQL evaluates each such subquery for every row.
  */
 export function facetQuery(filters: ProductSearchFilters, now: Date, textCondition?: Prisma.Sql): Prisma.Sql {
   const bounds = priceBounds(filters);
   const sellable = variantSellable(now);
   const attributes = filters.attributes ?? [];
-  const stockFlag =
-    filters.inStock === true
-      ? activeVariantExists([...bounds, sellable])
-      : filters.inStock === false
-        ? Prisma.sql`NOT ${activeVariantExists([sellable])}`
-        : Prisma.sql`TRUE`;
-  const stockAnyPriceFlag =
-    filters.inStock === undefined
-      ? Prisma.sql`TRUE`
-      : filters.inStock
-        ? activeVariantExists([sellable])
-        : Prisma.sql`NOT ${activeVariantExists([sellable])}`;
+  const sellableAtAnyPrice = bounds.length > 0 && filters.inStock !== undefined;
   const flags = {
     brand: Prisma.sql`b."f_brand"`,
     category: Prisma.sql`b."f_category"`,
     price: Prisma.sql`b."f_price"`,
-    stock: Prisma.sql`b."f_stock"`,
+    /** A variant within the price bounds can be bought. */
+    sellable: Prisma.sql`b."f_sellable"`,
+    /** A variant at any price can be bought. */
+    sellableAtAnyPrice: sellableAtAnyPrice ? Prisma.sql`b."f_sellable_any"` : Prisma.sql`b."f_sellable"`,
     attributes: attributes.map((_, i) => Prisma.raw(`b."f_a${i}"`)),
   };
   const allAttributes = flags.attributes;
+  const stock =
+    filters.inStock === undefined
+      ? []
+      : [filters.inStock ? flags.sellable : Prisma.sql`NOT ${flags.sellableAtAnyPrice}`];
   // The price facet keeps inStock (any price) but drops the bounds; its variants are the sellable ones with inStock.
+  const stockAtAnyPrice =
+    filters.inStock === undefined
+      ? []
+      : [filters.inStock ? flags.sellableAtAnyPrice : Prisma.sql`NOT ${flags.sellableAtAnyPrice}`];
   const priceVariants = filters.inStock === true ? Prisma.sql`AND ${sellable}` : Prisma.empty;
   // An attribute's values count with every flag but that attribute's own.
   const valueFlags = and([
     flags.brand,
     flags.category,
     flags.price,
-    flags.stock,
+    ...stock,
     ...attributes.map((filter, i) => Prisma.sql`(d."key" = ${filter.key} OR ${flags.attributes[i]})`),
   ]);
   const definitionPath = Prisma.sql`CONCAT('$."', d."key", '"')`;
@@ -253,9 +254,8 @@ export function facetQuery(filters: ProductSearchFilters, now: Date, textConditi
              (${and(brandConditions(filters))}) AS "f_brand",
              (${and(categoryConditions(filters))}) AS "f_category",
              (${bounds.length ? activeVariantExists(bounds) : Prisma.sql`TRUE`}) AS "f_price",
-             (${stockFlag}) AS "f_stock",
-             (${stockAnyPriceFlag}) AS "f_stock_any",
              (${activeVariantExists([...bounds, sellable])}) AS "f_sellable"
+             ${sellableAtAnyPrice ? Prisma.sql`, (${activeVariantExists([sellable])}) AS "f_sellable_any"` : Prisma.empty}
              ${attributes.length ? Prisma.sql`, ${Prisma.join(attributes.map((filter, i) => Prisma.sql`(${attributeCondition(filter)}) AS ${Prisma.raw(`"f_a${i}"`)}`))}` : Prisma.empty}
       FROM "Product" p ${where([...unfacetedConditions(filters, now), ...(textCondition ? [textCondition] : [])])}
     ),
@@ -291,15 +291,15 @@ export function facetQuery(filters: ProductSearchFilters, now: Date, textConditi
     )
     SELECT JSON_OBJECT(
       'totalCount', (SELECT COUNT(*) FROM base b
-                     WHERE ${and([flags.brand, flags.category, flags.price, flags.stock, ...allAttributes])}),
+                     WHERE ${and([flags.brand, flags.category, flags.price, ...stock, ...allAttributes])}),
       'inStockCount', (SELECT COUNT(*) FROM base b
-                       WHERE ${and([flags.brand, flags.category, flags.price, Prisma.sql`b."f_sellable"`, ...allAttributes])}),
+                       WHERE ${and([flags.brand, flags.category, flags.price, flags.sellable, ...allAttributes])}),
       'price', (SELECT JSON_OBJECT('min', CAST(MIN(v."price") AS CHAR), 'max', CAST(MAX(v."price") AS CHAR))
                 FROM base b
                 JOIN "Variant" v ON v."productId" = b."id" AND v."isActive" AND v."price" IS NOT NULL ${priceVariants}
-                WHERE ${and([flags.brand, flags.category, Prisma.sql`b."f_stock_any"`, ...allAttributes])}),
-      'brands', ${countedFacet('Brand', 'brandId', [flags.category, flags.price, flags.stock, ...allAttributes])},
-      'categories', ${countedFacet('Category', 'categoryId', [flags.brand, flags.price, flags.stock, ...allAttributes])},
+                WHERE ${and([flags.brand, flags.category, ...stockAtAnyPrice, ...allAttributes])}),
+      'brands', ${countedFacet('Brand', 'brandId', [flags.category, flags.price, ...stock, ...allAttributes])},
+      'categories', ${countedFacet('Category', 'categoryId', [flags.brand, flags.price, ...stock, ...allAttributes])},
       'attributes', COALESCE((
         SELECT JSON_ARRAYAGG(JSON_OBJECT('key', r."key", 'label', r."keyLabel", 'position', r."keyPosition",
                                          'value', r."value", 'count', r."count", 'rank', r."rank"))

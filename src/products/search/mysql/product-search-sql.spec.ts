@@ -197,14 +197,28 @@ describe('MySQL product search SQL', () => {
     it('counts each facet without its own flag', () => {
       const sql = flat(facetQuery(filters, NOW));
       expect(sql).toContain(
-        'JOIN "Brand" t ON t."id" = b."brandId" WHERE b."f_category" AND b."f_price" AND b."f_stock" AND b."f_a0"',
+        'JOIN "Brand" t ON t."id" = b."brandId" WHERE b."f_category" AND b."f_price" AND b."f_sellable" AND b."f_a0"',
       );
       expect(sql).toContain(
-        'JOIN "Category" t ON t."id" = b."categoryId" WHERE b."f_brand" AND b."f_price" AND b."f_stock" AND b."f_a0"',
+        'JOIN "Category" t ON t."id" = b."categoryId" WHERE b."f_brand" AND b."f_price" AND b."f_sellable" AND b."f_a0"',
       );
-      expect(sql).toContain('WHERE b."f_brand" AND b."f_category" AND b."f_stock_any" AND b."f_a0"');
+      // The price range keeps inStock at any price and drops the bounds.
+      expect(sql).toContain('WHERE b."f_brand" AND b."f_category" AND b."f_sellable_any" AND b."f_a0"');
       expect(sql).toContain('WHERE b."f_brand" AND b."f_category" AND b."f_price" AND b."f_sellable" AND b."f_a0"');
       expect(sql).toContain('(d."key" = ? OR b."f_a0")');
+    });
+
+    it('works out once per product whether it can be bought, twice with price bounds and inStock', () => {
+      const stockLookups = (sql: Prisma.Sql) => {
+        const text = flat(sql);
+        return text.slice(0, text.indexOf('), attribute_values')).split('FROM "StockLevel" sl').length - 1;
+      };
+      expect(stockLookups(facetQuery({ visibility: 'PUBLIC' }, NOW))).toBe(1);
+      expect(stockLookups(facetQuery({ visibility: 'PUBLIC', inStock: false }, NOW))).toBe(1);
+      expect(stockLookups(facetQuery({ visibility: 'PUBLIC', inStock: true, priceMin: new Decimal(5) }, NOW))).toBe(2);
+      expect(flat(facetQuery({ visibility: 'PUBLIC', inStock: false }, NOW))).toContain(
+        'WHERE b."f_brand" AND b."f_category" AND b."f_price" AND NOT b."f_sellable"',
+      );
     });
 
     it('reads attribute values without LATERAL, grouping spellings that differ in case', () => {
