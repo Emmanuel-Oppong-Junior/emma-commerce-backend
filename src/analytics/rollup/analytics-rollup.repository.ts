@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '../../generated/prisma/client';
 import { decimalQuotient } from '../../prisma/dialects/decimal-quotient';
-import { rawInteger } from '../../prisma/dialects/raw-values';
+import { integerResult } from '../../prisma/dialects/raw-results';
 import { sha256Hex } from '../../prisma/dialects/sha256-hex';
 import { DayRange, dayKey, daysOf } from '../domain/report-range';
 
@@ -113,13 +113,13 @@ function rangeDays(range: DayRange): Prisma.Sql {
   );
 }
 
-/** A day of AnalyticsDailySales as computed; the counts come back as each database types them. */
+/** A day of AnalyticsDailySales as computed. */
 interface SalesDayRow {
   day: Date;
-  paidOrders: unknown;
-  unitsSold: unknown;
-  refundCount: unknown;
-  ordersPlaced: unknown;
+  paidOrders: number;
+  unitsSold: number;
+  refundCount: number;
+  ordersPlaced: number;
   grossRevenue: Prisma.Decimal;
   itemSales: Prisma.Decimal;
   itemDiscounts: Prisma.Decimal;
@@ -211,30 +211,24 @@ export class AnalyticsRollupRepository {
         GROUP BY 1
       )
       SELECT d.day,
-        COALESCE(od."paidOrders", 0) AS "paidOrders", COALESCE(od."unitsSold", 0) AS "unitsSold",
+        ${integerResult(Prisma.sql`COALESCE(od."paidOrders", 0)`)} AS "paidOrders",
+        ${integerResult(Prisma.sql`COALESCE(od."unitsSold", 0)`)} AS "unitsSold",
         COALESCE(od."grossRevenue", 0) AS "grossRevenue", COALESCE(od."itemSales", 0) AS "itemSales",
         COALESCE(od."itemDiscounts", 0) AS "itemDiscounts", COALESCE(od."orderDiscounts", 0) AS "orderDiscounts",
         COALESCE(od."loyaltyDiscounts", 0) AS "loyaltyDiscounts", COALESCE(od.shipping, 0) AS shipping,
         COALESCE(od."shippingDiscounts", 0) AS "shippingDiscounts", COALESCE(od.tax, 0) AS tax,
-        COALESCE(rd."refundCount", 0) AS "refundCount", COALESCE(rd.refunds, 0) AS refunds,
+        ${integerResult(Prisma.sql`COALESCE(rd."refundCount", 0)`)} AS "refundCount", COALESCE(rd.refunds, 0) AS refunds,
         COALESCE(rd."refundedShipping", 0) AS "refundedShipping", COALESCE(rd."refundedTax", 0) AS "refundedTax",
         COALESCE(rd."unallocatedRefunds", 0) AS "unallocatedRefunds",
-        COALESCE(pd."ordersPlaced", 0) AS "ordersPlaced"
+        ${integerResult(Prisma.sql`COALESCE(pd."ordersPlaced", 0)`)} AS "ordersPlaced"
       FROM (${rangeDays(range)}) d
       LEFT JOIN order_days od ON od.day = d.day
       LEFT JOIN refund_days rd ON rd.day = d.day
       LEFT JOIN placed_days pd ON pd.day = d.day
       ORDER BY d.day
     `;
-    for (const { day, paidOrders, unitsSold, refundCount, ordersPlaced, ...amounts } of days) {
-      const values = {
-        ...amounts,
-        paidOrders: rawInteger(paidOrders, 'paidOrders'),
-        unitsSold: rawInteger(unitsSold, 'unitsSold'),
-        refundCount: rawInteger(refundCount, 'refundCount'),
-        ordersPlaced: rawInteger(ordersPlaced, 'ordersPlaced'),
-        computedAt,
-      };
+    for (const { day, ...computed } of days) {
+      const values = { ...computed, computedAt };
       await tx.analyticsDailySales.upsert({ where: { day }, create: { day, ...values }, update: values });
     }
   }

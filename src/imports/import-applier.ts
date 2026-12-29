@@ -10,7 +10,7 @@ import {
   ProductStatus,
 } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
-import { RowLocks } from '../prisma/dialects/row-locks';
+import { rowLock } from '../prisma/dialects/row-locks';
 import { AuditService, fieldValues } from '../commons/audit.service';
 import { LoggerService } from '../commons/logger.service';
 import { TaxService } from '../tax/tax.service';
@@ -145,7 +145,7 @@ export class ImportApplier {
   // A share lock: concurrent runs of one job do not block each other, but a cancel waits for this batch to commit.
   private async assertStillApplying(tx: Tx, importJobId: string): Promise<void> {
     const [job] = await tx.$queryRaw<{ status: ImportJobStatus }[]>`
-      SELECT status FROM "ImportJob" WHERE id = ${importJobId} ${RowLocks.share()}`;
+      SELECT status FROM "ImportJob" WHERE id = ${importJobId} ${rowLock('share')}`;
     if (job?.status !== ImportJobStatus.APPLYING) throw new JobNoLongerApplying();
   }
 
