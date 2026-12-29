@@ -1,5 +1,5 @@
 import { Redis } from 'ioredis';
-import { APQ_TTL_SECONDS, RedisApqCache } from './apq-cache';
+import { APQ_TTL_SECONDS, persistedQueries, RedisApqCache } from './apq-cache';
 
 describe('RedisApqCache', () => {
   const redis = { get: jest.fn(), set: jest.fn(), del: jest.fn() };
@@ -30,5 +30,16 @@ describe('RedisApqCache', () => {
     redis.del.mockResolvedValueOnce(1);
     await expect(cache.delete('apq:abc')).resolves.toBe(true);
     expect(redis.del).toHaveBeenCalledWith('graphql:apq:abc');
+  });
+});
+
+describe('persistedQueries', () => {
+  it('keeps the queries in Redis when there is a client', () => {
+    const options = persistedQueries({} as Redis);
+    expect(options).toEqual({ cache: expect.any(RedisApqCache), ttl: APQ_TTL_SECONDS });
+  });
+
+  it("leaves them to Apollo's bounded in-memory cache without Redis (STATE_BACKEND=database)", () => {
+    expect(persistedQueries(undefined)).toEqual({ ttl: APQ_TTL_SECONDS });
   });
 });

@@ -7,7 +7,8 @@ import { createTestApp } from '../helpers/app.helper';
 import * as request from 'supertest';
 import { gqlRequest } from '../helpers/graphql.helper';
 import { REDIS_CLIENT } from '../../src/redis/redis.module';
-import { RedisThrottlerStorage, THROTTLE_KEY_PREFIX } from '../../src/commons/throttler/redis-throttler.storage';
+import { RedisThrottlerStorage } from '../../src/commons/throttler/redis-throttler.storage';
+import { THROTTLE_KEY_PREFIX } from '../../src/commons/throttler/rate-limit-storage';
 
 const FORGOT_PASSWORD = `mutation ($input: ForgotPasswordInput!) { forgotPassword(input: $input) }`;
 const SIGN_IN = `mutation ($input: SignInInput!) { signIn(input: $input) { accessToken } }`;
