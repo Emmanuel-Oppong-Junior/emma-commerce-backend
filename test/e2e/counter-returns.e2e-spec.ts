@@ -232,7 +232,9 @@ describe('Counter sale returns, voids, serials and credit notes (P11-O.1, e2e)',
   it('voids only on the day of the sale and only counter sales', async () => {
     await product('cr_late', false);
     const { orderId } = await sell('cr_late', 1);
-    await prisma.$executeRaw`UPDATE "Order" SET "createdAt" = "createdAt" - interval '2 days' WHERE "id" = ${orderId}`;
+    const { createdAt } = await prisma.order.findUniqueOrThrow({ where: { id: orderId }, select: { createdAt: true } });
+    const twoDaysEarlier = new Date(createdAt.getTime() - 2 * 24 * 60 * 60 * 1000);
+    await prisma.$executeRaw`UPDATE "Order" SET "createdAt" = ${twoDaysEarlier} WHERE "id" = ${orderId}`;
 
     expect(reasonOf(await voidSale(orderId))).toBe('COUNTER_SALE_VOID_EXPIRED');
     expect(await prisma.returnRequest.count({ where: { orderId } })).toBe(0);

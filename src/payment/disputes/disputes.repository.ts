@@ -77,7 +77,7 @@ export class DisputesRepository {
   /** The provider's dispute, row-locked for the rest of the transaction. */
   async lockByProviderId(tx: Tx, provider: PaymentProvider, providerDisputeId: string): Promise<Dispute | null> {
     const [row] = await tx.$queryRaw<{ id: string }[]>`
-      SELECT "id" FROM "Dispute" WHERE "provider"::text = ${provider} AND "providerDisputeId" = ${providerDisputeId}
+      SELECT "id" FROM "Dispute" WHERE "provider" = ${provider} AND "providerDisputeId" = ${providerDisputeId}
       FOR UPDATE`;
     return row ? tx.dispute.findUniqueOrThrow({ where: { id: row.id } }) : null;
   }

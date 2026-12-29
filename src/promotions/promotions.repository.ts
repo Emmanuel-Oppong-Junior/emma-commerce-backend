@@ -299,11 +299,11 @@ export class PromotionsRepository {
     tx: Prisma.TransactionClient,
     promotionId: string,
   ): Promise<{ perCustomerLimit: number | null } | undefined> {
-    const [row] = await tx.$queryRaw<{ perCustomerLimit: number | null }[]>`
+    const taken = await tx.$executeRaw`
       UPDATE "Promotion" SET "usedCount" = "usedCount" + 1
-      WHERE "id" = ${promotionId} AND ("usageLimit" IS NULL OR "usedCount" < "usageLimit")
-      RETURNING "perCustomerLimit"`;
-    return row;
+      WHERE "id" = ${promotionId} AND ("usageLimit" IS NULL OR "usedCount" < "usageLimit")`;
+    if (taken === 0) return undefined;
+    return tx.promotion.findUniqueOrThrow({ where: { id: promotionId }, select: { perCustomerLimit: true } });
   }
 
   /**
@@ -343,14 +343,20 @@ export class PromotionsRepository {
   }
 
   /**
-   * Releases the order's RESERVED redemptions (a conditional update, so each is released once) and gives their uses
-   * and units back to the promotions and coupon codes.
+   * Releases the order's RESERVED redemptions (row-locked first, so a concurrent release waits and then finds them
+   * released: each is released once) and gives their uses and units back to the promotions and coupon codes.
    */
   async releaseOrder(tx: Prisma.TransactionClient, orderId: string): Promise<number> {
-    const released = await tx.$queryRaw<Pick<Redemption, 'promotionId' | 'couponCodeId' | 'units'>[]>`
-      UPDATE "Redemption" SET "status" = 'RELEASED', "releasedAt" = now()
+    const released = await tx.$queryRaw<Pick<Redemption, 'id' | 'promotionId' | 'couponCodeId' | 'units'>[]>`
+      SELECT "id", "promotionId", "couponCodeId", "units" FROM "Redemption"
       WHERE "orderId" = ${orderId} AND "status" = 'RESERVED'
-      RETURNING "promotionId", "couponCodeId", "units"`;
+      ORDER BY "id"
+      FOR UPDATE`;
+    if (released.length === 0) return 0;
+    await tx.redemption.updateMany({
+      where: { id: { in: released.map(({ id }) => id) }, status: RedemptionStatus.RESERVED },
+      data: { status: RedemptionStatus.RELEASED, releasedAt: new Date() },
+    });
     for (const { promotionId, couponCodeId, units } of released) {
       await tx.promotion.updateMany({
         where: { id: promotionId, usedCount: { gt: 0 } },

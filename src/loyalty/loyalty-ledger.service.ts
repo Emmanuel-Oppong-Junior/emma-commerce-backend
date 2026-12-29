@@ -284,11 +284,19 @@ export class LoyaltyLedger {
     return account.balance;
   }
 
-  /** Creates the account when missing and locks its row; returns the balance and debt under the lock. */
+  /** Locks the account row, creating the account when missing; returns the balance and debt under the lock. */
   async lockAccount(tx: Tx, userId: string): Promise<{ balance: number; debt: number }> {
-    await tx.$executeRaw`
-      INSERT INTO "LoyaltyAccount" ("userId", "updatedAt") VALUES (${userId}, CURRENT_TIMESTAMP)
-      ON CONFLICT ("userId") DO NOTHING`;
+    const account = await this.lockedAccount(tx, userId);
+    if (account) return account;
+    // Only when missing: on MySQL an insert meeting an existing row share-locks it, and two transactions holding that
+    // lock and both asking for FOR UPDATE deadlock.
+    await tx.loyaltyAccount.createMany({ data: [{ userId }], skipDuplicates: true });
+    const created = await this.lockedAccount(tx, userId);
+    if (!created) throw new Error(`The loyalty account of user "${userId}" could not be created`);
+    return created;
+  }
+
+  private async lockedAccount(tx: Tx, userId: string): Promise<{ balance: number; debt: number } | undefined> {
     const [account] = await tx.$queryRaw<{ balance: number; debt: number }[]>`
       SELECT "balance", "debt" FROM "LoyaltyAccount" WHERE "userId" = ${userId} FOR UPDATE`;
     return account;
