@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { CashCollection, CashRefundPayout, CashRemittance, Prisma } from '../../generated/prisma/client';
+import { integerResult } from '../../prisma/dialects/raw-results';
 import { PrismaService } from '../../prisma/prisma.service';
 import { RiderCashRow } from './cash-report';
 import { RemittingRiderFacts } from './cash-remittance';
@@ -81,48 +82,6 @@ function toCollectionRecord({
   ...collection
 }: CashCollection & { order: { orderNumber: number } }): CollectionRecord {
   return { ...collection, orderNumber: order.orderNumber };
-}
-
-// A count is a bigint on PostgreSQL and MySQL alike (no portable integer cast); a sum a decimal.
-type SqlCount = bigint | number;
-type SqlAmount = Prisma.Decimal | string | number;
-
-// eslint-disable-next-line no-restricted-syntax -- a row count, not money
-const countOf = (count: SqlCount): number => Number(count);
-
-/** RiderCashRow as the report query returns it. */
-interface SqlRiderCashRow {
-  riderId: string;
-  riderName: string | null;
-  collectionsCount: SqlCount;
-  collectedTotal: SqlAmount;
-  outstandingCount: SqlCount;
-  outstandingTotal: SqlAmount;
-  paidOutCount: SqlCount;
-  paidOutTotal: SqlAmount;
-  remittancesCount: SqlCount;
-  remittedTotal: SqlAmount;
-  discrepancyCount: SqlCount;
-  shortTotal: SqlAmount;
-  overTotal: SqlAmount;
-}
-
-function toRiderCashRow(row: SqlRiderCashRow): RiderCashRow {
-  return {
-    riderId: row.riderId,
-    riderName: row.riderName,
-    collectionsCount: countOf(row.collectionsCount),
-    collectedTotal: new Prisma.Decimal(row.collectedTotal),
-    outstandingCount: countOf(row.outstandingCount),
-    outstandingTotal: new Prisma.Decimal(row.outstandingTotal),
-    paidOutCount: countOf(row.paidOutCount),
-    paidOutTotal: new Prisma.Decimal(row.paidOutTotal),
-    remittancesCount: countOf(row.remittancesCount),
-    remittedTotal: new Prisma.Decimal(row.remittedTotal),
-    discrepancyCount: countOf(row.discrepancyCount),
-    shortTotal: new Prisma.Decimal(row.shortTotal),
-    overTotal: new Prisma.Decimal(row.overTotal),
-  };
 }
 
 // A delivered cash-on-delivery shipment whose order has no cash collection. Shipments migrated without a delivery
@@ -243,17 +202,17 @@ export class CashRepository {
    * Per rider: collections taken in [from, to) (and how many are still unremitted), cash refunds paid out in it (the
    * unremitted ones come off the outstanding total), remittances received in it.
    */
-  async findRiderCashRows(from: Date, to: Date, riderId?: string): Promise<RiderCashRow[]> {
+  findRiderCashRows(from: Date, to: Date, riderId?: string): Promise<RiderCashRow[]> {
     const collectionRider = riderId ? Prisma.sql`AND cc."riderId" = ${riderId}` : Prisma.empty;
     const remittanceRider = riderId ? Prisma.sql`AND r."riderId" = ${riderId}` : Prisma.empty;
     const payoutRider = riderId ? Prisma.sql`AND p."paidOutById" = ${riderId}` : Prisma.empty;
     // Every rider with any of the three, then each kind joined to them (MySQL has no FULL OUTER JOIN).
-    const rows = await this.prisma.$queryRaw<SqlRiderCashRow[]>`
+    return this.prisma.$queryRaw<RiderCashRow[]>`
       WITH collected AS (
         SELECT cc."riderId",
-          count(*) AS "collectionsCount",
+          ${integerResult(Prisma.sql`count(*)`)} AS "collectionsCount",
           sum(cc.amount) AS "collectedTotal",
-          count(CASE WHEN cc."remittanceId" IS NULL THEN 1 END) AS "outstandingCount",
+          ${integerResult(Prisma.sql`count(CASE WHEN cc."remittanceId" IS NULL THEN 1 END)`)} AS "outstandingCount",
           COALESCE(sum(CASE WHEN cc."remittanceId" IS NULL THEN cc.amount END), 0) AS "outstandingTotal"
         FROM "CashCollection" cc
         WHERE cc."riderId" IS NOT NULL AND cc."collectedAt" >= ${from} AND cc."collectedAt" < ${to} ${collectionRider}
@@ -261,7 +220,7 @@ export class CashRepository {
       ),
       paid_out AS (
         SELECT p."paidOutById" AS "riderId",
-          count(*) AS "paidOutCount",
+          ${integerResult(Prisma.sql`count(*)`)} AS "paidOutCount",
           sum(p.amount) AS "paidOutTotal",
           COALESCE(sum(CASE WHEN p."remittanceId" IS NULL THEN p.amount END), 0) AS "outstandingPaidOut"
         FROM "CashRefundPayout" p
@@ -270,9 +229,9 @@ export class CashRepository {
       ),
       remitted AS (
         SELECT r."riderId",
-          count(*) AS "remittancesCount",
+          ${integerResult(Prisma.sql`count(*)`)} AS "remittancesCount",
           sum(r.amount) AS "remittedTotal",
-          count(CASE WHEN r.discrepancy <> 0 THEN 1 END) AS "discrepancyCount",
+          ${integerResult(Prisma.sql`count(CASE WHEN r.discrepancy <> 0 THEN 1 END)`)} AS "discrepancyCount",
           COALESCE(sum(CASE WHEN r.discrepancy < 0 THEN -r.discrepancy END), 0) AS "shortTotal",
           COALESCE(sum(CASE WHEN r.discrepancy > 0 THEN r.discrepancy END), 0) AS "overTotal"
         FROM "CashRemittance" r
@@ -299,19 +258,19 @@ export class CashRepository {
       LEFT JOIN collected c ON c."riderId" = x."riderId"
       LEFT JOIN remitted m ON m."riderId" = x."riderId"
       LEFT JOIN paid_out p ON p."riderId" = x."riderId"`;
-    return rows.map(toRiderCashRow);
   }
 
   async findUncollectedDeliveries(
     from: Date,
     to: Date,
   ): Promise<{ count: number; total: Prisma.Decimal; orders: UncollectedDeliveryRow[] }> {
-    const [summary] = await this.prisma.$queryRaw<{ count: SqlCount; total: SqlAmount }[]>`
-      SELECT count(*) AS count, COALESCE(sum("grandTotal"), 0) AS total FROM (${uncollectedDeliveries(from, to)}) d`;
+    const [summary] = await this.prisma.$queryRaw<{ count: number; total: Prisma.Decimal }[]>`
+      SELECT ${integerResult(Prisma.sql`count(*)`)} AS count, COALESCE(sum("grandTotal"), 0) AS total
+      FROM (${uncollectedDeliveries(from, to)}) d`;
     const orders = await this.prisma.$queryRaw<UncollectedDeliveryRow[]>`
       SELECT * FROM (${uncollectedDeliveries(from, to)}) d
       ORDER BY "deliveredAt", "orderId"
       LIMIT ${UNCOLLECTED_DELIVERIES_LISTED}`;
-    return { count: countOf(summary.count), total: new Prisma.Decimal(summary.total), orders };
+    return { count: summary.count, total: summary.total, orders };
   }
 }
