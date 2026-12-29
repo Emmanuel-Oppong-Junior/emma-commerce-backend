@@ -347,6 +347,10 @@ describe('OrdersService', () => {
     mockStockLedger.releaseOrder.mockResolvedValue(1);
     mockStockLedger.consumeOrder.mockResolvedValue(0);
     mockOrdersRepository.create.mockResolvedValue(mockOrder);
+    mockOrdersRepository.recordCouponCode.mockImplementation(async (_tx, _orderId, couponCodeId: string) => ({
+      ...mockOrder,
+      couponCodeId,
+    }));
     mockOrdersRepository.transitionStatus.mockResolvedValue({ ...mockOrder, status: OrderStatus.CONFIRMED });
     mockOrdersRepository.clearCartItems.mockResolvedValue(undefined);
     mockShippingZonesService.deliveryZoneFor.mockResolvedValue(zoneWithFee('5'));
@@ -766,8 +770,9 @@ describe('OrdersService', () => {
           pricingFacts([tenPercentOff, ...promotions], couponCode),
         );
 
-        await placeOrder({ ...deliveryParams, couponCode: 'SAVE10' });
+        const placed = await placeOrder({ ...deliveryParams, couponCode: 'SAVE10' });
 
+        expect(placed).toMatchObject({ couponCodeId: 'code1' });
         // 10% of the discounted 180.
         expect(mockPromotionsService.findForPricing).toHaveBeenLastCalledWith(
           expect.anything(),

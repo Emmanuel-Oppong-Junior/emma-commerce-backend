@@ -320,8 +320,9 @@ export class OrdersRepository {
    * order is inserted: on MySQL a row naming the code share-locks it, and a placement holding that lock while waiting
    * for the promotion row deadlocks with a release of the same code (promotion row, then code row).
    */
-  async recordCouponCode(tx: Prisma.TransactionClient, orderId: string, couponCodeId: string): Promise<void> {
+  async recordCouponCode(tx: Prisma.TransactionClient, orderId: string, couponCodeId: string): Promise<OrderWithItems> {
     await tx.order.update({ where: { id: orderId }, data: { couponCodeId } });
+    return this.findInTransaction(tx, orderId);
   }
 
   /**
