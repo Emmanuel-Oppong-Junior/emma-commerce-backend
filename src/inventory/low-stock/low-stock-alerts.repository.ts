@@ -1,7 +1,10 @@
+import { randomUUID } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import { LowStockAlertStatus, Prisma } from '../../generated/prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { TransactionLocks } from '../../prisma/dialects/transaction-locks';
+import { insertIfMissing } from '../../prisma/dialects/insert-if-missing';
+import { integerResult, RawBoolean } from '../../prisma/dialects/raw-results';
 import { Permission } from '../../iam/authorization/permissions';
 import { activePermissionHolders } from '../../iam/authorization/permission-holders';
 import { DEFAULT_LOW_STOCK_THRESHOLD } from '../stock';
@@ -25,12 +28,14 @@ export class LowStockAlertsRepository {
     eventId: string,
     alert: { variantId: string; locationId: string; available: number },
   ): Promise<boolean> {
-    const inserted = await this.prisma.$executeRaw`
-      INSERT INTO "LowStockAlert" ("id", "variantId", "locationId", "eventId", "availableAtAlert")
-      SELECT gen_random_uuid()::text, v."id", l."id", ${eventId}, ${alert.available}::int
-      FROM "Variant" v JOIN "StockLocation" l ON l."id" = ${alert.locationId}
-      WHERE v."id" = ${alert.variantId}
-      ON CONFLICT DO NOTHING`;
+    const inserted = await this.prisma.$executeRaw(
+      insertIfMissing(
+        Prisma.sql`"LowStockAlert" ("id", "variantId", "locationId", "eventId", "availableAtAlert")`,
+        Prisma.sql`SELECT ${randomUUID()}, v."id", l."id", ${eventId}, ${alert.available}
+          FROM "Variant" v JOIN "StockLocation" l ON l."id" = ${alert.locationId}
+          WHERE v."id" = ${alert.variantId}`,
+      ),
+    );
     return inserted === 1;
   }
 
@@ -45,15 +50,16 @@ export class LowStockAlertsRepository {
   async lockPending(db: Db): Promise<PendingLowStockAlert[]> {
     return db.$queryRaw<PendingLowStockAlert[]>`
       SELECT a."id", a."variantId", a."locationId",
-             (SELECT COALESCE(SUM(sl."onHand" - sl."reserved"), 0)
-                FROM "StockLevel" sl JOIN "StockLocation" l ON l."id" = sl."locationId"
-               WHERE sl."variantId" = a."variantId" AND l."isActive")::int AS "available",
-             v."lowStockThreshold" AS "threshold"
+             ${integerResult(Prisma.sql`(
+               SELECT COALESCE(SUM(sl."onHand" - sl."reserved"), 0)
+               FROM "StockLevel" sl JOIN "StockLocation" l ON l."id" = sl."locationId"
+               WHERE sl."variantId" = a."variantId" AND l."isActive")`)} AS "available",
+             ${integerResult(Prisma.sql`(
+               SELECT v."lowStockThreshold" FROM "Variant" v WHERE v."id" = a."variantId")`)} AS "threshold"
       FROM "LowStockAlert" a
-      JOIN "Variant" v ON v."id" = a."variantId"
       WHERE a."status" = 'PENDING'
       ORDER BY a."createdAt", a."id"
-      FOR UPDATE OF a`;
+      FOR UPDATE`;
   }
 
   async markDropped(db: Db, ids: string[], at: Date): Promise<void> {
@@ -83,11 +89,11 @@ export class LowStockAlertsRepository {
    */
   async lowStock(filter: { locationId?: string; first: number }): Promise<LowStockLine[]> {
     const atLocation = filter.locationId ? Prisma.sql`AND sl."locationId" = ${filter.locationId}` : Prisma.empty;
-    return this.prisma.$queryRaw<LowStockLine[]>`
+    const rows = await this.prisma.$queryRaw<(Omit<LowStockLine, 'alertPending'> & { alertPending: RawBoolean })[]>`
       SELECT sl."variantId", v."sku", p."id" AS "productId", p."name" AS "productName",
              sl."locationId", l."name" AS "locationName", sl."onHand", sl."reserved",
-             (sl."onHand" - sl."reserved") AS "available",
-             COALESCE(v."lowStockThreshold", ${DEFAULT_LOW_STOCK_THRESHOLD}::int) AS "threshold",
+             ${integerResult(Prisma.sql`sl."onHand" - sl."reserved"`)} AS "available",
+             ${integerResult(Prisma.sql`COALESCE(v."lowStockThreshold", ${DEFAULT_LOW_STOCK_THRESHOLD})`)} AS "threshold",
              EXISTS (SELECT 1 FROM "LowStockAlert" a
                       WHERE a."variantId" = sl."variantId" AND a."locationId" = sl."locationId"
                         AND a."status" = 'PENDING') AS "alertPending"
@@ -95,10 +101,11 @@ export class LowStockAlertsRepository {
       JOIN "StockLocation" l ON l."id" = sl."locationId" AND l."isActive"
       JOIN "Variant" v ON v."id" = sl."variantId" AND v."isActive"
       JOIN "Product" p ON p."id" = v."productId" AND p."status" <> 'ARCHIVED'
-      WHERE (sl."onHand" - sl."reserved") <= COALESCE(v."lowStockThreshold", ${DEFAULT_LOW_STOCK_THRESHOLD}::int)
+      WHERE (sl."onHand" - sl."reserved") <= COALESCE(v."lowStockThreshold", ${DEFAULT_LOW_STOCK_THRESHOLD})
         ${atLocation}
       ORDER BY "available", v."sku", l."name", sl."locationId"
       LIMIT ${filter.first}`;
+    return rows.map((row) => ({ ...row, alertPending: Boolean(row.alertPending) }));
   }
 
   /** What a digest lists, for its email. */

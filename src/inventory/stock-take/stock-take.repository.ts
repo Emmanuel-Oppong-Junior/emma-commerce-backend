@@ -1,6 +1,8 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma, StockTake, StockTakeLine, StockTakeStatus } from '../../generated/prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
+import { integerResult } from '../../prisma/dialects/raw-results';
+import { rowLock } from '../../prisma/dialects/row-locks';
 import { StockTakeLineFacts } from './stock-take-variance';
 
 import { UNDISPATCHED_RESERVED_UNITS } from '../awaiting-dispatch';
@@ -48,21 +50,23 @@ export class StockTakeRepository {
    * exactly the variants given.
    */
   async expectedStock(db: Db, locationId: string, scope: StockTakeScope): Promise<ExpectedStock[]> {
+    if (scope.variantIds?.length === 0) return [];
     const inScope = scope.variantIds
-      ? Prisma.sql`v."id" = ANY(${scope.variantIds}::text[])`
+      ? Prisma.sql`v."id" IN (${Prisma.join(scope.variantIds)})`
       : Prisma.sql`(v."isActive" OR COALESCE(sl."onHand", 0) > 0)${
           scope.categoryId ? Prisma.sql` AND p."categoryId" = ${scope.categoryId}` : Prisma.empty
         }`;
     return db.$queryRaw<ExpectedStock[]>`
       WITH awaiting_dispatch AS (
-        SELECT r."variantId", sum(${UNDISPATCHED_RESERVED_UNITS})::int AS "quantity"
+        SELECT r."variantId", SUM(${UNDISPATCHED_RESERVED_UNITS}) AS "quantity"
         FROM "StockReservation" r
         JOIN "Order" o ON o."id" = r."orderId"
         WHERE r."locationId" = ${locationId} AND r."status" = 'CONSUMED'
           AND o."status" IN ('CONFIRMED', 'IN_FULFILMENT')
         GROUP BY r."variantId"
       )
-      SELECT v."id" AS "variantId", (COALESCE(sl."onHand", 0) + COALESCE(ad."quantity", 0))::int AS "expected"
+      SELECT v."id" AS "variantId",
+             ${integerResult(Prisma.sql`COALESCE(sl."onHand", 0) + COALESCE(ad."quantity", 0)`)} AS "expected"
       FROM "Variant" v
       JOIN "Product" p ON p."id" = v."productId"
       LEFT JOIN "StockLevel" sl ON sl."variantId" = v."id" AND sl."locationId" = ${locationId}
@@ -112,9 +116,8 @@ export class StockTakeRepository {
     id: string,
     mode: 'share' | 'update',
   ): Promise<{ status: StockTakeStatus; locationId: string } | null> {
-    const lock = mode === 'share' ? Prisma.sql`FOR SHARE` : Prisma.sql`FOR UPDATE`;
     const [row] = await db.$queryRaw<{ status: StockTakeStatus; locationId: string }[]>`
-      SELECT "status", "locationId" FROM "StockTake" WHERE "id" = ${id} ${lock}`;
+      SELECT "status", "locationId" FROM "StockTake" WHERE "id" = ${id} ${rowLock(mode)}`;
     return row ?? null;
   }
 
