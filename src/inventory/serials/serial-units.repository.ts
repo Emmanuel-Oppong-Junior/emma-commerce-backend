@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma, SerialFormat, SerialUnit, SerialUnitStatus } from '../../generated/prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
+import { integerResult } from '../../prisma/dialects/raw-results';
 import { TrackingFacts } from './serial-rules';
 import { UNDISPATCHED_RESERVED_UNITS } from '../awaiting-dispatch';
 
@@ -132,8 +133,9 @@ export class SerialUnitsRepository {
   async findSerialisedShipmentLines(db: Db, shipmentId: string): Promise<SerialisedShipmentLine[]> {
     return db.$queryRaw<SerialisedShipmentLine[]>`
       SELECT si."id" AS "shipmentItemId", si."orderItemId", oi."variantId", si."quantity",
-             (SELECT count(*)::int FROM "SerialUnit" su
-              WHERE su."shipmentItemId" = si."id" AND su."status" IN ('ASSIGNED', 'SOLD')) AS "assigned"
+             ${integerResult(Prisma.sql`(
+               SELECT COUNT(*) FROM "SerialUnit" su
+               WHERE su."shipmentItemId" = si."id" AND su."status" IN ('ASSIGNED', 'SOLD'))`)} AS "assigned"
       FROM "ShipmentItem" si
       JOIN "OrderItem" oi ON oi."id" = si."orderItemId"
       JOIN "Product" p ON p."id" = oi."productId"
@@ -217,17 +219,21 @@ export class SerialUnitsRepository {
   async trackingFacts(db: Db, productId: string): Promise<TrackingFacts> {
     const [row] = await db.$queryRaw<TrackingFacts[]>`
       SELECT
-        (SELECT COALESCE(sum(sl."onHand"), 0)::int FROM "StockLevel" sl
-         JOIN "Variant" v ON v."id" = sl."variantId" WHERE v."productId" = ${productId}) AS "onHand",
-        (SELECT COALESCE(sum(tl."quantity"), 0)::int FROM "StockTransferLine" tl
-         JOIN "StockTransfer" t ON t."id" = tl."transferId"
-         JOIN "Variant" v ON v."id" = tl."variantId"
-         WHERE v."productId" = ${productId} AND t."status" = 'DISPATCHED') AS "inTransit",
-        (SELECT count(*)::int FROM "OrderItem" oi JOIN "Order" o ON o."id" = oi."orderId"
-         WHERE oi."productId" = ${productId} AND NOT o."deleted"
-           AND o."status" IN ('PLACED', 'CONFIRMED', 'IN_FULFILMENT', 'PAYMENT_REVIEW')) AS "openOrderLines",
-        (SELECT count(*)::int FROM "SerialUnit" su JOIN "Variant" v ON v."id" = su."variantId"
-         WHERE v."productId" = ${productId} AND su."status" IN ('IN_STOCK', 'ASSIGNED', 'IN_TRANSIT')) AS "trackedUnits"`;
+        ${integerResult(Prisma.sql`(
+          SELECT COALESCE(SUM(sl."onHand"), 0) FROM "StockLevel" sl
+          JOIN "Variant" v ON v."id" = sl."variantId" WHERE v."productId" = ${productId})`)} AS "onHand",
+        ${integerResult(Prisma.sql`(
+          SELECT COALESCE(SUM(tl."quantity"), 0) FROM "StockTransferLine" tl
+          JOIN "StockTransfer" t ON t."id" = tl."transferId"
+          JOIN "Variant" v ON v."id" = tl."variantId"
+          WHERE v."productId" = ${productId} AND t."status" = 'DISPATCHED')`)} AS "inTransit",
+        ${integerResult(Prisma.sql`(
+          SELECT COUNT(*) FROM "OrderItem" oi JOIN "Order" o ON o."id" = oi."orderId"
+          WHERE oi."productId" = ${productId} AND NOT o."deleted"
+            AND o."status" IN ('PLACED', 'CONFIRMED', 'IN_FULFILMENT', 'PAYMENT_REVIEW'))`)} AS "openOrderLines",
+        ${integerResult(Prisma.sql`(
+          SELECT COUNT(*) FROM "SerialUnit" su JOIN "Variant" v ON v."id" = su."variantId"
+          WHERE v."productId" = ${productId} AND su."status" IN ('IN_STOCK', 'ASSIGNED', 'IN_TRANSIT'))`)} AS "trackedUnits"`;
     return row;
   }
 
@@ -283,24 +289,24 @@ export class SerialUnitsRepository {
       WITH tracked AS (
         SELECT v."id" FROM "Variant" v JOIN "Product" p ON p."id" = v."productId" WHERE p."trackSerials"
       ), awaiting_dispatch AS (
-        SELECT r."variantId", r."locationId", sum(${UNDISPATCHED_RESERVED_UNITS})::int AS "quantity"
+        SELECT r."variantId", r."locationId", SUM(${UNDISPATCHED_RESERVED_UNITS}) AS "quantity"
         FROM "StockReservation" r
         JOIN "Order" o ON o."id" = r."orderId"
         WHERE r."status" = 'CONSUMED' AND o."status" IN ('CONFIRMED', 'IN_FULFILMENT')
         GROUP BY r."variantId", r."locationId"
       ), on_shelf AS (
-        SELECT "variantId", "locationId", count(*)::int AS "units"
+        SELECT "variantId", "locationId", COUNT(*) AS "units"
         FROM "SerialUnit" WHERE "status" IN ('IN_STOCK', 'ASSIGNED')
         GROUP BY "variantId", "locationId"
-      ), keys AS (
+      ), shelf_keys AS (
         SELECT sl."variantId", sl."locationId" FROM "StockLevel" sl
         UNION SELECT "variantId", "locationId" FROM awaiting_dispatch
         UNION SELECT "variantId", "locationId" FROM on_shelf
       ), totals AS (
         SELECT k."variantId", k."locationId",
-               (COALESCE(sl."onHand", 0) + COALESCE(ad."quantity", 0))::int AS "expected",
-               COALESCE(os."units", 0) AS "units"
-        FROM keys k
+               ${integerResult(Prisma.sql`COALESCE(sl."onHand", 0) + COALESCE(ad."quantity", 0)`)} AS "expected",
+               ${integerResult(Prisma.sql`COALESCE(os."units", 0)`)} AS "units"
+        FROM shelf_keys k
         JOIN tracked t ON t."id" = k."variantId"
         LEFT JOIN "StockLevel" sl ON sl."variantId" = k."variantId" AND sl."locationId" = k."locationId"
         LEFT JOIN awaiting_dispatch ad ON ad."variantId" = k."variantId" AND ad."locationId" = k."locationId"

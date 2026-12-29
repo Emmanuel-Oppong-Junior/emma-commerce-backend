@@ -20,7 +20,7 @@ import { FOR_SALE, VariantForSale } from '../cart/cart.repository';
 import { findExpiredLotUnits } from '../inventory/lots/lot-stock.repository';
 import { ExpiredLotUnits } from '../inventory/lots/lots';
 import { PrismaService } from '../prisma/prisma.service';
-import { RowLocks } from '../prisma/dialects/row-locks';
+import { rowLock } from '../prisma/dialects/row-locks';
 import { TransactionLocks } from '../prisma/dialects/transaction-locks';
 import { NamedQuote, NamedQuoteLine } from './promotion-names';
 import { TransitionContext, transitionOrder } from './order-transition';
@@ -503,15 +503,15 @@ export class OrdersRepository {
   /**
    * Locks the user's cart row until the order transaction ends, so two checkouts of the same cart run one after the
    * other (the second then finds the cart empty). On PostgreSQL NO KEY UPDATE does not block adding items to the cart
-   * meanwhile; on MySQL the addition waits for the order to commit (RowLocks).
+   * meanwhile; on MySQL the addition waits for the order to commit (rowLock).
    */
   async lockCart(tx: Prisma.TransactionClient, userId: string): Promise<void> {
-    await tx.$queryRaw`SELECT 1 FROM "Cart" WHERE "userId" = ${userId} ${RowLocks.noKeyUpdate()}`;
+    await tx.$queryRaw`SELECT 1 FROM "Cart" WHERE "userId" = ${userId} ${rowLock('noKeyUpdate')}`;
   }
 
   /** lockCart for a guest cart (P6-G.1), by its id. */
   async lockGuestCart(tx: Prisma.TransactionClient, cartId: string): Promise<void> {
-    await tx.$queryRaw`SELECT 1 FROM "Cart" WHERE "id" = ${cartId} ${RowLocks.noKeyUpdate()}`;
+    await tx.$queryRaw`SELECT 1 FROM "Cart" WHERE "id" = ${cartId} ${rowLock('noKeyUpdate')}`;
   }
 
   /**
@@ -524,7 +524,7 @@ export class OrdersRepository {
       SELECT v.id FROM "Variant" v JOIN "Product" p ON p.id = v."productId"
       WHERE v.id IN (${Prisma.join(variantIds)})
       ORDER BY v.id
-      ${RowLocks.share('v', 'p')}`;
+      ${rowLock('share')}`;
   }
 
   /**
@@ -536,7 +536,7 @@ export class OrdersRepository {
     const rows = await tx.$queryRaw<{ id: string }[]>`
       SELECT v.id FROM "Variant" v JOIN "Product" p ON p.id = v."productId"
       WHERE v.id = ${variantId} AND v."isActive" AND p.status = 'PUBLISHED'
-      ${RowLocks.share('v', 'p')}`;
+      ${rowLock('share')}`;
     return rows.length === 1;
   }
 

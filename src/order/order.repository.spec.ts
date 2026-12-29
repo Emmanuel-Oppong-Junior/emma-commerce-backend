@@ -410,7 +410,7 @@ describe('OrdersRepository', () => {
       const query = Prisma.sql(strings, ...values);
       expect(query.values).toEqual(['var1']);
       expect(query.text).toContain(`v."isActive" AND p.status = 'PUBLISHED'`);
-      expect(query.text).toContain('FOR SHARE OF v, p');
+      expect(query.text).toMatch(/FOR SHARE$/);
     });
 
     it('reports a variant taken off sale', async () => {
@@ -429,7 +429,7 @@ describe('OrdersRepository', () => {
       const [strings, ...values] = mockTx.$queryRaw.mock.calls[0] as [TemplateStringsArray, ...unknown[]];
       const query = Prisma.sql(strings, ...values);
       expect(query.text).toContain('WHERE v.id IN ($1,$2)');
-      expect(query.text).toMatch(/ORDER BY v\.id\s+FOR SHARE OF v, p$/);
+      expect(query.text).toMatch(/ORDER BY v\.id\s+FOR SHARE$/);
       expect(query.values).toEqual(['var2', 'var1']);
     });
 

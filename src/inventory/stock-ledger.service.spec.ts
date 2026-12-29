@@ -26,7 +26,7 @@ describe('StockLedgerService', () => {
     repository = {
       defaultLocationId: jest.fn().mockResolvedValue(LOCATION),
       ensureLevel: jest.fn(),
-      applyEffect: jest.fn().mockResolvedValue({ onHand: 100, reserved: 0 }),
+      applyEffect: jest.fn().mockResolvedValue(true),
       findLevel: jest.fn(),
       insertMovement: jest.fn().mockImplementation(async (_tx, data) => ({ id: 'mv1', ...data })),
       createReservation: jest.fn(),
@@ -34,12 +34,8 @@ describe('StockLedgerService', () => {
       claimReservation: jest.fn().mockResolvedValue(true),
       recordSaleCost: jest.fn(),
       findVariantForAlert: jest.fn().mockResolvedValue({ lowStockThreshold: 5 }),
-      // One active location: the variant's total available is what the level just changed to.
-      activeAvailable: jest.fn(async () => {
-        const { results } = repository.applyEffect.mock;
-        const after = (await results[results.length - 1].value) as { onHand: number; reserved: number };
-        return { available: after.onHand - after.reserved, locationActive: true };
-      }),
+      // One active location: the variant's total available after the change.
+      activeAvailable: jest.fn().mockResolvedValue({ available: 100, locationActive: true }),
     };
     outbox = { record: jest.fn() };
     lots = { isTracked: jest.fn().mockResolvedValue(false), findLots: jest.fn().mockResolvedValue([]) };
@@ -71,7 +67,7 @@ describe('StockLedgerService', () => {
     });
 
     it('writes nothing when too few units are available', async () => {
-      repository.applyEffect.mockResolvedValue(null);
+      repository.applyEffect.mockResolvedValue(false);
 
       await expect(service.reserve(tx, line)).resolves.toBe(false);
       expect(repository.insertMovement).not.toHaveBeenCalled();
@@ -108,7 +104,7 @@ describe('StockLedgerService', () => {
 
     it('fails loudly if the stock level refuses a consumption it must cover', async () => {
       repository.findReservations.mockResolvedValue([reservation('a', 'ACTIVE')]);
-      repository.applyEffect.mockResolvedValue(null);
+      repository.applyEffect.mockResolvedValue(false);
 
       await expect(service.consumeOrder(tx, 'order1')).rejects.toThrow(/refused the SALE of reservation "a"/);
     });
@@ -162,7 +158,7 @@ describe('StockLedgerService', () => {
     });
 
     it('returns null without a movement when an adjustment would eat into reserved units', async () => {
-      repository.applyEffect.mockResolvedValue(null);
+      repository.applyEffect.mockResolvedValue(false);
 
       await expect(service.adjust(tx, 'var1', -4, {})).resolves.toBeNull();
       expect(repository.insertMovement).not.toHaveBeenCalled();
@@ -225,7 +221,7 @@ describe('StockLedgerService', () => {
     });
 
     it('writes nothing when the source has too few units available', async () => {
-      repository.applyEffect.mockResolvedValue(null);
+      repository.applyEffect.mockResolvedValue(false);
 
       await expect(service.transferOut(tx, 'var1', 'loc_a', 3, {})).resolves.toBeNull();
       expect(repository.insertMovement).not.toHaveBeenCalled();
@@ -248,7 +244,7 @@ describe('StockLedgerService', () => {
 
   describe('low-stock event', () => {
     it('records inventory.low_stock.v1 once when available stock falls to the threshold', async () => {
-      repository.applyEffect.mockResolvedValue({ onHand: 10, reserved: 5 });
+      repository.activeAvailable.mockResolvedValue({ available: 5, locationActive: true });
 
       await service.reserve(tx, { variantId: 'var1', quantity: 2, orderId: 'o', orderItemId: 'oi', expiresAt: null });
 
@@ -260,10 +256,10 @@ describe('StockLedgerService', () => {
     });
 
     it('stays quiet below the threshold once crossed, and when stock goes up', async () => {
-      repository.applyEffect.mockResolvedValue({ onHand: 10, reserved: 7 });
+      repository.activeAvailable.mockResolvedValue({ available: 3, locationActive: true });
       await service.reserve(tx, { variantId: 'var1', quantity: 2, orderId: 'o', orderItemId: 'oi', expiresAt: null });
 
-      repository.applyEffect.mockResolvedValue({ onHand: 4, reserved: 0 });
+      repository.activeAvailable.mockResolvedValue({ available: 4, locationActive: true });
       await service.receive(tx, 'var1', 1, 'RECEIPT', {});
 
       expect(outbox.record).not.toHaveBeenCalled();
@@ -271,7 +267,6 @@ describe('StockLedgerService', () => {
     });
 
     it('measures the threshold on the total available across active locations', async () => {
-      repository.applyEffect.mockResolvedValue({ onHand: 10, reserved: 5 });
       repository.activeAvailable.mockResolvedValue({ available: 25, locationActive: true });
 
       await service.reserve(tx, { variantId: 'var1', quantity: 2, orderId: 'o', orderItemId: 'oi', expiresAt: null });
@@ -293,7 +288,7 @@ describe('StockLedgerService', () => {
     });
 
     it('records it for opening stock received at or below the threshold, like a later fall to it (UAT-110)', async () => {
-      repository.applyEffect.mockResolvedValue({ onHand: 3, reserved: 0 });
+      repository.activeAvailable.mockResolvedValue({ available: 3, locationActive: true });
 
       await service.receiveOpening(tx, 'var1', 3, { actorId: 'admin1', note: 'Initial stock' });
 
@@ -310,7 +305,7 @@ describe('StockLedgerService', () => {
     });
 
     it('stays quiet for opening stock above the threshold', async () => {
-      repository.applyEffect.mockResolvedValue({ onHand: 6, reserved: 0 });
+      repository.activeAvailable.mockResolvedValue({ available: 6, locationActive: true });
 
       await service.receiveOpening(tx, 'var1', 6, {});
 
@@ -328,7 +323,7 @@ describe('StockLedgerService', () => {
 
     it('does not look for a threshold when a sale leaves available stock unchanged', async () => {
       repository.findReservations.mockResolvedValue([reservation('a', 'ACTIVE')]);
-      repository.applyEffect.mockResolvedValue({ onHand: 1, reserved: 0 });
+      repository.activeAvailable.mockResolvedValue({ available: 1, locationActive: true });
 
       await service.consumeOrder(tx, 'order1');
 
