@@ -103,7 +103,9 @@ describe('CatalogueSlugs on MySQL', () => {
 
     await expect(insertRow(db, { name: 'Trainers', slug: 'shoes' })).resolves.toBe('shoes');
 
-    expect(fake.slugRedirect.deleteMany).toHaveBeenCalledWith({ where: { entityType: 'PRODUCT', fromSlug: 'shoes' } });
+    expect(fake.slugRedirect.deleteMany).toHaveBeenCalledWith({
+      where: { entityType: 'PRODUCT', fromSlug: { in: ['shoes'] } },
+    });
     expect(queries).toEqual([]);
   });
 
@@ -119,8 +121,42 @@ describe('CatalogueSlugs on MySQL', () => {
     );
 
     expect(written).toEqual(['mug-2', 'mug-3', 'mug-4', 'tea']);
-    expect(fake.collection.findMany).toHaveBeenCalledTimes(2);
+    expect(fake.collection.findMany).toHaveBeenCalledTimes(1);
+    expect(fake.collection.findMany.mock.calls[0][0].where.OR).toEqual([
+      { slug: 'mug' },
+      { slug: { startsWith: 'mug-' } },
+      { slug: 'tea' },
+      { slug: { startsWith: 'tea-' } },
+    ]);
+    expect(fake.slugRedirect.deleteMany).toHaveBeenCalledWith({
+      where: { entityType: 'COLLECTION', fromSlug: { in: ['mug-3'] } },
+    });
     expect(fake.$transaction).toHaveBeenCalledTimes(1);
+  });
+
+  it('treats an old slug a later row of the batch takes back as taken by the rows before it, like the trigger', async () => {
+    const { db } = fakeDb([], ['shoes']);
+    const write = jest.fn(async (_tx: unknown, rows: { name: string; slug?: string }[]) => rows.map((r) => r.slug));
+
+    const written = await slugs.createMany(
+      db,
+      'PRODUCT',
+      [{ name: 'Shoes' }, { name: 'Trainers', slug: 'shoes' }, { name: 'Shoes' }],
+      write,
+    );
+
+    expect(written).toEqual(['shoes-2', 'shoes', 'shoes-3']);
+  });
+
+  it('looks the bases of a big batch up 50 at a time', async () => {
+    const { db, fake } = fakeDb();
+    const rows = Array.from({ length: 120 }, (_, index) => ({ name: `Item ${index}` }));
+
+    await slugs.createMany(db, 'BRAND', rows, async () => undefined);
+
+    expect(
+      fake.brand.findMany.mock.calls.map(([args]: [{ where: { OR: unknown[] } }]) => args.where.OR.length),
+    ).toEqual([100, 100, 40]);
   });
 
   it("records the old slug as a redirect to the row when an update changes it, after dropping the new one's", async () => {

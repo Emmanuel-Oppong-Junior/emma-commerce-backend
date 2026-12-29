@@ -66,13 +66,23 @@ const REDIRECT_TARGETS: Readonly<
   COLLECTION: (id) => ({ collectionId: id }),
 };
 
+/** Bases looked up per query: Prisma builds a query of hundreds of OR conditions slowly (500 took 2 s, 50 took 50 ms). */
+const BASES_PER_QUERY = 50;
+
+/**
+ * A batch insert runs in the port's transaction here, where PostgreSQL needs none: 500 products took over 4 s on a
+ * loaded MySQL 8.4, past Prisma's default 5 s once the slugs are looked up.
+ */
+const BATCH_TRANSACTION = { timeout: 60_000 };
+
 const mysqlSlugs: CatalogueSlugWriting = {
   create: (db, kind, row, write) =>
     db.$transaction(async (tx) => {
       const [filled] = await fillSlugs(tx, kind, [row]);
       return write(tx, filled);
     }),
-  createMany: (db, kind, rows, write) => db.$transaction(async (tx) => write(tx, await fillSlugs(tx, kind, rows))),
+  createMany: (db, kind, rows, write) =>
+    db.$transaction(async (tx) => write(tx, await fillSlugs(tx, kind, rows)), BATCH_TRANSACTION),
   async update(db, kind, id, slug, write) {
     const next = typeof slug === 'string' ? slug : slug?.set;
     if (next === undefined) return write(db);
@@ -90,43 +100,42 @@ const mysqlSlugs: CatalogueSlugWriting = {
 };
 
 /**
- * The rows with their slugs, as seo_slug_before_insert gives them row by row: an explicit slug drops its redirect;
- * an empty one becomes the first free candidate of the name's base, under the kind's lock until the transaction ends.
+ * The rows with their slugs, as seo_slug_before_insert gives them row by row: an empty one becomes the first candidate
+ * of the name's base that no row of the kind, earlier row of the batch or old slug of the kind has, under the kind's
+ * lock until the transaction ends; an explicit one drops its redirect. Every taken candidate is read before any
+ * redirect goes, as an earlier row of a PostgreSQL insert sees the redirect a later row drops.
  */
 async function fillSlugs<R extends SluggedRow>(tx: Db, kind: SlugEntityType, rows: readonly R[]): Promise<R[]> {
-  const takenByBase = new Map<string, Set<string>>();
-  const earlierRows = new Set<string>();
-  let locked = false;
-  const filled: R[] = [];
-  for (const row of rows) {
-    if (row.slug) {
-      await tx.slugRedirect.deleteMany({ where: { entityType: kind, fromSlug: row.slug } });
-      earlierRows.add(row.slug);
-      filled.push(row);
-      continue;
+  const bases = rows.map((row) => (row.slug ? null : slugBase(row.name, SLUG_FALLBACKS[kind])));
+  const taken = new Set<string>();
+  const wanted = [...new Set(bases.filter((base): base is string => base !== null))];
+  if (wanted.length > 0) {
+    await mysqlLocks.lock(tx, { hashtext: `seo_unique_slug:${kind}` });
+    for (let at = 0; at < wanted.length; at += BASES_PER_QUERY) {
+      for (const slug of await takenSlugs(tx, kind, wanted.slice(at, at + BASES_PER_QUERY))) taken.add(slug);
     }
-    if (!locked) {
-      await mysqlLocks.lock(tx, { hashtext: `seo_unique_slug:${kind}` });
-      locked = true;
-    }
-    const base = slugBase(row.name, SLUG_FALLBACKS[kind]);
-    let taken = takenByBase.get(base);
-    if (!taken) {
-      taken = await takenSlugs(tx, kind, base);
-      takenByBase.set(base, taken);
+  }
+  const filled = rows.map((row, index) => {
+    const base = bases[index];
+    if (base === null) {
+      taken.add(row.slug as string);
+      return row;
     }
     let attempt = 1;
-    while (taken.has(slugCandidate(base, attempt)) || earlierRows.has(slugCandidate(base, attempt))) attempt += 1;
+    while (taken.has(slugCandidate(base, attempt))) attempt += 1;
     const slug = slugCandidate(base, attempt);
-    earlierRows.add(slug);
-    filled.push({ ...row, slug });
-  }
+    taken.add(slug);
+    return { ...row, slug };
+  });
+  const explicit = rows.flatMap((row, index) => (bases[index] === null ? [row.slug as string] : []));
+  if (explicit.length > 0)
+    await tx.slugRedirect.deleteMany({ where: { entityType: kind, fromSlug: { in: explicit } } });
   return filled;
 }
 
-/** Every candidate of the base that a row of the kind has, or that is an old slug of the kind. */
-async function takenSlugs(tx: Db, kind: SlugEntityType, base: string): Promise<Set<string>> {
-  const where = { OR: [{ slug: base }, { slug: { startsWith: `${base}-` } }] };
+/** Every candidate of the bases that a row of the kind has, or that is an old slug of the kind. */
+async function takenSlugs(tx: Db, kind: SlugEntityType, bases: string[]): Promise<string[]> {
+  const where = { OR: bases.flatMap((base) => [{ slug: base }, { slug: { startsWith: `${base}-` } }]) };
   const select = { slug: true } as const;
   const current = await {
     PRODUCT: () => tx.product.findMany({ where, select }),
@@ -136,10 +145,13 @@ async function takenSlugs(tx: Db, kind: SlugEntityType, base: string): Promise<S
     COLLECTION: () => tx.collection.findMany({ where, select }),
   }[kind]();
   const redirects = await tx.slugRedirect.findMany({
-    where: { entityType: kind, OR: [{ fromSlug: base }, { fromSlug: { startsWith: `${base}-` } }] },
+    where: {
+      entityType: kind,
+      OR: bases.flatMap((base) => [{ fromSlug: base }, { fromSlug: { startsWith: `${base}-` } }]),
+    },
     select: { fromSlug: true },
   });
-  return new Set([...current.map((row) => row.slug), ...redirects.map((redirect) => redirect.fromSlug)]);
+  return [...current.map((row) => row.slug), ...redirects.map((redirect) => redirect.fromSlug)];
 }
 
 /** The row's slug, its row locked until the transaction ends; null when there is no such row. */
