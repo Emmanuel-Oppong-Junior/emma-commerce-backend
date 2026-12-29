@@ -1091,7 +1091,6 @@ export class OrdersService {
     const actorId = userId ?? undefined;
     const orderDetails = {
       snapshot: checkout.snapshot,
-      couponCodeId: checkout.couponCode?.id,
       paymentMethod: params.paymentMethod ?? PaymentMethod.ONLINE,
       contactEmail: params.contactEmail,
       contactPhone: params.contactPhone,
@@ -1179,7 +1178,6 @@ export class OrdersService {
     const stockLocationId = await this.lockStockLocation(tx, fulfilment, sale.lines, sale.snapshot);
     const order = await this.ordersRepository.create(tx, customer?.id ?? null, {
       snapshot: sale.snapshot,
-      couponCodeId: sale.couponCode?.id,
       paymentMethod: PaymentMethod.IN_STORE,
       placedById: details.placedById,
       placementKey: details.placementKey,
@@ -1246,6 +1244,7 @@ export class OrdersService {
       priced.couponCode,
       discountedUnits(priced.snapshot),
     );
+    if (priced.couponCode) await this.ordersRepository.recordCouponCode(tx, order.id, priced.couponCode.id);
   }
 
   private async retrieveUserOrder(userId: string, orderId: string): Promise<Order & { items: OrderItem[] }> {

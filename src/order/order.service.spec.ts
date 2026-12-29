@@ -125,6 +125,7 @@ const mockOrdersRepository = {
   findById: jest.fn(),
   findPage: jest.fn(),
   create: jest.fn(),
+  recordCouponCode: jest.fn(),
   transitionStatus: jest.fn(),
   softDelete: jest.fn(),
   lockForFulfilment: jest.fn(),
@@ -779,7 +780,6 @@ describe('OrdersService', () => {
           expect.anything(),
           mockUserId,
           expect.objectContaining({
-            couponCodeId: 'code1',
             snapshot: expect.objectContaining({
               adjustments: [
                 {
@@ -802,6 +802,12 @@ describe('OrdersService', () => {
           expect.objectContaining({ id: 'code1', promotionId: 'coupon1' }),
           { disc10: 2 },
         );
+        // Named on the order only once its use is taken: on MySQL naming it first would share-lock the code's row.
+        expect(mockOrdersRepository.recordCouponCode).toHaveBeenCalledWith({}, 'order1', 'code1');
+        expect(mockOrdersRepository.recordCouponCode.mock.invocationCallOrder[0]).toBeGreaterThan(
+          mockPromotionsService.reserveRedemptions.mock.invocationCallOrder[0],
+        );
+        expect(mockOrdersRepository.create.mock.calls[0][2]).not.toHaveProperty('couponCodeId');
       });
 
       it('records no coupon code on the order when its promotion takes nothing off', async () => {
@@ -812,8 +818,7 @@ describe('OrdersService', () => {
 
         await placeOrder({ ...deliveryParams, couponCode: 'SAVE10' });
 
-        const [, , details] = mockOrdersRepository.create.mock.calls[0];
-        expect(details.couponCodeId).toBeUndefined();
+        expect(mockOrdersRepository.recordCouponCode).not.toHaveBeenCalled();
         expect(mockPromotionsService.reserveRedemptions).toHaveBeenCalledWith(
           {},
           expect.anything(),

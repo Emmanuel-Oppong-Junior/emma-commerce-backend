@@ -131,7 +131,6 @@ export class OrdersRepository {
       pickupLocationId?: string;
       shippingAddressSnapshot?: Record<string, unknown>;
       pickupLocationSnapshot?: Record<string, unknown>;
-      couponCodeId?: string;
       paymentMethod?: PaymentMethod;
       contactEmail: string | null;
       /** Null only for a walk-in counter sale (P10-W.1). */
@@ -166,7 +165,6 @@ export class OrdersRepository {
         pickupLocationId: orderDetails.pickupLocationId,
         shippingAddressSnapshot: (orderDetails.shippingAddressSnapshot as Prisma.JsonObject) ?? Prisma.JsonNull,
         pickupLocationSnapshot: (orderDetails.pickupLocationSnapshot as Prisma.JsonObject) ?? Prisma.JsonNull,
-        couponCodeId: orderDetails.couponCodeId,
         paymentMethod: orderDetails.paymentMethod ?? PaymentMethod.ONLINE,
         status: OrderStatus.PLACED,
         contactEmail: orderDetails.contactEmail,
@@ -315,6 +313,15 @@ export class OrdersRepository {
       },
     });
     return this.findInTransaction(tx, order.id);
+  }
+
+  /**
+   * Names the coupon code the order used, once its use is taken (PromotionsService.reserveRedemptions), not when the
+   * order is inserted: on MySQL a row naming the code share-locks it, and a placement holding that lock while waiting
+   * for the promotion row deadlocks with a release of the same code (promotion row, then code row).
+   */
+  async recordCouponCode(tx: Prisma.TransactionClient, orderId: string, couponCodeId: string): Promise<void> {
+    await tx.order.update({ where: { id: orderId }, data: { couponCodeId } });
   }
 
   /**
