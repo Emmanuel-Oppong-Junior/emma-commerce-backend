@@ -1,7 +1,9 @@
 import { ServiceUnavailableException } from '@nestjs/common';
+import { ConfigModule } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
 import { PrismaHealthIndicator, TerminusModule } from '@nestjs/terminus';
 import { HealthController } from './health.controller';
+import { HealthModule } from './health.module';
 import { PrismaService } from '../prisma/prisma.service';
 import { RedisHealthIndicator } from './indicators/redis.health-indicator';
 import { CloudinaryHealthIndicator } from './indicators/cloudinary.health-indicator';
@@ -78,6 +80,43 @@ describe('HealthController', () => {
     it('answers ok without checking any dependency', () => {
       expect(controller.liveness()).toMatchObject({ status: 'ok' });
       expect(prismaHealth.pingCheck).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('with STATE_BACKEND=database (no Redis)', () => {
+    const configured = process.env.STATE_BACKEND;
+
+    beforeAll(() => ConfigModule.forRoot({ ignoreEnvFile: true }));
+
+    afterEach(() => {
+      if (configured === undefined) delete process.env.STATE_BACKEND;
+      else process.env.STATE_BACKEND = configured;
+    });
+
+    it('registers the Redis check only with STATE_BACKEND=redis', async () => {
+      delete process.env.STATE_BACKEND;
+      expect((await HealthModule.forRoot()).providers).toContain(RedisHealthIndicator);
+      process.env.STATE_BACKEND = 'database';
+      expect((await HealthModule.forRoot()).providers).not.toContain(RedisHealthIndicator);
+    });
+
+    it('is ready on the database alone, and reports no Redis', async () => {
+      const moduleRef = await Test.createTestingModule({
+        imports: [TerminusModule],
+        controllers: [HealthController],
+        providers: [
+          { provide: PrismaService, useValue: {} },
+          { provide: CloudinaryHealthIndicator, useValue: cloudinaryHealth },
+        ],
+      })
+        .overrideProvider(PrismaHealthIndicator)
+        .useValue(prismaHealth)
+        .compile();
+      const withoutRedis = moduleRef.get(HealthController);
+
+      expect(Object.keys((await withoutRedis.readiness()).details)).toEqual(['database']);
+      expect(Object.keys((await withoutRedis.check()).details)).toEqual(['database', 'cloudinary']);
+      expect(redisHealth.isHealthy).not.toHaveBeenCalled();
     });
   });
 });

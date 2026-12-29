@@ -198,7 +198,7 @@ const THROTTLERS: ThrottlerOptions[] = [
     CustomerGroupsModule,
     PriceListsModule,
     BrandModule,
-    HealthModule,
+    HealthModule.forRoot(),
     NotificationsModule,
     CustomerNotificationsModule,
     CurrencyModule,

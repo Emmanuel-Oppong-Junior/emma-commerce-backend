@@ -10,8 +10,8 @@ import { SharedStateModule } from './shared-state/shared-state.module';
 import { ObservabilityModule } from './observability/observability.module';
 
 /**
- * Global infrastructure both processes need: validated config, Redis (cache, shared client), Prisma, the job queue and
- * the shared short-lived state (Redis or the database, by STATE_BACKEND), metrics.
+ * Global infrastructure both processes need: validated config, the cache, Redis (with STATE_BACKEND=redis only),
+ * Prisma, the job queue and the shared short-lived state (Redis or the database, by STATE_BACKEND), metrics.
  */
 @Module({
   imports: [
@@ -23,7 +23,7 @@ import { ObservabilityModule } from './observability/observability.module';
       validationOptions: { libraryOptions: { abortEarly: false } },
     }),
     CacheModule.registerAsync(cacheConfig),
-    RedisModule,
+    RedisModule.forRoot(),
     PrismaModule,
     JobsModule.forRoot(),
     SharedStateModule.forRoot(),

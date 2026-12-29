@@ -1,4 +1,4 @@
-import { Controller, Get } from '@nestjs/common';
+import { Controller, Get, Optional } from '@nestjs/common';
 import { HealthCheck, HealthCheckService, HealthIndicatorFunction, PrismaHealthIndicator } from '@nestjs/terminus';
 import { PrismaService } from '../prisma/prisma.service';
 import { Auth } from '../iam/authentication/decorators/auth.decorator';
@@ -13,8 +13,9 @@ export class HealthController {
     private readonly health: HealthCheckService,
     private readonly prismaHealth: PrismaHealthIndicator,
     private readonly prisma: PrismaService,
-    private readonly redisHealth: RedisHealthIndicator,
     private readonly cloudinaryHealth: CloudinaryHealthIndicator,
+    // Absent with STATE_BACKEND=database (HealthModule): the process has no Redis to check.
+    @Optional() private readonly redisHealth?: RedisHealthIndicator,
   ) {}
 
   // Full dependency report for dashboards and alerts. Cloudinary is checked here only: an image-CDN
@@ -37,6 +38,8 @@ export class HealthController {
   }
 
   private readinessChecks(): HealthIndicatorFunction[] {
-    return [() => this.prismaHealth.pingCheck('database', this.prisma), () => this.redisHealth.isHealthy('redis')];
+    const database = () => this.prismaHealth.pingCheck('database', this.prisma);
+    const redis = this.redisHealth;
+    return redis ? [database, () => redis.isHealthy('redis')] : [database];
   }
 }
