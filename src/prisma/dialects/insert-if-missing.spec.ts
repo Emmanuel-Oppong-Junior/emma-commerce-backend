@@ -7,11 +7,10 @@ const flat = (sql: Prisma.Sql) => sql.sql.replace(/\s+/g, ' ');
 
 describe('insertIfMissing', () => {
   describe('on PostgreSQL', () => {
-    it('does nothing on a conflict of the key named', () => {
+    it('does nothing on a conflict of any unique key, the primary key too, even when the key is named', () => {
       const sql = insertIfMissing(into, values, { key: ['variantId', 'locationId'], thenUpdate: true }, 'postgresql');
       expect(sql.text).toBe(
-        'INSERT INTO "StockLevel" ("id", "variantId", "locationId") VALUES ($1, $2, $3) ' +
-          'ON CONFLICT ("variantId", "locationId") DO NOTHING',
+        'INSERT INTO "StockLevel" ("id", "variantId", "locationId") VALUES ($1, $2, $3) ON CONFLICT DO NOTHING',
       );
       expect(sql.values).toEqual(['v_l', 'v', 'l']);
     });
