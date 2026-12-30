@@ -1,5 +1,6 @@
 import { Prisma } from '../../../generated/prisma/client';
 import { SERVING_LOCATION_SQL } from '../../../inventory/locations/serving-locations';
+import { expiredLotUnitsSql } from '../../../inventory/lots/lot-stock.repository';
 import { AttributeFilter, ProductSearchFilters, ProductSortKey, SortDirection } from '../product-search.port';
 import { SearchCursor, TextMatchMode } from '../postgres/search-cursor';
 import {
@@ -72,20 +73,12 @@ export function textMatch(texts: readonly string[], mode: TextMatchMode): { cond
   };
 }
 
-/** Units of the variant at level sl that are in lots expired by `now` (none for untracked variants). */
-function expiredLotUnits(now: Date): Prisma.Sql {
-  return Prisma.sql`COALESCE((
-    SELECT SUM(ls."onHand") FROM "LotStock" ls JOIN "Lot" lt ON lt."id" = ls."lotId"
-    WHERE lt."variantId" = sl."variantId" AND ls."locationId" = sl."locationId" AND lt."expiresAt" <= ${now}
-  ), 0)`;
-}
-
 /** Variant v (aliased) can be bought now: its best serving location has unreserved, unexpired units. */
 function variantSellable(now: Date): Prisma.Sql {
   return Prisma.sql`EXISTS (
     SELECT 1 FROM "StockLevel" sl JOIN "StockLocation" l ON l."id" = sl."locationId"
     WHERE sl."variantId" = v."id" AND ${SERVING_LOCATION_SQL}
-      AND sl."onHand" - sl."reserved" - ${expiredLotUnits(now)} > 0)`;
+      AND sl."onHand" - sl."reserved" - ${expiredLotUnitsSql('sl', now)} > 0)`;
 }
 
 const decimal = (value: Prisma.Decimal) => Prisma.sql`CAST(${value.toFixed(2)} AS DECIMAL(65,2))`;

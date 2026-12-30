@@ -48,7 +48,8 @@ export class ReviewRepository {
     const summary = ratingSummary(ratingDistribution(groups.map((g) => ({ score: g.score, count: g._count._all }))));
     // Raw so Product.updatedAt stays the time the product itself last changed.
     await tx.$executeRaw`
-      UPDATE "Product" SET "ratingCount" = ${summary.ratingCount}, "ratingAverage" = ${summary.ratingAverage?.toFixed(2) ?? null}::numeric,
+      UPDATE "Product" SET "ratingCount" = ${summary.ratingCount},
+        "ratingAverage" = CAST(${summary.ratingAverage?.toFixed(2) ?? null} AS DECIMAL(3, 2)),
         "rating1Count" = ${summary.rating1Count}, "rating2Count" = ${summary.rating2Count},
         "rating3Count" = ${summary.rating3Count}, "rating4Count" = ${summary.rating4Count},
         "rating5Count" = ${summary.rating5Count}

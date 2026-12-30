@@ -1,6 +1,6 @@
 import { Injectable, Scope } from '@nestjs/common';
 import * as DataLoader from 'dataloader';
-import { Review } from '../../generated/prisma/client';
+import { Prisma, Review } from '../../generated/prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 
 export interface LatestReviewsKey {
@@ -23,7 +23,7 @@ export class ReviewsLoader {
       const ranked = await this.prisma.$queryRaw<{ id: string }[]>`
         SELECT "id" FROM (
           SELECT "id", ROW_NUMBER() OVER (PARTITION BY "productId" ORDER BY "createdAt" DESC, "id" DESC) AS rn
-          FROM "Review" WHERE "productId" = ANY(${productIds}) AND "status" = 'PUBLISHED'
+          FROM "Review" WHERE "productId" IN (${Prisma.join(productIds)}) AND "status" = 'PUBLISHED'
         ) latest WHERE rn <= ${limit}`;
       const reviews = await this.prisma.review.findMany({
         where: { id: { in: ranked.map((row) => row.id) } },
