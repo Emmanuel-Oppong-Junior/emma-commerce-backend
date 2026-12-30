@@ -34,7 +34,7 @@ Legend: `- [x]` done (commit in brackets) · `- [ ] 🔄` in progress · `- [ ]`
 | 9 — Scale & hardening | 3 / 5 | ✅ done except T, M (parked on their triggers) |
 | 10 — UAT fixes | 33 / 33 | ✅ complete (2026-12-18) |
 | 11 — UAT round 2 fixes | 24 / 24 | ✅ complete 2026-12-23 |
-| 12 — Deployment targets | 9 / 17 | 🔄 in progress (waves 1-4 done; wave 5 P12-D.4 ∥ P12-D.5 ∥ P12-D.7 running) |
+| 12 — Deployment targets | 9 / 17 | 🔄 in progress (waves 1-4 done; wave 5 P12-D.4 ∥ P12-D.5 ∥ P12-D.7 merged, gates running; wave 6 P12-D.8 ∥ P12-C.1 running) |
 | **All** | **187 / 225** | |
 
 ---
@@ -669,7 +669,7 @@ A first real client can go live when **Phase 0 + Phase 1 + the 🟥 parts of Pha
 - [ ] 🔄 **P12-D.5** Wave 5 · L · ∥ Raw SQL portable: orders, payments, cash, refunds and returns, loyalty, promotions, referrals, COD, fraud
 - [x] **P12-D.6** (9593013) Wave 4 · M · ∥ MySQL `ProductSearch` adapter: search, facets, suggestions, synonyms (FULLTEXT and a `LIKE` fallback), and the application-maintained `Product.searchText` on MySQL (moved from D.3, so one lane writes and reads it) · Depends: D.2
 - [ ] 🔄 **P12-D.7** Wave 5 · M · ∥ Raw SQL portable: analytics rollups and reports, imports
-- [ ] **P12-D.8** Wave 6 · M · ∥ Raw SQL portable: everything else (users and staff, reviews, Q&A, recently viewed, purchasing, MFA, brands, tax, support threads, store, slots, related products, loaders, price history, owner bootstrap, outbox relay, notifications, data protection, redirects, abandoned carts, addresses, variants, seeders). Found in wave 4: on MariaDB `$queryRaw` returns a JSON column as a string, so the outbox relay publishes `payload` as text and consumers break (outbox, notifications-queue specs)
+- [ ] 🔄 **P12-D.8** Wave 6 · M · ∥ Raw SQL portable: everything else (users and staff, reviews, Q&A, recently viewed, purchasing, MFA, brands, tax, support threads, store, slots, related products, loaders, price history, owner bootstrap, outbox relay, notifications, data protection, redirects, abandoned carts, addresses, variants, seeders). Found in wave 4: on MariaDB `$queryRaw` returns a JSON column as a string, so the outbox relay publishes `payload` as text and consumers break (outbox, notifications-queue specs)
 - [ ] **P12-D.9** Wave 7 · M · CI: generated MySQL schema fresh (`npm run schema:mysql && git diff --exit-code prisma/mysql/schema.prisma`), typecheck against the MySQL client, MySQL drift, e2e on MySQL 8.4 and MariaDB 10.11 with `STATE_BACKEND=database` (sharded). `CLAUDE.md` dialect rules and the definition of done (both histories, three e2e runs)
 
 ### P12-R — Running without Redis (ADR-0019 rule 4) ✅ complete
@@ -680,7 +680,7 @@ A first real client can go live when **Phase 0 + Phase 1 + the 🟥 parts of Pha
 
 ### P12-C — cPanel target (ADR-0019)
 > Lane: `src/main.ts`, `src/process-role.ts`, `deploy/cpanel/`, `scripts/release/` (cpanel target), `docs/runbooks/deploy-cpanel.md` · 🟥 for cPanel
-- [ ] **P12-C.1** Wave 6 · S · ∥ `ROLE=all` (API and worker in one process, one health listener), Passenger entry file, metrics off there
+- [ ] 🔄 **P12-C.1** Wave 6 · S · ∥ `ROLE=all` (API and worker in one process, one health listener), Passenger entry file, metrics off there
 - [ ] **P12-C.2** Wave 7 · M · `npm run release -- cpanel` (RHEL-compatible build container, MySQL client, Linux native modules, one zip), `deploy/cpanel/check-host.sh`, the cPanel runbook (database and user, Node app, environment, upload, migrations, guards, keep-alive cron) and a drill: the bundle with `ROLE=all` and `STATE_BACKEND=database` against MySQL, no Redis · Depends: D.9, R.3, C.1
 - [ ] **P12-C.3** Wave 7 · S · First deploy on Emmanuel's cPanel host: host check, store reachable, a test order placed, emails and scheduled jobs run · Needs: host access from Emmanuel
 

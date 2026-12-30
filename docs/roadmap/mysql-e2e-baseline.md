@@ -1,12 +1,32 @@
-# MySQL e2e baseline (P12-D.2, P12-D.3)
+# MySQL e2e baseline (Phase 12)
 
 The e2e suite on MySQL 8.4 and MariaDB 10.11 (ADR-0018 rule 9). P12-D.2 ran it first, on 2026-12-26/27, with every
-failure expected: they are the work of P12-D.3 to D.8. Each of those tasks re-runs it and updates this page, so the page
-measures their progress. **Latest: P12-D.3** (2026-12-29, branch `feat/P12-D.3-mysql-triggers`, dev 963af21 plus
-P12-D.3): slugs, invoice and credit note numbers and the phone rule done by the application on MySQL, and the guard
-triggers installed. For comparison, PostgreSQL 16 passed 1,372 of 1,378 on dev f6c54a6 (the wave 2 gates).
+failure expected: they are the work of P12-D.3 to D.9. Each of those tasks re-runs it and updates this page, so the page
+measures their progress. **Latest: Phase 12 wave 5** (2026-12-30, dev 4c328a1: P12-D.4, D.5 and D.7 merged): the stock
+ledger, orders, payments, refunds, loyalty, cash, riders, analytics and imports run on MySQL. Of 1,438 tests 1,165 pass,
+16 skip and 257 fail: P12-D.8's SQL (101), P12-D.9's migration replays (54) and two spec files whose `beforeAll` ran out
+of time on the loaded machine (102). Run alone those two pass 101 of 102, the last stopping at P12-D.8's SQL too, so 156
+fail for a reason: P12-D.8 102, P12-D.9 54. On the same tree PostgreSQL 16 with Redis passed 1,413 of 1,455 (3 skipped);
+its 39 failures, in 5 spec files, were timeouts once Docker Desktop's port forwarding had slowed to 38 ms a query, and
+those files pass alone (coupon-usage once run.sh reached PostgreSQL over the emma-e2e network).
 
 ## How it ran
+
+Phase 12 wave 5 (dev 4c328a1):
+
+- `E2E_DB=mysql84 bash scripts/e2e/run.sh emma_p12w5_my_test 11`: the whole suite, 245 minutes (14,714 s), beside the
+  full PostgreSQL suite and the MariaDB run below (the log's Prisma P2028 timeouts and job leases running out show the
+  load). Since P12-R.3 the whole MySQL suite runs with `STATE_BACKEND=database` and no Redis setting, and the
+  `.database` reruns are gone; cdn-purge and repeatable-jobs skip in database mode. run.sh installed the 39 guard
+  triggers; the drift check exited 1, an error before its report under that load (drift is exit 2); on the rerun
+  below it reported no drift and the guards installed.
+- `E2E_DB=mysql84 bash scripts/e2e/run.sh emma_p12w5_myrerun_test 11 /product-search.e2e-spec /imports.e2e-spec`:
+  the two spec files that timed out, alone (7 minutes): no drift, guards installed; imports 14 / 0, product-search
+  87 / 1.
+- `E2E_DB=mariadb1011 bash scripts/e2e/run.sh emma_p12w5_maria_test 12` with the 64 spec files the three lanes touched
+  or named: 123 minutes (7,371 s), no drift, 39 guards installed (see the MariaDB section).
+- Counted as for P12-D.3: Jest's totals; per spec file the printed test tree, and for the 12 files whose `afterAll`
+  fails (the migration replays) the failure headers against the tests the file declares.
 
 P12-D.3:
 
@@ -34,17 +54,63 @@ P12-D.2:
 
 ## Totals
 
-| | P12-D.2 MySQL 8.4 | P12-D.2 MariaDB 10.11 | P12-D.3 MySQL 8.4 |
-|---|---|---|---|
-| Spec files passing | 3 of 130 | 3 of 130 | 39 of 142 |
-| Tests passing | 28 of 1,378 | 28 of 1,378 | 812 of 1,547 |
-| Tests failing | 1,350 | 1,350 | 735 |
+| | P12-D.2 MySQL 8.4 | P12-D.2 MariaDB 10.11 | P12-D.3 MySQL 8.4 | Wave 5 MySQL 8.4 |
+|---|---|---|---|---|
+| Spec files passing | 3 of 130 | 3 of 130 | 39 of 142 | 97 of 135 (2 more skipped) |
+| Tests passing | 28 of 1,378 | 28 of 1,378 | 812 of 1,547 | 1,165 of 1,438 (16 skipped) |
+| Tests failing | 1,350 | 1,350 | 735 | 257 |
 
-The suite grew by 169 tests between the two runs: P12-R.2's state specs (8 `.database` files re-running other suites,
-117 tests; shared-state 28; database-state 6), P12-D.3's database-guards (7) and trigger-work (6), and 5 guard checks
-P12-D.3 moved into tests of their own (loyalty, proof-of-delivery, serial-units, split-shipments, support-threads).
+The suite grew by 169 tests between the first two runs: P12-R.2's state specs (8 `.database` files re-running other
+suites, 117 tests; shared-state 28; database-state 6), P12-D.3's database-guards (7) and trigger-work (6), and 5 guard
+checks P12-D.3 moved into tests of their own (loyalty, proof-of-delivery, serial-units, split-shipments,
+support-threads). It has 109 fewer at wave 5, mostly because P12-R.3 dropped the 8 `.database` reruns: the whole suite
+now runs in database mode.
 
-## What fails, by task
+## What still fails after wave 5, by task
+
+Counted as below for P12-D.3: each failing test once, under the first thing that failed in it.
+
+| Task | MySQL 8.4 tests | Where they stop |
+|---|---|---|
+| P12-D.8 | 101 | reviews, a spec renaming a primary key, purchase-order receipts, the variant summary loader, tax, PostgreSQL SQL in specs, brands, delivery slots, staff roles, recently viewed, variant codes |
+| P12-D.9 | 54 | specs replaying PostgreSQL migrations |
+| Load | 102 | product-search (88) and imports (14): `beforeAll` over 60 s; alone 101 / 102, the last at P12-D.8's variant summary loader |
+
+Of the 605 tests P12-D.3's run gave to P12-D.4, D.5, D.6, D.7 and R.3, only `variantByCode` (3) still fails, and its
+`ILIKE` is outside the search port: P12-D.8's. P12-D.8's share grew from 76 to 101 because the stock and order fixes let
+specs reach its SQL: purchasing gets to the variant cost lock (11), delivery-slots to the slot booking (4), and four
+more specs to the variant summary loader (7 more tests).
+
+**P12-D.8** (101):
+
+- 27 reviews: `createReview` (23: reviews, review-coupon), through `refreshRating`'s `::numeric`
+  (`src/review/review.repository.ts`), and the reviews loader's `= ANY(?)` (`src/products/loaders/reviews.loader.ts`,
+  4: reviews, review-privacy, graphql-hardening).
+- 18 delivery-rates: the spec renames each zone's primary key (see P12-D.3's list below).
+- 11 purchasing: `receivePurchaseOrder` and `setVariantCost` lock the variants with `= ANY(?::text[])`
+  (`src/purchasing/cost/variant-cost.service.ts`).
+- 10 the variant summary loader's `::int` (`src/products/loaders/variant-summary.loader.ts`): `inStock`, `totalStock`
+  and the price range in catalogue (3), cdn-caching (2), stock-ledger (2), fulfilment-locations, low-stock-digest and
+  sku-checkout (1 each); product-search's `inStock` case too, which the load hid (seen alone).
+- 10 `createTax` (tax-reprice 6, price-history 3, money-api 1): the reprice in `src/tax/tax.repository.ts` and
+  `src/products/products.repository.ts` (`::numeric`, `now()`, `UPDATE ... FROM ... RETURNING`) and
+  `insertRepricedChanges` (`gen_random_uuid()`).
+- 6 PostgreSQL SQL in specs: database-session, db-indexes (4), catalogue-delete-guards.
+- 5 brands: `createBrand` (brand-names 3, content 1) and `updateBrand` (product-search-text 1), the name check in
+  `src/brand/brand.repository.ts`.
+- 4 delivery-slots: `DeliverySlotsRepository.book` (`gen_random_uuid()::text`, `ON CONFLICT ("slotId", "date")`).
+- 4 rbac: `createStaffRole` and `updateStaffRole`, the name check in `src/users/staff/staff.repository.ts`.
+- 3 recently-viewed: `recordProductView` answers 500 (probably `RecentlyViewedRepository.prune`: a `DELETE` whose
+  `NOT IN` subquery reads the same table with a `LIMIT`).
+- 3 variant: `variantByCode` (`ILIKE` in `src/variant/variant.repository.ts`).
+
+**P12-D.9** (54): 38 in the 8 `*-migration` specs, 15 in order-lifecycle (5), order-totals (5), partial-refunds (3)
+and price-history (2), all at `DROP SCHEMA ... CASCADE` in `test/helpers/migration.helper.ts`, and rbac's staff_roles
+backfill (1). As at P12-D.3.
+
+**MariaDB 10.11** fails 16 more (see its section): P12-D.8's outbox relay.
+
+## What failed after P12-D.3, by task
 
 P12-D.2's run stopped 1,300 of its 1,350 failing tests at an empty slug: on PostgreSQL a trigger fills it, on MySQL
 nothing did. With P12-D.3 the suites get past `seedMinimal` and reach what they test, so the failures now show the raw
@@ -210,19 +276,19 @@ backfill, order numbers):
 | Spec | Statement | MySQL | Task |
 |---|---|---|---|
 | catalogue-delete-guards | `INSERT ... SELECT` into StockLevel; `pg_constraint` (`conrelid::regclass`, `confdeltype`) to read delete rules | the insert is portable; the delete rules need `information_schema.REFERENTIAL_CONSTRAINTS` | D.8 |
-| counter-returns | `"createdAt" - interval '2 days'` | `INTERVAL 2 DAY` or a parameter | D.5 |
+| counter-returns | `"createdAt" - interval '2 days'` | done: P12-D.5 passes the dates from the test | - |
 | database-session | `current_setting('jit')` | PostgreSQL-only (checks JIT is off); a MySQL twin would check the session settings | D.8 |
 | db-indexes | `pg_indexes`, `EXPLAIN` plans (10 statements); its fixture inserts 200 products with `generate_series` and no slug | PostgreSQL-only; a MySQL twin would read `information_schema.STATISTICS` and give its products slugs | D.8 |
 | delivery-rates | `prisma.shippingZone.update({ data: { id } })` renames a primary key | refused: MySQL foreign keys are `ON UPDATE RESTRICT`; create the zones with their ids | D.8 |
-| loyalty | `UPDATE`/`DELETE` on LoyaltyTransaction expecting the append-only trigger | runs where the guards are installed (`itWhereGuarded`); on MySQL 8.4 it stops earlier, with no ledger rows (D.5) | D.5 |
+| loyalty | `UPDATE`/`DELETE` on LoyaltyTransaction expecting the append-only trigger | passes where the guards are installed (`itWhereGuarded`) since P12-D.5 | - |
 | payment-webhook | `TRUNCATE "WebhookEvent"` | runs (no foreign key refers to it) | - |
 | price-history | `UPDATE`/`DELETE` on PriceChange expecting the append-only trigger | passes where the guards are installed | - |
 | rbac | the staff_roles migration's backfill, twice | PostgreSQL-only (tests that migration) | D.9 skip |
-| serial-units | `UPDATE` on SerialUnitEvent expecting the append-only trigger | runs where the guards are installed; on MySQL 8.4 its `beforeAll` stops first (D.4) | D.4 |
+| serial-units | `UPDATE` on SerialUnitEvent expecting the append-only trigger | passes where the guards are installed since P12-D.4 | - |
 | stock-adjustments, stock-reconciliation | `UPDATE "StockLevel"` to plant a mismatch | runs | - |
 | stock-ledger, stock-writes | `UPDATE "StockLevel"` expecting a CHECK refusal named in the message | runs: MySQL names the constraint too | - |
 | store | `INSERT INTO "Store"` expecting a refusal | runs | - |
-| account-closure, imports, loyalty, partial-refunds, payment-settings, price-lists, promotion-bxgy-tiers, promotion-flash-sales, promotion-free-shipping, promotions, store-features | `redis.keys('mfa:step-up:*')` and `del` to expire step-ups | in database mode step-ups are `StateEntry` rows: use `stateProbe` | R.3 |
+| account-closure, imports, loyalty, partial-refunds, payment-settings, price-lists, promotion-bxgy-tiers, promotion-flash-sales, promotion-free-shipping, promotions, store-features | `redis.keys('mfa:step-up:*')` and `del` to expire step-ups | done: P12-R.3 uses `stateProbe(app).deletePrefix('mfa:step-up:')`, which works with either backend | - |
 
 Fixtures written with Prisma in specs and helpers go through `test/helpers/catalogue.helper.ts` (`insertProduct`,
 `insertBrand`, ...), which fills slugs on MySQL as the application does; a fixture that inserts catalogue rows with raw
@@ -251,6 +317,36 @@ SQL must give them slugs itself.
   constraint names, collations, index kinds, generated columns and the 4,096 `TransactionLock` rows, against
   `prisma/mysql/emulation.json`. It also reports the guard triggers: installed, not installed (a host may refuse
   them), or a partial or changed set, which is drift.
+
+## MariaDB 10.11 (wave 5 lanes' specs)
+
+`E2E_DB=mariadb1011 bash scripts/e2e/run.sh emma_p12w5_maria_test 12` with the 64 spec files P12-D.4, D.5 and D.7
+touched or named (123 minutes, beside the two full suites): no drift, 39 guards installed. **644 of 693 tests passed,
+49 failed**, per spec file as on MySQL 8.4 except 16 tests MariaDB alone loses to P12-D.8's outbox relay. MariaDB
+returns a JSON column read through `$queryRaw` as a string, so the relay publishes the event `payload` as text; the
+notification jobs then read `orderId` or `refundId` as undefined, fail their Prisma lookups and retry, and the specs
+waiting for the SMS or email time out (proof-of-delivery's fifth failure needs the proof an earlier case could not
+record).
+
+| Spec | MariaDB 10.11 pass / fail | MySQL 8.4 pass / fail | What fails |
+|---|---|---|---|
+| content | 20 / 1 | 20 / 1 | D.8: createBrand |
+| fulfilment-locations | 13 / 1 | 13 / 1 | D.8: variant summary loader |
+| guest-checkout | 17 / 6 | 23 / 0 | D.8: outbox payload (MariaDB) |
+| imports | 14 / 0 | 0 / 14 | MySQL: `beforeAll` over 60 s (load); alone 14 / 0 |
+| low-stock-digest | 7 / 1 | 7 / 1 | D.8: variant summary loader |
+| order-lifecycle | 9 / 5 | 9 / 5 | D.9: migration replays |
+| order-totals | 4 / 5 | 4 / 5 | D.9: migration replays |
+| partial-refunds | 11 / 4 | 12 / 3 | D.9 3: migration replays; D.8 1: outbox payload (MariaDB) |
+| pickup-points | 2 / 1 | 3 / 0 | D.8: outbox payload (MariaDB) |
+| proof-of-delivery | 1 / 5 | 6 / 0 | D.8: outbox payload (MariaDB) |
+| purchasing | 9 / 11 | 9 / 11 | D.8: variant cost lock (`= ANY`) |
+| shipment-tracking | 0 / 3 | 3 / 0 | D.8: outbox payload (MariaDB) |
+| sku-checkout | 7 / 1 | 7 / 1 | D.8: variant summary loader |
+| stock-ledger | 14 / 2 | 14 / 2 | D.8: variant summary loader |
+| variant | 15 / 3 | 15 / 3 | D.8: variantByCode |
+
+The other 49 files pass on both.
 
 ## MariaDB 10.11 (P12-D.3's specs)
 
@@ -290,149 +386,154 @@ file exactly as on MySQL 8.4 and for the same causes.**
 
 ## Per spec file (MySQL 8.4)
 
-P12-D.2's numbers were the same on both databases. "What fails now" names the task, its tests and the first causes.
+P12-D.2's numbers were the same on both databases. "What fails now" names, for the wave 5 run, the task, its tests
+and the first causes.
 
-| Spec | P12-D.2 pass / fail | P12-D.3 pass / fail | What fails now |
-|---|---|---|---|
-| account-basics | 0 / 6 | 6 / 0 |  |
-| account-closure | 0 / 12 | 4 / 8 | D.5 6: loyalty account (ON CONFLICT); D.8 1: closeCustomerAccount CONFLICT; R.3 1: step-ups cleared in Redis |
-| address | 15 / 0 | 15 / 0 |  |
-| analytics-cost-snapshot | 0 / 3 | 0 / 3 | D.5 3: order placement (FOR NO KEY UPDATE) |
-| analytics-reports | 0 / 15 | 0 / 15 | D.7 15: analytics rollup (::date) |
-| analytics-revenue | 0 / 4 | 0 / 4 | D.7 4: analytics rollup (::date) |
-| audit-log | 0 / 10 | 9 / 1 | D.5 1: createOrder 500 |
-| auth | 0 / 31 | 31 / 0 |  |
-| auth.database | (new) | 31 / 0 |  |
-| brand-names | 0 / 3 | 0 / 3 | D.8 3: createBrand 500, after createBrand |
-| cart | 0 / 10 | 10 / 0 |  |
-| catalogue | 0 / 9 | 5 / 4 | D.6 3: products 500; D.8 1: variant summary loader (::int) |
-| catalogue-delete-guards | 0 / 6 | 5 / 1 | D.8 1: PostgreSQL SQL in the spec |
-| catalogue-visibility | 0 / 31 | 24 / 7 | D.6 7: adminProducts 500, products 500 |
-| category | 1 / 13 | 14 / 0 |  |
-| cdn-caching | 0 / 15 | 12 / 3 | D.8 2: variant summary loader (::int); D.6 1: products 500 |
-| cdn-purge | 0 / 7 | 1 / 6 | R.3 6: no catalogue purge events |
-| checkout-pricing | 0 / 6 | 2 / 4 | D.5 4: createOrder 500 |
-| checkout-quote | 0 / 18 | 4 / 14 | D.5 14: after order placement, createOrder 500 |
-| cod-cash | 0 / 12 | 2 / 10 | D.5 10: after recordCodPayment, recordCodPayment 500, codCashReport 500 |
-| cod-risk | 0 / 26 | 15 / 11 | D.5 11: after createOrder, createOrder 500 |
-| cod-risk.database | (new) | 15 / 11 | D.5 11: after createOrder, createOrder 500 |
-| content | 0 / 21 | 14 / 7 | D.6 4: collection search SQL, after collection search, homepage 500; D.4 1: createProduct 500; D.8 1: createBrand 500; R.3 1: no catalogue purge events |
-| content-seo-migration | 0 / 3 | 0 / 3 | D.9 3: PostgreSQL migration tests |
-| counter-returns | 0 / 5 | 0 / 5 | D.4 5: createStockLocation 500 |
-| counter-sale | 0 / 16 | 0 / 16 | D.4 16: createStockLocation 500 |
-| coupon-usage | 0 / 3 | 0 / 3 | D.5 3: order placement (FOR NO KEY UPDATE), after order placement |
-| customer-messages | 0 / 10 | 8 / 2 | D.5 2: loyalty account (ON CONFLICT) |
-| database-guards | (new) | 7 / 0 |  |
-| database-jobs | 0 / 8 | 0 / 8 | R.3 8: jobs left by earlier files |
-| database-session | 0 / 1 | 0 / 1 | D.8 1: PostgreSQL SQL in the spec |
-| database-state | (new) | 6 / 0 |  |
-| db-indexes | 0 / 4 | 0 / 4 | D.8 4: PostgreSQL SQL in the spec |
-| delivery-rates | 0 / 18 | 0 / 18 | D.8 18: spec renames a primary key |
-| delivery-slots | 0 / 9 | 3 / 6 | D.5 6: after order placement, order placement (FOR NO KEY UPDATE) |
-| delivery-zones-migration | 0 / 3 | 0 / 3 | D.9 3: PostgreSQL migration tests |
-| dev-providers | 0 / 3 | 3 / 0 |  |
-| disputes | 0 / 9 | 6 / 3 | D.5 3: dispute webhook, after processPendingRefund |
-| email-verification | 0 / 15 | 15 / 0 |  |
-| failed-jobs | 0 / 5 | 3 / 2 | R.3 2: BullMQ-only |
-| fulfilment-locations | 0 / 14 | 0 / 14 | D.4 14: createStockLocation 500 |
-| ghana-address | 0 / 20 | 20 / 0 |  |
-| graphql-hardening | 0 / 12 | 11 / 1 | D.6 1: products 500 |
-| guest-checkout | 0 / 23 | 8 / 15 | D.5 15: createGuestOrder 500, after createGuestOrder, createOrder 500 |
-| guest-checkout.database | (new) | 8 / 15 | D.5 15: createGuestOrder 500, after createGuestOrder, createOrder 500 |
-| imports | 0 / 14 | 4 / 10 | D.7 9: import validation, after the import; R.3 1: step-ups cleared in Redis |
-| in-app-feed | 0 / 5 | 5 / 0 |  |
-| lots | 0 / 15 | 0 / 15 | D.4 15: restockVariant 500, after restockVariant, restockVariant BAD_REQUEST |
-| low-stock-digest | 0 / 8 | 0 / 8 | D.4 8: stock level (ON CONFLICT), createProduct 500, after createProduct |
-| loyalty | 0 / 13 | 0 / 14 | D.5 14: adjustLoyaltyPoints 500, createOrder 500, loyalty account (ON CONFLICT) |
-| mfa | 0 / 18 | 18 / 0 |  |
-| mfa.database | (new) | 18 / 0 |  |
-| money-api | 0 / 11 | 10 / 1 | D.8 1: createTax 500 |
-| notification-preferences | 0 / 7 | 7 / 0 |  |
-| notifications-queue | 0 / 4 | 1 / 3 | R.3 3: BullMQ-only, jobs left by earlier files |
-| observability | 2 / 1 | 2 / 1 | R.3 1: BullMQ-only |
-| order | 0 / 20 | 4 / 16 | D.5 16: after createOrder, createOrder 500, order NOT_FOUND |
-| order-expiry | 0 / 4 | 0 / 4 | D.5 4: order placement (FOR NO KEY UPDATE) |
-| order-lifecycle | 0 / 14 | 0 / 14 | D.5 9: createOrder 500; D.9 5: PostgreSQL migration tests |
-| order-list | 0 / 5 | 5 / 0 |  |
-| order-search | 0 / 18 | 18 / 0 |  |
-| order-status | 0 / 5 | 1 / 4 | D.5 4: createOrder 500 |
-| order-totals | 0 / 9 | 0 / 9 | D.9 5: PostgreSQL migration tests; D.5 4: createOrder 500 |
-| outbox | 1 / 4 | 1 / 4 | R.3 4: BullMQ-only |
-| owner-bootstrap | 3 / 0 | 3 / 0 |  |
-| partial-refunds | 0 / 15 | 0 / 15 | D.5 11: refundOrder 500, after order placement, refundReturn 500; D.9 3: PostgreSQL migration tests; R.3 1: step-ups cleared in Redis |
-| partial-updates | 0 / 3 | 3 / 0 |  |
-| payment-channel-migration | 0 / 2 | 0 / 2 | D.9 2: PostgreSQL migration tests |
-| payment-cod | 0 / 11 | 7 / 4 | D.5 4: recordCodPayment 500, after recordCodPayment |
-| payment-initiate | 0 / 13 | 13 / 0 |  |
-| payment-ledger | 0 / 8 | 8 / 0 |  |
-| payment-reconciliation | 0 / 5 | 5 / 0 |  |
-| payment-return | 0 / 11 | 4 / 7 | D.5 7: createOrder 500, after createOrder |
-| payment-settings | 0 / 13 | 10 / 3 | R.3 3: step-ups cleared in Redis |
-| payment-verify | 0 / 13 | 12 / 1 | D.5 1: after cancelOrder |
-| payment-webhook | 0 / 8 | 5 / 3 | R.3 3: BullMQ-only |
-| pickup-points | 0 / 3 | 2 / 1 | D.4 1: serial units (::int) |
-| pickup-points-migration | 0 / 3 | 0 / 3 | D.9 3: PostgreSQL migration tests |
-| price-history | 0 / 13 | 8 / 5 | D.8 3: after createTax, createTax 500; D.9 2: PostgreSQL migration tests |
-| price-lists | 0 / 24 | 21 / 3 | D.5 2: order placement (FOR NO KEY UPDATE); R.3 1: step-ups cleared in Redis |
-| product-questions | 0 / 8 | 8 / 0 |  |
-| product-search | 0 / 88 | 7 / 81 | D.6 81: products 500, searchSuggestions 500, adminProducts 500 |
-| product-status | 0 / 6 | 1 / 5 | D.6 4: products 500; D.4 1: createProduct 500 |
-| product-types | 0 / 10 | 10 / 0 |  |
-| promotion-bxgy-tiers | 0 / 12 | 7 / 5 | D.5 4: order placement (FOR NO KEY UPDATE); R.3 1: step-ups cleared in Redis |
-| promotion-flash-sales | 0 / 7 | 2 / 5 | D.5 4: order placement (FOR NO KEY UPDATE), after order placement; R.3 1: step-ups cleared in Redis |
-| promotion-free-shipping | 0 / 8 | 5 / 3 | D.5 2: order placement (FOR NO KEY UPDATE); R.3 1: step-ups cleared in Redis |
-| promotion-limits | 0 / 7 | 3 / 4 | D.5 4: order placement (FOR NO KEY UPDATE), after order placement |
-| promotion-stacking | 0 / 3 | 1 / 2 | D.5 2: order placement (FOR NO KEY UPDATE) |
-| promotions | 0 / 12 | 11 / 1 | R.3 1: step-ups cleared in Redis |
-| promotions-migration | 0 / 7 | 0 / 7 | D.9 7: PostgreSQL migration tests |
-| proof-of-delivery | 0 / 5 | 0 / 6 | D.5 6: startMyDelivery 500, after startMyDelivery, updateShipmentStatus CONFLICT |
-| proof-of-delivery.database | (new) | 0 / 6 | D.5 6: startMyDelivery 500, after startMyDelivery, updateShipmentStatus CONFLICT |
-| purchasing | 0 / 20 | 0 / 20 | D.4 20: createStockLocation 500 |
-| rbac | 0 / 17 | 12 / 5 | D.8 4: createStaffRole 500, updateStaffRole 500, after createStaffRole; D.9 1: PostgreSQL migration backfill |
-| recently-viewed | 0 / 5 | 2 / 3 | D.8 3: after recordProductView, recordProductView 500 |
-| redis-throttler | 6 / 0 | 6 / 0 |  |
-| referrals | 0 / 8 | 2 / 6 | D.5 6: createOrder 500, myReferrals 500 |
-| refund-visibility | 0 / 9 | 5 / 4 | D.5 4: after cancelOrder, adminCancelOrder 500, refundOrder 500 |
-| refunds | 0 / 13 | 7 / 6 | D.5 6: after cancelOrder, refund webhook, settleRefund 500 |
-| related-products | 0 / 5 | 5 / 0 |  |
-| repeatable-jobs | 0 / 1 | 0 / 1 | R.3 1: BullMQ-only |
-| rest-routes | 0 / 13 | 13 / 0 |  |
-| returns | 0 / 13 | 8 / 5 | D.4 4: inspectReturn 500; D.5 1: refundReturn 500 |
-| returns-migration | 0 / 3 | 0 / 3 | D.9 3: PostgreSQL migration tests |
-| review-coupon | 0 / 14 | 8 / 6 | D.8 6: after createReview, createReview 500 |
-| review-privacy | 0 / 5 | 4 / 1 | D.8 1: reviews loader (= ANY) |
-| reviews | 0 / 20 | 1 / 19 | D.8 19: after createReview, createReview 500, reviews loader (= ANY) |
-| riders | 0 / 8 | 4 / 4 | D.5 4: updateShipmentStatus 500, startMyDelivery 500, recordCodPayment 500 |
-| saved-carts | 0 / 9 | 9 / 0 |  |
-| scheduler | 0 / 5 | 0 / 5 | R.3 5: BullMQ-only |
-| serial-units | 0 / 20 | 0 / 21 | D.4 21: createStockLocation 500 |
-| shared-state | (new) | 28 / 0 |  |
-| shipment-tracking | 0 / 3 | 0 / 3 | D.4 3: serial units (::int) |
-| sign-in-lockout | 0 / 3 | 3 / 0 |  |
-| sign-in-lockout.database | (new) | 0 / 3 | R.3 3: state left by earlier files |
-| sku-checkout | 0 / 8 | 0 / 8 | D.4 8: createProduct 500 |
-| sms-notifications | 0 / 2 | 2 / 0 |  |
-| sms-notifications.database | (new) | 2 / 0 |  |
-| split-shipments | 0 / 11 | 0 / 12 | D.5 12: createOrder 500 |
-| stock-adjustments | 0 / 7 | 3 / 4 | D.4 4: adjustVariantStock 500, after adjustVariantStock |
-| stock-ledger | 0 / 16 | 1 / 15 | D.5 13: order placement (FOR NO KEY UPDATE); D.4 2: after restockVariant, restockVariant 500 |
-| stock-ledger-migration | 0 / 9 | 0 / 9 | D.9 9: PostgreSQL migration tests |
-| stock-reconciliation | 0 / 4 | 0 / 4 | D.5 4: order placement (FOR NO KEY UPDATE) |
-| stock-restore | 0 / 3 | 0 / 3 | D.5 3: createOrder 500 |
-| stock-takes | 0 / 10 | 0 / 10 | D.4 10: openStockTake 500, stock-take lines (= ANY) |
-| stock-transfers | 0 / 12 | 0 / 12 | D.4 12: createStockLocation 500 |
-| stock-writes | 0 / 8 | 5 / 3 | D.4 3: adjustVariantStock 500, after adjustVariantStock |
-| store | 0 / 11 | 10 / 1 | D.5 1: order placement (FOR NO KEY UPDATE) |
-| store-features | 0 / 19 | 18 / 1 | D.8 1: after recordProductView |
-| sub-category | 0 / 10 | 10 / 0 |  |
-| support-threads | 0 / 6 | 7 / 0 |  |
-| tag | 0 / 21 | 21 / 0 |  |
-| tax-reprice | 0 / 6 | 0 / 6 | D.8 6: after createTax, createTax 500, updateTax NOT_FOUND |
-| trigger-work | (new) | 6 / 0 |  |
-| user-account | 0 / 13 | 13 / 0 |  |
-| user-phone | 0 / 9 | 9 / 0 |  |
-| variant | 0 / 18 | 6 / 12 | D.4 9: createVariant 500, after createProduct, after createVariant; D.6 3: variantByCode 500 |
-| variant-migration | 0 / 8 | 0 / 8 | D.9 8: PostgreSQL migration tests |
-| velocity | 0 / 8 | 5 / 3 | D.5 3: after createOrder, createOrder 500 |
-| velocity.database | (new) | 5 / 3 | D.5 3: after createOrder, createOrder 500 |
-| wishlist | 0 / 5 | 5 / 0 |  |
+| Spec | P12-D.2 pass / fail | P12-D.3 pass / fail | Wave 5 pass / fail | What fails now |
+|---|---|---|---|---|
+| account-basics | 0 / 6 | 6 / 0 | 6 / 0 |  |
+| account-closure | 0 / 12 | 4 / 8 | 12 / 0 |  |
+| address | 15 / 0 | 15 / 0 | 15 / 0 |  |
+| analytics-cost-snapshot | 0 / 3 | 0 / 3 | 3 / 0 |  |
+| analytics-reports | 0 / 15 | 0 / 15 | 17 / 0 |  |
+| analytics-revenue | 0 / 4 | 0 / 4 | 4 / 0 |  |
+| audit-log | 0 / 10 | 9 / 1 | 10 / 0 |  |
+| auth | 0 / 31 | 31 / 0 | 31 / 0 |  |
+| auth.database | (new) | 31 / 0 | - | removed (R.3: the whole suite runs in database mode) |
+| brand-names | 0 / 3 | 0 / 3 | 0 / 3 | D.8 3: createBrand 500 (brand name check) |
+| cart | 0 / 10 | 10 / 0 | 10 / 0 |  |
+| catalogue | 0 / 9 | 5 / 4 | 6 / 3 | D.8 3: variant summary loader (::int) |
+| catalogue-delete-guards | 0 / 6 | 5 / 1 | 5 / 1 | D.8 1: PostgreSQL SQL in the spec |
+| catalogue-visibility | 0 / 31 | 24 / 7 | 31 / 0 |  |
+| category | 1 / 13 | 14 / 0 | 14 / 0 |  |
+| cdn-caching | 0 / 15 | 12 / 3 | 13 / 2 (1 skipped) | D.8 2: variant summary loader (::int) |
+| cdn-purge | 0 / 7 | 1 / 6 | - | skipped: CDN purges are off in database mode (R.3) |
+| checkout-pricing | 0 / 6 | 2 / 4 | 6 / 0 |  |
+| checkout-quote | 0 / 18 | 4 / 14 | 18 / 0 |  |
+| cod-cash | 0 / 12 | 2 / 10 | 12 / 0 |  |
+| cod-risk | 0 / 26 | 15 / 11 | 26 / 0 |  |
+| cod-risk.database | (new) | 15 / 11 | - | removed (R.3) |
+| content | 0 / 21 | 14 / 7 | 20 / 1 | D.8 1: createBrand 500 |
+| content-seo-migration | 0 / 3 | 0 / 3 | 0 / 3 | D.9 3: PostgreSQL migration tests |
+| counter-returns | 0 / 5 | 0 / 5 | 5 / 0 |  |
+| counter-sale | 0 / 16 | 0 / 16 | 16 / 0 |  |
+| coupon-usage | 0 / 3 | 0 / 3 | 4 / 0 |  |
+| customer-messages | 0 / 10 | 8 / 2 | 10 / 0 |  |
+| database-guards | (new) | 7 / 0 | 7 / 0 |  |
+| database-jobs | 0 / 8 | 0 / 8 | 8 / 0 |  |
+| database-session | 0 / 1 | 0 / 1 | 0 / 1 | D.8 1: PostgreSQL SQL in the spec |
+| database-state | (new) | 6 / 0 | 6 / 0 |  |
+| db-indexes | 0 / 4 | 0 / 4 | 0 / 4 | D.8 4: PostgreSQL SQL in the spec |
+| delivery-rates | 0 / 18 | 0 / 18 | 0 / 18 | D.8 18: spec renames a primary key |
+| delivery-slots | 0 / 9 | 3 / 6 | 5 / 4 | D.8 4: slot booking (ON CONFLICT), after it |
+| delivery-zones-migration | 0 / 3 | 0 / 3 | 0 / 3 | D.9 3: PostgreSQL migration tests |
+| dev-providers | 0 / 3 | 3 / 0 | 3 / 0 (1 skipped) |  |
+| disputes | 0 / 9 | 6 / 3 | 9 / 0 |  |
+| email-verification | 0 / 15 | 15 / 0 | 15 / 0 |  |
+| failed-jobs | 0 / 5 | 3 / 2 | 5 / 0 |  |
+| fulfilment-locations | 0 / 14 | 0 / 14 | 13 / 1 | D.8 1: variant summary loader (::int) |
+| ghana-address | 0 / 20 | 20 / 0 | 20 / 0 |  |
+| graphql-hardening | 0 / 12 | 11 / 1 | 11 / 1 | D.8 1: reviews loader (= ANY) |
+| guest-checkout | 0 / 23 | 8 / 15 | 23 / 0 |  |
+| guest-checkout.database | (new) | 8 / 15 | - | removed (R.3) |
+| imports | 0 / 14 | 4 / 10 | 0 / 14 | load 14: `beforeAll` over 60 s; alone 14 / 0 |
+| in-app-feed | 0 / 5 | 5 / 0 | 5 / 0 |  |
+| lots | 0 / 15 | 0 / 15 | 15 / 0 |  |
+| low-stock-digest | 0 / 8 | 0 / 8 | 7 / 1 | D.8 1: variant summary loader (::int) |
+| loyalty | 0 / 13 | 0 / 14 | 14 / 0 |  |
+| mfa | 0 / 18 | 18 / 0 | 18 / 0 |  |
+| mfa.database | (new) | 18 / 0 | - | removed (R.3) |
+| money-api | 0 / 11 | 10 / 1 | 10 / 1 | D.8 1: createTax 500 |
+| no-redis | (new) | (new) | 5 / 0 |  |
+| notification-preferences | 0 / 7 | 7 / 0 | 7 / 0 |  |
+| notifications-queue | 0 / 4 | 1 / 3 | 4 / 0 |  |
+| observability | 2 / 1 | 2 / 1 | 3 / 0 |  |
+| order | 0 / 20 | 4 / 16 | 20 / 0 |  |
+| order-expiry | 0 / 4 | 0 / 4 | 4 / 0 |  |
+| order-lifecycle | 0 / 14 | 0 / 14 | 9 / 5 | D.9 5: PostgreSQL migration tests |
+| order-list | 0 / 5 | 5 / 0 | 5 / 0 |  |
+| order-search | 0 / 18 | 18 / 0 | 18 / 0 |  |
+| order-status | 0 / 5 | 1 / 4 | 5 / 0 |  |
+| order-totals | 0 / 9 | 0 / 9 | 4 / 5 | D.9 5: PostgreSQL migration tests |
+| outbox | 1 / 4 | 1 / 4 | 5 / 0 |  |
+| owner-bootstrap | 3 / 0 | 3 / 0 | 3 / 0 |  |
+| partial-refunds | 0 / 15 | 0 / 15 | 12 / 3 | D.9 3: PostgreSQL migration tests |
+| partial-updates | 0 / 3 | 3 / 0 | 3 / 0 |  |
+| payment-channel-migration | 0 / 2 | 0 / 2 | 0 / 2 | D.9 2: PostgreSQL migration tests |
+| payment-cod | 0 / 11 | 7 / 4 | 11 / 0 |  |
+| payment-initiate | 0 / 13 | 13 / 0 | 13 / 0 |  |
+| payment-ledger | 0 / 8 | 8 / 0 | 8 / 0 |  |
+| payment-reconciliation | 0 / 5 | 5 / 0 | 5 / 0 |  |
+| payment-return | 0 / 11 | 4 / 7 | 11 / 0 |  |
+| payment-settings | 0 / 13 | 10 / 3 | 13 / 0 |  |
+| payment-verify | 0 / 13 | 12 / 1 | 13 / 0 |  |
+| payment-webhook | 0 / 8 | 5 / 3 | 8 / 0 |  |
+| pickup-points | 0 / 3 | 2 / 1 | 3 / 0 |  |
+| pickup-points-migration | 0 / 3 | 0 / 3 | 0 / 3 | D.9 3: PostgreSQL migration tests |
+| price-history | 0 / 13 | 8 / 5 | 8 / 5 | D.8 3: createTax 500, after createTax; D.9 2: PostgreSQL migration tests |
+| price-lists | 0 / 24 | 21 / 3 | 24 / 0 |  |
+| product-questions | 0 / 8 | 8 / 0 | 8 / 0 |  |
+| product-search | 0 / 88 | 7 / 81 | 0 / 88 | load 88: `beforeAll` over 60 s; alone 87 / 1, the 1 D.8: variant summary loader (::int) |
+| product-search-text | (new) | (new) | 5 / 1 | D.8 1: updateBrand 500 |
+| product-status | 0 / 6 | 1 / 5 | 6 / 0 |  |
+| product-types | 0 / 10 | 10 / 0 | 10 / 0 |  |
+| promotion-bxgy-tiers | 0 / 12 | 7 / 5 | 12 / 0 |  |
+| promotion-flash-sales | 0 / 7 | 2 / 5 | 7 / 0 |  |
+| promotion-free-shipping | 0 / 8 | 5 / 3 | 8 / 0 |  |
+| promotion-limits | 0 / 7 | 3 / 4 | 7 / 0 |  |
+| promotion-stacking | 0 / 3 | 1 / 2 | 3 / 0 |  |
+| promotions | 0 / 12 | 11 / 1 | 12 / 0 |  |
+| promotions-migration | 0 / 7 | 0 / 7 | 0 / 7 | D.9 7: PostgreSQL migration tests |
+| proof-of-delivery | 0 / 5 | 0 / 6 | 6 / 0 |  |
+| proof-of-delivery.database | (new) | 0 / 6 | - | removed (R.3) |
+| purchasing | 0 / 20 | 0 / 20 | 9 / 11 | D.8 11: receivePurchaseOrder 500, setVariantCost 500 (variant cost lock, = ANY) |
+| rate-limits | (new) | (new) | 3 / 0 |  |
+| rbac | 0 / 17 | 12 / 5 | 12 / 5 | D.8 4: createStaffRole 500, after createStaffRole; D.9 1: PostgreSQL migration backfill |
+| recently-viewed | 0 / 5 | 2 / 3 | 2 / 3 | D.8 3: recordProductView 500, after recordProductView |
+| redis-throttler | 6 / 0 | 6 / 0 | - | replaced by rate-limits (R.3) |
+| referrals | 0 / 8 | 2 / 6 | 8 / 0 |  |
+| refund-visibility | 0 / 9 | 5 / 4 | 9 / 0 |  |
+| refunds | 0 / 13 | 7 / 6 | 13 / 0 |  |
+| related-products | 0 / 5 | 5 / 0 | 5 / 0 |  |
+| repeatable-jobs | 0 / 1 | 0 / 1 | - | skipped: BullMQ job schedulers only (R.3) |
+| rest-routes | 0 / 13 | 13 / 0 | 13 / 0 |  |
+| returns | 0 / 13 | 8 / 5 | 13 / 0 |  |
+| returns-migration | 0 / 3 | 0 / 3 | 0 / 3 | D.9 3: PostgreSQL migration tests |
+| review-coupon | 0 / 14 | 8 / 6 | 8 / 6 | D.8 6: createReview 500, after createReview |
+| review-privacy | 0 / 5 | 4 / 1 | 4 / 1 | D.8 1: reviews loader (= ANY) |
+| reviews | 0 / 20 | 1 / 19 | 1 / 19 | D.8 19: createReview 500, after createReview, reviews loader (= ANY) |
+| riders | 0 / 8 | 4 / 4 | 8 / 0 |  |
+| saved-carts | 0 / 9 | 9 / 0 | 9 / 0 |  |
+| scheduler | 0 / 5 | 0 / 5 | 1 / 0 (5 skipped) |  |
+| serial-units | 0 / 20 | 0 / 21 | 21 / 0 |  |
+| shared-state | (new) | 28 / 0 | 17 / 0 |  |
+| shipment-tracking | 0 / 3 | 0 / 3 | 3 / 0 |  |
+| sign-in-lockout | 0 / 3 | 3 / 0 | 3 / 0 |  |
+| sign-in-lockout.database | (new) | 0 / 3 | - | removed (R.3) |
+| sku-checkout | 0 / 8 | 0 / 8 | 7 / 1 | D.8 1: variant summary loader (::int) |
+| sms-notifications | 0 / 2 | 2 / 0 | 2 / 0 |  |
+| sms-notifications.database | (new) | 2 / 0 | - | removed (R.3) |
+| split-shipments | 0 / 11 | 0 / 12 | 12 / 0 |  |
+| stock-adjustments | 0 / 7 | 3 / 4 | 7 / 0 |  |
+| stock-ledger | 0 / 16 | 1 / 15 | 14 / 2 | D.8 2: variant summary loader (::int) |
+| stock-ledger-concurrency | (new) | (new) | 4 / 0 |  |
+| stock-ledger-migration | 0 / 9 | 0 / 9 | 0 / 9 | D.9 9: PostgreSQL migration tests |
+| stock-reconciliation | 0 / 4 | 0 / 4 | 4 / 0 |  |
+| stock-restore | 0 / 3 | 0 / 3 | 3 / 0 |  |
+| stock-takes | 0 / 10 | 0 / 10 | 10 / 0 |  |
+| stock-transfers | 0 / 12 | 0 / 12 | 12 / 0 |  |
+| stock-writes | 0 / 8 | 5 / 3 | 8 / 0 |  |
+| store | 0 / 11 | 10 / 1 | 11 / 0 |  |
+| store-features | 0 / 19 | 18 / 1 | 19 / 0 |  |
+| sub-category | 0 / 10 | 10 / 0 | 10 / 0 |  |
+| support-threads | 0 / 6 | 7 / 0 | 7 / 0 |  |
+| tag | 0 / 21 | 21 / 0 | 21 / 0 |  |
+| tax-reprice | 0 / 6 | 0 / 6 | 0 / 6 | D.8 6: createTax 500, after createTax, updateTax NOT_FOUND |
+| trigger-work | (new) | 6 / 0 | 6 / 0 |  |
+| user-account | 0 / 13 | 13 / 0 | 13 / 0 |  |
+| user-phone | 0 / 9 | 9 / 0 | 9 / 0 |  |
+| variant | 0 / 18 | 6 / 12 | 15 / 3 | D.8 3: variantByCode 500 (ILIKE) |
+| variant-migration | 0 / 8 | 0 / 8 | 0 / 8 | D.9 8: PostgreSQL migration tests |
+| velocity | 0 / 8 | 5 / 3 | 8 / 0 |  |
+| velocity.database | (new) | 5 / 3 | - | removed (R.3) |
+| wishlist | 0 / 5 | 5 / 0 | 5 / 0 |  |
