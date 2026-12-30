@@ -2,6 +2,7 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import { Brand, Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { TransactionLocks } from '../prisma/dialects/transaction-locks';
+import { nameKey } from '../prisma/dialects/name-key';
 import { CatalogueSlugs } from '../seo/catalogue-slugs';
 import { conflict, Refusal } from '../commons/refusals';
 import { ProductSearchText } from '../products/search/product-search-text';
@@ -65,7 +66,7 @@ export class BrandRepository {
     await TransactionLocks.lock(tx, { hashtext: 'brand-names' });
     const [taken] = await tx.$queryRaw<{ name: string }[]>`
       SELECT name FROM "Brand"
-      WHERE lower(btrim(regexp_replace(name, '[[:space:]]+', ' ', 'g'))) = ${brandNameKey(name)}
+      WHERE ${nameKey(Prisma.raw('name'))} = ${brandNameKey(name)}
         AND id <> ${exceptId ?? ''}
       LIMIT 1`;
     if (taken) {

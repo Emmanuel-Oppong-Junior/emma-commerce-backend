@@ -31,13 +31,21 @@ export class RecentlyViewedRepository {
     });
   }
 
-  /** Deletes all but the customer's `keep` latest views; returns how many went. */
-  prune(tx: Tx, userId: string, keep: number): Promise<number> {
-    return tx.$executeRaw`
-      DELETE FROM "RecentlyViewedProduct" WHERE "userId" = ${userId} AND "productId" NOT IN (
-        SELECT "productId" FROM "RecentlyViewedProduct" WHERE "userId" = ${userId}
-        ORDER BY "viewedAt" DESC, "productId" DESC LIMIT ${keep}
-      )`;
+  /**
+   * Deletes all but the customer's `keep` latest views; returns how many went. Read then delete under lockUser: MySQL
+   * refuses a DELETE whose subquery reads the same table, and LIMIT in an IN subquery. Every recording prunes, so the
+   * read returns at most `keep` + 1 views.
+   */
+  async prune(tx: Tx, userId: string, keep: number): Promise<number> {
+    const views = await tx.recentlyViewedProduct.findMany({
+      where: { userId },
+      orderBy: [{ viewedAt: 'desc' }, { productId: 'desc' }],
+      select: { productId: true },
+    });
+    const older = views.slice(keep).map((view) => view.productId);
+    if (older.length === 0) return 0;
+    const { count } = await tx.recentlyViewedProduct.deleteMany({ where: { userId, productId: { in: older } } });
+    return count;
   }
 
   /** The customer's latest viewed products that are still public, latest first. */
