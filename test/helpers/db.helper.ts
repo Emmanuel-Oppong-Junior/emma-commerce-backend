@@ -226,14 +226,19 @@ async function emptyTables(prisma: PrismaService, tables: readonly string[]): Pr
     await prisma.$executeRawUnsafe(`TRUNCATE ${tables.map((table) => `"${table}"`).join(', ')}`);
     return;
   }
-  await prisma.$transaction(async (tx) => {
-    await tx.$executeRawUnsafe('SET FOREIGN_KEY_CHECKS = 0');
-    try {
-      for (const table of tables) await tx.$executeRawUnsafe(`DELETE FROM "${table}"`);
-    } finally {
-      await tx.$executeRawUnsafe('SET FOREIGN_KEY_CHECKS = 1');
-    }
-  });
+  // A round trip per table: on a MySQL server shared by several suites that can pass the default 5 s, a slow reset
+  // rather than a failure of the spec.
+  await prisma.$transaction(
+    async (tx) => {
+      await tx.$executeRawUnsafe('SET FOREIGN_KEY_CHECKS = 0');
+      try {
+        for (const table of tables) await tx.$executeRawUnsafe(`DELETE FROM "${table}"`);
+      } finally {
+        await tx.$executeRawUnsafe('SET FOREIGN_KEY_CHECKS = 1');
+      }
+    },
+    { maxWait: 30_000, timeout: 60_000 },
+  );
 }
 
 /**

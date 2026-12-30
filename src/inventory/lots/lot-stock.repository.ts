@@ -1,6 +1,9 @@
 import { Injectable } from '@nestjs/common';
 import { Lot, Prisma } from '../../generated/prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
+import { insertIfMissing } from '../../prisma/dialects/insert-if-missing';
+import { integerResult, RawBoolean } from '../../prisma/dialects/raw-results';
+import { rowLock } from '../../prisma/dialects/row-locks';
 import { StockCounts } from '../stock';
 import { ExpiredLotUnits, ExpiringLotRow, LotQuantity, LotUnits } from './lots';
 import { UNDISPATCHED_RESERVED_UNITS } from '../awaiting-dispatch';
@@ -10,22 +13,22 @@ type Db = Prisma.TransactionClient;
 /**
  * Units of lots expired by `now` at the StockLevel row aliased `level` (0 for an untracked variant): on hand, never
  * sellable. Placement, checkout and customer availability subtract it, so a lot that expired since the last
- * expiry-job run is not sold.
+ * expiry-job run is not sold. An integer expression of any type: a query returning it wraps it in integerResult.
  */
 export function expiredLotUnitsSql(level: string, now: Date): Prisma.Sql {
   const alias = Prisma.raw(`"${level}"`);
   return Prisma.sql`COALESCE((
-    SELECT sum(ls."onHand") FROM "LotStock" ls JOIN "Lot" lt ON lt."id" = ls."lotId"
+    SELECT SUM(ls."onHand") FROM "LotStock" ls JOIN "Lot" lt ON lt."id" = ls."lotId"
     WHERE lt."variantId" = ${alias}."variantId" AND ls."locationId" = ${alias}."locationId"
       AND lt."expiresAt" <= ${now}
-  ), 0)::int`;
+  ), 0)`;
 }
 
 /** Units of the variants' lots expired by `now`, per location holding some (one query for a whole cart). */
 export function findExpiredLotUnits(db: Db, variantIds: readonly string[], now: Date): Promise<ExpiredLotUnits[]> {
   if (variantIds.length === 0) return Promise.resolve([]);
   return db.$queryRaw<ExpiredLotUnits[]>`
-    SELECT lt."variantId", ls."locationId", sum(ls."onHand")::int AS "units"
+    SELECT lt."variantId", ls."locationId", ${integerResult(Prisma.sql`SUM(ls."onHand")`)} AS "units"
     FROM "LotStock" ls JOIN "Lot" lt ON lt."id" = ls."lotId"
     WHERE lt."variantId" IN (${Prisma.join([...variantIds])}) AND ls."onHand" > 0 AND lt."expiresAt" <= ${now}
     GROUP BY lt."variantId", ls."locationId"`;
@@ -50,18 +53,18 @@ export class LotStockRepository {
    * that row for update and refuses while stock exists, so a stock change and a switch cannot interleave.
    */
   async isTracked(db: Db, variantId: string): Promise<boolean> {
-    const [row] = await db.$queryRaw<{ trackLots: boolean }[]>`
-      SELECT p."trackLots" FROM "Variant" v JOIN "Product" p ON p."id" = v."productId"
-      WHERE v."id" = ${variantId}
-      FOR SHARE OF p`;
-    return row?.trackLots ?? false;
+    const [row] = await db.$queryRaw<{ trackLots: RawBoolean }[]>`
+      SELECT p."trackLots" FROM "Product" p
+      WHERE p."id" = (SELECT v."productId" FROM "Variant" v WHERE v."id" = ${variantId})
+      ${rowLock('share')}`;
+    return Boolean(row?.trackLots);
   }
 
   /** Locks the product row before tracking is switched (see isTracked). */
   async lockProduct(db: Db, productId: string): Promise<{ trackLots: boolean } | null> {
-    const [row] = await db.$queryRaw<{ trackLots: boolean }[]>`
+    const [row] = await db.$queryRaw<{ trackLots: RawBoolean }[]>`
       SELECT "trackLots" FROM "Product" WHERE "id" = ${productId} FOR UPDATE`;
-    return row ?? null;
+    return row ? { trackLots: Boolean(row.trackLots) } : null;
   }
 
   /** Locks the level row; lots are always locked after their level, so stock changes cannot deadlock. */
@@ -73,14 +76,21 @@ export class LotStockRepository {
     return row ?? null;
   }
 
-  /** The variant's lots holding units at the location, locked (in id order) until the transaction ends. */
+  /**
+   * The variant's lots holding units at the location, their units locked until the transaction ends. The lot rows are
+   * read in subqueries, so they stay unlocked on MySQL too (foreign key checks of new movements read them).
+   */
   async lockLots(db: Db, variantId: string, locationId: string): Promise<LotUnits[]> {
     return db.$queryRaw<LotUnits[]>`
-      SELECT ls."lotId", lt."expiresAt", lt."createdAt", ls."onHand"
-      FROM "LotStock" ls JOIN "Lot" lt ON lt."id" = ls."lotId"
-      WHERE lt."variantId" = ${variantId} AND ls."locationId" = ${locationId} AND ls."onHand" > 0
+      SELECT ls."lotId",
+             (SELECT lt."expiresAt" FROM "Lot" lt WHERE lt."id" = ls."lotId") AS "expiresAt",
+             (SELECT lt."createdAt" FROM "Lot" lt WHERE lt."id" = ls."lotId") AS "createdAt",
+             ls."onHand"
+      FROM "LotStock" ls
+      WHERE ls."lotId" IN (SELECT lt."id" FROM "Lot" lt WHERE lt."variantId" = ${variantId})
+        AND ls."locationId" = ${locationId} AND ls."onHand" > 0
       ORDER BY ls."id"
-      FOR UPDATE OF ls`;
+      FOR UPDATE`;
   }
 
   /** The variant's lots holding units at the location, without locking them. */
@@ -91,18 +101,22 @@ export class LotStockRepository {
       WHERE lt."variantId" = ${variantId} AND ls."locationId" = ${locationId} AND ls."onHand" > 0`;
   }
 
+  /** Creates the lot's units row at the location if missing; callers change it next (applyLotDelta). */
   async ensureLotStock(db: Db, lotId: string, locationId: string): Promise<void> {
-    await db.$executeRaw`
-      INSERT INTO "LotStock" ("id", "lotId", "locationId", "updatedAt")
-      VALUES (${`${lotId}_${locationId}`}, ${lotId}, ${locationId}, CURRENT_TIMESTAMP)
-      ON CONFLICT ("lotId", "locationId") DO NOTHING`;
+    await db.$executeRaw(
+      insertIfMissing(
+        Prisma.sql`"LotStock" ("id", "lotId", "locationId", "updatedAt")`,
+        Prisma.sql`VALUES (${`${lotId}_${locationId}`}, ${lotId}, ${locationId}, CURRENT_TIMESTAMP(3))`,
+        { key: ['lotId', 'locationId'], thenUpdate: true },
+      ),
+    );
   }
 
   /** Moves the lot's units at the location by `delta` unless that takes them below zero; false when refused. */
   async applyLotDelta(db: Db, lotId: string, locationId: string, delta: number): Promise<boolean> {
     const changed = await db.$executeRaw`
-      UPDATE "LotStock" SET "onHand" = "onHand" + ${delta}::int, "updatedAt" = CURRENT_TIMESTAMP
-      WHERE "lotId" = ${lotId} AND "locationId" = ${locationId} AND "onHand" + ${delta}::int >= 0`;
+      UPDATE "LotStock" SET "onHand" = "onHand" + ${delta}, "updatedAt" = CURRENT_TIMESTAMP(3)
+      WHERE "lotId" = ${lotId} AND "locationId" = ${locationId} AND "onHand" + ${delta} >= 0`;
     return changed === 1;
   }
 
@@ -110,16 +124,22 @@ export class LotStockRepository {
     return db.lot.findUnique({ where: { variantId_lotNumber: { variantId, lotNumber } } });
   }
 
-  /** Creates the lot unless a concurrent receipt just did; returns the stored lot either way. */
+  /**
+   * Creates the lot unless a concurrent receipt just did; returns the stored lot either way. On MySQL an existing lot
+   * stays share-locked only: sales of it insert movements whose foreign key checks read it.
+   */
   async insertLot(
     db: Db,
     lot: { variantId: string; lotNumber: string; expiresAt: Date; manufacturedAt: Date | null },
   ): Promise<Lot> {
-    await db.$executeRaw`
-      INSERT INTO "Lot" ("id", "variantId", "lotNumber", "expiresAt", "manufacturedAt")
-      VALUES (${`lot_${lot.variantId}_${lot.lotNumber}`}, ${lot.variantId}, ${lot.lotNumber}, ${lot.expiresAt},
-              ${lot.manufacturedAt})
-      ON CONFLICT ("variantId", "lotNumber") DO NOTHING`;
+    await db.$executeRaw(
+      insertIfMissing(
+        Prisma.sql`"Lot" ("id", "variantId", "lotNumber", "expiresAt", "manufacturedAt")`,
+        Prisma.sql`VALUES (${`lot_${lot.variantId}_${lot.lotNumber}`}, ${lot.variantId}, ${lot.lotNumber},
+                           ${lot.expiresAt}, ${lot.manufacturedAt})`,
+        { key: ['variantId', 'lotNumber'] },
+      ),
+    );
     return db.lot.findUniqueOrThrow({
       where: { variantId_lotNumber: { variantId: lot.variantId, lotNumber: lot.lotNumber } },
     });
@@ -136,14 +156,14 @@ export class LotStockRepository {
    */
   async orderLotDraws(db: Db, orderId: string, variantId: string): Promise<LotUnits[]> {
     return db.$queryRaw<LotUnits[]>`
-      SELECT m."lotId", lt."expiresAt", lt."createdAt", (-sum(m."onHandDelta"))::int AS "onHand"
+      SELECT m."lotId", lt."expiresAt", lt."createdAt", ${integerResult(Prisma.sql`-SUM(m."onHandDelta")`)} AS "onHand"
       FROM "StockMovement" m JOIN "Lot" lt ON lt."id" = m."lotId"
       WHERE m."variantId" = ${variantId} AND m."reason" IN ('SALE', 'RETURN_RESTOCK')
         AND ((m."refType" = 'Order' AND m."refId" = ${orderId})
           OR (m."refType" = 'ReturnRequest'
               AND m."refId" IN (SELECT "id" FROM "ReturnRequest" WHERE "orderId" = ${orderId})))
       GROUP BY m."lotId", lt."expiresAt", lt."createdAt"
-      HAVING -sum(m."onHandDelta") > 0`;
+      HAVING -SUM(m."onHandDelta") > 0`;
   }
 
   /** The lots a transfer's dispatch took of the variant, with their units. */
@@ -154,7 +174,7 @@ export class LotStockRepository {
     sourceLocationId: string,
   ): Promise<(LotQuantity & { expiresAt: Date; createdAt: Date })[]> {
     return db.$queryRaw<(LotQuantity & { expiresAt: Date; createdAt: Date })[]>`
-      SELECT m."lotId", lt."expiresAt", lt."createdAt", (-sum(m."onHandDelta"))::int AS "quantity"
+      SELECT m."lotId", lt."expiresAt", lt."createdAt", ${integerResult(Prisma.sql`-SUM(m."onHandDelta")`)} AS "quantity"
       FROM "StockMovement" m JOIN "Lot" lt ON lt."id" = m."lotId"
       WHERE m."refType" = 'StockTransfer' AND m."refId" = ${transferId} AND m."variantId" = ${variantId}
         AND m."locationId" = ${sourceLocationId} AND m."reason" = 'TRANSFER' AND m."onHandDelta" < 0
@@ -176,15 +196,18 @@ export class LotStockRepository {
   ): Promise<{ onHand: number; inTransit: number; awaitingDispatch: number }> {
     const [row] = await db.$queryRaw<{ onHand: number; inTransit: number; awaitingDispatch: number }[]>`
       SELECT
-        (SELECT COALESCE(sum(sl."onHand"), 0)::int FROM "StockLevel" sl JOIN "Variant" v ON v."id" = sl."variantId"
-         WHERE v."productId" = ${productId}) AS "onHand",
-        (SELECT COALESCE(sum(tl."quantity"), 0)::int FROM "StockTransferLine" tl
-         JOIN "StockTransfer" t ON t."id" = tl."transferId" JOIN "Variant" v ON v."id" = tl."variantId"
-         WHERE v."productId" = ${productId} AND t."status" = 'DISPATCHED') AS "inTransit",
-        (SELECT COALESCE(sum(${UNDISPATCHED_RESERVED_UNITS}), 0)::int FROM "StockReservation" r
-         JOIN "Order" o ON o."id" = r."orderId" JOIN "Variant" v ON v."id" = r."variantId"
-         WHERE v."productId" = ${productId} AND r."status" = 'CONSUMED'
-           AND o."status" IN ('CONFIRMED', 'IN_FULFILMENT', 'PAYMENT_REVIEW')) AS "awaitingDispatch"`;
+        ${integerResult(Prisma.sql`(
+          SELECT COALESCE(SUM(sl."onHand"), 0) FROM "StockLevel" sl JOIN "Variant" v ON v."id" = sl."variantId"
+          WHERE v."productId" = ${productId})`)} AS "onHand",
+        ${integerResult(Prisma.sql`(
+          SELECT COALESCE(SUM(tl."quantity"), 0) FROM "StockTransferLine" tl
+          JOIN "StockTransfer" t ON t."id" = tl."transferId" JOIN "Variant" v ON v."id" = tl."variantId"
+          WHERE v."productId" = ${productId} AND t."status" = 'DISPATCHED')`)} AS "inTransit",
+        ${integerResult(Prisma.sql`(
+          SELECT COALESCE(SUM(${UNDISPATCHED_RESERVED_UNITS}), 0) FROM "StockReservation" r
+          JOIN "Order" o ON o."id" = r."orderId" JOIN "Variant" v ON v."id" = r."variantId"
+          WHERE v."productId" = ${productId} AND r."status" = 'CONSUMED'
+            AND o."status" IN ('CONFIRMED', 'IN_FULFILMENT', 'PAYMENT_REVIEW'))`)} AS "awaitingDispatch"`;
     return row;
   }
 

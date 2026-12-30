@@ -1,6 +1,8 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma, StockTransfer, StockTransferLine, StockTransferStatus } from '../../generated/prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
+import { RawBoolean } from '../../prisma/dialects/raw-results';
+import { rowLock } from '../../prisma/dialects/row-locks';
 
 type Db = Prisma.TransactionClient;
 
@@ -33,9 +35,9 @@ export class StockTransfersRepository {
 
   /** Reads a location and keeps it from being (de)activated until the transaction ends. */
   async lockLocation(db: Db, id: string): Promise<{ name: string; isActive: boolean } | null> {
-    const rows = await db.$queryRaw<{ name: string; isActive: boolean }[]>`
-      SELECT name, "isActive" FROM "StockLocation" WHERE id = ${id} FOR SHARE`;
-    return rows[0] ?? null;
+    const [row] = await db.$queryRaw<{ name: string; isActive: RawBoolean }[]>`
+      SELECT name, "isActive" FROM "StockLocation" WHERE id = ${id} ${rowLock('share')}`;
+    return row ? { name: row.name, isActive: Boolean(row.isActive) } : null;
   }
 
   async existingVariantIds(db: Db, ids: string[]): Promise<string[]> {

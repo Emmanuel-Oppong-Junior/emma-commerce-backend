@@ -2,6 +2,9 @@ import { Injectable } from '@nestjs/common';
 import { Prisma, StockLocation, StockLocationType } from '../../generated/prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { TransactionLocks } from '../../prisma/dialects/transaction-locks';
+import { forceIndex } from '../../prisma/dialects/index-hint';
+import { nameKey } from '../../prisma/dialects/name-key';
+import { integerResult } from '../../prisma/dialects/raw-results';
 import { FulfilmentListEntry, StockAtLocation } from '../fulfilment-location';
 import { SERVING_LOCATION_SQL } from './serving-locations';
 import { expiredLotUnitsSql } from '../lots/lot-stock.repository';
@@ -63,7 +66,7 @@ export class StockLocationsRepository {
   async findNamed(db: Db, name: string, exceptId?: string): Promise<{ id: string; name: string } | null> {
     const rows = await db.$queryRaw<{ id: string; name: string }[]>`
       SELECT id, name FROM "StockLocation"
-      WHERE lower(btrim(regexp_replace(name, '[[:space:]]+', ' ', 'g'))) = ${locationNameKey(name)}
+      WHERE ${nameKey(Prisma.raw('name'))} = ${locationNameKey(name)}
         AND id <> ${exceptId ?? ''}
       LIMIT 1`;
     return rows[0] ?? null;
@@ -157,18 +160,20 @@ export class StockLocationsRepository {
 
   /**
    * Locks the stock levels of the variants at the locations (in a fixed order, so concurrent placements cannot
-   * deadlock) and returns them; a variant with no level at a location is absent. onHand leaves out the units of
-   * expired lots, which cannot be sold (P4-C.1).
+   * deadlock: variant then location, by ORDER BY on PostgreSQL and the unique index on MySQL) and returns them; a
+   * variant with no level at a location is absent. onHand leaves out the units of expired lots, which cannot be sold
+   * (P4-C.1).
    */
   async lockLevels(tx: Db, variantIds: string[], locationIds: string[]): Promise<StockAtLocation[]> {
     if (variantIds.length === 0 || locationIds.length === 0) return [];
     return tx.$queryRaw<StockAtLocation[]>`
-      SELECT sl."variantId", sl."locationId", sl."onHand" - ${expiredLotUnitsSql('sl', new Date())} AS "onHand",
+      SELECT sl."variantId", sl."locationId",
+             ${integerResult(Prisma.sql`sl."onHand" - ${expiredLotUnitsSql('sl', new Date())}`)} AS "onHand",
              sl."reserved"
-      FROM "StockLevel" sl
+      FROM "StockLevel" sl ${forceIndex('StockLevel_variantId_locationId_key')}
       WHERE sl."variantId" IN (${Prisma.join(variantIds)}) AND sl."locationId" IN (${Prisma.join(locationIds)})
       ORDER BY sl."variantId", sl."locationId"
-      FOR UPDATE OF sl`;
+      FOR UPDATE`;
   }
 
   /**
@@ -177,9 +182,9 @@ export class StockLocationsRepository {
    */
   async findSellable(variantIds: readonly string[]): Promise<Map<string, number>> {
     if (variantIds.length === 0) return new Map();
+    const sellable = Prisma.sql`GREATEST(MAX(sl."onHand" - sl."reserved" - ${expiredLotUnitsSql('sl', new Date())}), 0)`;
     const rows = await this.prisma.$queryRaw<{ variantId: string; sellable: number }[]>`
-      SELECT sl."variantId",
-             GREATEST(max(sl."onHand" - sl."reserved" - ${expiredLotUnitsSql('sl', new Date())}), 0)::int AS sellable
+      SELECT sl."variantId", ${integerResult(sellable)} AS "sellable"
       FROM "StockLevel" sl JOIN "StockLocation" l ON l."id" = sl."locationId"
       WHERE sl."variantId" IN (${Prisma.join([...variantIds])}) AND ${SERVING_LOCATION_SQL}
       GROUP BY sl."variantId"`;
