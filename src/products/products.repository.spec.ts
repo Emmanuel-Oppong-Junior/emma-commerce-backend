@@ -340,46 +340,75 @@ describe('ProductsRepository', () => {
 
   describe('repriceVariants', () => {
     const origin = { source: 'ADMIN_EDIT' as const, actorId: 'admin1', reason: 'Now taxable' };
+    const repricingDb = (variants: { id: string; oldPrice: Prisma.Decimal | null; newPrice: Prisma.Decimal }[]) => ({
+      $queryRaw: jest.fn().mockResolvedValue(variants),
+      $executeRaw: jest.fn().mockResolvedValue(variants.length),
+      store: { findUniqueOrThrow: jest.fn().mockResolvedValue({ currency: 'GHS' }) },
+      priceChange: { createMany: jest.fn().mockResolvedValue({ count: variants.length }) },
+    });
 
     it('sets each priced variant of the product to its base price times (1 + rate), as exact rounded decimals', async () => {
-      const executeRaw = jest.fn().mockResolvedValue(2);
+      const db = repricingDb([]);
 
-      await repository.repriceVariants('prod1', new Prisma.Decimal('0.15'), origin, {
-        $executeRaw: executeRaw,
-      } as unknown as Prisma.TransactionClient);
+      await repository.repriceVariants(
+        'prod1',
+        new Prisma.Decimal('0.15'),
+        origin,
+        db as unknown as Prisma.TransactionClient,
+      );
 
-      expect(executeRaw).toHaveBeenCalledTimes(1);
-      const [sql, multiplier, productId] = executeRaw.mock.calls[0] as [TemplateStringsArray, unknown, unknown];
+      expect(db.$queryRaw).toHaveBeenCalledTimes(1);
+      const [query] = db.$queryRaw.mock.calls[0] as [Prisma.Sql];
+      const [multiplier, productId] = query.values;
       expect(multiplier).toEqual(new Prisma.Decimal('1.15'));
       expect(multiplier).toBeInstanceOf(Prisma.Decimal);
       expect(productId).toBe('prod1');
-      const query = sql.join('?').replace(/\s+/g, ' ');
-      expect(query).toContain('ROUND("basePrice" * ?::numeric, 2) AS "newPrice"');
-      expect(query).toContain('WHERE "productId" = ? AND "basePrice" IS NOT NULL FOR UPDATE');
-      expect(query).toContain('UPDATE "Variant" v SET "price" = t."newPrice"');
+      const sql = query.sql.replace(/\s+/g, ' ');
+      expect(sql).toContain('ROUND("basePrice" * CAST(? AS DECIMAL(20, 6)), 2) AS "newPrice"');
+      expect(sql).toContain('WHERE "productId" = ? AND "basePrice" IS NOT NULL ORDER BY "id" FOR UPDATE');
     });
 
-    it('updates only the prices that move and records each one with the origin, in the same statement', async () => {
-      const executeRaw = jest.fn().mockResolvedValue(2);
+    it('updates only the prices that move and records each one with the origin', async () => {
+      const db = repricingDb([
+        { id: 'v1', oldPrice: new Prisma.Decimal('100.00'), newPrice: new Prisma.Decimal('115.00') },
+        { id: 'v2', oldPrice: new Prisma.Decimal('50.00'), newPrice: new Prisma.Decimal('50.00') },
+      ]);
 
-      await repository.repriceVariants('prod1', new Prisma.Decimal('0.15'), origin, {
-        $executeRaw: executeRaw,
-      } as unknown as Prisma.TransactionClient);
+      await repository.repriceVariants(
+        'prod1',
+        new Prisma.Decimal('0.15'),
+        origin,
+        db as unknown as Prisma.TransactionClient,
+      );
 
-      const [sql, , , record] = executeRaw.mock.calls[0] as [TemplateStringsArray, unknown, unknown, Prisma.Sql];
-      expect(sql.join('?').replace(/\s+/g, ' ')).toContain('t."oldPrice" IS DISTINCT FROM t."newPrice"');
-      expect(record.sql.replace(/\s+/g, ' ')).toContain('INSERT INTO "PriceChange"');
-      expect(record.values).toEqual(['ADMIN_EDIT', 'Now taxable', 'admin1']);
+      const [update] = db.$executeRaw.mock.calls[0] as [Prisma.Sql];
+      expect(update.sql).toContain('UPDATE "Variant" SET "price" = ROUND("basePrice" * CAST(? AS DECIMAL(20, 6)), 2)');
+      expect(update.values).toEqual([new Prisma.Decimal('1.15'), 'v1']);
+      expect(db.priceChange.createMany).toHaveBeenCalledWith({
+        data: [
+          {
+            variantId: 'v1',
+            field: 'PRICE',
+            oldValue: new Prisma.Decimal('100.00'),
+            newValue: new Prisma.Decimal('115.00'),
+            currency: 'GHS',
+            ...origin,
+          },
+        ],
+      });
     });
 
     it('removes tax with a zero rate', async () => {
-      const executeRaw = jest.fn().mockResolvedValue(2);
+      const db = repricingDb([]);
 
-      await repository.repriceVariants('prod1', new Prisma.Decimal(0), origin, {
-        $executeRaw: executeRaw,
-      } as unknown as Prisma.TransactionClient);
+      await repository.repriceVariants(
+        'prod1',
+        new Prisma.Decimal(0),
+        origin,
+        db as unknown as Prisma.TransactionClient,
+      );
 
-      expect(executeRaw.mock.calls[0][1]).toEqual(new Prisma.Decimal(1));
+      expect((db.$queryRaw.mock.calls[0] as [Prisma.Sql])[0].values[0]).toEqual(new Prisma.Decimal(1));
     });
   });
 });
