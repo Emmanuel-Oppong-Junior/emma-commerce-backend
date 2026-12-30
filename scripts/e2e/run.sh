@@ -7,8 +7,9 @@
 # migrations; mysql84 and mariadb1011 run on emma-e2e-mysql84 (3307) and emma-e2e-mariadb1011 (3308), started here when
 # missing, with the MySQL client, prisma/mysql/migrations, the guard triggers of prisma/mysql/guards.sql (installed as
 # root, which MySQL 8.4 needs with its binary log on; E2E_GUARDS=none leaves them out, and the specs probing them skip),
-# the MySQL drift check and STATE_BACKEND=database. The runner reaches them over the emma-e2e network: Prisma takes more
-# round trips per write on MySQL, and a round trip through the published port costs about 3 ms against 0.4 ms there.
+# the MySQL drift check and STATE_BACKEND=database. The runner reaches every database and Redis over the emma-e2e
+# network: a round trip through Docker Desktop's published ports cost about 3 ms against 0.4 ms there, and 38 ms once
+# its port forwarding had slowed down (2026-12-30), which timed PostgreSQL specs out.
 # E2E_STATE picks STATE_BACKEND on PostgreSQL (ADR-0019 rule 4): redis (default), or database, the cPanel mode (jobs,
 # shared state and rate limits in the database, caches in memory). MySQL always runs with database. With database the
 # test env names no Redis (the <redis db> argument is then unused), so no spec can reach one.
@@ -40,6 +41,12 @@ if ! docker image inspect "$image" >/dev/null 2>&1; then
   tar -cf - package.json package-lock.json -C scripts/e2e Dockerfile | docker build -q -t "$image" - >/dev/null
 fi
 
+join_e2e_network() {
+  docker network inspect emma-e2e >/dev/null 2>&1 || docker network create emma-e2e >/dev/null
+  docker inspect -f '{{range $net, $_ := .NetworkSettings.Networks}}{{$net}} {{end}}' "$1" | grep -qw emma-e2e ||
+    docker network connect emma-e2e "$1"
+}
+
 # Throwaway local credentials, like emma-e2e-pg's. Server default utf8mb4_bin, as the MySQL migrations expect. Commits
 # reach the disk once a second, not with an fsync each: throwaway data, and fsync is slow on Docker's disk.
 start_mysql() {
@@ -56,8 +63,7 @@ start_mysql() {
         >/dev/null
     fi
   fi
-  docker inspect -f '{{range $net, $_ := .NetworkSettings.Networks}}{{$net}} {{end}}' "$name" | grep -qw emma-e2e ||
-    docker network connect emma-e2e "$name"
+  join_e2e_network "$name"
   # Over TCP: the image's first-start setup runs a server without networking, then restarts it.
   for _ in $(seq 90); do
     docker exec -e MYSQL_PWD=e2e "$name" "$client" -h127.0.0.1 -uroot -e 'SELECT 1' >/dev/null 2>&1 && break
@@ -67,17 +73,16 @@ start_mysql() {
     -e "DROP DATABASE IF EXISTS $db; CREATE DATABASE $db; GRANT ALL ON $db.* TO 'e2e'@'%';"
 }
 
-runner_network=()
 guards_url=
 case "$dialect" in
   postgres)
+    join_e2e_network emma-e2e-pg
     docker exec emma-e2e-pg psql -U e2e -d postgres -qc "DROP DATABASE IF EXISTS $db" -c "CREATE DATABASE $db" 2>&1 | grep -v NOTICE || true
-    url="postgresql://e2e:e2e@host.docker.internal:5433/$db"
+    url="postgresql://e2e:e2e@emma-e2e-pg:5432/$db"
     if [ "$state" = database ]; then out="tmp/e2e-database-$db.txt"; else out="tmp/e2e-$db.txt"; fi
     ;;
   mysql84)
     start_mysql emma-e2e-mysql84 3307 mysql:8.4 mysql MYSQL
-    runner_network=(--network emma-e2e)
     # MySQL 8 signs in with caching_sha2_password, which over plain TCP needs the server's public key
     url="mysql://e2e:e2e@emma-e2e-mysql84:3306/$db?allowPublicKeyRetrieval=true"
     guards_url="mysql://root:e2e@emma-e2e-mysql84:3306/$db?allowPublicKeyRetrieval=true"
@@ -85,7 +90,6 @@ case "$dialect" in
     ;;
   mariadb1011)
     start_mysql emma-e2e-mariadb1011 3308 mariadb:10.11 mariadb MARIADB
-    runner_network=(--network emma-e2e)
     url="mysql://e2e:e2e@emma-e2e-mariadb1011:3306/$db"
     guards_url="mysql://root:e2e@emma-e2e-mariadb1011:3306/$db"
     out="tmp/e2e-$dialect-$db.txt"
@@ -95,15 +99,18 @@ case "$dialect" in
     exit 1
     ;;
 esac
-[ "$state" = database ] || docker exec emma-e2e-redis redis-cli -n "$redis_db" FLUSHDB >/dev/null
+if [ "$state" = redis ]; then
+  join_e2e_network emma-e2e-redis
+  docker exec emma-e2e-redis redis-cli -n "$redis_db" FLUSHDB >/dev/null
+fi
 [ "$guards" = install ] || guards_url=
 
 mkdir -p tmp
 set +e
 tar -cf - --exclude=node_modules --exclude=.git --exclude=dist --exclude=tmp --exclude=logs --exclude=.claude \
   --exclude='.env*' --exclude=src/generated . |
-  MSYS_NO_PATHCONV=1 docker run -i --rm "${runner_network[@]}" --add-host=host.docker.internal:host-gateway \
-    -e D="$dialect" -e S="$state" -e U="$url" -e G="$guards_url" -e R="redis://host.docker.internal:6380/$redis_db" \
+  MSYS_NO_PATHCONV=1 docker run -i --rm --network emma-e2e \
+    -e D="$dialect" -e S="$state" -e U="$url" -e G="$guards_url" -e R="redis://emma-e2e-redis:6379/$redis_db" \
     "$image" sh -c '
       tar -x -C /app &&
       if [ "$D" = postgres ]; then
