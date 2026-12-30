@@ -1,4 +1,5 @@
-import { caseInsensitive } from './case-insensitive';
+import { Prisma } from '../../generated/prisma/client';
+import { caseInsensitive, inIgnoringCase } from './case-insensitive';
 
 describe('caseInsensitive', () => {
   it("asks PostgreSQL for Prisma's insensitive mode", () => {
@@ -9,5 +10,27 @@ describe('caseInsensitive', () => {
     const filter = { equals: 'SKU-1' };
     expect(caseInsensitive(filter, 'mysql')).toBe(filter);
     expect(filter).toEqual({ equals: 'SKU-1' });
+  });
+});
+
+describe('inIgnoringCase', () => {
+  const sku = Prisma.raw('"sku"');
+
+  it('compares lower(column) with the lower-cased values, once each, on PostgreSQL', () => {
+    const condition = inIgnoringCase(sku, ['SEED-LAP-001', 'seed-lap-001', 'Imp-Mug'], 'postgresql');
+
+    expect(condition.text).toBe('lower("sku") = ANY($1::text[])');
+    expect(condition.values).toEqual([['seed-lap-001', 'imp-mug']]);
+  });
+
+  it("lists the values for the column's case-insensitive collation on MySQL", () => {
+    const condition = inIgnoringCase(sku, ['SEED-LAP-001', 'seed-lap-001', 'Imp-Mug'], 'mysql');
+
+    expect(condition.sql).toBe('"sku" IN (?,?)');
+    expect(condition.values).toEqual(['seed-lap-001', 'imp-mug']);
+  });
+
+  it.each(['postgresql', 'mysql'] as const)('refuses an empty list on %s (IN () is not SQL)', (dialect) => {
+    expect(() => inIgnoringCase(sku, [], dialect)).toThrow('inIgnoringCase needs at least one value');
   });
 });

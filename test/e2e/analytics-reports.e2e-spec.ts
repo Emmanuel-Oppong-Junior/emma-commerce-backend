@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { INestApplication } from '@nestjs/common';
 import { PaymentMethod, PaymentProvider, PaymentStatus, Prisma } from '../../src/generated/prisma/client';
 import { PrismaService } from '../../src/prisma/prisma.service';
@@ -779,6 +780,101 @@ describe('Analytics reports (P8-A, e2e)', () => {
       unallocatedRefunds: amount('20.00'),
     });
     expect(await read()).toEqual(first);
+  });
+
+  it('splits a refund over its lines to the pesewa of the exact shares on every database (ADR-0018)', async () => {
+    const APR1 = '2026-04-06';
+    const APR2 = '2026-04-07';
+    // P: two lines charged 33,333.33 and 66,666.66, cancelled after payment; its refund of 33,333.33 is a third of
+    // each line: 11,111.11 and 22,222.22 (MySQL's default 6-decimal quotient made them 11,111.10 and 22,222.20).
+    await createOrder('P', {
+      userId: 'ana_user2',
+      createdAt: at(APR1, '08:00:00'),
+      grandTotal: '99999.99',
+      taxTotal: '4761.91',
+      status: 'CANCELLED',
+      line: {
+        ...V1,
+        quantity: 1,
+        unitListPrice: '33333.33',
+        unitNet: '28571.42',
+        unitTax: '4761.91',
+        lineTotal: '33333.33',
+      },
+    });
+    await prisma.orderItem.create({
+      data: {
+        orderId: orderIds.P,
+        productId: 'ana_prod2',
+        variantId: 'ana_var2',
+        productName: 'ana_prod2',
+        quantity: 1,
+        unitListPrice: '66666.66',
+        unitDiscount: '0',
+        unitNet: '66666.66',
+        unitTax: '0.00',
+        lineTotal: '66666.66',
+        unitCost: null,
+        costRecordedAt: at(APR1),
+      },
+    });
+    const { paymentId } = await payOnline('P', at(APR1), 99999.99);
+    await prisma.refund.create({
+      data: {
+        attemptId: paymentId,
+        amount: '33333.33',
+        taxAmount: '1587.30',
+        status: 'PROCESSED',
+        idempotencyKey: `cancel:${orderIds.P}`,
+        reason: 'ORDER_CANCELLED',
+        method: 'PROVIDER',
+        createdAt: at(APR2),
+        updatedAt: at(APR2),
+      },
+    });
+
+    await rollups.rebuild({ from: day(APR1), to: day('2026-04-08') });
+    const data = await gql<{ topProducts: unknown[]; marginReport: unknown; salesReport: { totals: unknown } }>(
+      `{
+        topProducts(firstDay: "${APR1}", lastDay: "${APR2}") { productId unitsRefunded refunds ${M} netSales ${M} }
+        marginReport(firstDay: "${APR1}", lastDay: "${APR2}") {
+          overall { costedNetSales ${M} cogs ${M} grossMargin ${M} unknownCostNetSales ${M} } unallocatedRefunds ${M} }
+        salesReport(firstDay: "${APR1}", lastDay: "${APR2}") { totals { grossRevenue ${M} refunds ${M} netRevenue ${M} } }
+      }`,
+    );
+
+    expect(data.topProducts).toEqual([
+      { productId: 'ana_prod2', unitsRefunded: 1, refunds: amount('22222.22'), netSales: amount('44444.44') },
+      { productId: 'ana_prod1', unitsRefunded: 1, refunds: amount('11111.11'), netSales: amount('22222.22') },
+    ]);
+    // Ex-tax: 28,571.42 sold, 28,571.42 / 3 = 9,523.8066... refunded.
+    expect(data.marginReport).toEqual({
+      overall: {
+        costedNetSales: amount('19047.61'),
+        cogs: amount('15.00'),
+        grossMargin: amount('19032.61'),
+        unknownCostNetSales: amount('44444.44'),
+      },
+      unallocatedRefunds: amount('0.00'),
+    });
+    expect(data.salesReport.totals).toEqual({
+      grossRevenue: amount('99999.99'),
+      refunds: amount('33333.33'),
+      netRevenue: amount('66666.66'),
+    });
+  });
+
+  it('keys a guest customer by the SHA-256 of their phone, the same on every database', async () => {
+    const rows = await prisma.analyticsDailyCustomer.findMany({
+      where: { day: day(D1) },
+      orderBy: { customerKey: 'asc' },
+    });
+
+    const guestKey = `guest:${createHash('sha256').update('+233244999888').digest('hex')}`;
+    expect(rows.map((row) => [row.customerKey, row.orders, row.revenue.toFixed(2)])).toEqual([
+      [guestKey, 1, '20.00'],
+      ['seed_user', 1, '110.00'],
+    ]);
   });
 
   it('answers the margin report with per-row money fields for 100 rows within the cost limit (UAT-083)', async () => {
