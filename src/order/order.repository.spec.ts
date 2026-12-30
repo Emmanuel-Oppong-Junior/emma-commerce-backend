@@ -144,7 +144,8 @@ describe('OrdersRepository', () => {
         },
         orderItem: { create: jest.fn() },
         orderAdjustment: { createMany: jest.fn() },
-        $queryRaw: jest.fn().mockResolvedValue([{ orderNumber: 10042 }]),
+        $executeRaw: jest.fn().mockResolvedValue(1),
+        $queryRaw: jest.fn().mockResolvedValue([{ nextOrderNumber: 10043 }]),
       };
 
       const result = await repository.create(mockTx as any, 'user1', {
@@ -173,7 +174,7 @@ describe('OrdersRepository', () => {
   });
 
   it('refuses to create an order when there is no Store row to number it', async () => {
-    const mockTx = { order: { create: jest.fn() }, $queryRaw: jest.fn().mockResolvedValue([]) };
+    const mockTx = { order: { create: jest.fn() }, $executeRaw: jest.fn().mockResolvedValue(0), $queryRaw: jest.fn() };
 
     await expect(
       repository.create(mockTx as any, 'user1', {
@@ -405,17 +406,50 @@ describe('OrdersRepository', () => {
 
       await expect(repository.lockSellableVariant(mockTx as any, 'var1')).resolves.toBe(true);
 
-      const [sql, variantId] = mockTx.$queryRaw.mock.calls[0] as [TemplateStringsArray, string];
-      const query = sql.join('?');
-      expect(variantId).toBe('var1');
-      expect(query).toContain(`v."isActive" AND p.status = 'PUBLISHED'`);
-      expect(query).toContain('FOR SHARE OF v, p');
+      const [strings, ...values] = mockTx.$queryRaw.mock.calls[0] as [TemplateStringsArray, ...unknown[]];
+      const query = Prisma.sql(strings, ...values);
+      expect(query.values).toEqual(['var1']);
+      expect(query.text).toContain(`v."isActive" AND p.status = 'PUBLISHED'`);
+      expect(query.text).toMatch(/FOR SHARE$/);
     });
 
     it('reports a variant taken off sale', async () => {
       const mockTx = { $queryRaw: jest.fn().mockResolvedValue([]) };
 
       await expect(repository.lockSellableVariant(mockTx as any, 'var1')).resolves.toBe(false);
+    });
+  });
+
+  describe('lockVariants', () => {
+    it('share-locks the variants and their products in id order, the ids as a list of parameters', async () => {
+      const mockTx = { $queryRaw: jest.fn().mockResolvedValue([]) };
+
+      await repository.lockVariants(mockTx as any, ['var2', 'var1']);
+
+      const [strings, ...values] = mockTx.$queryRaw.mock.calls[0] as [TemplateStringsArray, ...unknown[]];
+      const query = Prisma.sql(strings, ...values);
+      expect(query.text).toContain('WHERE v.id IN ($1,$2)');
+      expect(query.text).toMatch(/ORDER BY v\.id\s+FOR SHARE$/);
+      expect(query.values).toEqual(['var2', 'var1']);
+    });
+
+    it('locks nothing for no variants', async () => {
+      const mockTx = { $queryRaw: jest.fn() };
+
+      await repository.lockVariants(mockTx as any, []);
+
+      expect(mockTx.$queryRaw).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('lockCart', () => {
+    it('locks the cart row without blocking foreign key checks on PostgreSQL', async () => {
+      const mockTx = { $queryRaw: jest.fn().mockResolvedValue([]) };
+
+      await repository.lockCart(mockTx as any, 'user1');
+
+      const [strings, ...values] = mockTx.$queryRaw.mock.calls[0] as [TemplateStringsArray, ...unknown[]];
+      expect(Prisma.sql(strings, ...values).text).toBe('SELECT 1 FROM "Cart" WHERE "userId" = $1 FOR NO KEY UPDATE');
     });
   });
 

@@ -15,6 +15,10 @@ export const FOR_SALE = {
   stockLevels: { where: { location: SERVING_LOCATION }, select: { onHand: true, reserved: true, locationId: true } },
 } satisfies Prisma.VariantInclude;
 
+// Lines in the order they were added; added in one statement they share createdAt, and their ids (cuids, increasing)
+// keep that order on MySQL too, which would otherwise return them in index order.
+const CART_LINE_ORDER = [{ createdAt: 'asc' }, { id: 'asc' }] satisfies Prisma.CartItemOrderByWithRelationInput[];
+
 @Injectable()
 export class CartRepository {
   constructor(private readonly prisma: PrismaService) {}
@@ -22,7 +26,7 @@ export class CartRepository {
   async findByUser(userId: string, db: Prisma.TransactionClient = this.prisma): Promise<CartWithItems | null> {
     return db.cart.findUnique({
       where: { userId },
-      include: { items: { include: { product: true, variant: true }, orderBy: { createdAt: 'asc' } } },
+      include: { items: { include: { product: true, variant: true }, orderBy: CART_LINE_ORDER } },
     });
   }
 
@@ -36,7 +40,7 @@ export class CartRepository {
   async findGuestById(cartId: string, db: Prisma.TransactionClient = this.prisma): Promise<CartWithItems | null> {
     return db.cart.findFirst({
       where: { id: cartId, userId: null },
-      include: { items: { include: { product: true, variant: true }, orderBy: { createdAt: 'asc' } } },
+      include: { items: { include: { product: true, variant: true }, orderBy: CART_LINE_ORDER } },
     });
   }
 
@@ -56,7 +60,7 @@ export class CartRepository {
   async claimGuest(tokenHash: string, now: Date): Promise<CartItem[] | null> {
     const cart = await this.prisma.cart.findFirst({
       where: { guestTokenHash: tokenHash, guestExpiresAt: { gt: now } },
-      include: { items: { orderBy: { createdAt: 'asc' } } },
+      include: { items: { orderBy: CART_LINE_ORDER } },
     });
     if (!cart) return null;
     const { count } = await this.prisma.cart.deleteMany({ where: { id: cart.id, guestTokenHash: tokenHash } });

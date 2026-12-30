@@ -10,4 +10,9 @@ describe('rowLock', () => {
     expect(rowLock('share', 'postgresql').sql).toBe('FOR SHARE');
     expect(rowLock('share', 'mysql').sql).toBe('LOCK IN SHARE MODE');
   });
+
+  it('keeps FOR NO KEY UPDATE on PostgreSQL and locks exclusively on MySQL, which has no weaker update lock', () => {
+    expect(rowLock('noKeyUpdate', 'postgresql').sql).toBe('FOR NO KEY UPDATE');
+    expect(rowLock('noKeyUpdate', 'mysql').sql).toBe('FOR UPDATE');
+  });
 });

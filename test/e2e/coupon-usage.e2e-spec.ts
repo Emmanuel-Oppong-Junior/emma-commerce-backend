@@ -3,7 +3,7 @@ import { FulfillmentType } from '../../src/generated/prisma/client';
 import { PrismaService } from '../../src/prisma/prisma.service';
 import { OrdersService } from '../../src/order/order.service';
 import { createTestApp } from '../helpers/app.helper';
-import { resetDb, seedMinimal, stockOf } from '../helpers/db.helper';
+import { relaxVelocityLimits, resetDb, seedMinimal, stockOf } from '../helpers/db.helper';
 import { placeOrderFromCart } from '../helpers/checkout.helper';
 import { createCoupon } from '../helpers/promotion.helper';
 
@@ -148,5 +148,48 @@ describe('Coupon usage limits and release (e2e)', () => {
 
     expect((await prisma.order.findUniqueOrThrow({ where: { id: order.id } })).status).toBe('EXPIRED');
     expect(await couponState('EXPIRE5')).toEqual({ usedCount: 0, usages: 0 });
+  });
+
+  // On MySQL a new order naming the code share-locked the code's row; a placement holding that lock while it waited for
+  // the promotion row deadlocked with a cancellation releasing the same code (promotion row, then code row).
+  it('places an order with a coupon while another order with it is cancelled, at any moment, without a deadlock', async () => {
+    await relaxVelocityLimits(prisma);
+    await createCoupon(prisma, { code: 'TOGETHER', type: 'AMOUNT_OFF', value: 1, perCustomerLimit: null });
+    const [canceller, placer] = [shopperId(2), shopperId(3)];
+    const params = async (userId: string) => ({
+      fulfillmentType: FulfillmentType.DELIVERY,
+      shippingAddressId: await addressFor(userId),
+      contactEmail: 'shopper@example.com',
+      contactPhone: '+233244000000',
+      couponCode: 'TOGETHER',
+    });
+    const fillCart = async (userId: string, productId: string, variantId: string) => {
+      const cart = await prisma.cart.upsert({ where: { userId }, create: { userId }, update: {} });
+      await prisma.cartItem.deleteMany({ where: { cartId: cart.id } });
+      await prisma.cartItem.create({ data: { cartId: cart.id, productId, variantId, quantity: 1 } });
+    };
+
+    for (let round = 0; round < 20; round++) {
+      await fillCart(canceller, 'seed_prod1', 'seed_var1');
+      const earlier = await placeOrderFromCart(orders, canceller, await params(canceller));
+      await fillCart(placer, PRODUCT_ID, VARIANT_ID);
+      const placement = await params(placer);
+      const { quoteHash } = await orders.checkoutQuote(placer, placement);
+
+      const settled = await Promise.allSettled([
+        orders.createOrderFromCart(placer, { ...placement, quoteHash }),
+        new Promise((resolve) => setTimeout(resolve, round * 15)).then(() => orders.cancelOrder(canceller, earlier.id)),
+      ]);
+
+      expect(settled.map((result) => (result.status === 'rejected' ? String(result.reason) : 'done'))).toEqual([
+        'done',
+        'done',
+      ]);
+    }
+    const code = await prisma.couponCode.findUniqueOrThrow({
+      where: { code: 'TOGETHER' },
+      include: { promotion: true },
+    });
+    expect(code.promotion.usedCount).toBe(20);
   });
 });

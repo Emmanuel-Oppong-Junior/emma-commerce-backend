@@ -7,6 +7,7 @@ import {
   RefundStatus,
   Store,
 } from '../generated/prisma/client';
+import { insertIfMissing } from '../prisma/dialects/insert-if-missing';
 import { PrismaService } from '../prisma/prisma.service';
 import { LoggerService } from '../commons/logger.service';
 import { PricingLoyalty } from '../pricing/points-redemption';
@@ -286,9 +287,13 @@ export class LoyaltyLedger {
 
   /** Creates the account when missing and locks its row; returns the balance and debt under the lock. */
   async lockAccount(tx: Tx, userId: string): Promise<{ balance: number; debt: number }> {
-    await tx.$executeRaw`
-      INSERT INTO "LoyaltyAccount" ("userId", "updatedAt") VALUES (${userId}, CURRENT_TIMESTAMP)
-      ON CONFLICT ("userId") DO NOTHING`;
+    await tx.$executeRaw(
+      insertIfMissing(
+        Prisma.sql`"LoyaltyAccount" ("userId", "updatedAt")`,
+        Prisma.sql`VALUES (${userId}, CURRENT_TIMESTAMP)`,
+        { key: ['userId'], thenUpdate: true },
+      ),
+    );
     const [account] = await tx.$queryRaw<{ balance: number; debt: number }[]>`
       SELECT "balance", "debt" FROM "LoyaltyAccount" WHERE "userId" = ${userId} FOR UPDATE`;
     return account;

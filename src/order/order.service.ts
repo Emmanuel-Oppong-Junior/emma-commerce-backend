@@ -1091,7 +1091,6 @@ export class OrdersService {
     const actorId = userId ?? undefined;
     const orderDetails = {
       snapshot: checkout.snapshot,
-      couponCodeId: checkout.couponCode?.id,
       paymentMethod: params.paymentMethod ?? PaymentMethod.ONLINE,
       contactEmail: params.contactEmail,
       contactPhone: params.contactPhone,
@@ -1118,7 +1117,7 @@ export class OrdersService {
 
     // Cash on delivery holds its stock until dispatch; an online order's hold expires with the unpaid order.
     const expiresAt = isCod ? null : new Date(Date.now() + UNPAID_ORDER_EXPIRY_HOURS * 60 * 60 * 1000);
-    await this.holdStockAndPromotions(tx, newOrder, checkout, { stockLocationId, expiresAt, actorId });
+    const placed = await this.holdStockAndPromotions(tx, newOrder, checkout, { stockLocationId, expiresAt, actorId });
     const redemption = checkout.snapshot.loyaltyRedemption;
     if (redemption && userId) await this.loyalty.redeem(tx, userId, newOrder.id, redemption.points, new Date());
     await this.outbox.record(tx, {
@@ -1128,7 +1127,7 @@ export class OrdersService {
     });
 
     await this.ordersRepository.clearCartItems(tx, cartId);
-    if (!isCod) return newOrder;
+    if (!isCod) return placed;
     // Cash on delivery needs no payment before fulfilment: it is confirmed as soon as it is placed.
     const confirmed = await this.ordersRepository.transitionStatus(
       tx,
@@ -1179,7 +1178,6 @@ export class OrdersService {
     const stockLocationId = await this.lockStockLocation(tx, fulfilment, sale.lines, sale.snapshot);
     const order = await this.ordersRepository.create(tx, customer?.id ?? null, {
       snapshot: sale.snapshot,
-      couponCodeId: sale.couponCode?.id,
       paymentMethod: PaymentMethod.IN_STORE,
       placedById: details.placedById,
       placementKey: details.placementKey,
@@ -1191,12 +1189,11 @@ export class OrdersService {
       pickupLocationSnapshot: fulfilment.pickupLocationSnapshot,
       stockLocationId,
     });
-    await this.holdStockAndPromotions(tx, order, sale, {
+    return this.holdStockAndPromotions(tx, order, sale, {
       stockLocationId,
       expiresAt: null,
       actorId: details.placedById,
     });
-    return order;
   }
 
   /** The first fulfilment location that fills every line, with its stock levels locked; BAD_REQUEST when none does. */
@@ -1215,13 +1212,16 @@ export class OrdersService {
     return chosen.locationId;
   }
 
-  /** Reserves every line of the new order at its location and the uses of the promotions its snapshot applies. */
+  /**
+   * Reserves every line of the new order at its location and the uses of the promotions its snapshot applies, then
+   * names the coupon code it used on the order (recordCouponCode); returns the order.
+   */
   private async holdStockAndPromotions(
     tx: Prisma.TransactionClient,
     order: Order & { items: OrderItem[] },
     priced: { snapshot: OrderSnapshot; couponCode?: { id: string; promotionId: string } },
     hold: { stockLocationId: string; expiresAt: Date | null; actorId?: string },
-  ): Promise<void> {
+  ): Promise<Order & { items: OrderItem[] }> {
     for (const item of order.items) {
       const reserved =
         (await this.ordersRepository.lockSellableVariant(tx, item.variantId)) &&
@@ -1246,6 +1246,7 @@ export class OrdersService {
       priced.couponCode,
       discountedUnits(priced.snapshot),
     );
+    return priced.couponCode ? this.ordersRepository.recordCouponCode(tx, order.id, priced.couponCode.id) : order;
   }
 
   private async retrieveUserOrder(userId: string, orderId: string): Promise<Order & { items: OrderItem[] }> {

@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { CashCollection, CashRefundPayout, CashRemittance, Prisma } from '../../generated/prisma/client';
+import { integerResult } from '../../prisma/dialects/raw-results';
 import { PrismaService } from '../../prisma/prisma.service';
 import { RiderCashRow } from './cash-report';
 import { RemittingRiderFacts } from './cash-remittance';
@@ -205,36 +206,40 @@ export class CashRepository {
     const collectionRider = riderId ? Prisma.sql`AND cc."riderId" = ${riderId}` : Prisma.empty;
     const remittanceRider = riderId ? Prisma.sql`AND r."riderId" = ${riderId}` : Prisma.empty;
     const payoutRider = riderId ? Prisma.sql`AND p."paidOutById" = ${riderId}` : Prisma.empty;
+    // Every rider with any of the three, then each kind joined to them (MySQL has no FULL OUTER JOIN).
     return this.prisma.$queryRaw<RiderCashRow[]>`
       WITH collected AS (
         SELECT cc."riderId",
-          count(*)::int AS "collectionsCount",
+          ${integerResult(Prisma.sql`count(*)`)} AS "collectionsCount",
           sum(cc.amount) AS "collectedTotal",
-          (count(*) FILTER (WHERE cc."remittanceId" IS NULL))::int AS "outstandingCount",
-          COALESCE(sum(cc.amount) FILTER (WHERE cc."remittanceId" IS NULL), 0) AS "outstandingTotal"
+          ${integerResult(Prisma.sql`count(CASE WHEN cc."remittanceId" IS NULL THEN 1 END)`)} AS "outstandingCount",
+          COALESCE(sum(CASE WHEN cc."remittanceId" IS NULL THEN cc.amount END), 0) AS "outstandingTotal"
         FROM "CashCollection" cc
         WHERE cc."riderId" IS NOT NULL AND cc."collectedAt" >= ${from} AND cc."collectedAt" < ${to} ${collectionRider}
         GROUP BY cc."riderId"
       ),
       paid_out AS (
         SELECT p."paidOutById" AS "riderId",
-          count(*)::int AS "paidOutCount",
+          ${integerResult(Prisma.sql`count(*)`)} AS "paidOutCount",
           sum(p.amount) AS "paidOutTotal",
-          COALESCE(sum(p.amount) FILTER (WHERE p."remittanceId" IS NULL), 0) AS "outstandingPaidOut"
+          COALESCE(sum(CASE WHEN p."remittanceId" IS NULL THEN p.amount END), 0) AS "outstandingPaidOut"
         FROM "CashRefundPayout" p
         WHERE p."paidOutAt" >= ${from} AND p."paidOutAt" < ${to} ${payoutRider}
         GROUP BY p."paidOutById"
       ),
       remitted AS (
         SELECT r."riderId",
-          count(*)::int AS "remittancesCount",
+          ${integerResult(Prisma.sql`count(*)`)} AS "remittancesCount",
           sum(r.amount) AS "remittedTotal",
-          (count(*) FILTER (WHERE r.discrepancy <> 0))::int AS "discrepancyCount",
-          COALESCE(sum(-r.discrepancy) FILTER (WHERE r.discrepancy < 0), 0) AS "shortTotal",
-          COALESCE(sum(r.discrepancy) FILTER (WHERE r.discrepancy > 0), 0) AS "overTotal"
+          ${integerResult(Prisma.sql`count(CASE WHEN r.discrepancy <> 0 THEN 1 END)`)} AS "discrepancyCount",
+          COALESCE(sum(CASE WHEN r.discrepancy < 0 THEN -r.discrepancy END), 0) AS "shortTotal",
+          COALESCE(sum(CASE WHEN r.discrepancy > 0 THEN r.discrepancy END), 0) AS "overTotal"
         FROM "CashRemittance" r
         WHERE r."receivedAt" >= ${from} AND r."receivedAt" < ${to} ${remittanceRider}
         GROUP BY r."riderId"
+      ),
+      riders AS (
+        SELECT "riderId" FROM collected UNION SELECT "riderId" FROM remitted UNION SELECT "riderId" FROM paid_out
       )
       SELECT u.id AS "riderId", u.name AS "riderName",
         COALESCE(c."collectionsCount", 0) AS "collectionsCount",
@@ -248,10 +253,11 @@ export class CashRepository {
         COALESCE(m."discrepancyCount", 0) AS "discrepancyCount",
         COALESCE(m."shortTotal", 0) AS "shortTotal",
         COALESCE(m."overTotal", 0) AS "overTotal"
-      FROM collected c
-      FULL OUTER JOIN remitted m ON m."riderId" = c."riderId"
-      FULL OUTER JOIN paid_out p ON p."riderId" = COALESCE(c."riderId", m."riderId")
-      JOIN "User" u ON u.id = COALESCE(c."riderId", m."riderId", p."riderId")`;
+      FROM riders x
+      JOIN "User" u ON u.id = x."riderId"
+      LEFT JOIN collected c ON c."riderId" = x."riderId"
+      LEFT JOIN remitted m ON m."riderId" = x."riderId"
+      LEFT JOIN paid_out p ON p."riderId" = x."riderId"`;
   }
 
   async findUncollectedDeliveries(
@@ -259,7 +265,8 @@ export class CashRepository {
     to: Date,
   ): Promise<{ count: number; total: Prisma.Decimal; orders: UncollectedDeliveryRow[] }> {
     const [summary] = await this.prisma.$queryRaw<{ count: number; total: Prisma.Decimal }[]>`
-      SELECT count(*)::int AS count, COALESCE(sum("grandTotal"), 0) AS total FROM (${uncollectedDeliveries(from, to)}) d`;
+      SELECT ${integerResult(Prisma.sql`count(*)`)} AS count, COALESCE(sum("grandTotal"), 0) AS total
+      FROM (${uncollectedDeliveries(from, to)}) d`;
     const orders = await this.prisma.$queryRaw<UncollectedDeliveryRow[]>`
       SELECT * FROM (${uncollectedDeliveries(from, to)}) d
       ORDER BY "deliveredAt", "orderId"
