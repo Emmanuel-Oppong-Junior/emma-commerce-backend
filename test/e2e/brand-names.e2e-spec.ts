@@ -1,6 +1,6 @@
 import { INestApplication } from '@nestjs/common';
 import { PrismaService } from '../../src/prisma/prisma.service';
-import { caseInsensitive } from '../../src/prisma/dialects/case-insensitive';
+import { brandNameKey } from '../../src/brand/brand.repository';
 import { createTestApp } from '../helpers/app.helper';
 import { gqlRequest } from '../helpers/graphql.helper';
 import { resetDb, seedMinimal } from '../helpers/db.helper';
@@ -16,6 +16,10 @@ describe('Brand names (e2e, UAT-129)', () => {
 
   const gql = async (query: string): Promise<Body> =>
     (await gqlRequest(app, query, undefined, adminToken).expect(200)).body as Body;
+  // Counted by name key in code: Brand.name compares case-sensitively on MySQL (only some columns ignore case there).
+  const brandsKeyed = async (matches: (key: string) => boolean) =>
+    (await prisma.brand.findMany({ select: { name: true } })).filter((brand) => matches(brandNameKey(brand.name)))
+      .length;
 
   beforeAll(async () => {
     ({ app, prisma } = await createTestApp());
@@ -40,7 +44,7 @@ describe('Brand names (e2e, UAT-129)', () => {
         fields: ['name'],
       });
     }
-    expect(await prisma.brand.count({ where: { name: caseInsensitive({ contains: 'kente' }) } })).toBe(1);
+    expect(await brandsKeyed((key) => key.includes('kente'))).toBe(1);
   });
 
   it("refuses a rename to another brand's name but lets a brand change its own spelling", async () => {
@@ -63,6 +67,6 @@ describe('Brand names (e2e, UAT-129)', () => {
     );
 
     expect(results.filter((result) => result.errors === undefined)).toHaveLength(1);
-    expect(await prisma.brand.count({ where: { name: caseInsensitive({ equals: 'ashanti gold' }) } })).toBe(1);
+    expect(await brandsKeyed((key) => key === 'ashanti gold')).toBe(1);
   });
 });
