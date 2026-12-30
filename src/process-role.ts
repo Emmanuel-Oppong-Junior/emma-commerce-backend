@@ -1,10 +1,11 @@
-export const PROCESS_ROLES = ['api', 'worker'] as const;
+export const PROCESS_ROLES = ['api', 'worker', 'all'] as const;
 
 export type ProcessRole = (typeof PROCESS_ROLES)[number];
 
 /**
- * Which process to start from one image: the HTTP/GraphQL API (default) or the background worker. A `--role=<role>`
- * argument wins over the ROLE variable, so `npm run start:worker` works in every shell.
+ * Which process to start from one image: the HTTP/GraphQL API (default), the background worker, or both in one process
+ * (`all`, for shared hosting where Passenger runs a single process: ADR-0019 rule 1). A `--role=<role>` argument wins
+ * over the ROLE variable, so `npm run start:worker` works in every shell.
  */
 export function selectProcessRole(roleVariable: string | undefined, args: readonly string[]): ProcessRole {
   const argument = args.find((arg) => arg.startsWith('--role='))?.slice('--role='.length);
