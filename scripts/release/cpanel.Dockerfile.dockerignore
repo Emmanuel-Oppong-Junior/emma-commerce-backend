@@ -1,0 +1,12 @@
+# The cPanel build's context (scripts/release/cpanel.Dockerfile): only what it copies.
+*
+!package.json
+!package-lock.json
+!tsconfig.json
+!tsconfig.build.json
+!nest-cli.json
+!prisma.mysql.config.ts
+!prisma/mysql
+!src
+src/generated
+**/*.spec.ts

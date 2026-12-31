@@ -1,7 +1,7 @@
 import * as Sentry from '@sentry/nestjs';
 import { NestFactory } from '@nestjs/core';
 import { INestApplicationContext, Type } from '@nestjs/common';
-import { NestExpressApplication } from '@nestjs/platform-express';
+import { ExpressAdapter, NestExpressApplication } from '@nestjs/platform-express';
 import { ConfigService } from '@nestjs/config';
 import helmet from 'helmet';
 import type { EventEmitter } from 'node:events';
@@ -26,12 +26,30 @@ export async function startProcess(
 ): Promise<INestApplicationContext> {
   await telemetry?.metricsServer;
   if (role === 'worker') return startWorker();
-  return startApi(role === 'all' ? OneProcessModule : AppModule, role);
+  const app = await createApi(role === 'all' ? OneProcessModule : AppModule);
+  const port = process.env.PORT ?? 3000;
+  await app.listen(port);
+  app
+    .get(LoggerService)
+    .log(
+      role === 'all'
+        ? `Application and background work running on port ${port}`
+        : `Application running on port ${port}`,
+      'Bootstrap',
+    );
+  return app;
 }
 
-async function startApi(rootModule: Type, role: ProcessRole): Promise<NestExpressApplication> {
+/**
+ * The API's Nest application, configured but not listening. The cPanel first start (src/cpanel/first-start.ts) passes
+ * the Express adapter whose instance its own, already listening server hands requests to once the app is ready.
+ */
+export async function createApi(rootModule: Type, adapter?: ExpressAdapter): Promise<NestExpressApplication> {
   // The Paystack webhook signature covers the exact request bytes, so the raw body is kept next to the parsed one.
-  const app = await NestFactory.create<NestExpressApplication>(rootModule, { rawBody: true });
+  // With an adapter (cPanel's first start) an error is thrown for the caller to report, instead of ending the process.
+  const app = adapter
+    ? await NestFactory.create<NestExpressApplication>(rootModule, adapter, { rawBody: true, abortOnError: false })
+    : await NestFactory.create<NestExpressApplication>(rootModule, { rawBody: true });
   app.set('trust proxy', parseTrustProxy(app.get(ConfigService).getOrThrow<string>('TRUST_PROXY')));
   app.use(
     helmet({
@@ -98,13 +116,6 @@ async function startApi(rootModule: Type, role: ProcessRole): Promise<NestExpres
 
   // Strict validation — strip unknown props and reject extra fields
   app.useGlobalPipes(createValidationPipe());
-
-  const port = process.env.PORT ?? 3000;
-  await app.listen(port);
-  logger.log(
-    role === 'all' ? `Application and background work running on port ${port}` : `Application running on port ${port}`,
-    'Bootstrap',
-  );
   return app;
 }
 

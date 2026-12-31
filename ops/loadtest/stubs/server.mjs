@@ -1,5 +1,6 @@
 // Stands in for Paystack (HTTPS, reached as api.paystack.co through the compose network) and Resend (plain HTTP via
-// the SDK's RESEND_BASE_URL) so a load test never calls a real provider. State is in memory; restart clears it.
+// the SDK's RESEND_BASE_URL) so a load test, or the cPanel drill (scripts/release/cpanel-drill.sh), never calls a real
+// provider. State is in memory; restart clears it.
 import { createServer as createHttpsServer } from 'node:https';
 import { createServer as createHttpServer } from 'node:http';
 import { randomUUID } from 'node:crypto';
@@ -10,6 +11,10 @@ const CERT_DIR = process.env.STUB_CERT_DIR ?? '/certs';
 
 const transactions = new Map();
 const stats = { initialized: 0, verified: 0, verifyUnknown: 0, refunds: 0, emails: 0 };
+// The latest emails' recipient, subject and times (never a body), for GET /emails; POST /control delays the answers.
+const EMAIL_LOG_SIZE = 500;
+const emails = [];
+let emailDelayMs = 0;
 
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -84,9 +89,19 @@ async function paystack(req, res) {
 
 async function plain(req, res) {
   if (req.method === 'POST' && req.url === '/emails') {
-    await readBody(req);
+    const email = JSON.parse(await readBody(req));
     stats.emails++;
+    const entry = { to: email.to, subject: email.subject, receivedAt: Date.now(), respondedAt: null };
+    emails.push(entry);
+    if (emails.length > EMAIL_LOG_SIZE) emails.shift();
+    await delay(emailDelayMs);
+    entry.respondedAt = Date.now();
     return send(res, 200, { id: randomUUID() });
+  }
+  if (req.method === 'GET' && req.url === '/emails') return send(res, 200, emails);
+  if (req.method === 'POST' && req.url === '/control') {
+    emailDelayMs = Number(JSON.parse(await readBody(req)).emailDelayMs) || 0;
+    return send(res, 200, { emailDelayMs });
   }
   if (req.method === 'GET' && req.url === '/health') return send(res, 200, { ok: true });
   if (req.method === 'GET' && req.url === '/stats') return send(res, 200, stats);

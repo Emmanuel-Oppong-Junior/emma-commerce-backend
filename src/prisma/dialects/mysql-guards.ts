@@ -1,6 +1,6 @@
 /**
  * The MySQL guard triggers of prisma/mysql/guards.sql (ADR-0018 §6), read from the file and compared with what a
- * database holds. Pure: the installer (scripts/mysql/install-guards.ts), the drift check and the e2e setup gather
+ * database holds. Pure: the installer (src/prisma/mysql/install-guards.ts), the drift check and the e2e setup gather
  * information_schema.TRIGGERS themselves.
  */
 

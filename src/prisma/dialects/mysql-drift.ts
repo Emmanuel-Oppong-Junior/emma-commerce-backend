@@ -1,6 +1,6 @@
 /**
  * Drift of a database migrated with prisma/mysql/migrations from prisma/mysql/schema.prisma (ADR-0018 §5). Pure:
- * scripts/mysql/drift-check.ts gathers Prisma's diff and information_schema, this names every difference that
+ * src/prisma/mysql/drift-check.ts gathers Prisma's diff and information_schema, this names every difference that
  * prisma/mysql/emulation.json does not explain, and every listed object the database lacks.
  */
 

@@ -2,7 +2,7 @@
 -- PostgreSQL migrations give through triggers (and one CHECK MySQL cannot hold). The application's own checks (row
 -- locks, conditional updates) hold without them; a host that refuses triggers runs without this file.
 --
--- Install with `npm run guards:mysql` (scripts/mysql/install-guards.ts): every trigger here or none, re-runnable, and a
+-- Install with `npm run guards:mysql` (src/prisma/mysql/install-guards.ts): every trigger here or none, re-runnable, and a
 -- plain message when the host refuses triggers. `mysql <database> < prisma/mysql/guards.sql` also works but can stop
 -- half-way. A new guard, or a column added to a table whose guard lists its columns, changes this file; the installer
 -- then replaces the triggers. `npm run drift:mysql` reports whether they are installed.

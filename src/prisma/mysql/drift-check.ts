@@ -1,9 +1,9 @@
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { PrismaMariaDb } from '@prisma/adapter-mariadb';
-import { dialectOfUrl } from '../../src/prisma/dialects/database-dialect';
-import { mariaDbPoolConfig } from '../../src/prisma/dialects/driver-adapter';
-import { MysqlCatalog, mysqlDrift, parseEmulation } from '../../src/prisma/dialects/mysql-drift';
+import { dialectOfUrl } from '../dialects/database-dialect';
+import { mariaDbPoolConfig } from '../dialects/driver-adapter';
+import { MysqlCatalog, mysqlDrift, parseEmulation } from '../dialects/mysql-drift';
 import {
   GUARDS_FILE,
   GuardsState,
@@ -11,10 +11,11 @@ import {
   guardsState,
   INSTALLED_TRIGGERS_SQL,
   parseGuards,
-} from '../../src/prisma/dialects/mysql-guards';
+} from '../dialects/mysql-guards';
 
-// `npm run drift:mysql` (ADR-0018 §5): applies prisma/mysql/migrations to the database in DATABASE_URL (meant for a
-// fresh or scratch MySQL/MariaDB database), then compares it with prisma/mysql/schema.prisma, allowing only what
+// `npm run drift:mysql` (ADR-0018 §5; compiled, `node dist/prisma/mysql/drift-check.js` in the cPanel bundle): applies
+// prisma/mysql/migrations to the database in DATABASE_URL (from the environment, else .env; meant for a fresh or scratch
+// MySQL/MariaDB database, or one already migrated), then compares it with prisma/mysql/schema.prisma, allowing only what
 // prisma/mysql/emulation.json lists. It also says whether the guard triggers of prisma/mysql/guards.sql are installed:
 // a host may refuse triggers (ADR-0018 §6), so all or none is no drift, but some of them, or a trigger the file does not
 // define, is. Exit 0: no drift; 2: drift, each difference printed; 1: the check failed.
@@ -24,6 +25,7 @@ const EMULATION = 'prisma/mysql/emulation.json';
 const GENERATED = /\b(VIRTUAL|STORED|PERSISTENT) GENERATED\b/i;
 
 async function main(): Promise<number> {
+  if (existsSync('.env')) process.loadEnvFile('.env');
   const url = process.env.DATABASE_URL;
   if (!url) throw new Error('Set DATABASE_URL to the MySQL or MariaDB database to check (mysql://...)');
   if (dialectOfUrl(url) !== 'mysql') throw new Error('DATABASE_URL must name a MySQL or MariaDB database');
@@ -45,7 +47,7 @@ async function main(): Promise<number> {
 function prisma(args: string[], stdout: 'inherit' | 'pipe'): string {
   const output = execFileSync(process.execPath, [require.resolve('prisma/build/index.js'), ...args], {
     encoding: 'utf8',
-    env: { ...process.env, PRISMA_HIDE_UPDATE_MESSAGE: '1' },
+    env: { ...process.env, PRISMA_HIDE_UPDATE_MESSAGE: '1', CHECKPOINT_DISABLE: '1' },
     stdio: ['ignore', stdout, 'inherit'],
   });
   return output ?? '';
@@ -54,8 +56,8 @@ function prisma(args: string[], stdout: 'inherit' | 'pipe'): string {
 function guardsLine({ state }: GuardsState): string {
   if (state === 'installed') return `guards: installed (${GUARDS_FILE})`;
   if (state === 'missing')
-    return `guards: not installed (npm run guards:mysql installs ${GUARDS_FILE} where the host allows)`;
-  return `guards: some of ${GUARDS_FILE} only, listed above (npm run guards:mysql)`;
+    return `guards: not installed (the guard installer adds ${GUARDS_FILE} where the host allows)`;
+  return `guards: some of ${GUARDS_FILE} only, listed above (install the guards again)`;
 }
 
 async function readDatabase(url: string): Promise<{ catalog: MysqlCatalog; guards: GuardsState }> {
