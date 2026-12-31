@@ -291,22 +291,29 @@ over a whole host: AlmaLinux 8 stands in for CloudLinux 8; Setup Node.js App's w
 lines (what it writes in `.htaccess`) and the application folder with its sample `app.js` and `node_modules` link into
 `~/nodevenv`; each screen is a `docker exec` as the account or the database's root: File Manager (Upload, Extract with
 `unzip -o`, Edit), Restart (touching `tmp/restart.txt`), Cron Jobs (crontab), MySQL Databases (a database and a user
-with rights on it only and a connection limit of 20) and phpMyAdmin (dropping the tables, importing a dump).
+with rights on it only and a connection limit of 20) and phpMyAdmin (dropping the tables, importing a dump). Paystack
+and Resend are the load test's stand-ins (`ops/loadtest/stubs/`): Paystack over TLS, reached as `api.paystack.co` on
+the drill's network with a certificate from a throwaway CA, which the application trusts through `NODE_EXTRA_CA_CERTS`
+set as Setup Node.js App sets an environment variable (a `SetEnv` line in `.htaccess`, so in Passenger's environment
+when the process starts: `.env` is read too late for it); Resend over HTTP (`RESEND_BASE_URL`).
 
 Per database: the first start (`.env` written, 503 naming the missing settings); `.env` filled in, Restart with two
 Passenger processes (`PassengerMinInstances 2` in the server configuration, as a host may set it: `.htaccess` may not),
-one applying the migrations while the other waits for the setup lock;
-a host refusing the guard triggers (MySQL: binary logging; MariaDB: a user without `TRIGGER`), logged, setup
-completing; the five secrets made into `.env` (600) and the Owner created from an `OWNER_PASSWORD` holding `#`; the
-`OWNER_PASSWORD` reminder; the keep-alive cron job; then, through Apache and Passenger: health and a GraphQL query, the
-Owner's sign-in and the client address the app records (and that a client's `X-Forwarded-For` is ignored), two-factor
-enrolment and a product whose low-stock event the process relays and processes, a missed scheduled job running once,
-Passenger stopping the process with an email job in flight (a Resend stand-in answering after 20 s); an update with a
-new migration (the backup before it checked), a release whose migration fails (503 `SETUP_FAILED` naming it, no
-application or background work started), the recovery above (tables dropped, the backup imported, the previous zip
-extracted), a rollback by extracting the first zip again; and the appendix's tools. It removes every container,
-network, image and bundle it made (`--keep` leaves them, `--cleanup` removes them later). Report:
-`tmp/cpanel-drill/drill-<stamp>.txt`.
+one applying the migrations while the other waits for the setup lock; a host refusing the guard triggers (MySQL: binary
+logging; MariaDB: a user without `TRIGGER`), logged, setup completing; the five secrets made into `.env` (600) and the
+Owner created from an `OWNER_PASSWORD` holding `#`; the `OWNER_PASSWORD` reminder; the keep-alive cron job; then,
+through Apache and Passenger: health and a GraphQL query, the Owner's sign-in and the client address the app records
+(and that a client's `X-Forwarded-For` is ignored), two-factor enrolment and a product whose low-stock event the process
+relays and processes, a missed scheduled job running once, a store set up through the API (P12-C.3: the Owner's sign-in
+with two-factor and step-up, the Paystack key checked against the stand-in, a delivery zone with its fee, a published
+product in stock) and a new customer's order for delivery paid online (`POST /payment/initialize`, then Paystack's
+`charge.success` webhook signed with the store's key) until it is CONFIRMED, its payment CAPTURED, and the customer's
+emails SENT and received by the Resend stand-in; Passenger stopping the process with an email job in flight (the Resend
+stand-in answering after 20 s); an update with a new migration (the backup before it checked), a release whose migration
+fails (503 `SETUP_FAILED` naming it, no application or background work started), the recovery above (tables dropped, the
+backup imported, the previous zip extracted), a rollback by extracting the first zip again, the paid order kept through
+both; and the appendix's tools. It removes every container, network, image and bundle it made (`--keep` leaves them,
+`--cleanup` removes them later). Report: `tmp/cpanel-drill/drill-<stamp>.txt`.
 
 Not covered: a real CloudLinux host (LVE limits, CageFS, the Node.js Selector itself), cPanel's own screens, LiteSpeed,
 and Cloudflare in front.
