@@ -2,10 +2,12 @@
 
 The e2e suite on MySQL 8.4 and MariaDB 10.11 (ADR-0018 rule 9). P12-D.2 ran it first, on 2026-12-26/27, with every
 failure expected: they are the work of P12-D.3 to D.9. Each of those tasks re-runs it and updates this page, so the page
-measures their progress. **Latest: Phase 12 wave 6** (2026-12-31, P12-D.8's branch 4529f2f, merged with P12-C.1 as
-dev a3a89f8): every raw statement is portable. Of 1,439 tests on MySQL 8.4, 1,368 pass, 17 skip and 54 fail, every
-failure one of P12-D.9's PostgreSQL migration replays. MariaDB 10.11 gives the same on the 35 spec files P12-D.8 touched
-(453 pass, 2 skipped, 6 fail, all replays). P12-D.9 skips the replays on MySQL and runs the whole suite on both.
+measures their progress. **Latest: Phase 12 wave 7** (2026-12-31, P12-D.9's branch d525208, merged as dev 7c3e5b0): the
+whole suite runs on both, and CI runs it on both from now on (`e2e-mysql`, three shards each). MySQL 8.4: of 1,444
+tests, 1,358 pass, 71 skip and 15 fail, all 15 in two specs whose `beforeAll` passed Jest's 60 s while the machine ran
+two full PostgreSQL runs and the cPanel drill (graphql-hardening, partial-updates; alone 15/15). MariaDB 10.11: 1,373
+pass, 71 skip, none fail. Drift 0 and the 39 guards installed on both. The 71 skips: the 54 PostgreSQL migration replays
+(P12-D.9), 16 cases of `STATE_BACKEND=database`, 1 PostgreSQL-only JIT check.
 
 ## How it ran
 
@@ -63,20 +65,29 @@ P12-D.2:
 
 ## Totals
 
-| | P12-D.2 MySQL 8.4 | P12-D.2 MariaDB 10.11 | P12-D.3 MySQL 8.4 | Wave 5 MySQL 8.4 | Wave 6 MySQL 8.4 |
-|---|---|---|---|---|---|
-| Spec files passing | 3 of 130 | 3 of 130 | 39 of 142 | 97 of 135 (2 more skipped) | 122 of 135 (2 more skipped) |
-| Tests passing | 28 of 1,378 | 28 of 1,378 | 812 of 1,547 | 1,165 of 1,438 (16 skipped) | 1,368 of 1,439 (17 skipped) |
-| Tests failing | 1,350 | 1,350 | 735 | 257 | 54 |
+| | P12-D.2 MySQL 8.4 | P12-D.2 MariaDB 10.11 | P12-D.3 MySQL 8.4 | Wave 5 MySQL 8.4 | Wave 6 MySQL 8.4 | Wave 7 MySQL 8.4 | Wave 7 MariaDB 10.11 |
+|---|---|---|---|---|---|---|---|
+| Spec files passing | 3 of 130 | 3 of 130 | 39 of 142 | 97 of 135 (2 more skipped) | 122 of 135 (2 more skipped) | 126 of 138 (10 more skipped) | 128 of 138 (10 more skipped) |
+| Tests passing | 28 of 1,378 | 28 of 1,378 | 812 of 1,547 | 1,165 of 1,438 (16 skipped) | 1,368 of 1,439 (17 skipped) | 1,358 of 1,444 (71 skipped) | 1,373 of 1,444 (71 skipped) |
+| Tests failing | 1,350 | 1,350 | 735 | 257 | 54 | 15 (load; 0 alone) | 0 |
 
 The suite grew by 169 tests between the first two runs: P12-R.2's state specs (8 `.database` files re-running other
 suites, 117 tests; shared-state 28; database-state 6), P12-D.3's database-guards (7) and trigger-work (6), and 5 guard
 checks P12-D.3 moved into tests of their own (loyalty, proof-of-delivery, serial-units, split-shipments,
 support-threads). It has 109 fewer at wave 5, mostly because P12-R.3 dropped the 8 `.database` reruns: the whole suite
 now runs in database mode. Wave 6 has one more: database-session's MySQL twin of the session check (its JIT check
-skips off PostgreSQL).
+skips off PostgreSQL). Wave 7 has 5 more: P12-C.1's one-process spec.
 
-## What still fails after wave 6, by task
+## What still fails after wave 7
+
+Nothing on MariaDB 10.11. On MySQL 8.4 the full run lost 15 tests to load in two specs, graphql-hardening (12) and
+partial-updates (3), each at a `beforeAll` over Jest's 60 s; both pass alone (15/15). P12-D.9 skips the 54
+PostgreSQL migration replays on a MySQL build (`describeOnPostgres`/`itOnPostgres` in
+`test/helpers/postgres-only.helper.ts`), never on PostgreSQL: 38 in the 8 `*-migration` specs, 15 in
+order-lifecycle (5), order-totals (5), partial-refunds (3) and price-history (2), and rbac's staff_roles backfill
+(1). The 13 specs it changed pass whole on PostgreSQL, with Redis and in database mode (106/106 each).
+
+## What failed after wave 6, by task
 
 | Task | MySQL 8.4 tests | Where they stop |
 |---|---|---|
