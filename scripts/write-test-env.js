@@ -4,10 +4,10 @@ const path = require('node:path');
 
 const target = path.resolve(__dirname, '..', '.env.test');
 const databaseUrl = process.argv[2];
-const redisUrl = process.argv[3] ?? 'redis://localhost:6379/0';
 // STATE_BACKEND (ADR-0019): left to its default, redis, unless given. With database the env names no Redis at all, so
-// nothing in the suite can reach one (the Redis URL is then only checked).
+// nothing in the suite can reach one (a Redis URL is then only checked, and may be left empty: '').
 const stateBackend = process.argv[4];
+const redisUrl = process.argv[3] || (stateBackend === 'database' ? '' : 'redis://localhost:6379/0');
 
 if (!databaseUrl) {
   console.error(
@@ -15,14 +15,14 @@ if (!databaseUrl) {
   );
   process.exit(1);
 }
-const redis = new URL(redisUrl);
-const redisDb = redis.pathname.replace('/', '') || '0';
-if (redis.protocol !== 'redis:' || !redis.hostname || !/^([0-9]|1[0-5])$/.test(redisDb)) {
-  console.error(`Expected a Redis URL like redis://localhost:6379/0, got "${redisUrl}"`);
-  process.exit(1);
-}
 if (stateBackend !== undefined && !['redis', 'database'].includes(stateBackend)) {
   console.error(`Expected the state backend redis or database, got "${stateBackend}"`);
+  process.exit(1);
+}
+const redis = redisUrl ? new URL(redisUrl) : undefined;
+const redisDb = redis?.pathname.replace('/', '') || '0';
+if (redis && (redis.protocol !== 'redis:' || !redis.hostname || !/^([0-9]|1[0-5])$/.test(redisDb))) {
+  console.error(`Expected a Redis URL like redis://localhost:6379/0, got "${redisUrl}"`);
   process.exit(1);
 }
 if (existsSync(target)) {
