@@ -7,6 +7,7 @@ import { gqlRequest } from '../helpers/graphql.helper';
 import { signInAdmin, signInUser, signUpUser } from '../helpers/auth.helper';
 import { resetDb, seedMinimal, setStock, stockOf, verifyPhoneForCod } from '../helpers/db.helper';
 import { migrationSql, migrationSqlFrom, ScratchSchema } from '../helpers/migration.helper';
+import { describeOnPostgres } from '../helpers/postgres-only.helper';
 import { quoteHashFor } from '../helpers/checkout.helper';
 import { shipmentOf } from '../helpers/shipment.helper';
 
@@ -352,7 +353,8 @@ describe('Order, payment and fulfilment state machines (P1-O.2, e2e)', () => {
     ).toBe('FORBIDDEN');
   });
 
-  describe('migration of legacy statuses, shipping fields and payments', () => {
+  // Replays PostgreSQL migrations: MySQL's history starts at its own baseline (ADR-0018 §5).
+  describeOnPostgres('migration of legacy statuses, shipping fields and payments', () => {
     const BEFORE = '20261123010000_order_totals_contract';
     const EXPAND = '20261124000000_order_state_machines';
     const CONTRACT = '20261124010000_order_state_machines_contract';

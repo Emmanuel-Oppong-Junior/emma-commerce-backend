@@ -11,6 +11,7 @@ Step 0 of the migration strategy (ADR-0017, P0-F.3). It lists every database kno
 | Local development | Developer machine, `localhost` Postgres | Name in the local `.env` `DATABASE_URL` (not read) | Long-lived | No | `.env` (untracked); the connection string once tracked in `.claude/settings.local.json` points at `localhost` |
 | Local e2e tests | Docker container `emma-e2e-pg` on the developer machine (host port 5433) | One `*_test` database per test run or worktree agent (for example `emma_wt_deps_test`) | Disposable | No | Agent e2e workflow; `test/setup.ts` refuses a database name not ending in `_test` |
 | CI e2e | GitHub Actions `postgres:16` service, `e2e` job | `emma_commerce_test` | Destroyed after each run | No | `.github/workflows/ci.yml` |
+| CI MySQL (P12-D.9) | GitHub Actions `mysql:8.4` and `mariadb:10.11` services, `e2e-mysql` and `mysql` jobs | `emma_commerce_test` (e2e), `emma_drift` (drift check) | Destroyed after each run | No | `.github/workflows/ci.yml` |
 | Hosted (staging, production, preview) | None in the repository: no compose file, deploy config or hosted URL | Unknown | — | — | **Emmanuel to confirm** that no hosted database has ever run the schema |
 
 Not counted: the CI `docker` job's `emma_smoke` database. The image starts with `node dist/main.js` and never runs `prisma migrate`, so that database stays empty.

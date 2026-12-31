@@ -2,6 +2,7 @@ import { INestApplication } from '@nestjs/common';
 import { PrismaService } from '../../src/prisma/prisma.service';
 import { createTestApp } from '../helpers/app.helper';
 import { migrationSql, migrationSqlFrom, ScratchSchema } from '../helpers/migration.helper';
+import { describeOnPostgres } from '../helpers/postgres-only.helper';
 
 const BEFORE = '20261215110000_referrals';
 const EXPAND = '20261217100000_content_seo';
@@ -23,7 +24,8 @@ INSERT INTO "Product" ("id", "name", "createdAt", "updatedAt") VALUES
   ('p2', 'straße æble øre', '2026-01-02', now());
 `;
 
-describe('Slug backfill migration (P8-C, e2e)', () => {
+// Replays PostgreSQL migrations: MySQL's history starts at its own baseline (ADR-0018 §5).
+describeOnPostgres('Slug backfill migration (P8-C, e2e)', () => {
   let app: INestApplication;
   let prisma: PrismaService;
   let legacy: ScratchSchema;

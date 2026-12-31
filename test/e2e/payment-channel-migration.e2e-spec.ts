@@ -4,6 +4,7 @@ import { INestApplication } from '@nestjs/common';
 import { PrismaService } from '../../src/prisma/prisma.service';
 import { createTestApp } from '../helpers/app.helper';
 import { migrationSql, migrationSqlFrom, ScratchSchema } from '../helpers/migration.helper';
+import { describeOnPostgres } from '../helpers/postgres-only.helper';
 
 const BEFORE = '20261228200000_access_permissions';
 const MIGRATION = '20261229100000_payment_channel_enum';
@@ -30,7 +31,8 @@ INSERT INTO "PaymentAttempt" ("id", "intentId", "provider", "amount", "channel",
   ('pa_wrong', 'pi1', 'PAYSTACK', 100, 'cash', 'FAILED', now());
 `;
 
-describe('Payment channel enum migration (P11-P.6, e2e)', () => {
+// Replays PostgreSQL migrations: MySQL's history starts at its own baseline (ADR-0018 §5).
+describeOnPostgres('Payment channel enum migration (P11-P.6, e2e)', () => {
   let app: INestApplication;
   let prisma: PrismaService;
   let legacy: ScratchSchema;

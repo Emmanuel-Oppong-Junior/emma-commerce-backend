@@ -4,6 +4,7 @@ import { INestApplication } from '@nestjs/common';
 import { PrismaService } from '../../src/prisma/prisma.service';
 import { createTestApp } from '../helpers/app.helper';
 import { migrationSql, migrationSqlFrom, ScratchSchema } from '../helpers/migration.helper';
+import { describeOnPostgres } from '../helpers/postgres-only.helper';
 
 const BEFORE = '20261205100000_purchasing';
 const EXPAND = '20261207100000_delivery_rates';
@@ -19,7 +20,8 @@ INSERT INTO "ShippingZone" ("id", "name", "cities", "fee", "createdAt", "updated
   ('z_coast', 'Coast', ARRAY['tema', 'Éjisu'], 20.50, '2026-02-01', now());
 `;
 
-describe('Delivery zones migration on legacy city lists (P5-A.1, e2e)', () => {
+// Replays PostgreSQL migrations: MySQL's history starts at its own baseline (ADR-0018 §5).
+describeOnPostgres('Delivery zones migration on legacy city lists (P5-A.1, e2e)', () => {
   let app: INestApplication;
   let prisma: PrismaService;
   let legacy: ScratchSchema;

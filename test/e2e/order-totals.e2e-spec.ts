@@ -8,6 +8,7 @@ import { ghs, gqlRequest } from '../helpers/graphql.helper';
 import { signInAdmin, signInUser } from '../helpers/auth.helper';
 import { resetDb, seedMinimal, seedPaymentAttempt, setStock } from '../helpers/db.helper';
 import { migrationSql, migrationSqlFrom, ScratchSchema } from '../helpers/migration.helper';
+import { describeOnPostgres } from '../helpers/postgres-only.helper';
 import { quoteHashFor } from '../helpers/checkout.helper';
 import { createCoupon, createPromotion } from '../helpers/promotion.helper';
 import { insertProduct } from '../helpers/catalogue.helper';
@@ -219,7 +220,8 @@ describe('Order totals, line snapshots and tax lines (P1-O.1, e2e)', () => {
     });
   });
 
-  describe('migration of orders placed before the snapshot', () => {
+  // Replays PostgreSQL migrations: MySQL's history starts at its own baseline (ADR-0018 §5).
+  describeOnPostgres('migration of orders placed before the snapshot', () => {
     const BEFORE = '20261122010000_stock_ledger_contract';
     const EXPAND = '20261123000000_order_totals';
     const CONTRACT = '20261123010000_order_totals_contract';

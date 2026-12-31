@@ -8,6 +8,7 @@ import { gqlRequest } from '../helpers/graphql.helper';
 import { resetDb, seedMinimal, staffMembershipBackfillSql } from '../helpers/db.helper';
 import { signInAdmin, signInSuperAdmin, signInUser, signUpUser } from '../helpers/auth.helper';
 import { MANAGER_PERMISSIONS } from '../helpers/staff.helper';
+import { itOnPostgres } from '../helpers/postgres-only.helper';
 
 describe('Permission-based RBAC (e2e)', () => {
   let app: INestApplication;
@@ -43,24 +44,28 @@ describe('Permission-based RBAC (e2e)', () => {
   afterAll(() => app.close());
 
   describe('migration', () => {
-    it('backfills SUPER_ADMIN to Owner and ADMIN to Manager, leaves customers alone, and is safe to re-run', async () => {
-      await prisma.user.createMany({
-        data: [
-          { id: 'legacy_super', email: 'legacy-super@example.com', role: 'SUPER_ADMIN' },
-          { id: 'legacy_admin', email: 'legacy-admin@example.com', role: 'ADMIN' },
-          { id: 'legacy_user', email: 'legacy-user@example.com', role: 'USER' },
-        ],
-      });
+    // Replays the staff_roles migration's backfill: MySQL's history starts at its own baseline (ADR-0018 §5).
+    itOnPostgres(
+      'backfills SUPER_ADMIN to Owner and ADMIN to Manager, leaves customers alone, and is safe to re-run',
+      async () => {
+        await prisma.user.createMany({
+          data: [
+            { id: 'legacy_super', email: 'legacy-super@example.com', role: 'SUPER_ADMIN' },
+            { id: 'legacy_admin', email: 'legacy-admin@example.com', role: 'ADMIN' },
+            { id: 'legacy_user', email: 'legacy-user@example.com', role: 'USER' },
+          ],
+        });
 
-      await prisma.$executeRawUnsafe(staffMembershipBackfillSql());
-      await prisma.$executeRawUnsafe(staffMembershipBackfillSql());
+        await prisma.$executeRawUnsafe(staffMembershipBackfillSql());
+        await prisma.$executeRawUnsafe(staffMembershipBackfillSql());
 
-      expect(await roleOf('legacy_super')).toBe('OWNER');
-      expect(await roleOf('legacy_admin')).toBe('MANAGER');
-      expect(await roleOf('legacy_user')).toBeNull();
-      expect(await prisma.storeMembership.count({ where: { userId: { startsWith: 'legacy_' } } })).toBe(2);
-      await prisma.user.deleteMany({ where: { id: { startsWith: 'legacy_' } } });
-    });
+        expect(await roleOf('legacy_super')).toBe('OWNER');
+        expect(await roleOf('legacy_admin')).toBe('MANAGER');
+        expect(await roleOf('legacy_user')).toBeNull();
+        expect(await prisma.storeMembership.count({ where: { userId: { startsWith: 'legacy_' } } })).toBe(2);
+        await prisma.user.deleteMany({ where: { id: { startsWith: 'legacy_' } } });
+      },
+    );
 
     it('seeds Manager with exactly the legacy ADMIN access and Owner with every permission', async () => {
       const roles = await prisma.staffRole.findMany({ where: { isSystem: true } });

@@ -87,6 +87,146 @@ jobs:
         run: npx prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code
       - run: npm run test:e2e -- --shard=${{ matrix.shard }}/2
 
+  # The MySQL build (ADR-0018): its generated schema, the code against its client, and both migration histories' MySQL
+  # side on a fresh MySQL 8.4 and MariaDB 10.11 database.
+  mysql:
+    name: MySQL schema, client and drift (MySQL 8.4, MariaDB 10.11)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # Set up as in e2e-mysql below.
+    services:
+      mysql84:
+        image: mysql:8.4
+        command: >-
+          --character-set-server=utf8mb4 --collation-server=utf8mb4_bin --innodb-flush-log-at-trx-commit=2
+          --sync-binlog=0
+        env:
+          MYSQL_ROOT_PASSWORD: e2e
+          MYSQL_DATABASE: emma_drift
+          MYSQL_USER: e2e
+          MYSQL_PASSWORD: e2e
+        ports:
+          - 3307:3306
+        options: >-
+          --health-cmd "mysqladmin ping -h127.0.0.1 -uroot -pe2e"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 30
+      mariadb1011:
+        image: mariadb:10.11
+        command: >-
+          --character-set-server=utf8mb4 --collation-server=utf8mb4_bin --innodb-flush-log-at-trx-commit=2
+          --sync-binlog=0
+        env:
+          MYSQL_ROOT_PASSWORD: e2e
+          MYSQL_DATABASE: emma_drift
+          MYSQL_USER: e2e
+          MYSQL_PASSWORD: e2e
+        ports:
+          - 3308:3306
+        options: >-
+          --health-cmd "mariadb-admin ping -h127.0.0.1 -uroot -pe2e"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci
+      - name: Committed prisma/mysql/schema.prisma matches prisma/schema.prisma
+        run: |
+          npm run schema:mysql
+          if ! git diff --exit-code -- prisma/mysql/schema.prisma; then
+            echo "prisma/mysql/schema.prisma is stale: run 'npm run schema:mysql' and commit the result."
+            exit 1
+          fi
+      - run: npm run generate:mysql
+      - name: Typecheck against the MySQL client
+        run: npm run typecheck
+      # The MySQL migrations, the guard triggers as root, then the drift check: no drift, and every guard installed.
+      - name: No drift on MySQL 8.4
+        shell: bash
+        env:
+          DB: 127.0.0.1:3307/emma_drift?allowPublicKeyRetrieval=true
+        run: |
+          DATABASE_URL="mysql://e2e:e2e@$DB" npx prisma migrate deploy --config prisma.mysql.config.ts
+          DATABASE_URL="mysql://root:e2e@$DB" npm run -s guards:mysql
+          DATABASE_URL="mysql://e2e:e2e@$DB" npm run -s drift:mysql | tee "$RUNNER_TEMP/drift.txt"
+          grep -q '^guards: installed' "$RUNNER_TEMP/drift.txt"
+      - name: No drift on MariaDB 10.11
+        shell: bash
+        env:
+          DB: 127.0.0.1:3308/emma_drift
+        run: |
+          DATABASE_URL="mysql://e2e:e2e@$DB" npx prisma migrate deploy --config prisma.mysql.config.ts
+          DATABASE_URL="mysql://root:e2e@$DB" npm run -s guards:mysql
+          DATABASE_URL="mysql://e2e:e2e@$DB" npm run -s drift:mysql | tee "$RUNNER_TEMP/drift.txt"
+          grep -q '^guards: installed' "$RUNNER_TEMP/drift.txt"
+
+  # The cPanel configuration (ADR-0019): MySQL 8.4 and MariaDB 10.11 with STATE_BACKEND=database and no Redis at all.
+  e2e-mysql:
+    name: End-to-end tests (${{ matrix.database.name }}, shard ${{ matrix.shard }}/3)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        database:
+          - name: MySQL 8.4
+            image: mysql:8.4
+            admin: mysqladmin
+            # MySQL 8 signs in with caching_sha2_password, which over plain TCP needs the server's public key.
+            url-options: '?allowPublicKeyRetrieval=true'
+          - name: MariaDB 10.11
+            image: mariadb:10.11
+            admin: mariadb-admin
+            url-options: ''
+        shard: [1, 2, 3]
+    # As scripts/e2e/run.sh starts them: utf8mb4_bin by default, as the MySQL migrations expect, and commits flushed once
+    # a second (throwaway data). The image gives the e2e user the test database alone (MariaDB's takes the MYSQL_ names
+    # too); root installs the guards only. The health check goes over TCP: the image's first start runs a server
+    # without networking, then restarts it.
+    services:
+      db:
+        image: ${{ matrix.database.image }}
+        command: >-
+          --character-set-server=utf8mb4 --collation-server=utf8mb4_bin --innodb-flush-log-at-trx-commit=2
+          --sync-binlog=0
+        env:
+          MYSQL_ROOT_PASSWORD: e2e
+          MYSQL_DATABASE: emma_commerce_test
+          MYSQL_USER: e2e
+          MYSQL_PASSWORD: e2e
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd "${{ matrix.database.admin }} ping -h127.0.0.1 -uroot -pe2e"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 30
+    env:
+      DATABASE_URL: mysql://e2e:e2e@127.0.0.1:3306/emma_commerce_test${{ matrix.database.url-options }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci
+      - run: npm run generate:mysql
+      # Test-only values with random JWT secrets per run; with STATE_BACKEND=database the env names no Redis.
+      - run: node scripts/write-test-env.js "$DATABASE_URL" '' database
+      - run: npx prisma migrate deploy --config prisma.mysql.config.ts
+      # As root: MySQL 8.4 keeps a binary log, so a user without SUPER may not create triggers (ADR-0018 §6).
+      - name: Install the guard triggers
+        env:
+          DATABASE_URL: mysql://root:e2e@127.0.0.1:3306/emma_commerce_test${{ matrix.database.url-options }}
+        run: npm run guards:mysql
+      - run: npm run test:e2e -- --shard=${{ matrix.shard }}/3
+
   api-schema:
     name: GraphQL schema up to date and no breaking changes
     runs-on: ubuntu-latest

@@ -2,6 +2,7 @@ import { INestApplication } from '@nestjs/common';
 import { PrismaService } from '../../src/prisma/prisma.service';
 import { createTestApp } from '../helpers/app.helper';
 import { migrationSql, ScratchSchema } from '../helpers/migration.helper';
+import { describeOnPostgres } from '../helpers/postgres-only.helper';
 
 const EXPAND = '20261121000000_product_types_and_sku_columns';
 const BACKFILL = '20261121010000_default_variants';
@@ -55,7 +56,8 @@ interface VariantRow {
   isActive: boolean;
 }
 
-describe('Variant migration on legacy data (P1-V.2, e2e)', () => {
+// Replays PostgreSQL migrations: MySQL's history starts at its own baseline (ADR-0018 §5).
+describeOnPostgres('Variant migration on legacy data (P1-V.2, e2e)', () => {
   let app: INestApplication;
   let prisma: PrismaService;
   let legacy: ScratchSchema;
