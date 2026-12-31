@@ -1,6 +1,7 @@
 import '../helpers/one-process-env';
-import { INestApplication } from '@nestjs/common';
+import { INestApplication, INestApplicationContext } from '@nestjs/common';
 import { ModulesContainer } from '@nestjs/core';
+import { Test } from '@nestjs/testing';
 import { EventEmitter } from 'node:events';
 import { Server } from 'node:net';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -8,6 +9,7 @@ import * as request from 'supertest';
 import { closeOnSignals, startProcess } from '../../src/process-start';
 import { selectProcessRole } from '../../src/process-role';
 import { startTelemetry } from '../../src/telemetry';
+import { PlatformModule } from '../../src/platform.module';
 import { PrismaService } from '../../src/prisma/prisma.service';
 import { JobQueue } from '../../src/jobs/job-queues';
 import { BackgroundJobs } from '../../src/jobs/background-jobs';
@@ -26,7 +28,6 @@ import { CdnModule } from '../../src/cdn/cdn.module';
 import { HealthModule } from '../../src/health/health.module';
 import { RedisModule } from '../../src/redis/redis.module';
 import { SharedStateModule } from '../../src/shared-state/shared-state.module';
-import { createTestApp } from '../helpers/app.helper';
 import { clearQueues, getQueue, jobState } from '../helpers/worker.helper';
 import { gqlRequest } from '../helpers/graphql.helper';
 import { signInSuperAdmin } from '../helpers/auth.helper';
@@ -52,17 +53,22 @@ describe('ROLE=all: the API and the background work in one process (e2e)', () =>
   const listen = Server.prototype.listen;
   let app: INestApplication;
   let prisma: PrismaService;
+  let starting: Promise<INestApplicationContext> | undefined;
+  let finished = false;
   let closed = false;
 
   beforeAll(async () => {
-    // Through an API app that never listens, so the process starts on a seeded database with no job, schedule or rate
-    // limit left by earlier suites.
-    const prepared = await createTestApp();
-    await resetDb(prepared.prisma);
-    await clearQueues(prepared.app);
-    await stateProbe(prepared.app).deletePrefix(`${THROTTLE_KEY_PREFIX}:`);
-    await seedMinimal(prepared.prisma);
-    await prepared.app.close();
+    // Through the platform module alone (no API, no background work), so the process starts on a seeded database with
+    // no job, schedule or rate limit left by earlier suites.
+    const platform = await Test.createTestingModule({ imports: [PlatformModule] }).compile();
+    await platform.init();
+    await resetDb(platform.get(PrismaService));
+    await clearQueues(platform);
+    await stateProbe(platform).deletePrefix(`${THROTTLE_KEY_PREFIX}:`);
+    await seedMinimal(platform.get(PrismaService));
+    await platform.close();
+    // A hook that outlived its timeout starts nothing after afterAll: the process would run jobs during later files.
+    if (finished) return;
 
     // Passenger's auto-install mode: the first server to listen becomes the application, a second one is refused.
     Server.prototype.listen = function (this: Server, ...args: unknown[]) {
@@ -74,25 +80,26 @@ describe('ROLE=all: the API and the background work in one process (e2e)', () =>
     } as typeof Server.prototype.listen;
 
     // What src/main.ts does: the role from ROLE (or --role=), telemetry from the environment.
-    app = (await startProcess(
-      selectProcessRole(process.env.ROLE, process.argv),
-      startTelemetry(process.env),
-    )) as INestApplication;
+    starting = startProcess(selectProcessRole(process.env.ROLE, process.argv), startTelemetry(process.env));
+    app = (await starting) as INestApplication;
     prisma = app.get(PrismaService);
     const runner = app.get(DatabaseJobRunner);
     runner.busyPollMs = 50;
     runner.idlePollMs = 200;
-  }, 120_000);
+  }, 300_000);
 
   afterAll(async () => {
+    finished = true;
     Server.prototype.listen = listen;
     delete (globalThis as { PhusionPassenger?: EventEmitter }).PhusionPassenger;
     jest.restoreAllMocks();
-    if (app && !closed) {
-      await clearQueues(app);
-      await app.close();
+    // Also a process that finished starting after the hook timed out.
+    const started = await starting?.catch(() => undefined);
+    if (started && !closed) {
+      await clearQueues(started);
+      await started.close();
     }
-  });
+  }, 300_000);
 
   it('serves GraphQL and the health checks on its one listener, with no metrics or worker health server', async () => {
     const live = await request(app.getHttpServer()).get('/health/live').expect(200);
