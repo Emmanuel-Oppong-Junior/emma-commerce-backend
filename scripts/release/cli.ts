@@ -1,14 +1,14 @@
+import { deployCpanel, releaseCpanel } from './cpanel';
 import { deployVps, releaseVps } from './vps';
 
 // npm run release -- <target> [options] builds a bundle into release/; npm run deploy -- <target> <args> ships one.
-// Each target is one kind of server. vps: docs/runbooks/deploy-vps.md.
+// Each target is one kind of server. vps: docs/runbooks/deploy-vps.md; cpanel (shipped by upload, so deploy only
+// says how): docs/runbooks/deploy-cpanel.md.
 type Target = Record<'release' | 'deploy', (args: string[]) => Promise<void>>;
-
-const notYet = () => Promise.reject(new Error('The cpanel target is not available yet (P12-C)'));
 
 const TARGETS = new Map<string, Target>([
   ['vps', { release: releaseVps, deploy: deployVps }],
-  ['cpanel', { release: notYet, deploy: notYet }],
+  ['cpanel', { release: releaseCpanel, deploy: deployCpanel }],
 ]);
 
 async function main(): Promise<void> {
