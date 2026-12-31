@@ -34,8 +34,8 @@ Legend: `- [x]` done (commit in brackets) · `- [ ] 🔄` in progress · `- [ ]`
 | 9 — Scale & hardening | 3 / 5 | ✅ done except T, M (parked on their triggers) |
 | 10 — UAT fixes | 33 / 33 | ✅ complete (2026-12-18) |
 | 11 — UAT round 2 fixes | 24 / 24 | ✅ complete 2026-12-23 |
-| 12 — Deployment targets | 9 / 17 | 🔄 in progress (waves 1-4 done; wave 5 P12-D.4 ∥ P12-D.5 ∥ P12-D.7 merged, gates running; wave 6 P12-D.8 ∥ P12-C.1 running) |
-| **All** | **187 / 225** | |
+| 12 — Deployment targets | 12 / 17 | 🔄 in progress (waves 1-5 done; wave 6 P12-D.8 ∥ P12-C.1 running) |
+| **All** | **190 / 225** | |
 
 ---
 
@@ -665,10 +665,10 @@ A first real client can go live when **Phase 0 + Phase 1 + the 🟥 parts of Pha
 - [x] **P12-D.1** (cf21ada) Wave 2 · L · ∥ MySQL toolchain, and the code compiles against both clients. Schema transform (pure, tested) writes `prisma/mysql/schema.prisma` (`npm run schema:mysql`); MySQL Prisma config and client generation; `@prisma/adapter-mariadb` chosen by `DATABASE_URL`, with the MySQL session settings. `src/prisma/dialects/`: build dialect, case-insensitive filters, list accessors (PostgreSQL keeps native arrays), transaction locks (the 18 advisory-lock sites move to it). Every MySQL-client type error fixed (lists, `has` permission filters, insensitive filters, `createManyAndReturn`/`updateManyAndReturn`). PostgreSQL behaviour unchanged; the generated MySQL DDL applies cleanly to MySQL 8.4 and MariaDB 10.11
 - [x] **P12-D.2** (d4328d1) Wave 3 · L · → MySQL baseline migration (Prisma DDL; CHECKs; generated-column uniques for the partial indexes; FULLTEXT; the rows PostgreSQL migrations seed; `TransactionLock` rows), the MySQL drift check with its emulation list, and the e2e harness on MySQL 8.4 and MariaDB 10.11 (containers, `scripts/e2e/run.sh` dialect option, test helpers). First full e2e run on MySQL recorded as the failure baseline for D.3–D.8. From D.1: the baseline sets the binary collation (Prisma's DDL uses `utf8mb4_unicode_ci`) and case-insensitive collations on the columns read through `caseInsensitive`; raw inserts supply JSON defaults (Prisma fills them, the DDL has none); MySQL 8 over plain TCP needs `allowPublicKeyRetrieval=true` or TLS in `DATABASE_URL`; the mariadb driver turns on IGNORE_SPACE (built-in function names become reserved); `Tag.name`/`Tax.name` have no DTO length limit and are capped at 191 on MySQL; InnoDB lock waits time out after 50 s · Depends: D.1
 - [x] **P12-D.3** (2390739) Wave 4 · M · ∥ MySQL guard-trigger SQL and its installer (reports when the host refuses triggers). Application implementations, used on MySQL, of the value-producing triggers: slugs and redirects, invoice and credit-note numbers, phone verification (the product search text moved to D.6) · Depends: D.2
-- [ ] 🔄 **P12-D.4** Wave 5 · M · ∥ Raw SQL portable: inventory (stock ledger, lots, stock-takes, low stock, locations, serials, transfers, awaiting dispatch)
-- [ ] 🔄 **P12-D.5** Wave 5 · L · ∥ Raw SQL portable: orders, payments, cash, refunds and returns, loyalty, promotions, referrals, COD, fraud
+- [x] **P12-D.4** (d6b5a17) Wave 5 · M · ∥ Raw SQL portable: inventory (stock ledger, lots, stock-takes, low stock, locations, serials, transfers, awaiting dispatch)
+- [x] **P12-D.5** (6e8fae9) Wave 5 · L · ∥ Raw SQL portable: orders, payments, cash, refunds and returns, loyalty, promotions, referrals, COD, fraud
 - [x] **P12-D.6** (9593013) Wave 4 · M · ∥ MySQL `ProductSearch` adapter: search, facets, suggestions, synonyms (FULLTEXT and a `LIKE` fallback), and the application-maintained `Product.searchText` on MySQL (moved from D.3, so one lane writes and reads it) · Depends: D.2
-- [ ] 🔄 **P12-D.7** Wave 5 · M · ∥ Raw SQL portable: analytics rollups and reports, imports
+- [x] **P12-D.7** (4c328a1) Wave 5 · M · ∥ Raw SQL portable: analytics rollups and reports, imports
 - [ ] 🔄 **P12-D.8** Wave 6 · M · ∥ Raw SQL portable: everything else (users and staff, reviews, Q&A, recently viewed, purchasing, MFA, brands, tax, support threads, store, slots, related products, loaders, price history, owner bootstrap, outbox relay, notifications, data protection, redirects, abandoned carts, addresses, variants, seeders). Found in wave 4: on MariaDB `$queryRaw` returns a JSON column as a string, so the outbox relay publishes `payload` as text and consumers break (outbox, notifications-queue specs)
 - [ ] **P12-D.9** Wave 7 · M · CI: generated MySQL schema fresh (`npm run schema:mysql && git diff --exit-code prisma/mysql/schema.prisma`), typecheck against the MySQL client, MySQL drift, e2e on MySQL 8.4 and MariaDB 10.11 with `STATE_BACKEND=database` (sharded). `CLAUDE.md` dialect rules and the definition of done (both histories, three e2e runs)
 
