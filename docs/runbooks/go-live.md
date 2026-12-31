@@ -12,7 +12,9 @@ Related: [environments](../roadmap/environments.md) (variables, observability), 
 
 On one Linux server, [deploy on a VPS](deploy-vps.md) does this whole section with two commands from Windows
 (`npm run release -- vps`, then `npm run deploy -- vps <user@host>`): environment, migrations, API, worker and nightly
-backups. Then continue with §2; `~/emma/emma.sh owner` on the server runs its step 1.
+backups. Then continue with §2; `~/emma/emma.sh owner` on the server runs its step 1. On cPanel shared hosting,
+[deploy on cPanel](deploy-cpanel.md) does it with one zip and `emma.sh` on the host (MySQL or MariaDB, no Redis); there
+`~/emma-api/emma.sh owner` runs §2 step 1.
 
 1. Set the production environment (`.env.example` lists every variable; `NODE_ENV=production` refuses to start without
    `ALLOWED_ORIGINS`, `RESEND_API_KEY` + `RESEND_FROM_EMAIL`, an https `FRONTEND_URL`, the three `CLOUDINARY_*`, and
