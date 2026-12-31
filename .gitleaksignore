@@ -19,10 +19,14 @@ df4f23383579807ce53a6e448f84ea775e714792:src/payment/settings/payment-settings.s
 df4f23383579807ce53a6e448f84ea775e714792:test/e2e/payment-settings.e2e-spec.ts:stripe-access-token:15
 ec6c83538c497dcbf3b9179508ac9ae77d6245a0:src/prisma/dialects/driver-adapter.spec.ts:database-connection-string:26
 07bc4772398546f207fb41b7ba2fa6320f429ec7:docs/roadmap/STATUS.md:database-connection-string:14
+58d30181c8974f4e25ac10a14f6c2807819579a3:src/cpanel/migration-plan.spec.ts:database-connection-string:79
 
-# Documentation placeholders (example tokens, NestJS README badge URL).
+# Documentation placeholders (example tokens, NestJS README badge URL, <password> in example connection strings).
 3d221d5691155ac456e0743b82525a57b11ba187:FRONTEND_API_DOCUMENTATION.md:generic-api-key:3648
 3d221d5691155ac456e0743b82525a57b11ba187:FRONTEND_API_DOCUMENTATION.md:generic-api-key:3649
 85d2c3ecaa9d5a2e1b5d0f900f154cd9fa26c259:README.md:generic-api-key:5
 ddb1d8709dd73fe5ee68759e1240c0dd53f6344e:FRONTEND_API_DOCUMENTATION.md:generic-api-key:4161
 e028c4c301bc8a29267a265b15f0d9d546bf1465:README.md:generic-api-key:5
+2d95b3b92b4785a56bb137cbbbd25c6b2f056d8f:docs/runbooks/deploy-cpanel.md:database-connection-string:142
+21b2279eccfbb149466d4ecd6791158f2ee1095d:docs/runbooks/deploy-cpanel.md:database-connection-string:132
+2e0dd766853209fdfcd7c6abcb07c7d756153c88:deploy/cpanel/check-host.sh:database-connection-string:253
