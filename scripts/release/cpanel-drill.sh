@@ -790,7 +790,8 @@ node_sha256=$(sed -n "s/^  sha256: '\([0-9a-f]*\)',$/\1/p" scripts/release/cpane
 log "cPanel release drill $stamp: ${dbs[*]}"
 log "Real: Apache, Passenger $passenger_version, Node $node_version, the database server, an unprivileged account, cron."
 log "Emulated: CloudLinux (AlmaLinux 8), Setup Node.js App's application root and virtual host, cPanel's screens"
-log "(File Manager, Setup Node.js App's Restart, Cron Jobs, MySQL Databases, phpMyAdmin's import) as docker exec."
+log "(File Manager, Setup Node.js App's Restart, Cron Jobs, MySQL Databases, phpMyAdmin's import) as docker exec;"
+log "Paystack and Resend: the load test's stand-ins (ops/loadtest/stubs/)."
 if [[ -z "$bundle" ]]; then
   timed "release: npm run release -- cpanel --allow-dirty" build_bundle
 fi
