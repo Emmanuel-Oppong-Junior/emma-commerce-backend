@@ -6,10 +6,10 @@ import { join, resolve } from 'node:path';
 const ENTRY = resolve(__dirname, '..', 'deploy', 'cpanel', 'app.js');
 const REPORT_SETTINGS =
   'process.stdout.write(JSON.stringify({ role: process.env.ROLE, metrics: process.env.METRICS_ENABLED, ' +
-  'sentry: process.env.SENTRY_DSN, threads: process.env.UV_THREADPOOL_SIZE }));';
+  'state: process.env.STATE_BACKEND, sentry: process.env.SENTRY_DSN, threads: process.env.UV_THREADPOOL_SIZE }));';
 
-// The entry where the cPanel bundle has it (P12-C.2): at the root, next to dist/, whose main.js here only reports the
-// settings it was started with.
+// The entry where the cPanel bundle has it (P12-C.2, C.4): at a release's root, next to dist/, whose first start here
+// only reports the settings it was started with.
 describe('Passenger entry (deploy/cpanel/app.js)', () => {
   let bundle: string;
   let appRoot: string;
@@ -27,12 +27,13 @@ describe('Passenger entry (deploy/cpanel/app.js)', () => {
   beforeAll(() => {
     bundle = mkdtempSync(join(tmpdir(), 'emma-cpanel-entry-'));
     copyFileSync(ENTRY, join(bundle, 'app.js'));
-    mkdirSync(join(bundle, 'dist'));
-    writeFileSync(join(bundle, 'dist', 'main.js'), REPORT_SETTINGS);
+    mkdirSync(join(bundle, 'dist', 'cpanel'), { recursive: true });
+    writeFileSync(join(bundle, 'dist', 'cpanel', 'first-start.js'), REPORT_SETTINGS);
     appRoot = mkdtempSync(join(tmpdir(), 'emma-cpanel-root-'));
     writeFileSync(
       join(appRoot, '.env'),
-      'ROLE=worker\nMETRICS_ENABLED=true\nSENTRY_DSN=https://key@sentry.example.com/1\nUV_THREADPOOL_SIZE=4\n',
+      'ROLE=worker\nMETRICS_ENABLED=true\nSTATE_BACKEND=redis\nSENTRY_DSN=https://key@sentry.example.com/1\n' +
+        'UV_THREADPOOL_SIZE=4\n',
     );
   });
 
@@ -41,14 +42,19 @@ describe('Passenger entry (deploy/cpanel/app.js)', () => {
     rmSync(appRoot, { recursive: true, force: true });
   });
 
-  it('starts dist/main.js beside it as one process without metrics, whatever the environment says', () => {
-    expect(startFrom(tmpdir(), { ROLE: 'api', METRICS_ENABLED: 'true' })).toEqual({ role: 'all', metrics: 'false' });
+  it('starts the first start beside it as one process on the database, without metrics, whatever the environment says', () => {
+    expect(startFrom(tmpdir(), { ROLE: 'api', METRICS_ENABLED: 'true', STATE_BACKEND: 'redis' })).toEqual({
+      role: 'all',
+      metrics: 'false',
+      state: 'database',
+    });
   });
 
   it('loads .env from the application root before the app starts, the environment winning over it', () => {
     expect(startFrom(appRoot, { UV_THREADPOOL_SIZE: '2' })).toEqual({
       role: 'all',
       metrics: 'false',
+      state: 'database',
       sentry: 'https://key@sentry.example.com/1',
       threads: '2',
     });
