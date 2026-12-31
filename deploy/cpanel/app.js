@@ -7,4 +7,9 @@
 process.env.ROLE = 'all';
 process.env.METRICS_ENABLED = 'false';
 
+// The store's settings live in .env in the application root, Passenger's working directory. Loaded here because error
+// tracking and the thread pool size are read before Nest loads .env itself; variables already in the environment (Setup
+// Node.js App) win.
+if (require('node:fs').existsSync('.env')) process.loadEnvFile('.env');
+
 require('./dist/main.js');
