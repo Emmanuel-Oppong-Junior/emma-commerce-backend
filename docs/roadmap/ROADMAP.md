@@ -34,7 +34,7 @@ Legend: `- [x]` done (commit in brackets) · `- [ ] 🔄` in progress · `- [ ]`
 | 9 — Scale & hardening | 3 / 5 | ✅ done except T, M (parked on their triggers) |
 | 10 — UAT fixes | 33 / 33 | ✅ complete (2026-12-18) |
 | 11 — UAT round 2 fixes | 24 / 24 | ✅ complete 2026-12-23 |
-| 12 — Deployment targets | 12 / 17 | 🔄 in progress (waves 1-5 done; wave 6 P12-D.8 ∥ P12-C.1 merged, gates running; wave 7 P12-D.9 ∥ P12-C.2 running) |
+| 12 — Deployment targets | 12 / 17 | 🔄 in progress (waves 1-5 done; wave 6 P12-D.8 ∥ P12-C.1 merged, gates running; wave 7 P12-D.9 ∥ P12-C.2 → C.3 running) |
 | **All** | **190 / 225** | |
 
 ---
@@ -682,7 +682,7 @@ A first real client can go live when **Phase 0 + Phase 1 + the 🟥 parts of Pha
 > Lane: `src/main.ts`, `src/process-role.ts`, `deploy/cpanel/`, `scripts/release/` (cpanel target), `docs/runbooks/deploy-cpanel.md` · 🟥 for cPanel
 - [ ] 🔄 **P12-C.1** Wave 6 · S · ∥ `ROLE=all` (API and worker in one process, one health listener), Passenger entry file, metrics off there
 - [ ] 🔄 **P12-C.2** Wave 7 · M · `npm run release -- cpanel` (RHEL-compatible build container, MySQL client, Linux native modules, one zip), `deploy/cpanel/check-host.sh`, the cPanel runbook (database and user, Node app, environment, upload, migrations, guards, keep-alive cron) and a drill: the bundle with `ROLE=all` and `STATE_BACKEND=database` against MySQL, no Redis · Depends: D.9, R.3, C.1
-- [ ] **P12-C.3** Wave 7 · S · First deploy on Emmanuel's cPanel host: host check, store reachable, a test order placed, emails and scheduled jobs run · Needs: host access from Emmanuel
+- [ ] **P12-C.3** Wave 7 · S · The full store journey on the emulated cPanel host (P12-C.2's drill containers, MySQL 8.4 and MariaDB 10.11): host check, store reachable through Passenger, a test order placed and paid, its emails sent (to a stand-in) and scheduled jobs run; the drill is the acceptance test that the zip runs fully. No access to Emmanuel's host (his decision, 2026-12-31: one command gives a zip to drop and extract) · Depends: C.2
 
 ---
 
