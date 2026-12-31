@@ -776,8 +776,11 @@ drill_pass() { # drill_pass <mysql84|mariadb1011>
   timed "appendix, with a shell: check-host.sh" run_check_host
   check_host_verdicts
   timed "appendix, with a shell: native modules on the host's glibc" check_native_modules
-  passenger_lines | grep -c '"level":"error"' | awk '{printf "  error lines in the Passenger log: %s (the broken migration)\n", $1}' |
-    tee -a "$report"
+  passenger_lines | grep '"level":"error"' | grep -o '"message":"[^"]\{0,100\}' | sed 's/^"message":"/    /' \
+    >"$out/error-lines.txt" || true
+  log "  error lines in the Passenger log: $(wc -l <"$out/error-lines.txt") (expected: the first start's missing settings, \
+signIn asking for the second factor, the broken migration)"
+  tee -a "$report" <"$out/error-lines.txt"
 }
 
 node_version=$(sed -n "s/^  version: '\([0-9.]*\)',$/\1/p" scripts/release/cpanel-bundle.ts)
