@@ -168,7 +168,7 @@ jobs:
 
   # The cPanel configuration (ADR-0019): MySQL 8.4 and MariaDB 10.11 with STATE_BACKEND=database and no Redis at all.
   e2e-mysql:
-    name: End-to-end tests (${{ matrix.database.name }}, shard ${{ matrix.shard }}/4)
+    name: End-to-end tests (${{ matrix.database.name }}, shard ${{ matrix.shard }}/3)
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -184,7 +184,7 @@ jobs:
             image: mariadb:10.11
             admin: mariadb-admin
             url-options: ''
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3]
     # As scripts/e2e/run.sh starts them: utf8mb4_bin by default, as the MySQL migrations expect, and commits flushed once
     # a second (throwaway data). The image gives the e2e user the test database alone (MariaDB's takes the MYSQL_ names
     # too); root installs the guards only. The health check goes over TCP: the image's first start runs a server
@@ -225,7 +225,7 @@ jobs:
         env:
           DATABASE_URL: mysql://root:e2e@127.0.0.1:3306/emma_commerce_test${{ matrix.database.url-options }}
         run: npm run guards:mysql
-      - run: npm run test:e2e -- --shard=${{ matrix.shard }}/4
+      - run: npm run test:e2e -- --shard=${{ matrix.shard }}/3
 
   api-schema:
     name: GraphQL schema up to date and no breaking changes
