@@ -1,5 +1,5 @@
 {
-  "$comment": "What the MySQL migrations create that Prisma cannot model (ADR-0018 §5). `npm run drift:mysql` (scripts/mysql/drift-check.ts) fails when a database migrated with prisma/mysql/migrations differs from prisma/mysql/schema.prisma in anything but these, or lacks one of them. A MySQL migration that adds or drops one of them updates this file in the same commit.",
+  "$comment": "What the MySQL migrations create that Prisma cannot model (ADR-0018 §5). `npm run drift:mysql` (src/prisma/mysql/drift-check.ts) fails when a database migrated with prisma/mysql/migrations differs from prisma/mysql/schema.prisma in anything but these, or lacks one of them. A MySQL migration that adds or drops one of them updates this file in the same commit.",
   "binaryCollation": "utf8mb4_bin",
   "caseInsensitiveCollation": "utf8mb4_unicode_520_ci",
   "caseInsensitiveColumns": {

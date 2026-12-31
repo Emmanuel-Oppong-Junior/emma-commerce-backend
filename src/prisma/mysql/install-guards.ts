@@ -1,8 +1,8 @@
 import { randomBytes } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { PrismaMariaDb } from '@prisma/adapter-mariadb';
-import { dialectOfUrl } from '../../src/prisma/dialects/database-dialect';
-import { mariaDbPoolConfig } from '../../src/prisma/dialects/driver-adapter';
+import { dialectOfUrl } from '../dialects/database-dialect';
+import { mariaDbPoolConfig } from '../dialects/driver-adapter';
 import {
   GUARDS_FILE,
   GuardsFile,
@@ -10,12 +10,14 @@ import {
   guardsState,
   INSTALLED_TRIGGERS_SQL,
   parseGuards,
-} from '../../src/prisma/dialects/mysql-guards';
+} from '../dialects/mysql-guards';
 
-// `npm run guards:mysql` (ADR-0018 §6): installs the guard triggers of prisma/mysql/guards.sql in the MySQL or MariaDB
-// database of DATABASE_URL (migrated first), every one or none, replacing those a run installed before. Run it as a user
-// who may create triggers there. Exit 0: installed; 3: the host refuses triggers, nothing changed; 1: the install
-// failed, no guard left installed (or the message says why the database may hold some).
+// `npm run guards:mysql` (ADR-0018 §6; compiled, `node dist/prisma/mysql/install-guards.js` in the cPanel bundle):
+// installs the guard triggers of prisma/mysql/guards.sql in the MySQL or MariaDB database of DATABASE_URL (from the
+// environment, else .env; migrated first), every one or none, replacing those a run installed before. Run it from the
+// directory holding prisma/mysql/, as a user who may create triggers there. Exit 0: installed; 3: the host refuses
+// triggers, nothing changed; 1: the install failed, no guard left installed (or the message says why the database may
+// hold some).
 
 const REFUSED = 3;
 
@@ -43,6 +45,7 @@ interface SqlFailure {
 class Refused extends Error {}
 
 async function main(): Promise<number> {
+  if (existsSync('.env')) process.loadEnvFile('.env');
   const url = process.env.DATABASE_URL;
   if (!url) throw new Error('Set DATABASE_URL to the MySQL or MariaDB database to install the guards in (mysql://...)');
   if (dialectOfUrl(url) !== 'mysql') throw new Error('DATABASE_URL must name a MySQL or MariaDB database');
@@ -74,7 +77,7 @@ async function main(): Promise<number> {
       await removeGuards(run, guards);
       const failure = error as SqlFailure;
       console.error(`Failed: ${failure.sqlMessage ?? failure.message}`);
-      console.error('No guard trigger is installed now; fix the cause and run npm run guards:mysql again.');
+      console.error('No guard trigger is installed now; fix the cause and install the guards again.');
       return failure.errno !== undefined && REFUSALS[failure.errno] ? REFUSED : 1;
     }
     console.log(`Installed the ${guards.triggers.length} guard triggers of ${GUARDS_FILE} in ${database}`);
@@ -125,7 +128,7 @@ async function removeGuards(run: Run, guards: GuardsFile): Promise<void> {
   } catch (error) {
     console.error(
       `Could not remove the guards installed so far (${(error as Error).message}): the database may hold some of ` +
-        'them; npm run drift:mysql lists which. Run npm run guards:mysql again once the cause is fixed.',
+        'them; the drift check lists which. Install the guards again once the cause is fixed.',
     );
     throw error;
   }
