@@ -345,7 +345,7 @@ Previously: none.
 ## Up next (in order)
 | # | Task | Run | Blocked by |
 |---|---|---|---|
-| 0 | Phase 12 waves 5-7: P12-D.4 ∥ D.5 ∥ D.7 (wave 5), P12-D.8 ∥ C.1 (wave 6), P12-D.9 → C.2 → C.3 (wave 7) | ∥/→ | wave 4 merged; P12-C.3 needs access to Emmanuel's cPanel host |
+| 0 | Phase 12 waves 6-7: P12-D.8 ∥ C.1 (wave 6, finishing), then wave 7: P12-D.9 ∥ C.2 as two lanes from the wave 6 tip (briefs ready: scratchpad `brief-w7-common.md` + `brief-d9.md`/`brief-c2.md`; their files are apart, C.2 merges after D.9, keeping the roadmap's order), then C.3 | ∥/→ | wave 6 pushed; P12-C.3 needs access to Emmanuel's cPanel host |
 | 1c | P5-D couriers · P6-N.3 WhatsApp · P6-S.3 Meilisearch · P6-L.3 wallet/gift cards | — | a client needs one · BSP account · trigger · BoG legal sign-off |
 | 2 | P3-C.2 MoMo refunds · P3-D Flutterwave | → | Paystack MoMo-refund confirmation · Flutterwave account |
 | 3 | P2-T tax engine | → | Ghanaian tax adviser sign-off (ADR-0006) |
