@@ -4,6 +4,7 @@ import { INestApplication } from '@nestjs/common';
 import { PrismaService } from '../../src/prisma/prisma.service';
 import { createTestApp } from '../helpers/app.helper';
 import { migrationSql, migrationSqlFrom, ScratchSchema } from '../helpers/migration.helper';
+import { describeOnPostgres } from '../helpers/postgres-only.helper';
 
 const BEFORE = '20261125050000_price_history';
 const EXPAND = '20261126000000_promotions';
@@ -52,7 +53,8 @@ interface PromotionRow {
   endsAt: Date | null;
 }
 
-describe('Promotions migration on legacy discounts and coupons (P2-B.1, e2e)', () => {
+// Replays PostgreSQL migrations: MySQL's history starts at its own baseline (ADR-0018 §5).
+describeOnPostgres('Promotions migration on legacy discounts and coupons (P2-B.1, e2e)', () => {
   let app: INestApplication;
   let prisma: PrismaService;
   let legacy: ScratchSchema;

@@ -21,6 +21,7 @@ import { clearQueues, createTestWorker, jobState } from '../helpers/worker.helpe
 import { quoteHashFor } from '../helpers/checkout.helper';
 import { createCoupon } from '../helpers/promotion.helper';
 import { migrationSql, migrationSqlFrom, ScratchSchema } from '../helpers/migration.helper';
+import { describeOnPostgres } from '../helpers/postgres-only.helper';
 import { insertProduct } from '../helpers/catalogue.helper';
 
 interface GqlError {
@@ -538,7 +539,8 @@ describe('Partial refunds (e2e)', () => {
     expect(await prisma.stockMovement.count({ where: { variantId: 'partial_kente_var' } })).toBe(movementsBefore);
   });
 
-  describe('migration of existing orders and refunds', () => {
+  // Replays PostgreSQL migrations: MySQL's history starts at its own baseline (ADR-0018 §5).
+  describeOnPostgres('migration of existing orders and refunds', () => {
     const MIGRATION = '20261201000000_partial_refunds';
     const BEFORE = '20261130000000_payment_provider_config';
     const BACKFILL = '-- Backfill (re-runnable): orders placed';

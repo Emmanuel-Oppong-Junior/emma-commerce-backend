@@ -5,6 +5,7 @@ import { gqlRequest } from '../helpers/graphql.helper';
 import { resetDb, seedMinimal } from '../helpers/db.helper';
 import { signInAdmin, signInUser, signUpUser } from '../helpers/auth.helper';
 import { migrationSql, migrationSqlFrom, ScratchSchema } from '../helpers/migration.helper';
+import { describeOnPostgres } from '../helpers/postgres-only.helper';
 import { insertProduct } from '../helpers/catalogue.helper';
 import { itWhereGuarded } from '../helpers/guards.helper';
 
@@ -302,7 +303,8 @@ describe('Price history (P2-H.1, e2e)', () => {
     });
   });
 
-  describe('backfill on legacy data', () => {
+  // Replays PostgreSQL migrations: MySQL's history starts at its own baseline (ADR-0018 §5).
+  describeOnPostgres('backfill on legacy data', () => {
     let legacy: ScratchSchema;
     const rows = () =>
       legacy.query<{

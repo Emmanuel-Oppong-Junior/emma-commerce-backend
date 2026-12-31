@@ -4,6 +4,7 @@ import { INestApplication } from '@nestjs/common';
 import { PrismaService } from '../../src/prisma/prisma.service';
 import { createTestApp } from '../helpers/app.helper';
 import { migrationSql, migrationSqlFrom, ScratchSchema } from '../helpers/migration.helper';
+import { describeOnPostgres } from '../helpers/postgres-only.helper';
 
 const BEFORE = '20261208110000_proof_of_delivery';
 const MIGRATION = '20261211100000_item_returns';
@@ -46,7 +47,8 @@ INSERT INTO "ReturnRequest" ("id", "orderId", "userId", "reason", "status", "ref
   ('rr_rejected', 'o3', 'u1', 'Too late', 'REJECTED', NULL, 'Out of policy', now() - interval '3 days', now());
 `;
 
-describe('Item-level returns migration on whole-order requests (P6-R.1, e2e)', () => {
+// Replays PostgreSQL migrations: MySQL's history starts at its own baseline (ADR-0018 §5).
+describeOnPostgres('Item-level returns migration on whole-order requests (P6-R.1, e2e)', () => {
   let app: INestApplication;
   let prisma: PrismaService;
   let legacy: ScratchSchema;

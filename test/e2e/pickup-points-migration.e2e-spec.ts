@@ -4,6 +4,7 @@ import { INestApplication } from '@nestjs/common';
 import { PrismaService } from '../../src/prisma/prisma.service';
 import { createTestApp } from '../helpers/app.helper';
 import { migrationSql, migrationSqlFrom, ScratchSchema } from '../helpers/migration.helper';
+import { describeOnPostgres } from '../helpers/postgres-only.helper';
 
 const BEFORE = '20261207110000_delivery_slots';
 const EXPAND = '20261207120000_pickup_points';
@@ -18,7 +19,8 @@ INSERT INTO "PickupLocation" ("id", "name", "address", "city", "state", "country
   ('p_old', 'Sunyani', '4 Market St', 'Sunyani', 'Brong Ahafo', 'Ghana', now());
 `;
 
-describe('Pickup points migration on free-text states (P5-E.1, e2e)', () => {
+// Replays PostgreSQL migrations: MySQL's history starts at its own baseline (ADR-0018 §5).
+describeOnPostgres('Pickup points migration on free-text states (P5-E.1, e2e)', () => {
   let app: INestApplication;
   let prisma: PrismaService;
   let legacy: ScratchSchema;

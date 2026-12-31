@@ -2,6 +2,7 @@ import { INestApplication } from '@nestjs/common';
 import { PrismaService } from '../../src/prisma/prisma.service';
 import { createTestApp } from '../helpers/app.helper';
 import { migrationSql, migrationSqlFrom, ScratchSchema } from '../helpers/migration.helper';
+import { describeOnPostgres } from '../helpers/postgres-only.helper';
 
 const BEFORE = '20261121020000_variant_contract';
 const LEDGER = '20261122000000_stock_ledger';
@@ -43,7 +44,8 @@ interface LevelRow {
   reserved: number;
 }
 
-describe('Stock ledger migration on legacy data (P1-N.1/N.2, e2e)', () => {
+// Replays PostgreSQL migrations: MySQL's history starts at its own baseline (ADR-0018 §5).
+describeOnPostgres('Stock ledger migration on legacy data (P1-N.1/N.2, e2e)', () => {
   let app: INestApplication;
   let prisma: PrismaService;
   let legacy: ScratchSchema;
