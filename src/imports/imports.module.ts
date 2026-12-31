@@ -11,7 +11,7 @@ import { ImportValidator } from './import-validator';
 import { ImportApplier } from './import-applier';
 import { ImportRetentionTask } from './import-retention.task';
 
-/** Bulk CSV/Excel imports (P8-I). The queue processor (ImportsProcessor) is registered in WorkerModule only. */
+/** Bulk CSV/Excel imports (P8-I). The queue processor (ImportsProcessor) is registered in BackgroundWorkModule only. */
 @Module({
   imports: [CommonsModule, TaxModule, InventoryModule, PriceHistoryModule],
   controllers: [ImportsController],

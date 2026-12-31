@@ -6,7 +6,8 @@ import { JobQueue } from '../../src/jobs/job-queues';
 import { DatabaseJobRunner } from '../../src/worker/database-job-runner';
 import { MaintenanceScheduler } from '../../src/worker/maintenance.scheduler';
 
-// CRON-06: background work must never fire inside an API (or e2e) app. It runs only in the ROLE=worker process.
+// CRON-06: background work must never fire inside an API (or e2e) app. It runs only in the ROLE=worker process, or
+// next to the API in the ROLE=all one (one-process.e2e-spec.ts).
 describe('Background jobs in API apps', () => {
   let app: INestApplication;
 
