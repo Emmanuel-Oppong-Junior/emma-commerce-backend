@@ -54,12 +54,20 @@ export class OutboxRelay implements OnApplicationBootstrap, OnModuleDestroy {
   async publishBatch(): Promise<number> {
     return this.prisma.$transaction(
       async (tx) => {
-        const events = await tx.$queryRaw<UnpublishedEvent[]>`
-          SELECT "id", "type", "aggregateId", "payload", "attempts", "requestId" FROM "OutboxEvent"
+        const locked = await tx.$queryRaw<{ id: string }[]>`
+          SELECT "id" FROM "OutboxEvent"
           WHERE "publishedAt" IS NULL AND "attempts" < ${RELAY_MAX_ATTEMPTS}
           ORDER BY "createdAt"
           LIMIT ${RELAY_BATCH_SIZE}
           FOR UPDATE SKIP LOCKED`;
+        if (locked.length === 0) return 0;
+        // Read through the client, which parses payload as JSON on every database: a raw query gets it as text on
+        // MariaDB, whose JSON columns are LONGTEXT.
+        const events: UnpublishedEvent[] = await tx.outboxEvent.findMany({
+          where: { id: { in: locked.map((row) => row.id) } },
+          select: { id: true, type: true, aggregateId: true, payload: true, attempts: true, requestId: true },
+          orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+        });
 
         const published: string[] = [];
         for (const event of events) {

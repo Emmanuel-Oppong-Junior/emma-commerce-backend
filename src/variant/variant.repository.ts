@@ -2,7 +2,7 @@ import { ConflictException, Injectable, NotFoundException } from '@nestjs/common
 import { randomBytes } from 'node:crypto';
 import { Prisma, Variant } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
-import { caseInsensitive } from '../prisma/dialects/case-insensitive';
+import { caseInsensitive, likeIgnoringCase } from '../prisma/dialects/case-insensitive';
 import { VariantPrices } from '../price-history/price-change';
 import { countVariantHistory, VariantHistory } from './variant-history';
 import { conflict, Refusal } from '../commons/refusals';
@@ -116,13 +116,15 @@ export class VariantRepository {
 
   /**
    * The variant scanned or typed at the counter (P11-C.1): the barcode exactly, else the SKU exactly, else the SKU
-   * ignoring case (ILIKE with wildcards escaped, trigram index); the oldest id breaks a tie.
+   * ignoring case (a LIKE pattern with its wildcards escaped; on PostgreSQL ILIKE, trigram index); the oldest id breaks
+   * a tie. On MySQL the SKU column ignores case, so at most one SKU matches.
    */
   async findByCode(code: string): Promise<VariantWithProduct | null> {
     const pattern = code.replace(/[\\%_]/g, (character) => `\\${character}`);
     const [row] = await this.prisma.$queryRaw<{ id: string }[]>`
-      SELECT "id" FROM "Variant" WHERE "barcode" = ${code} OR "sku" ILIKE ${pattern}
-      ORDER BY ("barcode" IS NOT DISTINCT FROM ${code}) DESC, ("sku" = ${code}) DESC, "id" LIMIT 1
+      SELECT "id" FROM "Variant" WHERE "barcode" = ${code} OR ${likeIgnoringCase(Prisma.raw('"sku"'), pattern)}
+      ORDER BY CASE WHEN "barcode" = ${code} THEN 0 ELSE 1 END, CASE WHEN "sku" = ${code} THEN 0 ELSE 1 END, "id"
+      LIMIT 1
     `;
     return row ? this.findById(row.id) : null;
   }

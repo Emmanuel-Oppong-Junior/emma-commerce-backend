@@ -28,6 +28,7 @@ import { base32Encode } from '../../src/iam/mfa/totp';
 import { addMonths, drawPoints, earnedPoints, orderSettlement, paidGoods } from '../../src/loyalty/loyalty-rules';
 import { formatOpeningHours } from '../../src/pickup-locations/opening-hours';
 import { ProductSearchText } from '../../src/products/search/product-search-text';
+import { ratingDistribution, ratingSummary } from '../../src/review/review-rules';
 import { withAllowedValueList } from '../../src/product-types/product-types.repository';
 import { ANONYMOUS_CUSTOMER, PRICING_VERSION, price, PricingLine, Quote } from '../../src/pricing/price';
 import {
@@ -42,6 +43,7 @@ import { taxInclusivePrice } from '../../src/tax/tax-inclusive-price';
 import { roundHalfUp } from '../../src/commons/money/money';
 import { BUILD_DIALECT } from '../../src/prisma/dialects/build-dialect';
 import { driverAdapterFor } from '../../src/prisma/dialects/driver-adapter';
+import { statisticsRefresh } from '../../src/prisma/dialects/statistics-refresh';
 import { CatalogueSlugs } from '../../src/seo/catalogue-slugs';
 import { InvoiceNumbers } from '../../src/order/receipt/invoice-numbering';
 import {
@@ -2166,18 +2168,21 @@ async function seedReviewsAndQuestions(history: PlacedOrder[]) {
       },
     });
   }
-  await prisma.$executeRaw`
-    UPDATE "Product" p SET
-      "ratingCount" = s.n, "ratingAverage" = s.avg,
-      "rating1Count" = s.c1, "rating2Count" = s.c2, "rating3Count" = s.c3, "rating4Count" = s.c4, "rating5Count" = s.c5
-    FROM (
-      SELECT "productId", count(*)::int AS n, round(avg(score)::numeric, 2) AS avg,
-        count(*) FILTER (WHERE score = 1)::int AS c1, count(*) FILTER (WHERE score = 2)::int AS c2,
-        count(*) FILTER (WHERE score = 3)::int AS c3, count(*) FILTER (WHERE score = 4)::int AS c4,
-        count(*) FILTER (WHERE score = 5)::int AS c5
-      FROM "Review" WHERE status = 'PUBLISHED' GROUP BY "productId"
-    ) s
-    WHERE p.id = s."productId"`;
+  // Each reviewed product's stored rating, by the rules ReviewRepository.refreshRating applies.
+  const published = await prisma.review.groupBy({
+    by: ['productId', 'score'],
+    where: { status: 'PUBLISHED' },
+    _count: { _all: true },
+  });
+  for (const productId of new Set(published.map((group) => group.productId))) {
+    const scores = published.filter((group) => group.productId === productId);
+    await prisma.product.update({
+      where: { id: productId },
+      data: ratingSummary(
+        ratingDistribution(scores.map((group) => ({ score: group.score, count: group._count._all }))),
+      ),
+    });
+  }
 
   const questions: [string, string, string, string | null][] = [
     [
@@ -2401,7 +2406,8 @@ async function main() {
   await step('referral and cart', seedCustomerExtras);
   await step('cash remittances', seedCashRemittances);
   await step('analytics rollups', rebuildAnalytics);
-  await step('analyze', () => prisma.$executeRawUnsafe('ANALYZE'));
+  const analyze = statisticsRefresh();
+  if (analyze) await step('analyze', () => prisma.$executeRaw(analyze));
   const file = writeAccounts(password, totpSecret);
   console.log(`seed:demo done in ${((Date.now() - started) / 1000).toFixed(1)} s; sign-in details in ${file}`);
 }

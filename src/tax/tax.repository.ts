@@ -3,7 +3,7 @@ import { conflict, Refusal } from '../commons/refusals';
 import { Prisma, Tax } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { PriceChangeOrigin } from '../price-history/price-change';
-import { insertRepricedChanges } from '../price-history/price-history.repository';
+import { repriceFromBasePrice } from '../price-history/price-history.repository';
 
 @Injectable()
 export class TaxRepository {
@@ -47,23 +47,12 @@ export class TaxRepository {
     origin: PriceChangeOrigin,
     db: Prisma.TransactionClient = this.prisma,
   ): Promise<void> {
-    // Bound as a Decimal and cast to numeric so the multiply and ROUND stay exact decimal arithmetic, never float8.
-    // FOR UPDATE makes the old price the committed one when another transaction changed it first.
-    await db.$executeRaw`
-      WITH target AS (
-        SELECT v."id", v."price" AS "oldPrice", ROUND(v."basePrice" * ${totalRate.plus(1)}::numeric, 2) AS "newPrice"
-        FROM "Variant" v
-        JOIN "Product" p ON p.id = v."productId"
-        WHERE p."isTaxable" = true AND v."basePrice" IS NOT NULL
-        FOR UPDATE OF v
-      ), repriced AS (
-        UPDATE "Variant" v SET "price" = t."newPrice", "updatedAt" = now()
-        FROM target t
-        WHERE v."id" = t."id" AND t."oldPrice" IS DISTINCT FROM t."newPrice"
-        RETURNING v."id", t."oldPrice", t."newPrice"
-      )
-      ${insertRepricedChanges(origin)}
-    `;
+    await repriceFromBasePrice(
+      db,
+      Prisma.sql`"productId" IN (SELECT p."id" FROM "Product" p WHERE p."isTaxable" = true)`,
+      totalRate,
+      origin,
+    );
   }
 
   async update(id: string, data: Prisma.TaxUpdateInput, db: Prisma.TransactionClient = this.prisma): Promise<Tax> {

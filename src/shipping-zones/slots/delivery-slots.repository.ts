@@ -1,6 +1,8 @@
 import { Injectable } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
 import { DeliveryClosure, DeliverySlot, OrderStatus, Prisma } from '../../generated/prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
+import { insertIfMissing } from '../../prisma/dialects/insert-if-missing';
 
 /** A YYYY-MM-DD date as the Date Prisma stores in a DATE column (UTC midnight). */
 export const toDbDate = (date: string) => new Date(`${date}T00:00:00Z`);
@@ -30,10 +32,13 @@ export class DeliverySlotsRepository {
    * waits for a concurrent booking of the same row and re-checks, so the slot is never oversold. False when full.
    */
   async book(tx: Prisma.TransactionClient, slotId: string, date: string, capacity: number): Promise<boolean> {
-    await tx.$executeRaw`
-      INSERT INTO "DeliverySlotBooking" ("id", "slotId", "date", "booked")
-      VALUES (gen_random_uuid()::text, ${slotId}, ${toDbDate(date)}, 0)
-      ON CONFLICT ("slotId", "date") DO NOTHING`;
+    await tx.$executeRaw(
+      insertIfMissing(
+        Prisma.sql`"DeliverySlotBooking" ("id", "slotId", "date", "booked")`,
+        Prisma.sql`VALUES (${randomUUID()}, ${slotId}, CAST(${date} AS DATE), 0)`,
+        { key: ['slotId', 'date'], thenUpdate: true },
+      ),
+    );
     const { count } = await tx.deliverySlotBooking.updateMany({
       where: { slotId, date: toDbDate(date), booked: { lt: capacity } },
       data: { booked: { increment: 1 } },

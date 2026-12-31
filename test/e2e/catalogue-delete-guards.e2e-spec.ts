@@ -1,5 +1,6 @@
 import { INestApplication } from '@nestjs/common';
 import { PrismaService } from '../../src/prisma/prisma.service';
+import { BUILD_DIALECT } from '../../src/prisma/dialects/build-dialect';
 import { createTestApp } from '../helpers/app.helper';
 import { gqlRequest } from '../helpers/graphql.helper';
 import { resetDb, seedMinimal } from '../helpers/db.helper';
@@ -18,12 +19,40 @@ const HISTORY_TABLES = [
   'CostChange',
 ];
 
+const onPostgres = BUILD_DIALECT === 'postgresql';
+/** ON DELETE RESTRICT as each database lists it: pg_constraint.confdeltype, information_schema's DELETE_RULE. */
+const RESTRICT = onPostgres ? 'r' : 'RESTRICT';
+
 describe('Deleting catalogue entries with history (e2e, UAT-049, UAT-050)', () => {
   let app: INestApplication;
   let prisma: PrismaService;
   let adminToken: string;
 
   const gql = (query: string) => gqlRequest(app, query, undefined, adminToken).expect(200);
+
+  /** Each foreign key referring to Variant: the referring table and its delete rule. */
+  const variantDeleteRules = async (): Promise<{ table: string; onDelete: string }[]> => {
+    if (onPostgres) {
+      const rules = await prisma.$queryRaw<{ table: string; onDelete: string }[]>`
+        SELECT c.conrelid::regclass::text AS "table", c.confdeltype::text AS "onDelete"
+        FROM pg_constraint c
+        WHERE c.contype = 'f' AND c.confrelid = '"Variant"'::regclass`;
+      return rules.map((rule) => ({ ...rule, table: rule.table.replace(/"/g, '') }));
+    }
+    return prisma.$queryRaw<{ table: string; onDelete: string }[]>`
+      SELECT TABLE_NAME AS "table", DELETE_RULE AS "onDelete" FROM information_schema.REFERENTIAL_CONSTRAINTS
+      WHERE CONSTRAINT_SCHEMA = DATABASE() AND REFERENCED_TABLE_NAME = 'Variant'`;
+  };
+
+  const deleteRuleOf = async (table: string, constraint: string): Promise<string | undefined> => {
+    const [rule] = onPostgres
+      ? await prisma.$queryRaw<{ onDelete: string }[]>`
+          SELECT confdeltype::text AS "onDelete" FROM pg_constraint WHERE conname = ${constraint}`
+      : await prisma.$queryRaw<{ onDelete: string }[]>`
+          SELECT DELETE_RULE AS "onDelete" FROM information_schema.REFERENTIAL_CONSTRAINTS
+          WHERE CONSTRAINT_SCHEMA = DATABASE() AND TABLE_NAME = ${table} AND CONSTRAINT_NAME = ${constraint}`;
+    return rule?.onDelete;
+  };
 
   beforeAll(async () => {
     ({ app, prisma } = await createTestApp());
@@ -88,16 +117,11 @@ describe('Deleting catalogue entries with history (e2e, UAT-049, UAT-050)', () =
       await expect(prisma.product.delete({ where: { id: 'seed_prod2' } })).rejects.toThrow();
       expect(await prisma.stockMovement.count({ where: { variantId: 'seed_var2' } })).toBeGreaterThan(0);
 
-      const rules = await prisma.$queryRaw<{ table: string; onDelete: string }[]>`
-        SELECT c.conrelid::regclass::text AS "table", c.confdeltype::text AS "onDelete"
-        FROM pg_constraint c
-        WHERE c.contype = 'f' AND c.confrelid = '"Variant"'::regclass`;
-      const history = rules.filter((rule) => HISTORY_TABLES.includes(rule.table.replace(/"/g, '')));
-      expect(history.map((rule) => rule.table.replace(/"/g, '')).sort()).toEqual([...HISTORY_TABLES].sort());
-      expect(history.filter((rule) => rule.onDelete !== 'r')).toEqual([]);
-      const [lotRule] = await prisma.$queryRaw<{ onDelete: string }[]>`
-        SELECT confdeltype::text AS "onDelete" FROM pg_constraint WHERE conname = 'StockMovement_lotId_fkey'`;
-      expect(lotRule).toEqual({ onDelete: 'r' });
+      const rules = await variantDeleteRules();
+      const history = rules.filter((rule) => HISTORY_TABLES.includes(rule.table));
+      expect(history.map((rule) => rule.table).sort()).toEqual([...HISTORY_TABLES].sort());
+      expect(history.filter((rule) => rule.onDelete !== RESTRICT)).toEqual([]);
+      expect(await deleteRuleOf('StockMovement', 'StockMovement_lotId_fkey')).toBe(RESTRICT);
     });
   });
 

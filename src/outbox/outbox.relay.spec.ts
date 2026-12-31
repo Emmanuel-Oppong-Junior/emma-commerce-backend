@@ -12,8 +12,12 @@ interface Row {
 
 function buildRelay(rows: Row[], add = jest.fn().mockResolvedValue('job-id')) {
   const tx = {
-    $queryRaw: jest.fn().mockResolvedValue(rows),
-    outboxEvent: { updateMany: jest.fn().mockResolvedValue({ count: rows.length }), update: jest.fn() },
+    $queryRaw: jest.fn().mockResolvedValue(rows.map(({ id }) => ({ id }))),
+    outboxEvent: {
+      findMany: jest.fn().mockResolvedValue(rows),
+      updateMany: jest.fn().mockResolvedValue({ count: rows.length }),
+      update: jest.fn(),
+    },
   };
   const prisma = { $transaction: jest.fn((fn: (client: typeof tx) => Promise<unknown>) => fn(tx)) };
   const logger = { log: jest.fn(), warn: jest.fn(), error: jest.fn() };
@@ -95,7 +99,20 @@ describe('OutboxRelay.publishBatch', () => {
     expect(sql).toContain('"publishedAt" IS NULL');
     expect(sql).toContain('FOR UPDATE SKIP LOCKED');
     expect(maxAttempts).toBe(RELAY_MAX_ATTEMPTS);
+    expect(tx.outboxEvent.findMany).not.toHaveBeenCalled();
     expect(tx.outboxEvent.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('reads the locked rows through the client, which parses the payload as JSON on every database', async () => {
+    const { relay, tx } = buildRelay([placed('e1'), placed('e2')]);
+
+    await relay.publishBatch();
+
+    expect(tx.outboxEvent.findMany).toHaveBeenCalledWith({
+      where: { id: { in: ['e1', 'e2'] } },
+      select: { id: true, type: true, aggregateId: true, payload: true, attempts: true, requestId: true },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    });
   });
 
   it('records a failed add on that event and still publishes the rest of the batch', async () => {

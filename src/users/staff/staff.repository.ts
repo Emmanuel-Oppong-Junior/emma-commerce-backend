@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { Prisma, Role, StaffRole } from '../../generated/prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { TransactionLocks } from '../../prisma/dialects/transaction-locks';
+import { nameKey } from '../../prisma/dialects/name-key';
 import { OWNER_ROLE_KEY } from '../../iam/authorization/permissions';
 
 // Every change that can drop an Owner takes this lock first, so two such changes never both pass the last-Owner check.
@@ -97,7 +98,7 @@ export class StaffRepository {
   ): Promise<{ id: string; name: string } | null> {
     const rows = await tx.$queryRaw<{ id: string; name: string }[]>`
       SELECT id, name FROM "StaffRole"
-      WHERE lower(btrim(regexp_replace(name, '[[:space:]]+', ' ', 'g'))) = ${roleNameKey(name)}
+      WHERE ${nameKey(Prisma.raw('name'))} = ${roleNameKey(name)}
         AND id <> ${exceptId ?? ''}
       LIMIT 1`;
     return rows[0] ?? null;

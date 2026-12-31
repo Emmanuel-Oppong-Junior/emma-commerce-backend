@@ -114,48 +114,74 @@ describe('TaxRepository', () => {
 
   describe('repriceTaxableVariants', () => {
     const origin = { source: 'TAX_RATE_CHANGE' as const, actorId: 'admin1', reason: null };
-
-    it('binds the multiplier as a Decimal cast to numeric, never a float', async () => {
-      const executeRaw = jest.fn().mockResolvedValue(3);
-
-      await repository.repriceTaxableVariants(new Prisma.Decimal('0.15'), origin, {
-        $executeRaw: executeRaw,
-      } as unknown as Prisma.TransactionClient);
-
-      expect(executeRaw).toHaveBeenCalledTimes(1);
-      const [sql, multiplier] = executeRaw.mock.calls[0] as [TemplateStringsArray, unknown];
-      expect(multiplier).toEqual(new Prisma.Decimal('1.15'));
-      expect(multiplier).toBeInstanceOf(Prisma.Decimal);
-      expect(sql.join('?')).toContain('?::numeric, 2)');
+    const repricingDb = (variants: { id: string; oldPrice: Prisma.Decimal | null; newPrice: Prisma.Decimal }[]) => ({
+      $queryRaw: jest.fn().mockResolvedValue(variants),
+      $executeRaw: jest.fn().mockResolvedValue(variants.length),
+      store: { findUniqueOrThrow: jest.fn().mockResolvedValue({ currency: 'GHS' }) },
+      priceChange: { createMany: jest.fn().mockResolvedValue({ count: variants.length }) },
     });
 
-    it('reprices the variants of taxable products from their base price', async () => {
-      const executeRaw = jest.fn().mockResolvedValue(3);
+    it('binds the multiplier as a Decimal cast to an exact decimal, never a float', async () => {
+      const db = repricingDb([]);
 
-      await repository.repriceTaxableVariants(new Prisma.Decimal('0.15'), origin, {
-        $executeRaw: executeRaw,
-      } as unknown as Prisma.TransactionClient);
+      await repository.repriceTaxableVariants(
+        new Prisma.Decimal('0.15'),
+        origin,
+        db as unknown as Prisma.TransactionClient,
+      );
 
-      const [sql] = executeRaw.mock.calls[0] as [TemplateStringsArray];
-      const query = sql.join('?').replace(/\s+/g, ' ');
-      expect(query).toContain('UPDATE "Variant" v');
-      expect(query).toContain('ROUND(v."basePrice" * ?::numeric, 2)');
-      expect(query).toContain('JOIN "Product" p ON p.id = v."productId"');
-      expect(query).toContain('WHERE p."isTaxable" = true AND v."basePrice" IS NOT NULL');
-      expect(query).not.toContain('UPDATE "Product"');
+      expect(db.$queryRaw).toHaveBeenCalledTimes(1);
+      const [query] = db.$queryRaw.mock.calls[0] as [Prisma.Sql];
+      expect(query.values[0]).toEqual(new Prisma.Decimal('1.15'));
+      expect(query.values[0]).toBeInstanceOf(Prisma.Decimal);
+      expect(query.sql).toContain('ROUND("basePrice" * CAST(? AS DECIMAL(20, 6)), 2)');
+    });
+
+    it('locks and reprices the variants of taxable products from their base price', async () => {
+      const db = repricingDb([]);
+
+      await repository.repriceTaxableVariants(
+        new Prisma.Decimal('0.15'),
+        origin,
+        db as unknown as Prisma.TransactionClient,
+      );
+
+      const [query] = db.$queryRaw.mock.calls[0] as [Prisma.Sql];
+      const sql = query.sql.replace(/\s+/g, ' ');
+      expect(sql).toContain(
+        'WHERE "productId" IN (SELECT p."id" FROM "Product" p WHERE p."isTaxable" = true) AND "basePrice" IS NOT NULL',
+      );
+      expect(sql).toContain('FOR UPDATE');
+      expect(sql).not.toContain('UPDATE "Product"');
     });
 
     it('updates only the prices that move and records each one as a TAX_RATE_CHANGE', async () => {
-      const executeRaw = jest.fn().mockResolvedValue(3);
+      const db = repricingDb([
+        { id: 'v1', oldPrice: new Prisma.Decimal('10.00'), newPrice: new Prisma.Decimal('11.50') },
+        { id: 'v2', oldPrice: new Prisma.Decimal('23.00'), newPrice: new Prisma.Decimal('23.00') },
+      ]);
 
-      await repository.repriceTaxableVariants(new Prisma.Decimal('0.15'), origin, {
-        $executeRaw: executeRaw,
-      } as unknown as Prisma.TransactionClient);
+      await repository.repriceTaxableVariants(
+        new Prisma.Decimal('0.15'),
+        origin,
+        db as unknown as Prisma.TransactionClient,
+      );
 
-      const [sql, , record] = executeRaw.mock.calls[0] as [TemplateStringsArray, unknown, Prisma.Sql];
-      expect(sql.join('?').replace(/\s+/g, ' ')).toContain('t."oldPrice" IS DISTINCT FROM t."newPrice"');
-      expect(record.sql.replace(/\s+/g, ' ')).toContain('INSERT INTO "PriceChange"');
-      expect(record.values).toEqual(['TAX_RATE_CHANGE', null, 'admin1']);
+      const [update] = db.$executeRaw.mock.calls[0] as [Prisma.Sql];
+      expect(update.sql).toContain('UPDATE "Variant" SET "price" = ROUND("basePrice" * CAST(? AS DECIMAL(20, 6)), 2)');
+      expect(update.values).toEqual([new Prisma.Decimal('1.15'), 'v1']);
+      expect(db.priceChange.createMany).toHaveBeenCalledWith({
+        data: [
+          {
+            variantId: 'v1',
+            field: 'PRICE',
+            oldValue: new Prisma.Decimal('10.00'),
+            newValue: new Prisma.Decimal('11.50'),
+            currency: 'GHS',
+            ...origin,
+          },
+        ],
+      });
     });
   });
 

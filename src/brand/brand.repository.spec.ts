@@ -18,6 +18,12 @@ const mockBrand: Brand = {
   updatedAt: new Date(),
 };
 
+/** The name check (the second raw query: the first takes the naming lock), its fragments flattened. */
+const nameCheck = () => {
+  const [strings, ...values] = mockPrisma.$queryRaw.mock.calls[1] as [string[], ...unknown[]];
+  return Prisma.sql(strings, ...values);
+};
+
 const mockPrismaBrand = {
   create: jest.fn(),
   update: jest.fn(),
@@ -73,7 +79,8 @@ describe('BrandRepository', () => {
       expect((refused as ConflictException).getResponse()).toMatchObject({
         extensions: { reason: 'ALREADY_EXISTS', fields: ['name'] },
       });
-      expect(mockPrisma.$queryRaw.mock.calls[1].slice(1)).toEqual(['nike', '']);
+      expect(nameCheck().sql).toContain(`lower(btrim(regexp_replace(name, '[[:space:]]+', ' ', 'g'))) = ?`);
+      expect(nameCheck().values).toEqual(['nike', '']);
       expect(mockPrismaBrand.create).not.toHaveBeenCalled();
     });
 
@@ -118,7 +125,7 @@ describe('BrandRepository', () => {
       mockPrisma.$queryRaw.mockResolvedValueOnce([]).mockResolvedValueOnce([{ name: 'adidas' }]);
 
       await expect(repository.update('brand1', { name: 'Adidas ' })).rejects.toThrow(ConflictException);
-      expect(mockPrisma.$queryRaw.mock.calls[1].slice(1)).toEqual(['adidas', 'brand1']);
+      expect(nameCheck().values).toEqual(['adidas', 'brand1']);
       expect(mockPrismaBrand.update).not.toHaveBeenCalled();
     });
 

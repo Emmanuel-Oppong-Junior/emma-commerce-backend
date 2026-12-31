@@ -27,3 +27,16 @@ export function inIgnoringCase(
     ? Prisma.sql`lower(${column}) = ANY(${lowered}::text[])`
     : Prisma.sql`${column} IN (${Prisma.join(lowered)})`;
 }
+
+/**
+ * The raw SQL condition "`column` matches the LIKE `pattern`, ignoring letter case", for a column with a
+ * case-insensitive collation on MySQL (caseInsensitiveColumns in prisma/mysql/emulation.json). PostgreSQL: ILIKE, which
+ * a trigram index serves; MySQL: LIKE, which compares by the column's collation. A backslash escapes % and _ on both.
+ */
+export function likeIgnoringCase(
+  column: Prisma.Sql,
+  pattern: string,
+  dialect: DatabaseDialect = BUILD_DIALECT,
+): Prisma.Sql {
+  return dialect === 'postgresql' ? Prisma.sql`${column} ILIKE ${pattern}` : Prisma.sql`${column} LIKE ${pattern}`;
+}

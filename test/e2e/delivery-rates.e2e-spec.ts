@@ -21,6 +21,8 @@ describe('Delivery zones and rate rules (P5-A.1, e2e)', () => {
   let orders: OrdersService;
   let adminToken: string;
   let shopperCount = 0;
+  // The ids createShippingZone gives the fixture zones (MySQL refuses renaming a key other rows refer to).
+  const zoneIds = { eastern: '', koforidua: '', adweso: '' };
 
   const adminGql = (query: string, variables?: Record<string, unknown>) =>
     gqlRequest(app, query, variables, adminToken).expect(200);
@@ -65,18 +67,18 @@ describe('Delivery zones and rate rules (P5-A.1, e2e)', () => {
     await seedMinimal(prisma);
     adminToken = await signInAdmin(app);
 
-    for (const [id, name, area, fee] of [
-      ['z_eastern', 'Eastern', '{ region: EASTERN }', '40'],
-      ['z_koforidua', 'Koforidua', '{ town: "Koforidua" }', '25'],
-      ['z_adweso', 'Adweso', '{ town: "koforidua", area: "Adweso" }', '10'],
-    ]) {
+    for (const [key, name, area, fee] of [
+      ['eastern', 'Eastern', '{ region: EASTERN }', '40'],
+      ['koforidua', 'Koforidua', '{ town: "Koforidua" }', '25'],
+      ['adweso', 'Adweso', '{ town: "koforidua", area: "Adweso" }', '10'],
+    ] as const) {
       const zone = await adminGql(
         `mutation { createShippingZone(input: { name: "${name}", areas: [${area}] }) { id } }`,
       );
       expect(zone.body.errors).toBeUndefined();
-      await prisma.shippingZone.update({ where: { id: zone.body.data.createShippingZone.id }, data: { id } });
+      zoneIds[key] = zone.body.data.createShippingZone.id;
       const rule = await adminGql(
-        `mutation { createRateRule(zoneId: "${id}", input: { serviceLevel: STANDARD, baseFee: "${fee}" }) { id } }`,
+        `mutation { createRateRule(zoneId: "${zoneIds[key]}", input: { serviceLevel: STANDARD, baseFee: "${fee}" }) { id } }`,
       );
       expect(rule.body.errors).toBeUndefined();
     }
@@ -89,15 +91,15 @@ describe('Delivery zones and rate rules (P5-A.1, e2e)', () => {
 
   describe('matching', () => {
     it.each([
-      ['an area of the town over the town', { city: 'Koforidua', area: 'adweso ' }, 'z_adweso', '10.00'],
-      ['the town over the region', { city: ' KOFORIDUA', area: 'Betom' }, 'z_koforidua', '25.00'],
-      ['the region when nothing more specific matches', { city: 'Nkawkaw' }, 'z_eastern', '40.00'],
-    ])('prices %s', async (_name, place, zoneId, fee) => {
+      ['an area of the town over the town', { city: 'Koforidua', area: 'adweso ' }, 'adweso', '10.00'],
+      ['the town over the region', { city: ' KOFORIDUA', area: 'Betom' }, 'koforidua', '25.00'],
+      ['the region when nothing more specific matches', { city: 'Nkawkaw' }, 'eastern', '40.00'],
+    ] as const)('prices %s', async (_name, place, zone, fee) => {
       const shopper = await newShopper(place);
 
       const quote = await orders.checkoutQuote(shopper.userId, shopper.delivery());
 
-      expect(quote.delivery).toMatchObject({ zoneId, serviceLevel: 'STANDARD' });
+      expect(quote.delivery).toMatchObject({ zoneId: zoneIds[zone], serviceLevel: 'STANDARD' });
       expect(quote.shippingTotal.toFixed(2)).toBe(fee);
     });
 
@@ -131,7 +133,7 @@ describe('Delivery zones and rate rules (P5-A.1, e2e)', () => {
   describe('rates', () => {
     beforeAll(async () => {
       const res = await adminGql(
-        `mutation { createRateRule(zoneId: "z_koforidua", input: { serviceLevel: EXPRESS, baseFee: "45" }) { id } }`,
+        `mutation { createRateRule(zoneId: "${zoneIds.koforidua}", input: { serviceLevel: EXPRESS, baseFee: "45" }) { id } }`,
       );
       expect(res.body.errors).toBeUndefined();
     });
@@ -160,7 +162,7 @@ describe('Delivery zones and rate rules (P5-A.1, e2e)', () => {
 
     it("charges the weight band the cart's weight reaches", async () => {
       const rule = await prisma.rateRule.findFirstOrThrow({
-        where: { zoneId: 'z_koforidua', serviceLevel: 'EXPRESS' },
+        where: { zoneId: zoneIds.koforidua, serviceLevel: 'EXPRESS' },
       });
       const banded = await adminGql(
         `mutation { updateRateRule(id: "${rule.id}", input: { weightBands: [{ fromGrams: 5000, fee: "60" }] }) { weightBands { fromGrams } } }`,
@@ -181,7 +183,7 @@ describe('Delivery zones and rate rules (P5-A.1, e2e)', () => {
     });
 
     it('waives the fee once the merchandise total after promotions reaches the threshold', async () => {
-      await prisma.rateRule.updateMany({ where: { zoneId: 'z_adweso' }, data: { freeAbove: 400 } });
+      await prisma.rateRule.updateMany({ where: { zoneId: zoneIds.adweso }, data: { freeAbove: 400 } });
       const shopper = await newShopper({ city: 'Koforidua', area: 'Adweso' });
 
       const free = await orders.checkoutQuote(shopper.userId, shopper.delivery());
@@ -202,7 +204,7 @@ describe('Delivery zones and rate rules (P5-A.1, e2e)', () => {
         type: 'FREE_SHIPPING',
         value: null,
         scope: 'CART',
-        shippingZones: { connect: [{ id: 'z_koforidua' }] },
+        shippingZones: { connect: [{ id: zoneIds.koforidua }] },
       } as never);
       const shopper = await newShopper({ city: 'Koforidua' });
 
@@ -226,13 +228,13 @@ describe('Delivery zones and rate rules (P5-A.1, e2e)', () => {
         quoteHash: quote.quoteHash,
       });
       await prisma.rateRule.updateMany({
-        where: { zoneId: 'z_koforidua', serviceLevel: 'EXPRESS' },
+        where: { zoneId: zoneIds.koforidua, serviceLevel: 'EXPRESS' },
         data: { baseFee: 99 },
       });
 
       const stored = await prisma.order.findUniqueOrThrow({ where: { id: order.id } });
       expect(stored).toMatchObject({
-        shippingZoneId: 'z_koforidua',
+        shippingZoneId: zoneIds.koforidua,
         shippingZoneName: 'Koforidua',
         rateRuleId: quote.delivery!.rateRuleId,
         serviceLevel: 'EXPRESS',
@@ -264,7 +266,7 @@ describe('Delivery zones and rate rules (P5-A.1, e2e)', () => {
       ).expect(200);
       const rule = await gqlRequest(
         app,
-        'mutation { createRateRule(zoneId: "z_eastern", input: { serviceLevel: EXPRESS, baseFee: "1" }) { id } }',
+        `mutation { createRateRule(zoneId: "${zoneIds.eastern}", input: { serviceLevel: EXPRESS, baseFee: "1" }) { id } }`,
         undefined,
         userToken,
       ).expect(200);
@@ -274,7 +276,7 @@ describe('Delivery zones and rate rules (P5-A.1, e2e)', () => {
     });
 
     it('audits zone and rate changes with the fees before and after', async () => {
-      const rule = await prisma.rateRule.findFirstOrThrow({ where: { zoneId: 'z_eastern' } });
+      const rule = await prisma.rateRule.findFirstOrThrow({ where: { zoneId: zoneIds.eastern } });
 
       const res = await adminGql(`mutation { updateRateRule(id: "${rule.id}", input: { baseFee: "42.50" }) { id } }`);
 
@@ -287,21 +289,21 @@ describe('Delivery zones and rate rules (P5-A.1, e2e)', () => {
     });
 
     it('shows the public rate card with active rules only', async () => {
-      await prisma.rateRule.updateMany({ where: { zoneId: 'z_eastern' }, data: { isActive: false } });
+      await prisma.rateRule.updateMany({ where: { zoneId: zoneIds.eastern }, data: { isActive: false } });
 
       const res = await gqlRequest(
         app,
         `{ activeShippingZones { id areas { level region town area } rateRules { serviceLevel baseFee ${M} } } }`,
       ).expect(200);
-      await prisma.rateRule.updateMany({ where: { zoneId: 'z_eastern' }, data: { isActive: true } });
+      await prisma.rateRule.updateMany({ where: { zoneId: zoneIds.eastern }, data: { isActive: true } });
 
       const zones = res.body.data.activeShippingZones as { id: string; rateRules: unknown[] }[];
-      expect(zones.find((zone) => zone.id === 'z_adweso')).toEqual({
-        id: 'z_adweso',
+      expect(zones.find((zone) => zone.id === zoneIds.adweso)).toEqual({
+        id: zoneIds.adweso,
         areas: [{ level: 'AREA', region: null, town: 'koforidua', area: 'Adweso' }],
         rateRules: [{ serviceLevel: 'STANDARD', baseFee: { amount: '10.00' } }],
       });
-      expect(zones.find((zone) => zone.id === 'z_eastern')!.rateRules).toEqual([]);
+      expect(zones.find((zone) => zone.id === zoneIds.eastern)!.rateRules).toEqual([]);
     });
   });
 

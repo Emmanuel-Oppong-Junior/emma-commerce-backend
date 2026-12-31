@@ -1,51 +1,85 @@
 import { INestApplication } from '@nestjs/common';
 import { PrismaService } from '../../src/prisma/prisma.service';
+import { BUILD_DIALECT } from '../../src/prisma/dialects/build-dialect';
 import { createTestApp } from '../helpers/app.helper';
 import { resetDb, seedMinimal } from '../helpers/db.helper';
+import { insertProducts } from '../helpers/catalogue.helper';
+
+const onPostgres = BUILD_DIALECT === 'postgresql';
 
 describe('Hot-query indexes (e2e)', () => {
   let app: INestApplication;
   let prisma: PrismaService;
 
   const indexNames = async (): Promise<string[]> =>
-    (await prisma.$queryRaw<{ indexname: string }[]>`SELECT indexname FROM pg_indexes WHERE schemaname = 'public'`).map(
-      (r) => r.indexname,
-    );
+    onPostgres
+      ? (
+          await prisma.$queryRaw<{ indexname: string }[]>`SELECT indexname FROM pg_indexes WHERE schemaname = 'public'`
+        ).map((r) => r.indexname)
+      : (
+          await prisma.$queryRaw<{ name: string }[]>`
+            SELECT DISTINCT INDEX_NAME AS "name" FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE()`
+        ).map((r) => r.name);
 
   // The test tables are tiny, so the planner would pick a sequential scan anyway; turning it off shows
-  // whether a usable index exists for the predicate.
-  const planFor = async (sql: string): Promise<string> =>
-    prisma.$transaction(async (tx) => {
+  // whether a usable index exists for the predicate. MySQL has no such switch: its plan names the index it reads by.
+  const planFor = async (sql: string): Promise<string> => {
+    if (!onPostgres) {
+      const rows = await prisma.$queryRawUnsafe<{ key: string | null }[]>(`EXPLAIN ${sql}`);
+      return rows.map((r) => r.key ?? '').join('\n');
+    }
+    return prisma.$transaction(async (tx) => {
       await tx.$executeRawUnsafe('SET LOCAL enable_seqscan = off');
       const rows = await tx.$queryRawUnsafe<{ 'QUERY PLAN': string }[]>(`EXPLAIN ${sql}`);
       return rows.map((r) => r['QUERY PLAN']).join('\n');
     });
+  };
 
   // On empty tables OrderItem_orderId_idx and OrderItem_productId_orderId_idx cost the same, so the planner picked
   // either. With realistic, analyzed data the single-column index is the cheaper one and the plan is stable.
   const seedOrderItems = async (): Promise<void> => {
     const { userIds } = await seedMinimal(prisma);
-    await prisma.$executeRawUnsafe(`
-      INSERT INTO "Product" ("id", "name", "updatedAt")
-      SELECT 'idx_p_' || g, 'Index product ' || g, now() FROM generate_series(1, 200) g`);
-    await prisma.$executeRawUnsafe(`
-      INSERT INTO "Variant" ("id", "productId", "sku", "updatedAt")
-      SELECT 'idx_v_' || g, 'idx_p_' || g, 'IDX-' || g, now() FROM generate_series(1, 200) g`);
-    // Order numbers come from the store counter: take a block of 500 and number the orders inside it.
-    const [{ first }] = await prisma.$queryRaw<{ first: number }[]>`
-      UPDATE "Store" SET "nextOrderNumber" = "nextOrderNumber" + 500 WHERE "singleton"
-      RETURNING "nextOrderNumber" - 500 AS "first"`;
-    await prisma.$executeRawUnsafe(
-      `INSERT INTO "Order" ("id", "orderNumber", "userId", "currency", "pricingVersion", "grandTotal", "contactEmail", "contactPhone", "updatedAt")
-       SELECT 'idx_o_' || g, $2 + g - 1, $1, 'GHS', 0, 10, 'index@example.com', '0240000000', now() FROM generate_series(1, 500) g`,
-      userIds.userId,
-      first,
+    const range = (count: number) => Array.from({ length: count }, (_, i) => i + 1);
+    await insertProducts(
+      prisma,
+      range(200).map((g) => ({ id: `idx_p_${g}`, name: `Index product ${g}` })),
     );
-    await prisma.$executeRawUnsafe(`
-      INSERT INTO "OrderItem" ("id", "orderId", "productId", "variantId", "productName", "unitListPrice", "unitDiscount", "lineTotal")
-      SELECT 'idx_i_' || g, 'idx_o_' || (g % 500 + 1), 'idx_p_' || (g % 200 + 1), 'idx_v_' || (g % 200 + 1), 'Index product', 10, 0, 10
-      FROM generate_series(1, 5000) g`);
-    await prisma.$executeRawUnsafe('ANALYZE "OrderItem"');
+    await prisma.variant.createMany({
+      data: range(200).map((g) => ({ id: `idx_v_${g}`, productId: `idx_p_${g}`, sku: `IDX-${g}` })),
+    });
+    // Order numbers come from the store counter: take a block of 500 and number the orders inside it.
+    const { nextOrderNumber } = await prisma.store.update({
+      where: { singleton: true },
+      data: { nextOrderNumber: { increment: 500 } },
+      select: { nextOrderNumber: true },
+    });
+    const first = nextOrderNumber - 500;
+    await prisma.order.createMany({
+      data: range(500).map((g) => ({
+        id: `idx_o_${g}`,
+        orderNumber: first + g - 1,
+        userId: userIds.userId,
+        currency: 'GHS',
+        pricingVersion: 0,
+        grandTotal: 10,
+        contactEmail: 'index@example.com',
+        contactPhone: '0240000000',
+      })),
+    });
+    await prisma.orderItem.createMany({
+      data: range(5000).map((g) => ({
+        id: `idx_i_${g}`,
+        orderId: `idx_o_${(g % 500) + 1}`,
+        productId: `idx_p_${(g % 200) + 1}`,
+        variantId: `idx_v_${(g % 200) + 1}`,
+        productName: 'Index product',
+        unitListPrice: 10,
+        unitDiscount: 0,
+        lineTotal: 10,
+      })),
+    });
+    if (onPostgres) await prisma.$executeRawUnsafe('ANALYZE "OrderItem"');
+    else await prisma.$queryRawUnsafe('ANALYZE TABLE "OrderItem"');
   };
 
   beforeAll(async () => {
@@ -89,6 +123,18 @@ describe('Hot-query indexes (e2e)', () => {
   // With empty test tables Postgres chooses between equally cheap indexes arbitrarily, so the Order indexes
   // are checked by definition rather than by plan.
   it('indexes Order by createdAt alone and by status then createdAt', async () => {
+    if (!onPostgres) {
+      const columns = await prisma.$queryRaw<{ name: string; column: string }[]>`
+        SELECT INDEX_NAME AS "name", COLUMN_NAME AS "column" FROM information_schema.STATISTICS
+        WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'Order'
+          AND INDEX_NAME IN ('Order_createdAt_idx', 'Order_status_createdAt_idx')
+        ORDER BY INDEX_NAME, SEQ_IN_INDEX`;
+      const columnsOf = (name: string) => columns.filter((c) => c.name === name).map((c) => c.column);
+
+      expect(columnsOf('Order_createdAt_idx')).toEqual(['createdAt']);
+      expect(columnsOf('Order_status_createdAt_idx')).toEqual(['status', 'createdAt']);
+      return;
+    }
     const defs = await prisma.$queryRaw<{ indexname: string; indexdef: string }[]>`
       SELECT indexname, indexdef FROM pg_indexes
       WHERE tablename = 'Order' AND indexname IN ('Order_createdAt_idx', 'Order_status_createdAt_idx')`;

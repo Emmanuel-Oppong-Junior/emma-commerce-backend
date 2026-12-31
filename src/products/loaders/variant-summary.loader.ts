@@ -4,6 +4,7 @@ import { Prisma } from '../../generated/prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { SERVING_LOCATION_SQL } from '../../inventory/locations/serving-locations';
 import { expiredLotUnitsSql } from '../../inventory/lots/lot-stock.repository';
+import { integerResult } from '../../prisma/dialects/raw-results';
 
 /** What a product listing shows from its active variants. */
 export interface VariantSummary {
@@ -30,7 +31,7 @@ export class VariantSummaryLoader {
       // Each variant counts what one order can take of it: its best serving location, expired lots left out (see
       // Variant.available).
       this.prisma.$queryRaw<{ productId: string; available: number }[]>`
-        SELECT s."productId", COALESCE(sum(s.sellable), 0)::int AS available
+        SELECT s."productId", ${integerResult(Prisma.sql`COALESCE(sum(s.sellable), 0)`)} AS available
         FROM (
           SELECT v."productId",
                  GREATEST(max(sl."onHand" - sl."reserved" - ${expiredLotUnitsSql('sl', new Date())}), 0) AS sellable

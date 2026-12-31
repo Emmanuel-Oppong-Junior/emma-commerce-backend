@@ -78,7 +78,8 @@ describe('ReviewRepository', () => {
     expect(prisma.review.groupBy).toHaveBeenCalledWith(
       expect.objectContaining({ where: { productId: 'prod1', status: 'PUBLISHED' } }),
     );
-    const [, count, average, c1, c2, c3, c4, c5, id] = prisma.$executeRaw.mock.calls[0];
+    const [sql, count, average, c1, c2, c3, c4, c5, id] = prisma.$executeRaw.mock.calls[0];
+    expect((sql as string[]).join('?')).toContain('"ratingAverage" = CAST(? AS DECIMAL(3, 2))');
     expect({ count, average, c1, c2, c3, c4, c5, id }).toEqual({
       count: 3,
       average: '4.00',

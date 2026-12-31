@@ -2,6 +2,7 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import { Decimal } from '@prisma/client/runtime/client';
 import { CostChange, CostChangeSource, Prisma } from '../../generated/prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
+import { forceIndex } from '../../prisma/dialects/index-hint';
 import { AuditService } from '../../commons/audit.service';
 import { badRequest } from '../../commons/refusals';
 import { weightedAverageCost } from './weighted-average-cost';
@@ -37,8 +38,10 @@ export class VariantCostService {
    */
   async lockVariants(tx: Tx, variantIds: string[]): Promise<Map<string, Decimal | null>> {
     const ids = [...new Set(variantIds)].sort();
+    if (ids.length === 0) return new Map();
     const rows = await tx.$queryRaw<{ id: string; costPrice: Decimal | null }[]>`
-      SELECT "id", "costPrice" FROM "Variant" WHERE "id" = ANY(${ids}::text[]) ORDER BY "id" FOR UPDATE`;
+      SELECT "id", "costPrice" FROM "Variant" ${forceIndex('PRIMARY')}
+      WHERE "id" IN (${Prisma.join(ids)}) ORDER BY "id" FOR UPDATE`;
     const costs = new Map(rows.map((row) => [row.id, row.costPrice]));
     const missing = ids.find((id) => !costs.has(id));
     if (missing) throw new NotFoundException(`Variant "${missing}" not found`);

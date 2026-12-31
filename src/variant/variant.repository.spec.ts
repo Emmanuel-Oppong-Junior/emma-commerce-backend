@@ -73,4 +73,21 @@ describe('VariantRepository', () => {
       );
     });
   });
+
+  describe('findByCode', () => {
+    it('matches the barcode, or the SKU ignoring case with its wildcards escaped; barcode first, then the exact SKU', async () => {
+      const queryRaw = jest.fn().mockResolvedValue([]);
+      const lookup = new VariantRepository({ $queryRaw: queryRaw } as never);
+
+      expect(await lookup.findByCode('SEED-LAP-00_%')).toBeNull();
+
+      const [strings, ...values] = queryRaw.mock.calls[0] as [TemplateStringsArray, ...unknown[]];
+      const query = Prisma.sql(strings, ...values);
+      expect(query.sql.replace(/\s+/g, ' ')).toContain('WHERE "barcode" = ? OR "sku" ILIKE ?');
+      expect(query.sql.replace(/\s+/g, ' ')).toContain(
+        'ORDER BY CASE WHEN "barcode" = ? THEN 0 ELSE 1 END, CASE WHEN "sku" = ? THEN 0 ELSE 1 END, "id" LIMIT 1',
+      );
+      expect(query.values).toEqual(['SEED-LAP-00_%', 'SEED-LAP-00\\_\\%', 'SEED-LAP-00_%', 'SEED-LAP-00_%']);
+    });
+  });
 });

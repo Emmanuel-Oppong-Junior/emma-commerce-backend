@@ -2,7 +2,7 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import { Brand, Category, Prisma, Product, ProductStatus, SubCategory, Tag } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { PriceChangeOrigin } from '../price-history/price-change';
-import { insertRepricedChanges } from '../price-history/price-history.repository';
+import { repriceFromBasePrice } from '../price-history/price-history.repository';
 import { countVariantHistory, VariantHistory } from '../variant/variant-history';
 import { conflict, Refusal } from '../commons/refusals';
 import { ProductSearchText } from './search/product-search-text';
@@ -175,21 +175,7 @@ export class ProductsRepository {
     origin: PriceChangeOrigin,
     db: Prisma.TransactionClient = this.prisma,
   ): Promise<void> {
-    // FOR UPDATE makes the old price the committed one when another transaction changed it first.
-    await db.$executeRaw`
-      WITH target AS (
-        SELECT "id", "price" AS "oldPrice", ROUND("basePrice" * ${totalRate.plus(1)}::numeric, 2) AS "newPrice"
-        FROM "Variant"
-        WHERE "productId" = ${productId} AND "basePrice" IS NOT NULL
-        FOR UPDATE
-      ), repriced AS (
-        UPDATE "Variant" v SET "price" = t."newPrice", "updatedAt" = now()
-        FROM target t
-        WHERE v."id" = t."id" AND t."oldPrice" IS DISTINCT FROM t."newPrice"
-        RETURNING v."id", t."oldPrice", t."newPrice"
-      )
-      ${insertRepricedChanges(origin)}
-    `;
+    await repriceFromBasePrice(db, Prisma.sql`"productId" = ${productId}`, totalRate, origin);
   }
 
   async countHistory(productId: string, db: Prisma.TransactionClient = this.prisma): Promise<VariantHistory> {
