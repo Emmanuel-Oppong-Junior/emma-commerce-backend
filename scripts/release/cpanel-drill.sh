@@ -18,8 +18,13 @@
 # client address the app sees, an event relayed and processed, a due scheduled job, the keep-alive cron job, Passenger
 # stopping the process with a job in flight, an update with a new migration (a backup first), a release whose migration
 # fails (503 SETUP_FAILED, no background work) and the runbook's recovery, a rollback by extracting the first zip
-# again; last, the optional shell tools of the runbook's appendix. Prints a timed report and exits non-zero on any
-# failure. Needs bash, Docker, node/npm and curl. Runbook: docs/runbooks/deploy-cpanel.md.
+# again; last, the optional shell tools of the runbook's appendix. In between (P12-C.3) the Owner sets a store up
+# through the API (Paystack key, a delivery zone and fee, a product in stock) and a new customer orders and pays
+# online: Paystack and Resend are the load test's stand-ins (ops/loadtest/stubs/; Paystack over TLS as api.paystack.co,
+# its throwaway CA trusted through NODE_EXTRA_CA_CERTS in the application's environment, as Setup Node.js App sets it),
+# the webhook is signed with the store's key, the customer's emails must reach the stand-in and their Notification
+# rows be SENT, and the paid order must outlive the update, the recovery and the rollback. Prints a timed report and
+# exits non-zero on any failure. Needs bash, Docker, node/npm and curl. Runbook: docs/runbooks/deploy-cpanel.md.
 #
 # Usage, from the repo root or a worktree:
 #   bash scripts/release/cpanel-drill.sh [--db mysql84|mariadb1011|both] [--bundle <zip>] [--keep] [--cleanup]
@@ -72,13 +77,17 @@ out=tmp/cpanel-drill
 network=emma-cpanel-drill
 host=emma-cpanel-drill-host
 db=emma-cpanel-drill-db
+stubs=emma-cpanel-drill-stubs
 image_prefix=emma-cpanel-drill-host
+stubs_image=emma-cpanel-drill-stubs
 # Pinned like the bundle's own base and Node (scripts/release/cpanel-bundle.ts); Passenger from Phusion's signed yum
 # repository, the version CloudLinux 9 ships at most a step behind.
 alma_image=almalinux:8.10-20261114
 passenger_version=6.3.1
 node=/opt/alt/alt-nodejs24/root/usr/bin/node
 app_root=/home/emma/emma-api
+htaccess=/home/emma/public_html/.htaccess
+stub_ca=/home/emma/paystack-stub-ca.crt
 passenger_log=/var/log/passenger.log
 database=emma_p12c2_drill
 db_user=emma_p12c2
@@ -92,7 +101,7 @@ warn() { echo "warning: $*" >&2; }
 
 remove_drill_resources() {
   local name
-  for name in "$host" "$db"; do
+  for name in "$host" "$db" "$stubs"; do
     if docker container inspect "$name" >/dev/null 2>&1; then docker rm -f "$name" >/dev/null || warn "could not remove $name"; fi
   done
   if docker network inspect "$network" >/dev/null 2>&1; then docker network rm "$network" >/dev/null || warn "could not remove $network"; fi
@@ -101,13 +110,16 @@ remove_drill_resources() {
       docker image rm "$image_prefix:$name" >/dev/null || warn "could not remove $image_prefix:$name"
     fi
   done
+  if docker image inspect "$stubs_image" >/dev/null 2>&1; then
+    docker image rm "$stubs_image" >/dev/null || warn "could not remove $stubs_image"
+  fi
   if [[ -f "$out/built-bundle" ]]; then rm -f -- "$(cat "$out/built-bundle")"; fi
   rm -rf -- "$out/secrets" "$out/built-bundle"
 }
 
 remove_pass_containers() {
   local name
-  for name in "$host" "$db"; do
+  for name in "$host" "$db" "$stubs"; do
     if docker container inspect "$name" >/dev/null 2>&1; then docker rm -f "$name" >/dev/null || warn "could not remove $name"; fi
   done
 }
@@ -129,7 +141,7 @@ on_exit() {
     tail -30 "$full_log" >&2 || true
   fi
   if $keep; then
-    echo "Kept: $host (docker exec -it -u emma $host bash), $db, network $network (remove: --cleanup)"
+    echo "Kept: $host (docker exec -it -u emma $host bash), $db, $stubs, network $network (remove: --cleanup)"
   else
     remove_drill_resources
   fi
@@ -178,7 +190,10 @@ as_emma() { docker exec -i -u emma -w /home/emma "$host" bash -c "$1"; }
 as_root() { docker exec -i "$host" bash -c "$1"; }
 sql_root() { docker exec -i -e "MYSQL_PWD=$root_password" "$db" "$db_client" -h127.0.0.1 -uroot -N -B "$@"; }
 sql() { sql_root "$database" -e "$1"; }
-api() { DRILL_OWNER_EMAIL=$owner_email DRILL_OWNER_PASSWORD=$owner_password npx ts-node --transpile-only scripts/release/cpanel-drill-api.ts "$@"; }
+api() {
+  DRILL_OWNER_EMAIL=$owner_email DRILL_OWNER_PASSWORD=$owner_password DRILL_TOTP_FILE="$out/secrets/$pass-totp.txt" \
+    DRILL_PAYSTACK_SECRET=$paystack_key npx ts-node --transpile-only scripts/release/cpanel-drill-api.ts "$@"
+}
 # A field of the JSON on stdin, or nothing when it is not JSON (a Passenger error page, the sample app).
 json_field() {
   node -e "
@@ -317,44 +332,25 @@ start_host() {
   as_root "passenger -v | head -1; httpd -v | head -1; $node -v; curl -s http://127.0.0.1/"
 }
 
-start_resend_stub() {
-  as_root "cat >/root/resend-stub.js" <<'JS'
-// Stands in for Resend's API (RESEND_BASE_URL): answers each email after the delay set with POST /control, and lists
-// what it got (recipient, subject, times, never the body) at GET /log.
-const http = require('node:http');
-let delayMs = 0;
-const received = [];
-http
-  .createServer((req, res) => {
-    let body = '';
-    req.on('data', (chunk) => (body += chunk));
-    req.on('end', () => {
-      if (req.method === 'POST' && req.url === '/control') {
-        delayMs = Number(JSON.parse(body).delayMs) || 0;
-        return res.end('{}');
-      }
-      if (req.method === 'GET' && req.url === '/log') return res.end(JSON.stringify(received));
-      if (req.method !== 'POST' || req.url !== '/emails') return res.writeHead(404).end('{}');
-      const email = JSON.parse(body);
-      const entry = { to: email.to, subject: email.subject, receivedAt: Date.now(), delayMs, respondedAt: null };
-      received.push(entry);
-      setTimeout(() => {
-        entry.respondedAt = Date.now();
-        res.setHeader('content-type', 'application/json');
-        res.end(JSON.stringify({ id: `drill-${received.length}` }));
-      }, delayMs);
-    });
-  })
-  .listen(8025, '127.0.0.1');
-JS
-  docker exec -d "$host" "$node" /root/resend-stub.js
-  wait_until 20 "the Resend stand-in" stub_log
+# The load test's stand-ins (ops/loadtest/stubs/): Paystack over TLS, reached as api.paystack.co on the drill's
+# network with a certificate from a CA made at their start, and Resend over HTTP (RESEND_BASE_URL), which logs each
+# email's recipient and subject and answers after the delay set on /control.
+start_stubs() {
+  docker build -q -t "$stubs_image" ops/loadtest/stubs
+  docker run -d --name "$stubs" --network "$network" --network-alias api.paystack.co "$stubs_image" >/dev/null
+  wait_until 60 "the stand-ins" docker exec "$stubs" wget -qO- http://127.0.0.1:8080/health
+  docker exec "$stubs" cat /certs/ca.crt | as_root "cat >$stub_ca && chmod 644 $stub_ca"
+  as_root "curl -sf --cacert $stub_ca https://api.paystack.co/transaction"
 }
 
-stub_log() { as_root "curl -sf http://127.0.0.1:8025/log"; }
+# Setup Node.js App's environment variables, which it writes into the site's .htaccess: the stand-in's CA, which Node
+# reads when the process starts (so in Passenger's environment, never .env).
+app_environment() { as_emma "printf 'SetEnv NODE_EXTRA_CA_CERTS %s\n' $stub_ca >$htaccess && cat $htaccess"; }
+
+stub_log() { as_root "curl -sf http://$stubs:8080/emails"; }
 stub_count() { stub_log | node -p "JSON.parse(require('fs').readFileSync(0, 'utf8')).length"; }
 emails_beyond() { (($(stub_count) > $1)); }
-stub_delay() { as_root "curl -s -X POST -d '{\"delayMs\": $1}' http://127.0.0.1:8025/control" >/dev/null; }
+stub_delay() { as_root "curl -sf -X POST -d '{\"emailDelayMs\": $1}' http://$stubs:8080/control" >/dev/null; }
 job_status_is() { [[ "$(sql "SELECT status FROM BackgroundJob WHERE queue = '$1' AND id = '$2'")" == "$3" ]]; }
 tick_ran() { [[ "$(sql "SELECT lastRunAt = '$1' FROM JobSchedule WHERE name = 'imports.purge'")" == 1 ]]; }
 tick_job_completed() {
@@ -429,7 +425,7 @@ fill_env() {
     ENV_CLOUDINARY_CLOUD_NAME=drill-cloud ENV_CLOUDINARY_API_KEY=drill-cloudinary-key \
     ENV_CLOUDINARY_API_SECRET="$(random_hex 16)" ENV_GOOGLE_CLIENT_ID=drill-google-client \
     ENV_GOOGLE_CLIENT_SECRET="$(random_hex 16)" ENV_FACEBOOK_APP_ID=drill-facebook-app \
-    ENV_FACEBOOK_APP_SECRET="$(random_hex 16)" ENV_RESEND_BASE_URL=http://127.0.0.1:8025 \
+    ENV_FACEBOOK_APP_SECRET="$(random_hex 16)" ENV_RESEND_BASE_URL="http://$stubs:8080" \
     node -e "process.stdout.write(JSON.stringify(Object.fromEntries(Object.entries(process.env)
       .filter(([key]) => key.startsWith('ENV_')).map(([key, value]) => [key.slice(4), value]))))" |
     docker exec -i -u emma "$host" "$node" -e "
@@ -554,6 +550,45 @@ check_scheduled_job() {
   wait_until 60 "the missed imports.purge tick" tick_ran "$tick"
   wait_until 30 "the tick's job" tick_job_completed
   log "  scheduled job: a missed imports.purge tick ran once, as the schedule's lastRunAt and a completed job show"
+}
+
+check_paid_order() {
+  local pid order_id customer sent
+  pid=$(app_pids)
+  # As the account: Docker gives root no CAP_SYS_PTRACE, which reading another user's environment needs.
+  [[ "$(as_emma "tr '\\0' '\\n' </proc/$pid/environ | grep -c '^NODE_EXTRA_CA_CERTS=$stub_ca\$'")" == 1 ]] ||
+    fail "NODE_EXTRA_CA_CERTS did not reach the application's environment"
+  sent=$(stub_count)
+  api order "$base_url" | tee "$out/order.txt"
+  order_id=$(sed -n 's/^orderId=\([^ ]*\).*/\1/p' "$out/order.txt")
+  customer=$(sed -n 's/^customer=//p' "$out/order.txt")
+  [[ -n "$order_id" && -n "$customer" ]] || fail "the order step printed no order"
+  [[ "$(sql "SELECT status FROM \`Order\` WHERE id = '$order_id'")" == CONFIRMED ]] || fail "order $order_id is not CONFIRMED"
+  [[ "$(sql "SELECT COUNT(*) FROM PaymentAttempt a JOIN PaymentIntent i ON i.id = a.intentId
+    WHERE i.orderId = '$order_id' AND a.status = 'CAPTURED' AND a.provider = 'PAYSTACK' AND i.status = 'CAPTURED'")" == 1 ]] ||
+    fail "order $order_id has no captured Paystack payment"
+  wait_until 120 "the customer's emails to be sent" customer_emails_sent "$customer"
+  sql "SELECT templateKey, status, providerMessageId IS NOT NULL FROM Notification n JOIN \`User\` u ON u.id = n.userId
+    WHERE u.email = '$customer' AND n.channel = 'EMAIL' ORDER BY n.createdAt" | tee "$out/order-emails.txt"
+  (($(stub_count) - sent >= $(wc -l <"$out/order-emails.txt"))) || fail "fewer emails reached the Resend stand-in than were SENT"
+  stub_log | node -e "
+    const emails = JSON.parse(require('fs').readFileSync(0, 'utf8')).filter((e) => [].concat(e.to).includes(process.argv[1]));
+    console.log(emails.map((e) => e.subject).join(' | '));" "$customer" | tee "$out/order-subjects.txt"
+  order_number=$(sed -n 's/^orderId=[^ ]* orderNumber=\([^ ]*\).*/\1/p' "$out/order.txt")
+  paid_order=$order_id
+  log "  paid order: $order_number CONFIRMED by the signed webhook, its Paystack payment CAPTURED; $(wc -l <"$out/order-emails.txt") emails to the customer SENT ($(sed 's/\t.*//' "$out/order-emails.txt" | tr '\n' ' ')) and received by the Resend stand-in"
+  sed -n 's/^step \(.*\)/    \1/p' "$out/order.txt" | tee -a "$report"
+}
+customer_emails_sent() { # customer_emails_sent <email>: order placed and payment received, every email row SENT
+  local rows
+  rows=$(sql "SELECT SUM(n.status = 'SENT'), SUM(n.status <> 'SENT'), SUM(n.templateKey LIKE 'payment.%' AND n.status = 'SENT')
+    FROM Notification n JOIN \`User\` u ON u.id = n.userId WHERE u.email = '$1' AND n.channel = 'EMAIL'")
+  [[ "$rows" =~ ^([0-9]+)[[:space:]]+0[[:space:]]+([1-9][0-9]*)$ ]] && ((BASH_REMATCH[1] >= 2))
+}
+check_paid_order_kept() { # check_paid_order_kept <what>
+  [[ "$(sql "SELECT status FROM \`Order\` WHERE id = '$paid_order'")" == CONFIRMED ]] ||
+    fail "$1: the paid order $order_number is gone or no longer CONFIRMED"
+  log "  $1: the paid order $order_number is still CONFIRMED"
 }
 
 measure_process() {
@@ -699,11 +734,12 @@ drill_pass() { # drill_pass <mysql84|mariadb1011>
   db_password="Drill-$(random_hex 8)@p%s"
   owner_email="owner-$(random_hex 4)@drill.example.com"
   owner_password="Drill-$(random_hex 8)-Aa1#"
+  paystack_key="sk_test_$(random_hex 20)"
   http_port=$(free_port)
   base_url="http://127.0.0.1:$http_port"
   mkdir -p "$out/secrets"
-  printf 'root %s\nstore %s\nowner %s %s\n' "$root_password" "$db_password" "$owner_email" "$owner_password" \
-    >"$out/secrets/$pass.txt"
+  printf 'root %s\nstore %s\nowner %s %s\npaystack %s\n' "$root_password" "$db_password" "$owner_email" \
+    "$owner_password" "$paystack_key" >"$out/secrets/$pass.txt"
   log ""
   log "Pass $pass: $db (users root and $db_user), $host (Apache + Passenger $passenger_version on :$http_port)"
 
@@ -712,7 +748,8 @@ drill_pass() { # drill_pass <mysql84|mariadb1011>
   timed "host image: AlmaLinux 8, Apache, Passenger, Node 24, $client client" build_host_image "$client"
   timed "MySQL Databases: $pass, a database and a user with rights on it" start_database "$pass"
   timed "host: Apache, Passenger, cron; Setup Node.js App's sample app" start_host
-  timed "Resend stand-in on the host" start_resend_stub
+  timed "the load test's Paystack and Resend stand-ins" start_stubs
+  timed "Setup Node.js App: environment variable NODE_EXTRA_CA_CERTS" app_environment
   timed "File Manager: upload release 1" upload "$bundle"
   timed "releases 2 (a new migration) and 3 (a broken one)" make_releases
   timed "File Manager: extract release 1 into the application root" extract "/tmp/$name1.zip"
@@ -726,13 +763,16 @@ drill_pass() { # drill_pass <mysql84|mariadb1011>
   timed "Owner sign-in, client address, X-Forwarded-For" check_client_address
   timed "two-factor, createProduct, low-stock event relayed and processed" check_event
   timed "a due scheduled job" check_scheduled_job
+  timed "store setup, a customer's order paid online (Paystack stand-in)" check_paid_order
   measure_process
   timed "Passenger stops the process with a job in flight" check_stop_with_job_in_flight
   timed "after the stop: the next request starts a new process" api health "$base_url"
   timed "update: extract release 2 (a new migration), Restart" update_with_migration
   timed "failed update: extract release 3 (a broken migration), Restart" failed_update
   timed "recovery: restore the backup, extract release 2, Restart" recover_failed_update
+  check_paid_order_kept "after the recovery"
   timed "rollback: extract release 1, Restart" rollback
+  check_paid_order_kept "after the rollback"
   timed "appendix, with a shell: check-host.sh" run_check_host
   check_host_verdicts
   timed "appendix, with a shell: native modules on the host's glibc" check_native_modules
