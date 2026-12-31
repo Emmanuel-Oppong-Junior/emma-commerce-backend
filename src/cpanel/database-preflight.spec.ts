@@ -51,6 +51,21 @@ describe('cPanel first start: database pre-flight', () => {
     expect(grantedPrivileges(['GRANT ALL ON `shop\\_store`.* TO `u`@`%`'], 'shopXstore').size).toBe(0);
   });
 
+  it("reads grants quoted as the app's own connection shows them (ANSI_QUOTES)", () => {
+    const listed = grantedPrivileges(
+      [
+        'GRANT USAGE ON *.* TO "shop_api"@"%" WITH MAX_USER_CONNECTIONS 20',
+        'GRANT SELECT, INSERT, UPDATE, DELETE, CREATE, DROP, REFERENCES, INDEX, ALTER, EVENT ON "shop_store".* TO "shop_api"@"%"',
+      ],
+      'shop_store',
+    );
+    expect(['SELECT', 'CREATE', 'ALTER', 'REFERENCES'].every((privilege) => listed.has(privilege))).toBe(true);
+    expect(listed.has('TRIGGER')).toBe(false);
+    expect(
+      grantedPrivileges(['GRANT ALL PRIVILEGES ON "shop\\_store".* TO "u"@"%"'], 'shop_store').has('TRIGGER'),
+    ).toBe(true);
+  });
+
   it('predicts a refusal of the guard triggers, as a warning only', () => {
     const noTrigger = [
       'GRANT SELECT, INSERT, UPDATE, DELETE, CREATE, DROP, ALTER, INDEX, REFERENCES ON `shop\\_store`.* TO `u`@`%`',

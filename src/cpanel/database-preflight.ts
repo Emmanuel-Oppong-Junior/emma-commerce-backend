@@ -121,10 +121,16 @@ function guardsOutlook(facts: DatabaseFacts, privileges: Set<string>): GuardsOut
 export function grantedPrivileges(grants: readonly string[], database: string): Set<string> {
   const privileges = new Set<string>();
   for (const grant of grants) {
-    const match = /^GRANT (.+?) ON (\*|`(?:[^`]|``)+`)\.\* TO /i.exec(grant.trim());
+    // Backticks, or double quotes under the app's own ANSI_QUOTES sql_mode.
+    const match = /^GRANT (.+?) ON (\*|`(?:[^`]|``)+`|"(?:[^"]|"")+")\.\* TO /i.exec(grant.trim());
     if (!match) continue;
     const [, list, target] = match;
-    if (target !== '*' && !databasePattern(target.slice(1, -1).replace(/``/g, '`')).test(database)) continue;
+    const quote = target[0];
+    const name = target
+      .slice(1, -1)
+      .split(quote + quote)
+      .join(quote);
+    if (target !== '*' && !databasePattern(name).test(database)) continue;
     for (const privilege of list.split(',').map((item) => item.trim().toUpperCase())) {
       if (privilege === 'ALL' || privilege === 'ALL PRIVILEGES') {
         for (const all of [...MIGRATION_PRIVILEGES, 'TRIGGER']) privileges.add(all);
