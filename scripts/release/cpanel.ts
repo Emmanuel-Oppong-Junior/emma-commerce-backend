@@ -5,10 +5,10 @@ import {
   bundlePackageJson,
   bundleReadme,
   cpanelBuildArgs,
-  cpanelEnvTemplate,
   HOST_FILES,
   parseCpanelReleaseArgs,
   releaseJson,
+  rootAppJs,
 } from './cpanel-bundle';
 import { run } from './processes';
 import { releaseVersion } from './version';
@@ -18,7 +18,10 @@ const RELEASE_DIR = join(REPO, 'release');
 const HOST_FILES_DIR = join(REPO, 'deploy', 'cpanel');
 const DOCKERFILE = 'scripts/release/cpanel.Dockerfile';
 
-/** npm run release -- cpanel [--alma 8|9] [--allow-dirty]: one zip for a cPanel host (docs/runbooks/deploy-cpanel.md). */
+/**
+ * npm run release -- cpanel [--alma 8|9] [--allow-dirty]: one zip to extract into a cPanel Node.js application's root
+ * (docs/runbooks/deploy-cpanel.md).
+ */
 export async function releaseCpanel(args: string[]): Promise<void> {
   const options = parseCpanelReleaseArgs(args);
   const { tag, commit, dirty, createdAt } = await releaseVersion(REPO, options.allowDirty);
@@ -33,17 +36,29 @@ export async function releaseCpanel(args: string[]): Promise<void> {
   };
 
   for (const dir of [filesDir, outputDir]) rmSync(dir, { recursive: true, force: true });
-  mkdirSync(filesDir, { recursive: true });
+  mkdirSync(join(filesDir, 'root'), { recursive: true });
+  mkdirSync(join(filesDir, 'release'), { recursive: true });
   const started = Date.now();
   try {
-    // Read now, so the bundle matches the commit above; a CRLF checkout would break the shell scripts on the host.
+    // Read now, so the bundle matches the commit above; a CRLF checkout would break the shell script on a host.
     for (const file of HOST_FILES) {
-      writeFileSync(join(filesDir, file), readFileSync(join(HOST_FILES_DIR, file), 'utf8').replace(/\r\n/g, '\n'));
+      const text = readFileSync(join(HOST_FILES_DIR, file), 'utf8').replace(/\r\n/g, '\n');
+      writeFileSync(join(filesDir, 'release', file), text);
     }
-    writeFileSync(join(filesDir, 'env.template'), cpanelEnvTemplate());
-    writeFileSync(join(filesDir, 'README.txt'), bundleReadme(tag, options.alma));
-    writeFileSync(join(filesDir, 'package.json'), bundlePackageJson(source, tag));
-    writeFileSync(join(filesDir, 'RELEASE.json'), releaseJson({ tag, commit, dirty, createdAt, alma: options.alma }));
+    writeFileSync(join(filesDir, 'release', 'README.txt'), bundleReadme(tag, options.alma));
+    writeFileSync(
+      join(filesDir, 'release', 'package.json'),
+      bundlePackageJson(source, `Emma Commerce backend, cPanel release ${tag}`),
+    );
+    writeFileSync(
+      join(filesDir, 'release', 'RELEASE.json'),
+      releaseJson({ tag, commit, dirty, createdAt, alma: options.alma }),
+    );
+    writeFileSync(join(filesDir, 'root', 'app.js'), rootAppJs(name));
+    writeFileSync(
+      join(filesDir, 'root', 'package.json'),
+      bundlePackageJson(source, `Emma Commerce backend on cPanel: starts releases/${name}`),
+    );
 
     console.log(
       `Building ${name} on AlmaLinux ${options.alma}${dirty ? ' from a working tree with uncommitted changes' : ''}`,
@@ -66,8 +81,8 @@ export async function releaseCpanel(args: string[]): Promise<void> {
 export function deployCpanel(): Promise<void> {
   return Promise.reject(
     new Error(
-      "A cPanel deploy is an upload: put the zip from npm run release -- cpanel in the application root's releases/, " +
-        'unpack it there and run its emma.sh deploy (docs/runbooks/deploy-cpanel.md)',
+      'A cPanel deploy is an upload: extract the zip from npm run release -- cpanel into the Node.js application root ' +
+        "with cPanel's File Manager (docs/runbooks/deploy-cpanel.md)",
     ),
   );
 }

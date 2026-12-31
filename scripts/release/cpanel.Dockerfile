@@ -1,7 +1,8 @@
-# The cPanel bundle (ADR-0019 rule 5), built by `npm run release -- cpanel` (scripts/release/cpanel.ts), which passes
-# every argument and the bundle-files context (host files, env template, README, package.json, RELEASE.json). AlmaLinux
-# stands in for CloudLinux, so bcrypt, sharp and Prisma's schema engine are the ones a host runs. The build exports one
-# zip with --output; no image is kept. Its build context is what cpanel.Dockerfile.dockerignore lets through.
+# The cPanel bundle (ADR-0019 rule 5, P12-C.4), built by `npm run release -- cpanel` (scripts/release/cpanel.ts), which
+# passes every argument and the bundle-files context: root/ (app.js, package.json) for the zip's top level, release/
+# (host files, README, package.json, RELEASE.json) for the release folder. AlmaLinux stands in for CloudLinux, so
+# bcrypt, sharp and Prisma's schema engine are the ones a host runs. The build exports one zip with --output; no image
+# is kept. Its build context is what cpanel.Dockerfile.dockerignore lets through.
 ARG ALMA_IMAGE
 
 FROM ${ALMA_IMAGE} AS node
@@ -56,35 +57,49 @@ RUN npm ci --omit=dev --no-audit --no-fund \
 
 FROM node AS bundle
 ARG BUNDLE
-ARG BUNDLE_CONTENTS
-WORKDIR /out/${BUNDLE}
-COPY --from=bundle-files . ./
-COPY --from=build /src/dist ./dist
-COPY --from=modules /bundle/node_modules ./node_modules
-COPY prisma.mysql.config.ts ./
-COPY prisma/mysql/schema.prisma prisma/mysql/guards.sql prisma/mysql/emulation.json ./prisma/mysql/
-COPY prisma/mysql/migrations ./prisma/mysql/migrations
-# Exactly the planned contents (scripts/release/cpanel-bundle.ts); the files copied from the Windows checkout 644 (the
-# two scripts 755) and nothing writable by group or others (a recursive chmod would copy every layer's file up); the
-# size unpacked in RELEASE.json (check-host.sh points at it); then the zip, keeping node_modules/.bin's links.
+ARG RELEASE_CONTENTS
+WORKDIR /out/zip
+COPY --from=bundle-files root/ ./
+COPY --from=bundle-files release/ ./releases/${BUNDLE}/
+COPY --from=build /src/dist ./releases/${BUNDLE}/dist
+COPY --from=modules /bundle/node_modules ./releases/${BUNDLE}/node_modules
+COPY prisma.mysql.config.ts ./releases/${BUNDLE}/
+COPY prisma/mysql/schema.prisma prisma/mysql/guards.sql prisma/mysql/emulation.json ./releases/${BUNDLE}/prisma/mysql/
+COPY prisma/mysql/migrations ./releases/${BUNDLE}/prisma/mysql/migrations
+# Exactly the planned contents (scripts/release/cpanel-bundle.ts); the files copied from the Windows checkout 644
+# (check-host.sh 755) and nothing writable by group or others (a recursive chmod would copy every layer's file up); the
+# size unpacked in RELEASE.json. The zip lists the release first, then app.js and package.json, and tmp/restart.txt last:
+# File Manager extracts in that order, so Passenger restarts into a complete release, and a cut-off extraction leaves the
+# previous app.js starting the previous release.
 RUN set -eu; \
-  contents="$(ls -A | sort | tr '\n' ' ')"; \
-  if [ "$contents" != "${BUNDLE_CONTENTS} " ]; then \
-    echo "the bundle holds: $contents; planned: ${BUNDLE_CONTENTS}" >&2; exit 1; \
+  release="releases/${BUNDLE}"; \
+  contents="$(ls -A "$release" | sort | tr '\n' ' ')"; \
+  if [ "$contents" != "${RELEASE_CONTENTS} " ]; then \
+    echo "the release holds: $contents; planned: ${RELEASE_CONTENTS}" >&2; exit 1; \
   fi; \
-  chmod -R u=rwX,go=rX prisma; \
-  chmod 644 README.txt RELEASE.json app.js env.template package.json prisma.mysql.config.ts; \
-  chmod 755 emma.sh check-host.sh; \
+  if [ "$(ls -A | sort | tr '\n' ' ')" != "app.js package.json releases " ]; then \
+    echo "the zip's top level holds: $(ls -A | tr '\n' ' ')" >&2; exit 1; \
+  fi; \
+  chmod -R u=rwX,go=rX "$release/prisma"; \
+  chmod 644 app.js package.json "$release/README.txt" "$release/RELEASE.json" "$release/app.js" \
+    "$release/package.json" "$release/prisma.mysql.config.ts"; \
+  chmod 755 releases "$release" "$release/check-host.sh"; \
   writable="$(find . -perm /022 ! -type l -print -quit)"; \
   if [ -n "$writable" ]; then echo "writable by group or others: $writable" >&2; exit 1; fi; \
   node -e " \
     const fs = require('node:fs'); \
-    const release = JSON.parse(fs.readFileSync('RELEASE.json', 'utf8')); \
+    const file = 'releases/${BUNDLE}/RELEASE.json'; \
+    const release = JSON.parse(fs.readFileSync(file, 'utf8')); \
     const [files, kilobytes] = require('node:child_process') \
-      .execSync('find . -type f | wc -l; du -sk .', { encoding: 'utf8' }).trim().split(/\s+/); \
+      .execSync('find releases -type f | wc -l; du -sk releases', { encoding: 'utf8' }).trim().split(/\s+/); \
     release.unpacked = { files: Number(files), megabytes: Math.round(Number(kilobytes) / 1024) }; \
-    fs.writeFileSync('RELEASE.json', JSON.stringify(release, null, 2) + '\n');"; \
-  cd /out && zip -q -r -y -X "${BUNDLE}.zip" "${BUNDLE}"
+    fs.writeFileSync(file, JSON.stringify(release, null, 2) + '\n');"; \
+  mkdir -m 755 tmp; \
+  touch tmp/restart.txt; \
+  chmod 644 tmp/restart.txt; \
+  zip -q -r -y -X "../${BUNDLE}.zip" releases; \
+  zip -q -X "../${BUNDLE}.zip" package.json app.js; \
+  zip -q -X "../${BUNDLE}.zip" tmp/restart.txt
 
 FROM scratch
 ARG BUNDLE

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Checks a cPanel host before the first Emma Commerce deploy (ADR-0019 rule 7), over SSH or in cPanel's Terminal:
+# Checks a cPanel host before the first Emma Commerce deploy (ADR-0019 rule 7), for hosts with a shell (SSH or cPanel's
+# Terminal); nothing depends on it, since the application checks its database itself at every start (P12-C.4):
 #   bash check-host.sh [--no-database]
 # Read-only. It reads versions, limits and settings, asks the database for its version, settings and this user's own
 # grants, and creates nothing there. The database password is read without echo, never printed, and reaches the mysql
@@ -140,13 +141,12 @@ if [[ "$(ulimit -u)" != unlimited && "$(ulimit -u)" -lt $((threads_per_process *
 fi
 
 section "Tools"
-for tool in unzip mysqldump mysql curl gzip flock crontab; do
+for tool in unzip mysqldump mysql curl gzip crontab; do
   if command -v "$tool" >/dev/null; then show "$tool" "$(command -v "$tool")"; else show "$tool" "missing"; fi
 done
 command -v unzip >/dev/null || warn "no unzip: extract the bundle with cPanel's File Manager instead"
-command -v mysqldump >/dev/null || warn "no mysqldump: emma.sh deploy cannot back up the database before migrating"
-command -v curl >/dev/null || warn "no curl: the keep-alive cron job and emma.sh's health checks need it (or wget)"
-command -v flock >/dev/null || fail "no flock: emma.sh needs it"
+command -v mysqldump >/dev/null || warn "no mysqldump: the application cannot back up the database before an update"
+command -v curl >/dev/null || warn "no curl: the keep-alive cron job needs it (or wget)"
 
 section "Cron (keep-alive)"
 if command -v crontab >/dev/null; then
@@ -247,7 +247,7 @@ check_database() {
   effective=${per_user:-$user_max}
   ((effective > 0)) || effective=$max_connections
   show "Connections for this user" "$effective${per_user:+ (its own limit)}"
-  # Every Passenger process keeps its own pool; emma.sh and the migrations need a connection or two more.
+  # Every Passenger process keeps its own pool; setup and the migrations need a connection or two more.
   ((effective >= 20)) || suggestion=$(((effective - 2) / 3))
   ((suggestion >= 2)) || suggestion=2
   ok "DATABASE_URL: mysql://$user:<password>@$host:$port/$database?connectionLimit=$suggestion\
