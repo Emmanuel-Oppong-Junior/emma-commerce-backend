@@ -27,16 +27,22 @@
 # exits non-zero on any failure. Needs bash, Docker, node/npm and curl. Runbook: docs/runbooks/deploy-cpanel.md.
 #
 # Usage, from the repo root or a worktree:
-#   bash scripts/release/cpanel-drill.sh [--db mysql84|mariadb1011|both] [--bundle <zip>] [--keep] [--cleanup]
+#   bash scripts/release/cpanel-drill.sh [--db mysql84|mariadb1011|both] [--bundle <zip>] [--keep] [--uat] [--cleanup]
 #   --db <name>      the database server(s) to drill against (default both, one after the other)
 #   --bundle <zip>   drill this bundle instead of building one (npm run release -- cpanel --allow-dirty)
 #   --keep           leave the last pass's containers, network and images in place (remove them with --cleanup)
+#   --uat            per database, stop once the store is live and keep it for user acceptance testing (P12-U.1), both
+#                    side by side: Apache on 127.0.0.1:18081 (MySQL 8.4) and :18082 (MariaDB 10.11), the demo store
+#                    seeded (the first start's Owner replaced by the demo staff), Paystack, Resend, Hubtel and
+#                    Cloudinary answered by the stand-ins (messages readable on :18091 and :18092); sign-in details in
+#                    tmp/uat/cpanel-<db>/demo-accounts.md. Implies --keep; no update, failure or rollback steps
 #   --cleanup        only remove what an earlier --keep run left behind
 set -euo pipefail
 
 dbs=(mysql84 mariadb1011)
 bundle=""
 keep=false
+uat=false
 cleanup_only=false
 while (($#)); do
   case "$1" in
@@ -59,12 +65,17 @@ while (($#)); do
       keep=true
       shift
       ;;
+    --uat)
+      uat=true
+      keep=true
+      shift
+      ;;
     --cleanup)
       cleanup_only=true
       shift
       ;;
     *)
-      echo "Unknown option '$1'. Usage: cpanel-drill.sh [--db mysql84|mariadb1011|both] [--bundle <zip>] [--keep] [--cleanup]" >&2
+      echo "Unknown option '$1'. Usage: cpanel-drill.sh [--db mysql84|mariadb1011|both] [--bundle <zip>] [--keep] [--uat] [--cleanup]" >&2
       exit 1
       ;;
   esac
@@ -101,10 +112,12 @@ warn() { echo "warning: $*" >&2; }
 
 remove_drill_resources() {
   local name
-  for name in "$host" "$db" "$stubs"; do
+  for name in "$host" "$db" "$stubs" emma-uat-cpanel-{mysql84,mariadb1011}-{host,db,stubs}; do
     if docker container inspect "$name" >/dev/null 2>&1; then docker rm -f "$name" >/dev/null || warn "could not remove $name"; fi
   done
-  if docker network inspect "$network" >/dev/null 2>&1; then docker network rm "$network" >/dev/null || warn "could not remove $network"; fi
+  for name in "$network" emma-uat-cpanel-mysql84 emma-uat-cpanel-mariadb1011; do
+    if docker network inspect "$name" >/dev/null 2>&1; then docker network rm "$name" >/dev/null || warn "could not remove $name"; fi
+  done
   for name in mysql mariadb; do
     if docker image inspect "$image_prefix:$name" >/dev/null 2>&1; then
       docker image rm "$image_prefix:$name" >/dev/null || warn "could not remove $image_prefix:$name"
@@ -140,7 +153,9 @@ on_exit() {
     echo "Last lines of $full_log:" >&2
     tail -30 "$full_log" >&2 || true
   fi
-  if $keep; then
+  if $uat; then
+    echo "Kept: the UAT environments (docker ps --filter name=emma-uat-cpanel; remove: --cleanup)"
+  elif $keep; then
     echo "Kept: $host (docker exec -it -u emma $host bash), $db, $stubs, network $network (remove: --cleanup)"
   else
     remove_drill_resources
@@ -337,7 +352,13 @@ start_host() {
 # email's recipient and subject and answers after the delay set on /control.
 start_stubs() {
   docker build -q -t "$stubs_image" ops/loadtest/stubs
-  docker run -d --name "$stubs" --network "$network" --network-alias api.paystack.co "$stubs_image" >/dev/null
+  if $uat; then
+    docker run -d --name "$stubs" --network "$network" --network-alias api.paystack.co \
+      --network-alias smsc.hubtel.com --network-alias api.cloudinary.com -e STUB_KEEP_CONTENT=1 \
+      -p "127.0.0.1:$stubs_port:8080" "$stubs_image" >/dev/null
+  else
+    docker run -d --name "$stubs" --network "$network" --network-alias api.paystack.co "$stubs_image" >/dev/null
+  fi
   wait_until 60 "the stand-ins" docker exec "$stubs" wget -qO- http://127.0.0.1:8080/health
   docker exec "$stubs" cat /certs/ca.crt | as_root "cat >$stub_ca && chmod 644 $stub_ca"
   as_root "curl -sf --cacert $stub_ca https://api.paystack.co/transaction"
@@ -419,6 +440,11 @@ fill_env() {
   encoded=$(node -p "encodeURIComponent(process.argv[1])" "$db_password")
   url="mysql://$db_user:$encoded@$db:3306/$database?connectionLimit=5"
   [[ "$client" == mariadb ]] || url="$url&allowPublicKeyRetrieval=true"
+  # UAT: the providers' stand-ins answer Hubtel and Paystack too; fake credentials, a random secret as an operator's.
+  if $uat; then
+    export ENV_HUBTEL_CLIENT_ID=uat-hubtel-client ENV_HUBTEL_CLIENT_SECRET="$(random_hex 16)" \
+      ENV_HUBTEL_SENDER_ID='Emma UAT' ENV_PAYSTACK_SECRET_KEY=$paystack_key
+  fi
   ENV_DATABASE_URL=$url ENV_OWNER_EMAIL=$owner_email ENV_OWNER_NAME='Drill Owner' ENV_OWNER_PASSWORD=$owner_password \
     ENV_FRONTEND_URL=https://shop.drill.example.com ENV_ALLOWED_ORIGINS=https://shop.drill.example.com \
     ENV_RESEND_API_KEY="re_drill_$(random_hex 12)" ENV_RESEND_FROM_EMAIL=shop@drill.example.com \
@@ -725,8 +751,52 @@ check_native_modules() {
       .then((png) => console.log('bcrypt and sharp load; sharp wrote a', png.length, 'byte PNG'));\""
 }
 
+# UAT: the setup as on a store, then the demo store in place of the first start's Owner (the seed needs a database
+# without users), then a restart so the application serves what the seed wrote.
+uat_setup() {
+  processes 1
+  restart
+  wait_ready 1800
+}
+uat_seed() {
+  local env_file
+  env_file=$(as_emma "cat $app_root/.env")
+  # File Manager's edits are KEY="value"; the secrets the first start makes are KEY=value.
+  env_value() { sed -n "s/^$1=//p" <<<"$env_file" | sed 's/^"\(.*\)"$/\1/'; }
+  sql "DELETE FROM AuditLog; DELETE FROM StoreMembership; DELETE FROM User;"
+  UAT_DATABASE_URL=$(env_value DATABASE_URL) UAT_MFA_ENCRYPTION_KEY=$(env_value MFA_ENCRYPTION_KEY) \
+    bash scripts/release/uat-seed.sh "$network" mysql "tmp/uat/cpanel-$pass"
+  # As the runbook says once the store has an Owner: OWNER_PASSWORD out of .env.
+  as_emma "sed -i '/^OWNER_PASSWORD=/d' $app_root/.env"
+  restart
+  wait_ready 300
+}
+uat_pass() {
+  timed "host image: AlmaLinux 8, Apache, Passenger, Node 24, $client client" build_host_image "$client"
+  timed "MySQL Databases: $pass, a database and a user with rights on it" start_database "$pass"
+  timed "host: Apache, Passenger, cron; Setup Node.js App's sample app" start_host
+  timed "the stand-ins: Paystack, Hubtel, Cloudinary, Resend" start_stubs
+  timed "Setup Node.js App: environment variable NODE_EXTRA_CA_CERTS" app_environment
+  timed "File Manager: upload the release" upload "$bundle"
+  timed "File Manager: extract the release into the application root" extract "/tmp/$name1.zip"
+  timed "first start: .env written, 503 naming the missing settings" first_start
+  timed "File Manager: edit .env" fill_env
+  timed "Restart: the first start sets the store up" uat_setup
+  timed "uat: demo store seeded (scripts/release/uat-seed.sh), Restart" uat_seed
+  timed "Cron Jobs: the keep-alive" keepalive_cron
+  timed "health, GraphQL, through Apache and Passenger" api health "$base_url"
+  log "  UAT environment ready: $base_url, messages http://127.0.0.1:$stubs_port/{emails,sms}"
+  log "  sign-in details: tmp/uat/cpanel-$pass/demo-accounts.md"
+}
+
 drill_pass() { # drill_pass <mysql84|mariadb1011>
   local pass=$1
+  if $uat; then
+    network=emma-uat-cpanel-$pass
+    host=$network-host
+    db=$network-db
+    stubs=$network-stubs
+  fi
   client=mariadb
   [[ "$pass" == mysql84 ]] && client=mysql
   db_client=$client
@@ -736,6 +806,12 @@ drill_pass() { # drill_pass <mysql84|mariadb1011>
   owner_password="Drill-$(random_hex 8)-Aa1#"
   paystack_key="sk_test_$(random_hex 20)"
   http_port=$(free_port)
+  if $uat; then
+    case "$pass" in
+      mysql84) http_port=18081 stubs_port=18091 ;;
+      mariadb1011) http_port=18082 stubs_port=18092 ;;
+    esac
+  fi
   base_url="http://127.0.0.1:$http_port"
   mkdir -p "$out/secrets"
   printf 'root %s\nstore %s\nowner %s %s\npaystack %s\n' "$root_password" "$db_password" "$owner_email" \
@@ -745,6 +821,10 @@ drill_pass() { # drill_pass <mysql84|mariadb1011>
 
   remove_pass_containers
   docker network inspect "$network" >/dev/null 2>&1 || docker network create "$network" >/dev/null
+  if $uat; then
+    uat_pass
+    return
+  fi
   timed "host image: AlmaLinux 8, Apache, Passenger, Node 24, $client client" build_host_image "$client"
   timed "MySQL Databases: $pass, a database and a user with rights on it" start_database "$pass"
   timed "host: Apache, Passenger, cron; Setup Node.js App's sample app" start_host

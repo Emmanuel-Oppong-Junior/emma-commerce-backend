@@ -6,14 +6,19 @@
 # change. Prints a timed report and exits non-zero on any failure. Needs bash, Docker, node/npm, ssh, scp, ssh-keygen,
 # curl and gzip. Runbook: docs/runbooks/deploy-vps.md.
 #
-# Usage, from the repo root or a worktree: bash scripts/release/drill.sh [--bundle <path>] [--keep] [--cleanup]
+# Usage, from the repo root or a worktree: bash scripts/release/drill.sh [--bundle <path>] [--keep] [--uat] [--cleanup]
 #   --bundle <path>  deploy this bundle instead of building one (npm run release -- vps --allow-dirty)
 #   --keep           leave the VPS, the store's containers, volumes and images in place (remove them with --cleanup)
+#   --uat            stop once the store is live and keep it for user acceptance testing (P12-U.1): Caddy on
+#                    127.0.0.1:18080/18443, the demo store seeded instead of `emma.sh owner`, Paystack, Resend, Hubtel
+#                    and Cloudinary answered by the stand-ins (ops/loadtest/stubs/, messages readable on :18090);
+#                    sign-in details in tmp/uat/vps/demo-accounts.md. Implies --keep; no backup, update or rollback
 #   --cleanup        only remove what an earlier --keep run left behind
 set -euo pipefail
 
 bundle=""
 keep=false
+uat=false
 cleanup_only=false
 while (($#)); do
   case "$1" in
@@ -25,12 +30,17 @@ while (($#)); do
       keep=true
       shift
       ;;
+    --uat)
+      uat=true
+      keep=true
+      shift
+      ;;
     --cleanup)
       cleanup_only=true
       shift
       ;;
     *)
-      echo "Unknown option '$1'. Usage: drill.sh [--bundle <path>] [--keep] [--cleanup]" >&2
+      echo "Unknown option '$1'. Usage: drill.sh [--bundle <path>] [--keep] [--uat] [--cleanup]" >&2
       exit 1
       ;;
   esac
@@ -48,6 +58,8 @@ ssh_host=emma-drill-vps
 store_root=/var/lib/emma-release-drill
 store=$store_root/emma-drill
 project=emma-drill
+uat_stubs=emma-uat-vps-stubs
+uat_dir=tmp/uat/vps
 stamp=$(date -u +%Y%m%dT%H%M%SZ)
 report="$out/drill-$stamp.txt"
 full_log="$out/drill-$stamp.log"
@@ -67,6 +79,9 @@ remove_drill_resources() {
   mapfile -t ids < <(docker network ls -q --filter "$filter")
   ((${#ids[@]} == 0)) || docker network rm "${ids[@]}" >/dev/null || warn "could not remove networks ${ids[*]}"
   if docker container inspect "$vps" >/dev/null 2>&1; then docker rm -f "$vps" >/dev/null || warn "could not remove $vps"; fi
+  if docker container inspect "$uat_stubs" >/dev/null 2>&1; then
+    docker rm -f "$uat_stubs" >/dev/null || warn "could not remove $uat_stubs"
+  fi
   docker run --rm -v "$(dirname "$store_root"):/host-dir" alpine:3.22 rm -rf "/host-dir/$(basename "$store_root")" ||
     warn "could not remove $store_root on the Docker host"
   if [[ -f "$out/tags" ]]; then
@@ -219,10 +234,16 @@ EOF
 
 init_store() {
   local name="emma-backend-$tag1-vps"
+  local hubtel=""
+  # Fake values: the stand-ins accept any key; the secret is still random, as an operator's would be.
+  $uat && hubtel="HUBTEL_CLIENT_ID=uat-hubtel-client
+HUBTEL_CLIENT_SECRET=$(random_hex 16)
+HUBTEL_SENDER_ID=Emma UAT"
   cat >"$out/answers.env" <<EOF
 API_DOMAIN=localhost
 FRONTEND_URL=https://shop.drill.example.com
 ALLOWED_ORIGINS=https://shop.drill.example.com
+$hubtel
 RESEND_API_KEY=re_drill_$(random_hex 16)
 RESEND_FROM_EMAIL=shop@drill.example.com
 CLOUDINARY_CLOUD_NAME=drill-cloud
@@ -240,6 +261,15 @@ EOF
   on_vps "cd $store/releases && tar -xf $name.tar && rm $name.tar"
   on_vps "cat >$store_root/answers.env" <"$out/answers.env"
   on_vps "bash $store/releases/$name/emma.sh init --answers $store_root/answers.env && rm $store_root/answers.env"
+  if $uat; then
+    # Not operator answers but the outside world of a test host: the providers' stand-ins. Compose gives the API no
+    # volume for the stand-ins' CA, so outgoing TLS is not verified here (the only change from a real server).
+    on_vps "cat >>$store/.env" <<EOF
+RESEND_BASE_URL=http://$uat_stubs:8080
+PAYSTACK_SECRET_KEY=sk_test_uat_$(random_hex 16)
+NODE_TLS_REJECT_UNAUTHORIZED=0
+EOF
+  fi
   on_vps "stat -c '%a %U' $store/.env && grep -c . $store/.env"
 }
 
@@ -322,7 +352,36 @@ make_second_bundle() {
   rm -rf "$work"
 }
 
-{ read -r ssh_port && read -r http_port && read -r https_port; } < <(free_ports 3)
+start_uat_stubs() {
+  docker build -q -t emma-uat-stubs ops/loadtest/stubs >/dev/null
+  docker run -d --name "$uat_stubs" --network "${project}_default" --network-alias api.paystack.co \
+    --network-alias smsc.hubtel.com --network-alias api.cloudinary.com -e STUB_KEEP_CONTENT=1 \
+    -p 127.0.0.1:18090:8080 emma-uat-stubs >/dev/null
+  local tries=0
+  until curl -sf --max-time 2 http://127.0.0.1:18090/health >/dev/null; do
+    ((++tries < 60)) || return 1
+    sleep 1
+  done
+}
+
+seed_demo_store() {
+  local env_file
+  env_file=$(on_vps "cat $store/.env")
+  env_value() { sed -n "s/^$1='\\(.*\\)'$/\\1/p" <<<"$env_file"; } # emma.sh writes KEY='value'
+  UAT_DATABASE_URL="postgresql://emma:$(env_value POSTGRES_PASSWORD)@postgres:5432/emma" \
+    UAT_MFA_ENCRYPTION_KEY=$(env_value MFA_ENCRYPTION_KEY) \
+    bash scripts/release/uat-seed.sh "${project}_default" postgres "$uat_dir"
+  # Seeded rows bypass the caches; a fresh start serves them from the first request.
+  on_vps "cd $store && EMMA_TAG=$tag1 docker compose restart api worker"
+}
+
+if $uat; then
+  ssh_port=$(free_ports 1)
+  http_port=18080
+  https_port=18443
+else
+  { read -r ssh_port && read -r http_port && read -r https_port; } < <(free_ports 3)
+fi
 log "Release drill $stamp: VPS container $vps (ssh 127.0.0.1:$ssh_port), store $store, Caddy :$http_port/:$https_port"
 
 : >"$out/tags"
@@ -346,6 +405,15 @@ timed "deploy 1: npm run deploy (first deploy, scp + ssh)" deploy_bundle "$bundl
 check_through_caddy "after the first deploy"
 check_exposure
 check_state "$tag1" ""
+if $uat; then
+  timed "uat: Paystack, Resend, Hubtel and Cloudinary stand-ins" start_uat_stubs
+  timed "uat: demo store seeded (scripts/release/uat-seed.sh)" seed_demo_store
+  check_through_caddy "after the seed"
+  log ""
+  log "UAT environment ready: https://localhost:$https_port (Caddy, internal CA), messages http://127.0.0.1:18090/{emails,sms}"
+  log "Sign-in details: $uat_dir/demo-accounts.md; remove with: bash scripts/release/drill.sh --cleanup"
+  exit 0
+fi
 timed "owner: emma.sh owner" create_owner
 timed "backup: emma.sh backup" take_backup
 log "  dump: $dump"
