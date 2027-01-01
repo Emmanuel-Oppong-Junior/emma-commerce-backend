@@ -34,8 +34,8 @@ Legend: `- [x]` done (commit in brackets) · `- [ ] 🔄` in progress · `- [ ]`
 | 9 — Scale & hardening | 3 / 5 | ✅ done except T, M (parked on their triggers) |
 | 10 — UAT fixes | 33 / 33 | ✅ complete (2026-12-18) |
 | 11 — UAT round 2 fixes | 24 / 24 | ✅ complete 2026-12-23 |
-| 12 — Deployment targets | 18 / 18 | ✅ complete 2026-12-31 |
-| **All** | **196 / 226** | |
+| 12 — Deployment targets | 19 / 19 | ✅ complete 2027-01-01 |
+| **All** | **197 / 227** | |
 
 ---
 
@@ -648,7 +648,7 @@ A first real client can go live when **Phase 0 + Phase 1 + the 🟥 parts of Pha
 > Lane: `prisma/seeders/`, `src/commons/` Cloudinary config, `.env.example` · 🟧
 - [x] **P11-T.1** Wave 1 · S · Demo customers get a default address; locally, Cloudinary values that cannot work fall back to the upload stub (or fail at startup with a clear message), so uploads can be tested (UAT-086, UAT-103) (5d1e151)
 
-## Phase 12 — Deployment targets: VPS (PostgreSQL) and cPanel (MySQL, no Redis) ✅ complete
+## Phase 12 — Deployment targets: VPS (PostgreSQL) and cPanel (MySQL, no Redis)
 > Added 2026-12-24 (Emmanuel: a deployment pipeline for a VPS with Docker and PostgreSQL and for cPanel shared hosting with MySQL, one command per target; "Include MySQL port"; "Accept, start wave 2"; "cpanel does not provide redis, should not be required for cpanel deployment"). Decisions: [ADR-0018](ADRs/0018-database-portability.md) (database portability, Accepted) and [ADR-0019](ADRs/0019-shared-hosting-runtime.md) (shared-hosting runtime without Redis, Accepted with Emmanuel's change). P1-K.2–K.4 moved here.
 >
 > **Waves:** 1 VPS target · 2 MySQL toolchain ∥ database job queue · 3 MySQL baseline and e2e harness ∥ security state without Redis · 4 MySQL guards and trigger replacements ∥ MySQL search ∥ the rest without Redis · 5 raw SQL: inventory ∥ orders and payments ∥ analytics and imports · 6 raw SQL: the rest ∥ one-process role · 7 CI on three databases → cPanel bundle → first deploy on Emmanuel's host.
@@ -684,6 +684,10 @@ A first real client can go live when **Phase 0 + Phase 1 + the 🟥 parts of Pha
 - [x] **P12-C.2** (72888ad) Wave 7 · M · `npm run release -- cpanel` (RHEL-compatible build container, MySQL client, Linux native modules, one zip), `deploy/cpanel/check-host.sh`, the cPanel runbook (database and user, Node app, environment, upload, migrations, guards, keep-alive cron) and a drill: the bundle with `ROLE=all` and `STATE_BACKEND=database` against MySQL, no Redis · Depends: D.9, R.3, C.1
 - [x] **P12-C.3** (72888ad) Wave 7 · S · The full store journey on the emulated cPanel host (P12-C.2's drill containers, MySQL 8.4 and MariaDB 10.11): the app's own host check, store reachable through Passenger, a test order placed and paid, its emails sent (to a stand-in) and scheduled jobs run; the drill is the acceptance test that the zip runs fully. No access to Emmanuel's host (his decision, 2026-12-31: one command gives a zip to drop and extract) · Depends: C.2, C.4
 - [x] **P12-C.4** (72888ad) Wave 7 · M · No Terminal on the host (Emmanuel, 2026-12-31): once the database and user exist in cPanel and the zip is extracted with File Manager, every step is a cPanel screen (Setup Node.js App, Cron Jobs) and the app sets itself up at first start and after each update: it listens at once and answers 503 with a reason until ready; checks the database before changing it; makes the secrets it can, once; migrates in the background under a database lock (a dump first on updates where the host has `mysqldump`); installs the guards all or none (a refusal logged); creates the first Owner from `OWNER_*` while none exists; on a failed step stays in a clear 503 state, recoverable without a shell (documented and drilled). Updates and rollback by extracting a zip. The drill proves it with no shell step after the unzip; the VPS target is unchanged · Depends: C.2
+
+### P12-U — User acceptance on both deployment targets ✅ complete
+> Added 2026-12-31 (Emmanuel: "run the apps in containers that simulate exactly the 2 environment and perform UAT on them"; plan accepted with "Go ahead"). Lane: `scripts/release/` (drills' `--uat` mode), `ops/loadtest/stubs/`, the test console's proxy target, `docs/uat/` · 🟥
+- [x] **P12-U.1** (870b85e; MySQL 8.4 suite skipped, Emmanuel 2027-01-01) · L · The VPS drill and the cPanel drill gain `--uat`: they stop once the store is live and keep it running on fixed ports (VPS through Caddy over HTTPS, cPanel on MySQL 8.4 and on MariaDB 10.11 through Apache and Passenger), production mode, the demo store seeded, every provider a local stand-in (Paystack, Resend, plus Hubtel SMS and Cloudinary, content readable for codes and links). Scripted environment checks per environment, the console's Playwright smokes, then the persona journeys (`../emma-commerce-test-console/docs/uat/JOURNEYS.md`) walked on each; findings in `docs/uat/FINDINGS.md` tagged with the environment; a journey × environment result table · Depends: C.4, V.2
 
 ---
 

@@ -1145,3 +1145,44 @@ Next free ID: **UAT-136**. Add a row to the index and a section below, in the sa
 - **Expected:** the customer is told the payment arrived after the cancellation and will be refunded (and again when it is sent); the order shows the payment as taken, awaiting refund.
 - **Actual:** the money is captured (12,824.14), a PENDING refund `PAYMENT_NOT_ACCEPTED` is created and staff get `staff.refund_awaiting` (UAT-079 fixed), but the customer gets no message (the dev outbox has only `order.placed` and `order.cancelled` for them), and their `order` reads `status: PAYMENT_REVIEW`, `paymentStatus: CANCELLED` with one PENDING refund, even after staff sent it (`processPendingRefund` → SENDING). "Payment cancelled" while the card was charged invites a support call.
 - **Evidence:** `9e1be218-2f42-4c9d-a73e-20237a29db90` (verify), `88ca80d5-2a80-4fcb-b85d-0607063f636d`, `8c3fef60-e7c2-47ce-afe7-8d5e2986c912` (customer view), `1aa2946e-9bd4-4c31-a5d8-729498c0f57c` (sent).
+
+## Round 3: the deployment targets (P12-U.1, 2027-01-01)
+
+**Scope.** The console's Playwright suites and `scripts/release/uat-checks.ts` run against three production-mode stand-ins built by the release drills with `--uat`: the VPS bundle (Ubuntu, Docker, `postgres:16-alpine`, Redis, Caddy HTTPS), and the cPanel zip on MySQL 8.4 and on MariaDB 10.11 (AlmaLinux 8, Apache, Passenger 6.3.1, `STATE_BACKEND=database`); providers stood in for (Paystack, Resend, Hubtel, Cloudinary). Each finding names the environments where it shows.
+
+### UAT-136 Sorting by name puts lowercase names last on every production target
+- **Environments:** VPS, cPanel MySQL 8.4, cPanel MariaDB 10.11 (not local development or CI, whose PostgreSQL runs on Debian) · **Journey:** G-04, storefront tags · **Persona:** Guest, Customer, staff · **Type:** Bug · **Severity:** S3 · **Status:** Fixed in 78219d4
+- **Steps:** `products(filterArgs: { priceMin: "1000", priceMax: "3000", inStock: true }, sortArgs: { sortBy: NAME, sortOrder: ASC })` on the demo store.
+- **Expected:** names in alphabetical order ignoring case: "HP 24MH …", "Infinix Hot 40i", "itel A70", "JBL Flip 6 …".
+- **Actual:** "itel A70" comes after "Xiaomi Redmi Note 13". The VPS bundle's `postgres:16-alpine` uses musl, which has no locale collation: `en_US.utf8` compares bytes (`SELECT 'itel' < 'JBL'` is false there). On MySQL/MariaDB `Product.name` (like the other new tables' text columns) is `utf8mb4_bin`. Every list ordered by a name is affected (product NAME sort, the tag, brand and category lists: a leftover "Console …" tag sorts before "back-to-school" on MariaDB).
+- **Evidence:** VPS `psql`: `select name from "Product" where name in ('itel A70','JBL Flip 6 Portable Speaker','Xiaomi Redmi Note 13') order by name` → JBL, Xiaomi, itel; `pg_database.datcollate` `en_US.utf8`, server "PostgreSQL 16.15 … musl". MariaDB `information_schema.columns`: `Product.name` `utf8mb4_bin`. Console `tmp/uat/vps/playwright.txt` and `tmp/uat/cpanel-mariadb1011/playwright.txt` (G-04).
+- **Fix:** the VPS runs `postgres:16` (Debian, glibc `en_US.utf8`, as dev and CI), `emma.sh deploy` refuses a database the alpine image made and the runbook moves one by dump and restore; on MySQL the product NAME sort and its cursor use `utf8mb4_unicode_520_ci`; the unpaged name lists (categories, sub-categories, tags, taxes, product types, zones, pickup points, customer groups, collections, stock locations, staff roles, riders, export tags) sort in the application (`src/commons/name-order.ts`: case and accents ignored, then id). Repro: e2e `product-search` "sorting by name ignores case" and `tag` "list order" (fail on MySQL 8.4 without the fix, pass on all three databases with it). Left: the paged staff `users` list still sorts by bytes on MySQL.
+
+### Round 3 results: journey × environment (2027-01-01)
+
+Legend: **Pass** in the full run · **Pass (rerun)** failed in the full run, passed alone or as its whole file (load or data an earlier failed test left) · **Stand-in** the Paystack stand-in answers `checkout.paystack.test`, the test expects `.com` · **Prod** expected in production · **Stale test** the console test predates a backend change · **Timing** the test's own timeout · **Limit** a documented MySQL difference · **—** not run. MySQL 8.4's suite result is void (two runs overlapped by mistake); a clean run was skipped for now (Emmanuel, 2027-01-01), so its column holds only the environment checks.
+
+| Area (console suite) | VPS | cPanel MariaDB 10.11 | cPanel MySQL 8.4 |
+|---|---|---|---|
+| Environment checks (`uat-checks.ts`, 14) | Pass 14/14 | Pass 14/14 | Pass 14/14 |
+| Restart, then `--quick` (6) | Pass (compose restart) | Pass (Passenger restart) | Pass (Passenger restart) |
+| After a power loss, `--quick` (6) | Pass | Pass | Pass |
+| Smoke, storefront, account and cart, my orders, engagement, support, inventory, imports and exports, riders' cash, Owner journeys | Pass | Pass | — |
+| Guest: catalogue, slugs, search (G-02, G-03) | Pass (rerun) | Pass; G-03 Limit (no typo tolerance) | — |
+| Guest: facets and sort (G-04) | **UAT-136** | **UAT-136** | — |
+| Guest: zones and pickup (G-07) | Stale test (town kept as typed leaves its zone) | Stale test | — |
+| Guest and customer checkout online (G-09, checkout) | Stand-in | Stand-in | — |
+| Customer account and feed (C-01, C-22) | Stale test | Stale test | — |
+| Cashier and rider (CA-02) | Stale test (`CASH`) | Stale test | — |
+| Counter sale: dev outbox | Prod | Prod | — |
+| Personas: Inventory clerk and returns | Stale test (P11-S.4) | Stale test | — |
+| Staff screens: catalogue, pricing, store setup, staff, Phase 11 screens, content, purchasing, moderation, returns, M-31 | Pass (rerun) | Pass (rerun) | — |
+| Manager: customer by local phone (M-32) | Stale test (`test.fail` after the fix) | Stale test | — |
+| Scenarios rows 4-5, 8, 16, 18 | Pass (rerun) | Pass (rerun) | — |
+| Scenario row 14 (step-up expiry) | Timing (row 18 proves the expiry) | Pass | — |
+| Storefront lists (brands, tags) | Pass (rerun) | UAT-136 (a leftover tag sorts first) | — |
+| Security: refusals (X-01), field refusal (X-09), refresh reuse (X-03) | X-01 Pass; X-09, X-03 Stale test | X-01 Pass (rerun); X-09, X-03 Stale test | — |
+| Cross-cutting: response budget (X-08) | Pass (rerun) | Pass (rerun) | — |
+| Suite totals (full run) | 125 passed, 27 failed, 30 not run | 118 passed, 26 failed, 38 not run | void |
+
+One app finding on the deployment targets: UAT-136. Outputs: backend `tmp/uat/<environment>/` (gitignored).
