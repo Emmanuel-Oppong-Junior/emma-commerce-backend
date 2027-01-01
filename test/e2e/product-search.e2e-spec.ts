@@ -922,4 +922,44 @@ describe('Product search (e2e)', () => {
       expect(body.errors?.[0].message).toContain(message);
     });
   });
+
+  describe('sorting by name ignores case (UAT-136)', () => {
+    const NAMES = ['Xiaomi Redmi Note 13', 'itel A70', 'JBL Flip 6', 'HP 24MH', 'apple AirTag', 'Apple Watch'];
+    const walkNames = async (order: string) => {
+      const names: string[] = [];
+      let after: string | undefined;
+      for (let page = 0; page < 10; page += 1) {
+        const body = await products(
+          `paginationArgs: { first: 2${after ? `, after: "${after}"` : ''} }, filterArgs: { tagName: "case-order" }, sortArgs: { sortBy: NAME, sortOrder: ${order} }`,
+        );
+        expect(body.errors).toBeUndefined();
+        const { edges, pageInfo } = body.data!.products as unknown as {
+          edges: { cursor: string; node: { name: string } }[];
+          pageInfo: { hasNextPage: boolean };
+        };
+        names.push(...edges.map((edge) => edge.node.name));
+        if (!pageInfo.hasNextPage) return names;
+        after = edges[edges.length - 1].cursor;
+      }
+      throw new Error('pagination did not end');
+    };
+
+    beforeAll(async () => {
+      await prisma.tag.create({ data: { id: 's_tag_case', name: 'case-order' } });
+      for (const [i, name] of NAMES.entries()) {
+        await createProduct({
+          id: `s_case_order_${i}`,
+          name,
+          tagIds: ['s_tag_case'],
+          variants: [{ id: `s_case_order_v${i}`, price: 60 }],
+        });
+      }
+    });
+
+    it('orders names alphabetically across pages, both ways', async () => {
+      const ascending = ['apple AirTag', 'Apple Watch', 'HP 24MH', 'itel A70', 'JBL Flip 6', 'Xiaomi Redmi Note 13'];
+      expect(await walkNames('ASC')).toEqual(ascending);
+      expect(await walkNames('DESC')).toEqual([...ascending].reverse());
+    });
+  });
 });

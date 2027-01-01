@@ -12,7 +12,7 @@ Related: [go-live](go-live.md) (setting up the store once it runs), [backup and 
 
 | Service | Image | Notes |
 |---|---|---|
-| `postgres` | `postgres:16-alpine` | Volume `postgres-data`. No host port. |
+| `postgres` | `postgres:16` (Debian: alpine's musl sorts text by bytes, UAT-136) | Volume `postgres-data`. No host port. |
 | `redis` | `redis:7-alpine` | Append-only file, `noeviction`, password. Volume `redis-data`. No host port. |
 | `migrate` | the release image | `npx prisma migrate deploy`, run by `emma.sh` before a release starts. |
 | `api` | the release image, `ROLE=api` | Reached only through Caddy. `/metrics` on 9464 inside the Docker network only. |
@@ -132,6 +132,18 @@ names it: add it to `~/emma/.env` and deploy again.
 argument deploys the current release again with the new values (the previous tag stays the rollback target). Never
 change `MFA_ENCRYPTION_KEY` or `PAYMENT_CONFIG_ENCRYPTION_KEY` (data is encrypted with them) nor `POSTGRES_PASSWORD`
 (Postgres keeps the one it was created with).
+
+**Moving the database off the alpine image** (once, for a store first deployed before UAT-136's fix, 2027-01): releases
+from then on run `postgres:16` (Debian) instead of `postgres:16-alpine`, whose text order is byte order. A database
+the alpine image made keeps indexes in that order, so the deploy refuses it (`the database was made by the postgres
+alpine image`) before changing anything. Move it by dump and restore, on the server (about as long as a restore):
+1. `~/emma/emma.sh backup` and note the dump it prints.
+2. `cd ~/emma && docker compose down`, then `docker volume rm emma_postgres-data` (the volume is named after the store
+   directory: `docker volume ls` shows it).
+3. From Windows, `npm run deploy -- vps deploy@<server>` as usual: the release starts on an empty database.
+4. `~/emma/emma.sh restore <the dump from step 1>`, then check the store as [Restore](#restore) says.
+
+Never roll back to a release from before the move: it would start the alpine image on this database.
 
 ## Rollback
 

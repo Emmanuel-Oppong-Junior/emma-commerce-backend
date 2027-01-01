@@ -5,6 +5,7 @@ import { badRequest } from '../commons/refusals';
 import { SpreadsheetFormat, toSpreadsheet } from '../imports/spreadsheet/table-writer';
 import { ExportTable, orderExportTable, productExportTable, stockExportTable } from './export-rows';
 import { reportRange } from '../analytics/domain/report-range';
+import { byName } from '../commons/name-order';
 
 /** Exports are built in one request; a larger set must be narrowed (for orders, a shorter date range). */
 export const MAX_EXPORT_ROWS = 50_000;
@@ -35,7 +36,7 @@ export class ExportsService {
               category: { select: { name: true } },
               subcategory: { select: { name: true } },
               brand: { select: { name: true } },
-              tags: { select: { name: true }, orderBy: { name: 'asc' } },
+              tags: { select: { id: true, name: true } },
             },
           },
         },
@@ -56,7 +57,7 @@ export class ExportsService {
           category: variant.product.category?.name ?? null,
           subcategory: variant.product.subcategory?.name ?? null,
           brand: variant.product.brand?.name ?? null,
-          tags: variant.product.tags.map((tag) => tag.name),
+          tags: variant.product.tags.sort(byName).map((tag) => tag.name),
         },
       })),
       locations,
@@ -135,11 +136,9 @@ export class ExportsService {
   }
 
   private locations() {
-    return this.prisma.stockLocation.findMany({
-      where: { store: { singleton: true } },
-      select: { id: true, name: true },
-      orderBy: { name: 'asc' },
-    });
+    return this.prisma.stockLocation
+      .findMany({ where: { store: { singleton: true } }, select: { id: true, name: true } })
+      .then((locations) => locations.sort(byName));
   }
 
   private assertWithinLimit(count: number, what: string): void {

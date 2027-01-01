@@ -4,6 +4,7 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { TransactionLocks } from '../../prisma/dialects/transaction-locks';
 import { nameKey } from '../../prisma/dialects/name-key';
 import { OWNER_ROLE_KEY } from '../../iam/authorization/permissions';
+import { byName } from '../../commons/name-order';
 
 // Every change that can drop an Owner takes this lock first, so two such changes never both pass the last-Owner check.
 export const OWNERS_LOCK = 'store.owners';
@@ -17,8 +18,9 @@ export function roleNameKey(name: string): string {
 export class StaffRepository {
   constructor(private readonly prisma: PrismaService) {}
 
-  findRoles(): Promise<StaffRole[]> {
-    return this.prisma.staffRole.findMany({ orderBy: [{ isSystem: 'desc' }, { name: 'asc' }] });
+  async findRoles(): Promise<StaffRole[]> {
+    const roles = await this.prisma.staffRole.findMany();
+    return roles.sort((a, b) => Number(b.isSystem) - Number(a.isSystem) || byName(a, b));
   }
 
   findRoleByKey(key: string, db: Prisma.TransactionClient = this.prisma): Promise<StaffRole | null> {

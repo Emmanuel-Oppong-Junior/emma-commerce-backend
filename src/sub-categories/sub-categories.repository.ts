@@ -5,6 +5,7 @@ import { CreateSubCategoryInput } from './dto/create-sub-category.input';
 import { conflict, Refusal } from '../commons/refusals';
 import { ProductSearchText } from '../products/search/product-search-text';
 import { CatalogueSlugs } from '../seo/catalogue-slugs';
+import { byName } from '../commons/name-order';
 
 @Injectable()
 export class SubCategoriesRepository {
@@ -36,10 +37,8 @@ export class SubCategoriesRepository {
   }
 
   async findAll(): Promise<(SubCategory & { category: unknown })[]> {
-    return this.prisma.subCategory.findMany({
-      include: { category: true },
-      orderBy: { name: 'asc' },
-    });
+    const subCategories = await this.prisma.subCategory.findMany({ include: { category: true } });
+    return subCategories.sort(byName);
   }
 
   async findById(id: string): Promise<SubCategory | null> {

@@ -2,6 +2,7 @@ import { Injectable, Scope } from '@nestjs/common';
 import * as DataLoader from 'dataloader';
 import { SubCategory } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { byName } from '../commons/name-order';
 
 @Injectable({ scope: Scope.REQUEST })
 export class SubCategoriesOfCategoryLoader {
@@ -13,8 +14,8 @@ export class SubCategoriesOfCategoryLoader {
       const ids = [...categoryIds];
       const rows = await this.prisma.subCategory.findMany({
         where: { categoryId: { in: ids } },
-        orderBy: { name: 'asc' },
       });
+      rows.sort(byName);
       return ids.map((id) => rows.filter((row) => row.categoryId === id));
     },
     { cache: false },

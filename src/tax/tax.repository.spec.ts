@@ -80,13 +80,14 @@ describe('TaxRepository', () => {
   });
 
   describe('findAll', () => {
-    it('should return all taxes ordered by name', async () => {
-      mockPrismaTax.findMany.mockResolvedValue([mockTax]);
+    it('should return all taxes ordered by name ignoring case', async () => {
+      const levy = { ...mockTax, id: 'tax-2', name: 'levy' };
+      const vat = { ...mockTax, id: 'tax-3', name: 'VAT' };
+      mockPrismaTax.findMany.mockResolvedValue([vat, levy]);
 
       const result = await repository.findAll();
 
-      expect(result).toEqual([mockTax]);
-      expect(mockPrismaTax.findMany).toHaveBeenCalledWith({ orderBy: { name: 'asc' } });
+      expect(result).toEqual([levy, vat]);
     });
   });
 

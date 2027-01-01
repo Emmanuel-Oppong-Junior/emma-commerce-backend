@@ -8,6 +8,7 @@ import { integerResult } from '../../prisma/dialects/raw-results';
 import { FulfilmentListEntry, StockAtLocation } from '../fulfilment-location';
 import { SERVING_LOCATION_SQL } from './serving-locations';
 import { expiredLotUnitsSql } from '../lots/lot-stock.repository';
+import { byName } from '../../commons/name-order';
 
 type Db = Prisma.TransactionClient;
 
@@ -29,7 +30,8 @@ export class StockLocationsRepository {
   constructor(private readonly prisma: PrismaService) {}
 
   async findAll(): Promise<StockLocation[]> {
-    return this.prisma.stockLocation.findMany({ orderBy: [{ isDefault: 'desc' }, { name: 'asc' }] });
+    const locations = await this.prisma.stockLocation.findMany();
+    return locations.sort((a, b) => Number(b.isDefault) - Number(a.isDefault) || byName(a, b));
   }
 
   async findById(id: string, db: Db = this.prisma): Promise<StockLocation | null> {

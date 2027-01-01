@@ -337,7 +337,8 @@ export function sortKey(
     return key === 'PRICE' ? lowestMatchingPrice(context.filters, context.now) : unitsSold(context.now);
   }
   if (key === 'RATING') return Prisma.sql`p."ratingAverage"`;
-  if (key === 'NAME') return Prisma.sql`p."name"`;
+  // The column compares bytes (utf8mb4_bin), which puts "itel" after "Xiaomi" (UAT-136).
+  if (key === 'NAME') return Prisma.sql`p."name" COLLATE utf8mb4_unicode_520_ci`;
   return key === 'CREATED_AT' ? Prisma.sql`p."createdAt"` : Prisma.sql`p."updatedAt"`;
 }
 
@@ -350,7 +351,8 @@ function keyInCursor(sort: ProductSortKey, key: Prisma.Sql): Prisma.Sql {
 
 /** The cursor's key typed as the sort key, so the comparison is exact. */
 function cursorKey(cursor: SearchCursor): Prisma.Sql {
-  if (cursor.sort === 'NAME') return Prisma.sql`${cursor.key}`;
+  if (cursor.sort === 'NAME')
+    return Prisma.sql`CAST(${cursor.key} AS CHAR CHARACTER SET utf8mb4) COLLATE utf8mb4_unicode_520_ci`;
   if (cursor.sort === 'POSITION' || cursor.sort === 'POPULARITY') return Prisma.sql`CAST(${cursor.key} AS SIGNED)`;
   if (isTimestamp(cursor.sort)) return Prisma.sql`CAST(${cursor.key} AS DATETIME(3))`;
   // Relevance, price and rating: decimals the cursor holds as JSON numbers of at most 15 digits, exact as text.

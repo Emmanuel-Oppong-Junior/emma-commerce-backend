@@ -77,10 +77,11 @@ describe('CategoriesService', () => {
   });
 
   describe('findAll', () => {
-    it('should return all categories sorted by name', async () => {
+    it('should return all categories sorted by name ignoring case', async () => {
       const categories = [
-        { id: '1', name: 'Clothing', createdAt: new Date(), updatedAt: new Date() },
         { id: '2', name: 'Electronics', createdAt: new Date(), updatedAt: new Date() },
+        { id: '3', name: 'appliances', createdAt: new Date(), updatedAt: new Date() },
+        { id: '1', name: 'Clothing', createdAt: new Date(), updatedAt: new Date() },
       ];
 
       mockCacheManager.get.mockResolvedValue(null);
@@ -89,11 +90,8 @@ describe('CategoriesService', () => {
 
       const result = await service.findAll({ id: true, name: true });
 
-      expect(categoriesRepository.findAll).toHaveBeenCalledWith({
-        orderBy: { name: 'asc' },
-        select: { id: true, name: true },
-      });
-      expect(result).toEqual(categories);
+      expect(categoriesRepository.findAll).toHaveBeenCalledWith({ select: { id: true, name: true } });
+      expect(result.map((category) => category.name)).toEqual(['appliances', 'Clothing', 'Electronics']);
     });
 
     it('should return an empty array if no categories exist', async () => {

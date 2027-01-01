@@ -3,6 +3,7 @@ import { Prisma, Tag } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { conflict, Refusal } from '../commons/refusals';
 import { ProductSearchText } from '../products/search/product-search-text';
+import { byName } from '../commons/name-order';
 
 @Injectable()
 export class TagRepository {
@@ -28,7 +29,8 @@ export class TagRepository {
   }
 
   async findAll(): Promise<Tag[]> {
-    return this.prisma.tag.findMany({ orderBy: { name: 'asc' } });
+    const tags = await this.prisma.tag.findMany();
+    return tags.sort(byName);
   }
 
   async update(id: string, name: string): Promise<Tag> {

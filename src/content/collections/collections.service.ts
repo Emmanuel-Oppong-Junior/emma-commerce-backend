@@ -17,6 +17,7 @@ import {
   UpdateCollectionInput,
 } from './dto/collection.input';
 import { badRequest } from '../../commons/refusals';
+import { byName } from '../../commons/name-order';
 
 const AUDITED_FIELDS = [
   'name',
@@ -155,16 +156,18 @@ export class CollectionsService {
   }
 
   /** The live collections by name, at most 100. */
-  findLive(now: Date = new Date()): Promise<Collection[]> {
-    return this.prisma.collection.findMany({
+  async findLive(now: Date = new Date()): Promise<Collection[]> {
+    const collections = await this.prisma.collection.findMany({
       where: liveWhere(now),
       orderBy: [{ name: 'asc' }, { id: 'asc' }],
       take: MAX_LISTED_COLLECTIONS,
     });
+    return collections.sort(byName);
   }
 
-  findAll(): Promise<Collection[]> {
-    return this.prisma.collection.findMany({ orderBy: [{ name: 'asc' }, { id: 'asc' }] });
+  async findAll(): Promise<Collection[]> {
+    const collections = await this.prisma.collection.findMany();
+    return collections.sort(byName);
   }
 
   findById(id: string): Promise<Collection | null> {

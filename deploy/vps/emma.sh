@@ -336,6 +336,13 @@ prune_releases() {
   done
 }
 
+# A database made by the alpine image sorts text by bytes; its indexes would be out of order under the Debian image.
+refuse_musl_database() {
+  compose up -d --wait --wait-timeout "$wait_seconds" postgres
+  [[ "$(compose exec -T postgres psql -XAt -U emma -d emma -c "SELECT version() LIKE '%musl%' AND to_regclass('public._prisma_migrations') IS NOT NULL")" != t ]] ||
+    die "the database was made by the postgres alpine image, which this release replaces; move it first as the runbook's \"Moving the database off the alpine image\" says"
+}
+
 cmd_deploy() {
   (($# <= 1)) || die "usage: emma.sh deploy [<bundle dir>]"
   need_docker
@@ -362,6 +369,7 @@ cmd_deploy() {
   load_image "$bundle" "$tag"
   step "Checking .env against release $tag"
   "${new[@]}" run --rm --no-deps -T api node -e "$env_check" || die "fix $home/.env as reported above, then deploy again"
+  [[ -z "$current" ]] || refuse_musl_database
   step "Starting Postgres and Redis"
   "${new[@]}" up -d --wait --wait-timeout "$wait_seconds" postgres redis
   if [[ "$("${new[@]}" exec -T postgres psql -XAt -U emma -d emma \

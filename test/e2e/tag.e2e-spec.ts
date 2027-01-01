@@ -13,6 +13,7 @@ import {
   getUserToken,
   graphqlRequest,
 } from '../e2e.utils';
+import { insertCategories } from '../helpers/catalogue.helper';
 
 // GraphQL queries and mutations
 const GET_TAG = `
@@ -518,6 +519,34 @@ describe('Tag E2E Test', () => {
 
       expect(response.body.errors).toBeDefined();
       expect(response.body.errors[0].message).toContain('not found');
+    });
+  });
+
+  describe('list order (UAT-136)', () => {
+    it('lists tags and categories alphabetically ignoring case', async () => {
+      await prisma.tag.createMany({
+        data: [
+          { id: 'order_tag_1', name: 'Zz Console' },
+          { id: 'order_tag_2', name: 'zz back-to-school' },
+          { id: 'order_tag_3', name: 'ZZ accessories' },
+        ],
+      });
+      await insertCategories(prisma, [
+        { id: 'order_cat_1', name: 'Zz Phones' },
+        { id: 'order_cat_2', name: 'zz appliances' },
+      ]);
+
+      const tags = await graphqlRequest(app, GET_ALL_TAGS).set('Authorization', `Bearer ${userToken}`).expect(200);
+      expect(
+        (tags.body.data.tags as { name: string }[]).map((tag) => tag.name).filter((name) => /^zz/i.test(name)),
+      ).toEqual(['ZZ accessories', 'zz back-to-school', 'Zz Console']);
+
+      const categories = await graphqlRequest(app, '{ categories { name } }').expect(200);
+      expect(
+        (categories.body.data.categories as { name: string }[])
+          .map((category) => category.name)
+          .filter((name) => /^zz/i.test(name)),
+      ).toEqual(['zz appliances', 'Zz Phones']);
     });
   });
 });

@@ -2,6 +2,7 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { OpeningHours } from './opening-hours';
+import { byName } from '../commons/name-order';
 
 const WITH_HOURS = {
   openingHours: { orderBy: { weekday: 'asc' } },
@@ -31,15 +32,13 @@ export class PickupLocationsRepository {
   }
 
   async findAll(): Promise<PickupLocationWithHours[]> {
-    return this.prisma.pickupLocation.findMany({ orderBy: { name: 'asc' }, include: WITH_HOURS });
+    const points = await this.prisma.pickupLocation.findMany({ include: WITH_HOURS });
+    return points.sort(byName);
   }
 
   async findActive(): Promise<PickupLocationWithHours[]> {
-    return this.prisma.pickupLocation.findMany({
-      where: { isActive: true },
-      orderBy: { name: 'asc' },
-      include: WITH_HOURS,
-    });
+    const points = await this.prisma.pickupLocation.findMany({ where: { isActive: true }, include: WITH_HOURS });
+    return points.sort(byName);
   }
 
   async update(

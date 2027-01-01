@@ -94,13 +94,14 @@ describe('TagRepository', () => {
   });
 
   describe('findAll', () => {
-    it('should return all tags ordered by name', async () => {
-      mockPrismaTag.findMany.mockResolvedValue([mockTag]);
+    it('should return all tags ordered by name ignoring case', async () => {
+      const lower = { ...mockTag, id: 'tag-2', name: 'back-to-school' };
+      const upper = { ...mockTag, id: 'tag-3', name: 'Console' };
+      mockPrismaTag.findMany.mockResolvedValue([upper, lower]);
 
       const result = await repository.findAll();
 
-      expect(result).toEqual([mockTag]);
-      expect(mockPrismaTag.findMany).toHaveBeenCalledWith({ orderBy: { name: 'asc' } });
+      expect(result).toEqual([lower, upper]);
     });
   });
 

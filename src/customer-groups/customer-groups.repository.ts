@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { CustomerGroup, CustomerGroupMember, Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { byName } from '../commons/name-order';
 
 export type CustomerGroupWithCount = CustomerGroup & { _count: { members: number } };
 
@@ -11,7 +12,8 @@ export class CustomerGroupsRepository {
   constructor(private readonly prisma: PrismaService) {}
 
   async findAll(): Promise<CustomerGroupWithCount[]> {
-    return this.prisma.customerGroup.findMany({ include: WITH_COUNT, orderBy: { name: 'asc' } });
+    const groups = await this.prisma.customerGroup.findMany({ include: WITH_COUNT });
+    return groups.sort(byName);
   }
 
   async findById(id: string): Promise<CustomerGroupWithCount | null> {

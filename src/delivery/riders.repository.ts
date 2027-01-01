@@ -5,6 +5,7 @@ import { withPermissionList } from '../iam/authorization/staff-access';
 import { DeliveryRider } from './entities/rider-delivery.entity';
 import { isRiderRole, RiderFacts } from './rider-assignment';
 import { RIDER_DELIVERY_SELECT, RiderDeliveryRow } from './rider-delivery';
+import { byName } from '../commons/name-order';
 
 type Tx = Prisma.TransactionClient;
 
@@ -37,9 +38,9 @@ export class RidersRepository {
     const staff = await this.prisma.user.findMany({
       where: { isActive: true, storeMemberships: { some: {} } },
       select: { ...RIDER_SELECT, storeMemberships: { select: { role: { select: { key: true, permissions: true } } } } },
-      orderBy: [{ name: 'asc' }, { id: 'asc' }],
     });
     return staff
+      .sort(byName)
       .filter(({ storeMemberships }) => storeMemberships.some(({ role }) => isRiderRole(withPermissionList(role))))
       .map(({ id, name, phoneNumber }) => ({ id, name, phoneNumber }));
   }

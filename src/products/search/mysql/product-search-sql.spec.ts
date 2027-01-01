@@ -267,7 +267,7 @@ describe('MySQL product search SQL', () => {
     it('needs a text match to sort by relevance, and a collection to sort by position', () => {
       expect(() => sortKey('RELEVANCE', undefined)).toThrow('RELEVANCE sort needs a text match');
       expect(() => sortKey('POSITION', undefined)).toThrow('POSITION sort needs a collection');
-      expect(sortKey('NAME', undefined).sql).toBe('p."name"');
+      expect(sortKey('NAME', undefined).sql).toBe('p."name" COLLATE utf8mb4_unicode_520_ci');
       expect(sortKey('RATING', undefined).sql).toBe('p."ratingAverage"');
     });
 

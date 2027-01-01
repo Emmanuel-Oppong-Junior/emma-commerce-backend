@@ -9,6 +9,7 @@ import { CategoriesRepository } from './categories.repository';
 import { caseInsensitive } from '../prisma/dialects/case-insensitive';
 import { SlugsService } from '../seo/slugs.service';
 import { conflict, Refusal } from '../commons/refusals';
+import { byName } from '../commons/name-order';
 
 const CATEGORY_TREE_KEY = 'category:tree';
 const CATEGORY_TTL = 300000; // 5 minutes
@@ -50,9 +51,9 @@ export class CategoriesService {
       if (cached) return cached;
     }
 
-    const queryOption: Prisma.CategoryFindManyArgs = { orderBy: { name: 'asc' } };
-    if (hasSelectFilter) queryOption.select = { ...requestedFields, id: true };
-    const categories = await this.categoriesRepository.findAll(queryOption);
+    const queryOption: Prisma.CategoryFindManyArgs = {};
+    if (hasSelectFilter) queryOption.select = { ...requestedFields, id: true, name: true };
+    const categories = (await this.categoriesRepository.findAll(queryOption)).sort(byName);
 
     if (!hasSelectFilter) {
       await this.cacheManager.set(CATEGORY_TREE_KEY, categories, CATEGORY_TTL);

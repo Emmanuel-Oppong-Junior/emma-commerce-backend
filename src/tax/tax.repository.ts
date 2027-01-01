@@ -4,6 +4,7 @@ import { Prisma, Tax } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { PriceChangeOrigin } from '../price-history/price-change';
 import { repriceFromBasePrice } from '../price-history/price-history.repository';
+import { byName } from '../commons/name-order';
 
 @Injectable()
 export class TaxRepository {
@@ -25,7 +26,8 @@ export class TaxRepository {
   }
 
   async findAll(): Promise<Tax[]> {
-    return this.prisma.tax.findMany({ orderBy: { name: 'asc' } });
+    const taxes = await this.prisma.tax.findMany();
+    return taxes.sort(byName);
   }
 
   async findActive(db: Prisma.TransactionClient = this.prisma): Promise<Tax[]> {

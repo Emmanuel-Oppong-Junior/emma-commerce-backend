@@ -3,6 +3,7 @@ import { conflict, Refusal } from '../commons/refusals';
 import { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { matchKey, TypedZoneArea } from './zone-matching';
+import { byName } from '../commons/name-order';
 
 export const ZONE_INCLUDE = {
   areas: { orderBy: [{ level: 'asc' }, { matchKey: 'asc' }] },
@@ -67,15 +68,16 @@ export class ShippingZonesRepository {
   }
 
   async findAll(): Promise<ZoneWithRates[]> {
-    return this.prisma.shippingZone.findMany({ orderBy: { name: 'asc' }, include: ZONE_INCLUDE });
+    const zones = await this.prisma.shippingZone.findMany({ include: ZONE_INCLUDE });
+    return zones.sort(byName);
   }
 
   async findActive(): Promise<ZoneWithRates[]> {
-    return this.prisma.shippingZone.findMany({
+    const zones = await this.prisma.shippingZone.findMany({
       where: { isActive: true },
-      orderBy: { name: 'asc' },
       include: { ...ZONE_INCLUDE, rateRules: { ...ZONE_INCLUDE.rateRules, where: { isActive: true } } },
     });
+    return zones.sort(byName);
   }
 
   async countPromotions(zoneId: string): Promise<number> {

@@ -3,6 +3,7 @@ import { AttributeDefinition, Prisma, ProductType } from '../generated/prisma/cl
 import { PrismaService } from '../prisma/prisma.service';
 import { conflict, Refusal } from '../commons/refusals';
 import { stringList } from '../prisma/dialects/list-columns';
+import { byName } from '../commons/name-order';
 
 type WithAllowedValueList<A> = Omit<A, 'allowedValues'> & { allowedValues: string[] };
 
@@ -37,8 +38,8 @@ export class ProductTypesRepository {
   constructor(private readonly prisma: PrismaService) {}
 
   async findAll(): Promise<ProductTypeWithAttributes[]> {
-    const types = await this.prisma.productType.findMany({ include: WITH_ATTRIBUTES, orderBy: { name: 'asc' } });
-    return types.map(withAttributeLists);
+    const types = await this.prisma.productType.findMany({ include: WITH_ATTRIBUTES });
+    return types.sort(byName).map(withAttributeLists);
   }
 
   async findById(id: string, db: Prisma.TransactionClient = this.prisma): Promise<ProductTypeWithAttributes | null> {

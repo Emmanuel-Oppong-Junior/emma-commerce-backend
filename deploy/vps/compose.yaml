@@ -40,7 +40,8 @@ x-app: &app
 
 services:
   postgres:
-    image: postgres:16-alpine
+    # Debian, not alpine: musl has no locale collation, so names would sort by bytes ("itel" after "Xiaomi").
+    image: postgres:16
     environment:
       POSTGRES_USER: emma
       # Read only when the volume is first created: changing it later in .env does not change the database's password.
